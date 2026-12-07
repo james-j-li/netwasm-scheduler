@@ -62,7 +62,6 @@ export function attach(viewport, body, onScroll, onDrop, onSelect) {
       x: e.clientX,
       y: e.clientY,
       width: rect.width,
-      rowH: Number(body.dataset.rowH),
       dx: 0,
       dy: 0,
       moved: false,
@@ -83,7 +82,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect) {
     }
     drag.dx = snap(rawX);
     if (drag.mode === "move") {
-      drag.dy = Math.round(rawY / drag.rowH) * drag.rowH;
+      // Rows differ in height (they grow with their lanes), so vertical movement is free and C# finds
+      // the row under the bar on drop.
+      drag.dy = rawY;
       drag.bar.style.transform = `translate(${drag.dx}px, ${drag.dy}px)`;
     } else {
       drag.bar.style.width = `${Math.max(4, drag.width + drag.dx)}px`;

@@ -66,7 +66,7 @@ async function frames(act, args) {
     lt.observe({ entryTypes: ['longtask'] });
     let added = 0;
     const mo = new MutationObserver((ms) => { for (const m of ms) added += m.addedNodes.length; });
-    mo.observe(document.querySelector('.tl-body'), { childList: true });
+    mo.observe(document.querySelector('.tl-body'), { childList: true, subtree: true });
     const before = window.__schedPerf.barsCalls ?? 0;
     const beforeMs = window.__schedPerf.barsMsTotal ?? 0;
     let running = true;
@@ -134,15 +134,21 @@ async function gesture(name, toDx, toDy, mode, count = 8) {
   const all = [];
   const engine = [];
   for (let i = 0; i < count; i++) {
-    await page.evaluate((i) => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 800 + i * 1200; vp.scrollLeft = 300 + i * 150; }, i);
-    await page.waitForTimeout(150);
-    const box = await page.evaluate((i) => {
-      const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
-      const bars = [...document.querySelectorAll('.bar')].map((b) => b.getBoundingClientRect())
-        .filter((r) => r.width > 60 && r.left > vp.left + 300 && r.right < vp.right - 300 && r.top > vp.top + 140 && r.bottom < vp.bottom - 140);
-      const r = bars[(i * 7) % bars.length];
-      return { x: r.left, y: r.top + r.height / 2, w: r.width };
-    }, i);
+    // Rows grow with their lanes, so a screen may hold no bar that suits: look a little further down.
+    let box = null;
+    for (let tries = 0; !box && tries < 20; tries++) {
+      await page.evaluate(([i, t]) => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 800 + i * 1200 + t * 400; vp.scrollLeft = 300 + i * 150; }, [i, tries]);
+      await page.waitForTimeout(150);
+      box = await page.evaluate((i) => {
+        const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+        const bars = [...document.querySelectorAll('.bar')].map((b) => b.getBoundingClientRect())
+          .filter((r) => r.width > 60 && r.left > vp.left + 300 && r.right < vp.right - 300 && r.top > vp.top + 140 && r.bottom < vp.bottom - 140);
+        if (!bars.length) return null;
+        const r = bars[(i * 7) % bars.length];
+        return { x: r.left, y: r.top + r.height / 2, w: r.width };
+      }, i);
+    }
+    if (!box) throw new Error(`${name}: no bar to drag`);
     const sx = mode === 'resize' ? box.x + box.w - 3 : box.x + 20;
     await page.evaluate(() => {
       window.__rec = { times: [], running: true, last: performance.now() };
@@ -202,11 +208,19 @@ const target = await page.evaluate(() => {
 });
 await page.mouse.move(target.x + 10, target.y + 12);
 await page.mouse.down();
-await page.mouse.move(target.x + 10 + 144, target.y + 12 + 36, { steps: 10 }); // +1 day, +1 row at Days zoom
+// +1 day, and down by one single-lane row: the bar must end up inside the row under the pointer. Rows
+// grow with their lanes, so where in that row depends on which lane is free.
+const dropY = target.y + 12 + 36;
+const rowUnder = await page.evaluate((y) => {
+  const r = [...document.querySelectorAll('.tl-row-label')].map((e) => e.getBoundingClientRect()).find((r) => r.top <= y && y < r.bottom);
+  return r && { top: r.top, bottom: r.bottom };
+}, dropY);
+await page.mouse.move(target.x + 10 + 144, dropY, { steps: 10 });
 await page.mouse.up();
 await page.waitForTimeout(150);
-const moved = await page.evaluate((id) => { const r = document.querySelector(`.bar[data-id="${id}"]`).getBoundingClientRect(); return { x: r.left, y: r.top }; }, target.id);
-check(Math.abs(moved.x - target.x - 144) < 1 && Math.abs(moved.y - target.y - 36) < 1, `a drop lands where it was dropped (moved ${(moved.x - target.x).toFixed(0)}, ${(moved.y - target.y).toFixed(0)} px; expected 144, 36)`);
+const moved = await page.evaluate((id) => { const r = document.querySelector(`.bar[data-id="${id}"]`).getBoundingClientRect(); return { x: r.left, y: r.top, bottom: r.bottom }; }, target.id);
+check(Math.abs(moved.x - target.x - 144) < 1, `a drop lands at the time it was dropped (moved ${(moved.x - target.x).toFixed(0)} px; expected 144)`);
+check(rowUnder && moved.y >= rowUnder.top && moved.bottom <= rowUnder.bottom, `a drop lands in the row it was dropped on (bar ${moved.y.toFixed(0)}-${moved.bottom.toFixed(0)}, row ${rowUnder?.top.toFixed(0)}-${rowUnder?.bottom.toFixed(0)})`);
 check(/\d+ events? changed/.test(await page.textContent('#last-action')), 'the drop is reported with what it changed');
 
 // ---- report -----------------------------------------------------------------------------------------

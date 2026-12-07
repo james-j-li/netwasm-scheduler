@@ -49,6 +49,12 @@ public sealed class Schedule
     /// <summary>How many events currently overlap another on their resource.</summary>
     public int ConflictCount { get; private set; }
 
+    /// <summary>
+    /// Goes up whenever a resource's <see cref="Resource.LaneCount"/> changes: a timeline that sizes rows
+    /// by their lanes compares it to know when to lay the rows out again.
+    /// </summary>
+    public int LayoutVersion { get; private set; }
+
     /// <summary>The latest end of any event (after scheduling).</summary>
     public DateTime ProjectEnd { get; private set; }
 
@@ -142,7 +148,7 @@ public sealed class Schedule
     /// (what dragging a bar means), then reschedules it and everything after it. Its predecessors still
     /// hold: dropped before one of them ends, it starts when that one ends.
     /// </summary>
-    /// <returns>Ids of the events whose start, end, resource or conflict flag changed (and, while
+    /// <returns>Ids of the events whose start, end, resource, lane or conflict flag changed (and, while
     /// <see cref="TrackCriticalPath"/> is on, whose critical flag changed).</returns>
     public IReadOnlyCollection<int> Move(int eventId, DateTime notBefore, int resourceId)
     {
@@ -164,7 +170,7 @@ public sealed class Schedule
     }
 
     /// <summary>Changes how much work an event takes (what resizing a bar means), and reschedules.</summary>
-    /// <returns>Ids of the events whose start, end, resource or conflict flag changed (and, while
+    /// <returns>Ids of the events whose start, end, resource, lane or conflict flag changed (and, while
     /// <see cref="TrackCriticalPath"/> is on, whose critical flag changed).</returns>
     public IReadOnlyCollection<int> SetWork(int eventId, TimeSpan work)
     {
@@ -511,17 +517,23 @@ public sealed class Schedule
         _longestOnResource[r] = longest;
     }
 
-    /// <summary>Sweep in start order: an event that starts before the furthest end so far overlaps that event.</summary>
+    /// <summary>
+    /// One sweep in start order for conflicts and lanes. An event that starts before the furthest end so
+    /// far overlaps that event; it goes in the lowest lane whose last event has ended.
+    /// </summary>
     private void RecomputeConflicts(int r, HashSet<int>? changed)
     {
         var list = _byResource[r];
         var was = new bool[list.Count];
+        var wasLane = new int[list.Count];
         for (var i = 0; i < list.Count; i++)
         {
             was[i] = list[i].Conflict;
+            wasLane[i] = list[i].Lane;
             list[i].Conflict = false;
         }
 
+        _laneEnds.Clear();
         var furthestEnd = DateTime.MinValue;
         var furthest = -1;
         for (var i = 0; i < list.Count; i++)
@@ -538,10 +550,39 @@ public sealed class Schedule
                 furthestEnd = e.End;
                 furthest = i;
             }
+
+            var lane = 0;
+            while (lane < _laneEnds.Count && _laneEnds[lane] > e.Start)
+            {
+                lane++;
+            }
+
+            if (lane == _laneEnds.Count)
+            {
+                _laneEnds.Add(e.End);
+            }
+            else
+            {
+                _laneEnds[lane] = e.End;
+            }
+
+            e.Lane = lane;
+        }
+
+        var lanes = Math.Max(1, _laneEnds.Count);
+        if (_resources[r].LaneCount != lanes)
+        {
+            _resources[r].LaneCount = lanes;
+            LayoutVersion++;
         }
 
         for (var i = 0; i < list.Count; i++)
         {
+            if (wasLane[i] != list[i].Lane)
+            {
+                changed?.Add(list[i].Id);
+            }
+
             if (was[i] == list[i].Conflict)
             {
                 continue;
@@ -551,6 +592,8 @@ public sealed class Schedule
             changed?.Add(list[i].Id);
         }
     }
+
+    private readonly List<DateTime> _laneEnds = new();
 
     private void RecomputeProjectEnd()
     {

@@ -8,20 +8,22 @@ namespace Scheduling.Web.Timeline;
 /// <summary>
 /// The resource timeline: one scroll box holding two rows - the header row (sticky on top: the corner
 /// and the time header) and the body row (the resource names, sticky on the left, and the bars). Only what is in the model's
-/// rendered window exists in the DOM; rows, nights and weekends are CSS backgrounds, not elements.
+/// rendered window exists in the DOM; nights and weekends are CSS backgrounds, not elements. Rows grow
+/// with their lanes: overlapping events are stacked, not drawn over each other.
 /// </summary>
 public sealed class TimelineView(TimelineModel model) : Component
 {
     protected override Node Build()
     {
         var m = model;
+        // Both columns show the same rows: compute them once per change, not once per column.
+        var rows = new NetWasm.UI.Reactive.Computed<IReadOnlyList<Row>>(m.VisibleRows);
         var body = Div(
             Class("tl-body"),
-            Attr("data-row-h", TimelineModel.RowHeight.ToString(CultureInfo.InvariantCulture)),
             Attr("data-snap-minutes", TimelineModel.SnapMinutes.ToString(CultureInfo.InvariantCulture)),
             Attr("data-px-per-hour", () => TimelineModel.Fmt(m.PxPerHour)),
             Style(() => $"width:{TimelineModel.Fmt(m.Width)}px;" + BodyStyle(m)),
-            Each(m.VisibleBars, b => b.Key, RenderBar));
+            Each(() => rows.Value, r => r.Index, RenderRowBody));
 
         var viewport = Div(
             Class("tl-viewport"),
@@ -39,7 +41,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                 Div(
                     Class("tl-body-row"),
                     Style(() => $"height:{TimelineModel.Fmt(m.Height)}px"),
-                    Div(Class("tl-labels"), Each(m.VisibleRows, r => r, RenderRow)),
+                    Div(Class("tl-labels"), Each(() => rows.Value, r => r.Index, RenderRow)),
                     body)));
 
         OnMount(() =>
@@ -66,17 +68,27 @@ public sealed class TimelineView(TimelineModel model) : Component
             Span(Class("bar-label"), e.Name));
     }
 
-    private Node RenderRow(int row) => Div(
+    private Node RenderRow(Row row) => Div(
         Class("tl-row-label"),
-        Style($"top:{row * TimelineModel.RowHeight}px"),
-        model.Schedule.Resources[row].Name);
+        Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
+        Span(Class("tl-row-name"), model.Schedule.Resources[row.Index].Name),
+        Span(
+            Class("tl-lanes"),
+            Attr("title", () => row.Lanes.Value > 1 ? $"Up to {row.Lanes.Value} events overlap here; they are stacked in {row.Lanes.Value} lanes" : null),
+            Text(() => row.Lanes.Value > 1 ? $"×{row.Lanes.Value}" : "")));
+
+    /// <summary>A row across the body: its line, and its bars. It moves when a row above it grows; its bars do not change.</summary>
+    private Node RenderRowBody(Row row) => Div(
+        Class("tl-row"),
+        Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
+        Each(() => model.BarsIn(row), b => b.Key, RenderBar));
 
     private static Node RenderTick(Tick t) => Div(
         Class(t.Major ? "tl-tick major" : "tl-tick"),
         Style($"left:{TimelineModel.Fmt(t.X)}px;width:{TimelineModel.Fmt(t.Width)}px"),
         Span(t.Label));
 
-    /// <summary>Row lines, nights and weekends as gradients, so they cost no elements at any size.</summary>
+    /// <summary>Nights and weekends as gradients, so they cost no elements at any size.</summary>
     private static string BodyStyle(TimelineModel m)
     {
         var pph = m.PxPerHour;
@@ -88,11 +100,10 @@ public sealed class TimelineView(TimelineModel model) : Component
         var f = (Func<double, string>)TimelineModel.Fmt;
         var layers = new List<string>
         {
-            $"linear-gradient(to bottom, transparent {TimelineModel.RowHeight - 1}px, var(--grid) {TimelineModel.RowHeight - 1}px)",
             $"repeating-linear-gradient(to right, transparent 0 {f(5 * day)}px, var(--weekend) {f(5 * day)}px {f(7 * day)}px)",
         };
-        var sizes = new List<string> { $"100% {TimelineModel.RowHeight}px", "auto" };
-        var positions = new List<string> { "0 0", $"-{f(mondayOffset)}px 0" };
+        var sizes = new List<string> { "auto" };
+        var positions = new List<string> { $"-{f(mondayOffset)}px 0" };
         if (pph >= 3)
         {
             layers.Add($"repeating-linear-gradient(to right, var(--night) 0 {f(open)}px, transparent {f(open)}px {f(close)}px, var(--night) {f(close)}px {f(day)}px)");

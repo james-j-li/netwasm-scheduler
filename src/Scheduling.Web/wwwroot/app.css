@@ -80,10 +80,13 @@ html, body { margin: 0; height: 100%; }
   background: var(--surface); border-right: 1px solid var(--border);
 }
 .tl-row-label {
-  position: absolute; left: 0; right: 0; height: 36px; padding: 0 0.75rem;
-  display: flex; align-items: center; font-size: 0.8125rem; border-bottom: 1px solid var(--grid);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  position: absolute; left: 0; right: 0; height: 36px; padding-left: 0.75rem; padding-right: 0.75rem;
+  display: flex; align-items: flex-start; padding-top: 9px; gap: 0.5rem; font-size: 0.8125rem; border-bottom: 1px solid var(--grid);
+  white-space: nowrap;
 }
+.tl-row-name { overflow: hidden; text-overflow: ellipsis; }
+.tl-lanes { margin-left: auto; line-height: 1.6; font-size: 0.7rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tl-row { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--grid); }
 
 .tl-body { position: relative; flex: none; height: 100%; overflow: hidden; touch-action: none; }
 

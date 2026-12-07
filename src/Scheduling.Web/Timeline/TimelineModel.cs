@@ -12,8 +12,28 @@ public enum TickUnit { Hour, Day, Week, Month }
 /// <summary>The rendered window: rows [RowStart, RowEnd) and body pixels [X0, X1). Quantized, so equal most frames.</summary>
 public readonly record struct RenderWindow(int RowStart, int RowEnd, double X0, double X1);
 
-/// <summary>One bar on screen. The key is everything visible about it, so it changes exactly when the bar must.</summary>
+/// <summary>
+/// One bar on screen, positioned inside its row. The key is everything visible about it, so it changes
+/// exactly when the bar must; where the row itself is does not count, so a row that moves keeps its bars.
+/// </summary>
 public sealed record Bar(string Key, int Id, double X, double Y, double Width, string Classes);
+
+/// <summary>
+/// One resource row on screen. The same instance for as long as the row stays in the rendered window,
+/// so its bars are not rebuilt when a row above it grows: only its position, a signal, changes.
+/// </summary>
+public sealed class Row(int index, int top, int height, int lanes)
+{
+    public int Index { get; } = index;
+
+    public Signal<int> Top { get; } = new(top);
+
+    public Signal<int> Height { get; } = new(height);
+
+    public Signal<int> Lanes { get; } = new(lanes);
+
+    internal Dictionary<string, Bar> Bars = new(), NextBars = new();
+}
 
 public sealed record Tick(string Key, double X, double Width, string Label, bool Major);
 
@@ -23,7 +43,10 @@ public sealed record Tick(string Key, double X, double Width, string Label, bool
 /// </summary>
 public sealed class TimelineModel
 {
+    /// <summary>A row with one lane; each further lane adds <see cref="LaneHeight"/>.</summary>
     public const int RowHeight = 36;
+    public const int LaneHeight = 28;
+    private const int RowPadding = 6;
     public const int HeaderHeight = 52;
     public const int LabelWidth = 220;
     public const int SnapMinutes = 15;
@@ -46,8 +69,13 @@ public sealed class TimelineModel
     // values. So the same bar (or tick) is handed back as the same object for as long as nothing about
     // it changed: a recompute then builds DOM only for what is new. Fresh records every time rebuilt
     // every bar on every scroll chunk (bench/README.md, "What the spike found").
-    private Dictionary<string, Bar> _bars = new(), _nextBars = new();
     private Dictionary<string, Tick> _ticks = new(), _nextTicks = new();
+    private Dictionary<int, Row> _rows = new(), _nextRows = new();
+
+    // Row r spans [_rowTop[r], _rowTop[r + 1]): rows grow with their lanes, so position is a prefix sum,
+    // rebuilt when the engine says a lane count changed.
+    private int[] _rowTop = [0];
+    private int _layoutVersion = -1;
     private (double Left, double Top, double Width, double Height) _viewport;
 
     public TimelineModel(Schedule schedule)
@@ -56,6 +84,7 @@ public sealed class TimelineModel
         Origin = schedule.ProjectStart.Date;
         // The axis runs to a week past the end, whole weeks; moves can push the end later, so it grows.
         Horizon = new Signal<DateTime>(AxisEnd(schedule.ProjectEnd));
+        EnsureLayout();
     }
 
     public Schedule Schedule { get; }
@@ -72,6 +101,9 @@ public sealed class TimelineModel
     /// <summary>Touched after the engine changes events: everything that reads it recomputes.</summary>
     public Signal<int> Revision { get; } = new(0);
 
+    /// <summary>Touched when row heights change (a resource gained or lost a lane).</summary>
+    public Signal<int> Layout { get; } = new(0);
+
     public Signal<int?> Selected { get; } = new(null);
 
     public Signal<bool> ShowCritical { get; } = new(false);
@@ -84,7 +116,71 @@ public sealed class TimelineModel
 
     public double Width => (Horizon.Value - Origin).TotalHours * PxPerHour;
 
-    public double Height => Schedule.Resources.Count * RowHeight;
+    public double Height
+    {
+        get
+        {
+            _ = Layout.Value;
+            return _rowTop[^1];
+        }
+    }
+
+    public int RowTop(int row) => _rowTop[row];
+
+    /// <summary>The row at body y (clamped to the first and last row).</summary>
+    public int RowAt(double y)
+    {
+        int lo = 0, hi = Schedule.Resources.Count - 1;
+        while (lo < hi)
+        {
+            var mid = (lo + hi + 1) >> 1;
+            if (_rowTop[mid] <= y)
+            {
+                lo = mid;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+
+        return Math.Max(0, lo);
+    }
+
+    /// <summary>Rebuilds row positions if a lane count changed. Returns whether it did.</summary>
+    private bool EnsureLayout()
+    {
+        if (Schedule.LayoutVersion == _layoutVersion)
+        {
+            return false;
+        }
+
+        var resources = Schedule.Resources;
+        var tops = new int[resources.Count + 1];
+        for (var r = 0; r < resources.Count; r++)
+        {
+            tops[r + 1] = tops[r] + RowHeight + (resources[r].LaneCount - 1) * LaneHeight;
+        }
+
+        _rowTop = tops;
+        _layoutVersion = Schedule.LayoutVersion;
+        foreach (var row in _rows.Values)
+        {
+            SetIfChanged(row.Top, tops[row.Index]);
+            SetIfChanged(row.Height, tops[row.Index + 1] - tops[row.Index]);
+            SetIfChanged(row.Lanes, resources[row.Index].LaneCount);
+        }
+
+        return true;
+    }
+
+    private static void SetIfChanged(Signal<int> signal, int value)
+    {
+        if (signal.Peek() != value)
+        {
+            signal.Value = value;
+        }
+    }
 
     public double X(DateTime t) => (t - Origin).TotalHours * PxPerHour;
 
@@ -102,11 +198,12 @@ public sealed class TimelineModel
         _viewport = (left, top, width, height);
         // Both edges come from the same chunk index, so they move together: one re-render per chunk
         // crossed, not one for each edge.
+        // Rows have their own heights, so the last visible row is looked up rather than counted.
         var rows = Schedule.Resources.Count;
-        var rowChunk = (int)(top / RowHeight) / RowChunk;
-        var visibleRows = (int)Math.Ceiling(Math.Max(0, height - HeaderHeight) / RowHeight);
+        var rowChunk = RowAt(top) / RowChunk;
+        var lastChunk = Math.Max(rowChunk, RowAt(top + Math.Max(0, height - HeaderHeight)) / RowChunk);
         var rowStart = Math.Max(0, (rowChunk - 1) * RowChunk);
-        var rowEnd = Math.Min(rows, (rowChunk + 2 + visibleRows / RowChunk) * RowChunk);
+        var rowEnd = Math.Min(rows, (lastChunk + 2) * RowChunk);
 
         // The body starts after the sticky label column, so its visible x range is [left, left + width - labels).
         var xChunk = Math.Floor(left / XChunk);
@@ -139,19 +236,29 @@ public sealed class TimelineModel
 
     // ---- what is on screen ------------------------------------------------------------------------
 
-    public IReadOnlyList<int> VisibleRows()
+    public IReadOnlyList<Row> VisibleRows()
     {
         var w = Rendered.Value;
-        var rows = new int[Math.Max(0, w.RowEnd - w.RowStart)];
-        for (var i = 0; i < rows.Length; i++)
+        var rows = new List<Row>(Math.Max(0, w.RowEnd - w.RowStart));
+        for (var r = w.RowStart; r < w.RowEnd; r++)
         {
-            rows[i] = w.RowStart + i;
+            if (!_rows.TryGetValue(r, out var row))
+            {
+                row = new Row(r, _rowTop[r], _rowTop[r + 1] - _rowTop[r], Schedule.Resources[r].LaneCount);
+            }
+
+            _nextRows[r] = row;
+            rows.Add(row);
         }
 
+        (_rows, _nextRows) = (_nextRows, _rows);
+        _nextRows.Clear();
+        _windowCalls++;
         return rows;
     }
 
-    public IReadOnlyList<Bar> VisibleBars()
+    /// <summary>The bars of one row inside the rendered window, y relative to the row.</summary>
+    public IReadOnlyList<Bar> BarsIn(Row row)
     {
         var sw = Stopwatch.StartNew();
         var w = Rendered.Value;
@@ -163,42 +270,38 @@ public sealed class TimelineModel
         var from = Origin + TimeSpan.FromHours(w.X0 / pph);
         var to = Origin + TimeSpan.FromHours(w.X1 / pph);
 
-        var bars = new List<Bar>(256);
-        for (var r = w.RowStart; r < w.RowEnd; r++)
+        var bars = new List<Bar>();
+        _hits.Clear();
+        Schedule.EventsInWindow(row.Index, from, to, _hits);
+        foreach (var e in _hits)
         {
-            _hits.Clear();
-            Schedule.EventsInWindow(r, from, to, _hits);
-            foreach (var e in _hits)
+            var x = X(e.Start);
+            var width = Math.Max(3, (e.End - e.Start).TotalHours * pph);
+            var y = RowPadding + e.Lane * LaneHeight;
+            var classes = "bar step-" + (e.Id % 4) // the demo's jobs are four steps; colour by step
+                + (e.Conflict ? " conflict" : "")
+                + (critical ? (e.Critical ? " critical" : " noncritical") : "")
+                + (selected == e.Id ? " selected" : "");
+            var key = string.Concat(e.Id.ToString(CultureInfo.InvariantCulture), "|", Fmt(x), "|", Fmt(y), "|", Fmt(width), "|", classes, "|", zoom.ToString(CultureInfo.InvariantCulture));
+            if (!row.Bars.TryGetValue(key, out var bar))
             {
-                var x = X(e.Start);
-                var width = Math.Max(3, (e.End - e.Start).TotalHours * pph);
-                var y = r * RowHeight + 6;
-                var classes = "bar step-" + (e.Id % 4) // the demo's jobs are four steps; colour by step
-                    + (e.Conflict ? " conflict" : "")
-                    + (critical ? (e.Critical ? " critical" : " noncritical") : "")
-                    + (selected == e.Id ? " selected" : "");
-                var key = string.Concat(e.Id.ToString(CultureInfo.InvariantCulture), "|", Fmt(x), "|", Fmt(y), "|", Fmt(width), "|", classes, "|", zoom.ToString(CultureInfo.InvariantCulture));
-                if (!_bars.TryGetValue(key, out var bar))
-                {
-                    bar = new Bar(key, e.Id, x, y, width, classes);
-                }
-
-                _nextBars[key] = bar;
-                bars.Add(bar);
+                bar = new Bar(key, e.Id, x, y, width, classes);
             }
+
+            row.NextBars[key] = bar;
+            bars.Add(bar);
         }
 
-        (_bars, _nextBars) = (_nextBars, _bars);
-        _nextBars.Clear();
+        (row.Bars, row.NextBars) = (row.NextBars, row.Bars);
+        row.NextBars.Clear();
 
-        // For the benchmark: how often the bar list is rebuilt, and what that costs in C#.
-        _barsCalls++;
+        // For the benchmark: how many times the rendered window changed, and what building bars cost in C#.
         _barsMs += sw.Elapsed.TotalMilliseconds;
-        TimelineJs.Report($"{{\"barsCalls\":{_barsCalls},\"barsMsTotal\":{Fmt(_barsMs)},\"barsOnScreen\":{bars.Count}}}");
+        TimelineJs.Report($"{{\"barsCalls\":{_windowCalls},\"barsMsTotal\":{Fmt(_barsMs)}}}");
         return bars;
     }
 
-    private int _barsCalls;
+    private int _windowCalls;
     private double _barsMs;
 
     public IReadOnlyList<Tick> VisibleTicks()
@@ -281,7 +384,9 @@ public sealed class TimelineModel
         }
         else
         {
-            var row = Math.Clamp(e.ResourceId + (int)Math.Round(dy / RowHeight), 0, Schedule.Resources.Count - 1);
+            // The row under the middle of the bar where it was let go.
+            var middle = _rowTop[e.ResourceId] + RowPadding + e.Lane * LaneHeight + 12 + dy;
+            var row = RowAt(middle);
             changed = Schedule.Move(id, e.Start + shift, row);
             what = $"Moved “{e.Name}” to {Schedule.Resources[row].Name}";
         }
@@ -291,6 +396,13 @@ public sealed class TimelineModel
         if (horizon > Horizon.Peek())
         {
             Horizon.Value = horizon;
+        }
+
+        if (EnsureLayout())
+        {
+            // Rows below a grown row moved: the rows on screen are found again at the new heights.
+            OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
+            Layout.Value = Layout.Peek() + 1;
         }
 
         Revision.Value = Revision.Peek() + 1;

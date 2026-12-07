@@ -15,6 +15,12 @@ public sealed class Resource
     public int Id { get; }
 
     public string Name { get; set; }
+
+    /// <summary>
+    /// How many lanes its events need so that none overlaps another in the same lane: 1 when nothing
+    /// overlaps (and when it has no events). What a timeline needs to give the row its height.
+    /// </summary>
+    public int LaneCount { get; internal set; } = 1;
 }
 
 /// <summary>
@@ -55,6 +61,12 @@ public sealed class ScheduledEvent
 
     /// <summary>Overlaps another event on the same resource. The engine flags; it does not level.</summary>
     public bool Conflict { get; internal set; }
+
+    /// <summary>
+    /// Its lane on the resource, from 0: events in one lane never overlap. Assigned in start order, each
+    /// to the lowest lane free at its start, so an event with no overlap is in lane 0.
+    /// </summary>
+    public int Lane { get; internal set; }
 
     /// <summary>Latest start that does not delay the project (after <see cref="Schedule.ComputeCriticalPath"/>).</summary>
     public DateTime LateStart { get; internal set; }

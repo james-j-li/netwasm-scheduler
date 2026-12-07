@@ -282,6 +282,54 @@ public class ScheduleTests
     }
 
     [Fact]
+    public void Overlapping_events_get_lanes_and_the_resource_counts_them()
+    {
+        var s = NewSchedule(2);
+        var a = s.AddEvent("a", 0, H(4), notBefore: D(4, 8));   // Mon 08-12
+        var b = s.AddEvent("b", 0, H(2), notBefore: D(4, 9));   // Mon 09-11, under a
+        var c = s.AddEvent("c", 0, H(2), notBefore: D(4, 10));  // Mon 10-12, under a and b
+        var d = s.AddEvent("d", 0, H(1), notBefore: D(4, 11));  // Mon 11-12: b has ended, its lane is free
+        var alone = s.AddEvent("alone", 1, H(1));
+        s.ScheduleAll();
+
+        Assert.Equal((0, 1, 2, 1), (a.Lane, b.Lane, c.Lane, d.Lane));
+        Assert.Equal(3, s.Resources[0].LaneCount);
+        Assert.Equal((0, 1), (alone.Lane, s.Resources[1].LaneCount));
+
+        var version = s.LayoutVersion;
+        var changed = s.Move(c.Id, D(5, 8), 0);
+        Assert.Equal(2, s.Resources[0].LaneCount);
+        Assert.True(s.LayoutVersion > version);
+        Assert.Equal(0, c.Lane);
+        Assert.Contains(c.Id, changed);
+    }
+
+    [Fact]
+    public void Lanes_never_hold_two_overlapping_events_after_moves()
+    {
+        var s = DemoProject.Create(resources: 20, eventsPerResource: 25, seed: 9);
+        var rng = new Random(2);
+        for (var step = 0; step < 100; step++)
+        {
+            s.Move(rng.Next(s.Events.Count), s.ProjectStart.AddDays(rng.Next(40)), rng.Next(20));
+        }
+
+        foreach (var r in s.Resources)
+        {
+            var events = s.EventsOn(r.Id);
+            Assert.All(events, e => Assert.InRange(e.Lane, 0, r.LaneCount - 1));
+            foreach (var lane in events.GroupBy(e => e.Lane))
+            {
+                var inLane = lane.OrderBy(e => e.Start).ToList();
+                for (var i = 1; i < inLane.Count; i++)
+                {
+                    Assert.True(inLane[i].Start >= inLane[i - 1].End, $"{inLane[i - 1]} and {inLane[i]} share lane {lane.Key}");
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void The_demo_project_is_the_same_every_time()
     {
         var a = DemoProject.Create(100, 20, seed: 5);
