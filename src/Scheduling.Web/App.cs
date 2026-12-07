@@ -42,6 +42,14 @@ public sealed class App : Component
                     HistoryButton(m, "redo", "Redo", "Ctrl+Shift+Z", () => m.History.NextRedo, m.Redo)),
                 Button(
                     Type("button"),
+                    Id("toggle-deps"),
+                    Class(() => m.ShowDependencies.Value ? "btn active" : "btn"),
+                    Attr("aria-pressed", () => m.ShowDependencies.Value ? "true" : "false"),
+                    Attr("title", () => m.Zoom.PxPerHour < 6 ? "Lines are drawn at Days and Hours zoom" : "Lines from each event to the events that wait for it"),
+                    OnClick(() => m.ShowDependencies.Value = !m.ShowDependencies.Peek()),
+                    "Dependencies"),
+                Button(
+                    Type("button"),
                     Id("toggle-critical"),
                     Class(() => m.ShowCritical.Value ? "btn active" : "btn"),
                     Attr("aria-pressed", () => m.ShowCritical.Value ? "true" : "false"),

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using NetWasm.UI.Reactive;
 
 namespace Scheduling.Web.Timeline;
@@ -111,6 +112,8 @@ public sealed class TimelineModel
     public Signal<int?> Selected { get; } = new(null);
 
     public Signal<bool> ShowCritical { get; } = new(false);
+
+    public Signal<bool> ShowDependencies { get; } = new(true);
 
     public Signal<string> LastAction { get; } = new("Drag a bar to move it (up and down changes the resource), drag its right edge to change its work.");
 
@@ -362,6 +365,127 @@ public sealed class TimelineModel
         TickUnit.Week => t.AddDays(7),
         _ => t.AddMonths(1),
     };
+
+    // ---- dependency lines -------------------------------------------------------------------------
+
+    private readonly HashSet<int> _visible = new();
+    private readonly StringBuilder _path = new();
+
+    /// <summary>
+    /// One SVG path for every dependency with an end in the rendered window: from the end of the
+    /// predecessor to the start of the successor, with an arrowhead. One element whatever the count, so
+    /// the lines cost a string and an attribute, not a node each.
+    /// </summary>
+    public string DependencyPath()
+    {
+        // Revision, not Layout: an edit that changes the layout bumps both, Layout first, and reading
+        // only the later one draws the lines once per edit instead of twice.
+        var w = Rendered.Value;
+        _ = Revision.Value;
+        if (!DependenciesDrawn || w.RowEnd <= w.RowStart)
+        {
+            return "";
+        }
+
+        var from = Origin + TimeSpan.FromHours(w.X0 / PxPerHour);
+        var to = Origin + TimeSpan.FromHours(w.X1 / PxPerHour);
+        _visible.Clear();
+        for (var r = w.RowStart; r < w.RowEnd; r++)
+        {
+            _hits.Clear();
+            Schedule.EventsInWindow(r, from, to, _hits);
+            foreach (var e in _hits)
+            {
+                _visible.Add(e.Id);
+            }
+        }
+
+        _path.Clear();
+        foreach (var id in _visible)
+        {
+            foreach (var d in Schedule.SuccessorsOf(id))
+            {
+                AppendLink(_path, d.From, d.To);
+            }
+
+            foreach (var d in Schedule.PredecessorsOf(id))
+            {
+                if (!_visible.Contains(d.From))
+                {
+                    AppendLink(_path, d.From, d.To);
+                }
+            }
+        }
+
+        return _path.ToString();
+    }
+
+    /// <summary>The selected event's own dependencies, drawn again on top in the accent colour.</summary>
+    public string SelectedDependencyPath()
+    {
+        _ = Revision.Value;
+        if (Selected.Value is not int id || !DependenciesDrawn)
+        {
+            return "";
+        }
+
+        var path = new StringBuilder();
+        foreach (var d in Schedule.PredecessorsOf(id))
+        {
+            AppendLink(path, d.From, d.To);
+        }
+
+        foreach (var d in Schedule.SuccessorsOf(id))
+        {
+            AppendLink(path, d.From, d.To);
+        }
+
+        return path.ToString();
+    }
+
+    /// <summary>
+    /// At Weeks zoom about a thousand bars are on screen and their lines are a grey wash that costs
+    /// frames to repaint; they are drawn from Days zoom in.
+    /// </summary>
+    public bool DependenciesDrawn => ShowDependencies.Value && Zoom.PxPerHour >= 6;
+
+    private double MiddleY(ScheduledEvent e) => _rowTop[e.ResourceId] + RowPadding + e.Lane * LaneHeight + 12;
+
+    private void AppendLink(StringBuilder path, int fromId, int toId)
+    {
+        var a = Schedule.Events[fromId];
+        var b = Schedule.Events[toId];
+        var (x1, y1) = (X(a.End), MiddleY(a));
+        var (x2, y2) = (X(b.Start), MiddleY(b));
+        const double stub = 8;
+        if (x2 - x1 >= 2 * stub)
+        {
+            // Out of the end, down (or up) beside it, along to the start.
+            path.Append('M').Append(F(x1)).Append(',').Append(F(y1))
+                .Append('H').Append(F(x1 + stub))
+                .Append('V').Append(F(y2))
+                .Append('H').Append(F(x2));
+        }
+        else
+        {
+            // The successor starts too soon after (or before) the end to turn in between: go round, through
+            // the gap between the two bars' lanes.
+            var between = y2 >= y1 ? y1 + LaneHeight / 2.0 : y1 - LaneHeight / 2.0;
+            path.Append('M').Append(F(x1)).Append(',').Append(F(y1))
+                .Append('h').Append(F(stub))
+                .Append('V').Append(F(between))
+                .Append('H').Append(F(x2 - stub))
+                .Append('V').Append(F(y2))
+                .Append('H').Append(F(x2));
+        }
+
+        path.Append('M').Append(F(x2 - 5)).Append(',').Append(F(y2 - 4))
+            .Append('L').Append(F(x2)).Append(',').Append(F(y2))
+            .Append('L').Append(F(x2 - 5)).Append(',').Append(F(y2 + 4));
+    }
+
+    // Whole pixels: formatting doubles was most of the cost of the path.
+    private static int F(double v) => (int)Math.Round(v);
 
     // ---- changing the schedule --------------------------------------------------------------------
 

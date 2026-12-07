@@ -23,6 +23,13 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("data-snap-minutes", TimelineModel.SnapMinutes.ToString(CultureInfo.InvariantCulture)),
             Attr("data-px-per-hour", () => TimelineModel.Fmt(m.PxPerHour)),
             Style(() => $"width:{TimelineModel.Fmt(m.Width)}px;" + BodyStyle(m)),
+            // Under the bars: the lines come before the rows in the document, so the bars paint over them.
+            SvgEl(
+                "svg",
+                Class("tl-deps"),
+                Attr("aria-hidden", "true"),
+                SvgEl("path", Class("tl-dep"), Attr("d", m.DependencyPath)),
+                SvgEl("path", Class("tl-dep selected"), Attr("d", m.SelectedDependencyPath))),
             Each(() => rows.Value, r => r.Index, RenderRowBody));
 
         var viewport = Div(

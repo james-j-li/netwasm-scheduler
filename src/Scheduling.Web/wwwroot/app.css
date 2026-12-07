@@ -91,6 +91,11 @@ html, body { margin: 0; height: 100%; }
 
 .tl-body { position: relative; flex: none; height: 100%; overflow: hidden; touch-action: none; }
 
+/* ---- dependency lines -------------------------------------------------------------------- */
+.tl-deps { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tl-dep { fill: none; stroke: #b9b6cf; stroke-width: 1.25; stroke-linejoin: round; }
+.tl-dep.selected { stroke: var(--text); stroke-width: 1.75; }
+
 /* ---- bars -------------------------------------------------------------------------------- */
 .bar {
   position: absolute; height: 24px; border-radius: 6px; padding: 0 6px;

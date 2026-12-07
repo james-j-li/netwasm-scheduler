@@ -200,6 +200,8 @@ const names = await page.evaluate(() => {
   return { left: label?.left, vpLeft: vp.left };
 });
 check(names.left !== undefined && Math.abs(names.left - names.vpLeft) < 2, 'resource names stay pinned on the left after scrolling right');
+const deps = await page.evaluate(() => (document.querySelector('.tl-dep')?.getAttribute('d') ?? '').split('M').length - 1);
+check(deps > 50, `dependency lines are drawn at Days zoom (${deps} path segments)`);
 const target = await page.evaluate(() => {
   const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
   const bars = [...document.querySelectorAll('.bar')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 50 && r.left > vp.left + 300 && r.right < vp.right - 300 && r.top > vp.top + 150 && r.bottom < vp.bottom - 150; });
