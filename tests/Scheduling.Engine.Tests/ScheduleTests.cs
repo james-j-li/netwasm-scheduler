@@ -240,8 +240,9 @@ public class ScheduleTests
     [Fact]
     public void A_tracked_critical_path_matches_a_full_pass_after_every_move_and_resize()
     {
-        var tracked = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 11);
-        var full = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 11);
+        // Crews on different calendars: moving an event to another resource changes its late start too.
+        var tracked = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 11, shifts: true);
+        var full = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 11, shifts: true);
         tracked.TrackCriticalPath = true;
         var rng = new Random(4);
 
@@ -389,6 +390,70 @@ public class ScheduleTests
 
     private static string Snapshot(Schedule s) => string.Join(";", s.Events.Select(e => $"{e.ResourceId},{e.Start:O},{e.End:O},{e.Lane},{e.Conflict},{e.NotBefore:O},{e.Work}"))
         + "|" + string.Join(",", s.Resources.Select(r => r.LaneCount)) + "|" + s.ConflictCount + "|" + s.ProjectEnd.ToString("O");
+
+    [Fact]
+    public void A_resource_on_its_own_calendar_counts_work_and_lag_in_it()
+    {
+        var s = NewSchedule(1);
+        var night = s.AddResource("night", new WorkCalendar(TimeSpan.FromHours(18), TimeSpan.FromHours(23), DayOfWeek.Monday, DayOfWeek.Tuesday));
+        var day = s.AddEvent("day", 0, H(4));            // Mon 08-12 on the standard calendar
+        var late = s.AddEvent("late", night.Id, H(7));   // waits for day; Mon 18-23, then Tue 18-20
+        s.AddDependency(day.Id, late.Id, lag: H(1));     // the lag is the night crew's hour: Mon 18-19
+        s.ScheduleAll();
+
+        Assert.Equal((D(4, 19), D(5, 21)), (late.Start, late.End));
+
+        // Moved to the day crew, the same work takes the day calendar's hours.
+        s.Move(late.Id, null, 0);
+        Assert.Equal((D(4, 13), D(5, 11)), (late.Start, late.End));
+    }
+
+    [Fact]
+    public void Levelling_removes_every_overlap_and_keeps_every_dependency()
+    {
+        var s = DemoProject.Create(resources: 40, eventsPerResource: 20, seed: 13, shifts: true);
+        Assert.True(s.ConflictCount > 0);
+        var endBefore = s.ProjectEnd;
+
+        var delayed = s.Level();
+
+        Assert.NotEmpty(delayed);
+        Assert.Equal(0, s.ConflictCount);
+        Assert.All(s.Resources, r => Assert.Equal(1, r.LaneCount));
+        foreach (var e in s.Events)
+        {
+            foreach (var d in s.SuccessorsOf(e.Id))
+            {
+                Assert.True(s.Events[d.To].Start >= e.End, $"{s.Events[d.To]} starts before {e} ends");
+            }
+        }
+
+        Assert.True(s.ProjectEnd >= endBefore);
+
+        // It is stored as inputs: rescheduling from scratch gives the same, and levelling again does nothing.
+        var levelled = s.Events.Select(e => (e.Start, e.End)).ToArray();
+        s.ScheduleAll();
+        Assert.Equal(levelled, s.Events.Select(e => (e.Start, e.End)));
+        Assert.Empty(s.Level());
+    }
+
+    [Fact]
+    public void Levelling_is_one_undo()
+    {
+        var s = DemoProject.Create(resources: 20, eventsPerResource: 20, seed: 4);
+        var original = Snapshot(s);
+        var history = new EditHistory(s);
+
+        history.Level();
+        Assert.Equal(0, s.ConflictCount);
+        Assert.Equal("Level resources", history.NextUndo);
+        var levelled = Snapshot(s);
+
+        history.Undo();
+        Assert.Equal(original, Snapshot(s));
+        history.Redo();
+        Assert.Equal(levelled, Snapshot(s));
+    }
 
     [Fact]
     public void The_demo_project_is_the_same_every_time()

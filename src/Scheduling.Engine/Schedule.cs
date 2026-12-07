@@ -11,8 +11,9 @@ namespace Scheduling;
 /// <remarks>
 /// <para>Scheduling is "as soon as possible": an event starts at the latest of its
 /// <see cref="ScheduledEvent.NotBefore"/> (else the project start) and each predecessor's end plus lag,
-/// moved to the next working instant. Resource capacity is not levelled: two events on one resource
-/// may overlap, and both are flagged as <see cref="ScheduledEvent.Conflict"/>.</para>
+/// moved to the next working instant of its resource's calendar. Resource capacity is not levelled as
+/// you edit: two events on one resource may overlap, and both are flagged as
+/// <see cref="ScheduledEvent.Conflict"/>; <see cref="Level"/> resolves them on request.</para>
 /// <para>Not thread-safe. Pure .NET with no browser in it: the same class schedules in the
 /// WebAssembly timeline and on a server, with identical results.</para>
 /// </remarks>
@@ -60,9 +61,10 @@ public sealed class Schedule
 
     // ---- building ---------------------------------------------------------------------------------
 
-    public Resource AddResource(string name)
+    /// <param name="calendar">When it works; null for the schedule's <see cref="Calendar"/>.</param>
+    public Resource AddResource(string name, WorkCalendar? calendar = null)
     {
-        var r = new Resource(_resources.Count, name);
+        var r = new Resource(_resources.Count, name, calendar);
         _resources.Add(r);
         _byResource.Add(new List<ScheduledEvent>());
         _longestOnResource.Add(TimeSpan.Zero);
@@ -109,6 +111,9 @@ public sealed class Schedule
     }
 
     public IReadOnlyList<Dependency> SuccessorsOf(int eventId) => _successors[eventId];
+
+    /// <summary>The calendar an event's work is counted in: its resource's, else the schedule's.</summary>
+    public WorkCalendar CalendarOf(ScheduledEvent e) => _resources[e.ResourceId].Calendar ?? Calendar;
 
     public IReadOnlyList<Dependency> PredecessorsOf(int eventId) => _predecessors[eventId];
 
@@ -157,6 +162,7 @@ public sealed class Schedule
         var e = _events[eventId];
         var changed = new HashSet<int> { eventId };
         var resources = new HashSet<int> { e.ResourceId, resourceId };
+        var calendarChanged = CalendarOf(e) != (_resources[resourceId].Calendar ?? Calendar);
         if (e.ResourceId != resourceId)
         {
             _byResource[e.ResourceId].Remove(e);
@@ -165,7 +171,8 @@ public sealed class Schedule
         }
 
         e.NotBefore = notBefore;
-        Propagate(eventId, changed, resources, workChanged: -1);
+        // On another calendar the same work takes other hours, so late starts change as for a resize.
+        Propagate(eventId, changed, resources, workChanged: calendarChanged ? eventId : -1);
         return changed;
     }
 
@@ -236,6 +243,138 @@ public sealed class Schedule
 
     private DateTime _criticalEnd;
 
+    // ---- levelling --------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Delays events so that no two on one resource overlap, keeping every dependency and calendar.
+    /// The delays are made inputs: each delayed event gets a "not before" at its new start, so the result
+    /// survives later edits and rescheduling, and an undo (<see cref="EditHistory.Level"/>) puts them back.
+    /// </summary>
+    /// <remarks>
+    /// The serial method: events are placed one at a time, always the one that can start earliest among
+    /// those whose predecessors are placed (ties: less slack first, so the critical path keeps its place,
+    /// then by id), each into the first gap on its resource long enough for its work. Good, fast and
+    /// deterministic; not optimal (no heuristic is, the problem is NP-hard).
+    /// </remarks>
+    /// <returns>Ids of the events it delayed.</returns>
+    public IReadOnlyList<int> Level()
+    {
+        var order = EnsureTopology();
+        ComputeCriticalPath(); // slack for the tie-break
+        var n = _events.Count;
+        var placedStart = new DateTime[n];
+        var placedEnd = new DateTime[n];
+        var waiting = new int[n];
+        var earliest = new DateTime[n];
+        var booked = new List<List<(DateTime Start, DateTime End)>>(_resources.Count);
+        for (var r = 0; r < _resources.Count; r++)
+        {
+            booked.Add(new List<(DateTime, DateTime)>());
+        }
+
+        var ready = new SortedSet<(DateTime Earliest, TimeSpan Slack, int Id)>();
+        foreach (var e in _events)
+        {
+            waiting[e.Id] = _predecessors[e.Id].Count;
+            earliest[e.Id] = e.NotBefore ?? ProjectStart;
+            if (waiting[e.Id] == 0)
+            {
+                ready.Add((earliest[e.Id], e.Slack, e.Id));
+            }
+        }
+
+        var delayed = new List<int>();
+        while (ready.Count > 0)
+        {
+            var next = ready.Min;
+            ready.Remove(next);
+            var e = _events[next.Id];
+            var calendar = CalendarOf(e);
+            var start = calendar.NextWorkingInstant(next.Earliest);
+            var end = calendar.AddWork(start, e.Work);
+            var slots = booked[e.ResourceId];
+            if (end > start)
+            {
+                // The first booking that ends after the candidate start; while it starts before the
+                // candidate ends, the candidate moves to its end and looks again.
+                var i = FirstEndingAfter(slots, start);
+                while (i < slots.Count && slots[i].Start < end)
+                {
+                    start = calendar.NextWorkingInstant(slots[i].End);
+                    end = calendar.AddWork(start, e.Work);
+                    i = FirstEndingAfter(slots, start);
+                }
+
+                slots.Insert(i, (start, end));
+            }
+
+            placedStart[e.Id] = start;
+            placedEnd[e.Id] = end;
+            if (start > calendar.NextWorkingInstant(next.Earliest))
+            {
+                delayed.Add(e.Id);
+            }
+
+            foreach (var d in _successors[e.Id])
+            {
+                var successor = _events[d.To];
+                var t = CalendarOf(successor).AddWork(end, d.Lag);
+                if (t > earliest[d.To])
+                {
+                    earliest[d.To] = t;
+                }
+
+                if (--waiting[d.To] == 0)
+                {
+                    ready.Add((earliest[d.To], successor.Slack, d.To));
+                }
+            }
+        }
+
+        foreach (var id in delayed)
+        {
+            _events[id].NotBefore = placedStart[id];
+        }
+
+        ScheduleAll();
+        return delayed;
+    }
+
+    /// <summary>Index of the first booking (sorted, not overlapping) that ends after <paramref name="t"/>.</summary>
+    private static int FirstEndingAfter(List<(DateTime Start, DateTime End)> slots, DateTime t)
+    {
+        int lo = 0, hi = slots.Count;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) >> 1;
+            if (slots[mid].End <= t)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        return lo;
+    }
+
+    /// <summary>Sets an event's inputs without rescheduling; for bulk changes followed by <see cref="ScheduleAll"/>.</summary>
+    internal void SetInputs(int eventId, int resourceId, TimeSpan work, DateTime? notBefore)
+    {
+        var e = _events[eventId];
+        if (e.ResourceId != resourceId)
+        {
+            _byResource[e.ResourceId].Remove(e);
+            _byResource[resourceId].Add(e);
+            e.ResourceId = resourceId;
+        }
+
+        e.Work = work;
+        e.NotBefore = notBefore;
+    }
+
     // ---- reading ----------------------------------------------------------------------------------
 
     /// <summary>The events on a resource, ordered by start (after scheduling).</summary>
@@ -277,18 +416,20 @@ public sealed class Schedule
 
     private void Forward(ScheduledEvent e)
     {
+        var calendar = CalendarOf(e);
         var earliest = e.NotBefore ?? ProjectStart;
         foreach (var d in _predecessors[e.Id])
         {
-            var t = Calendar.AddWork(_events[d.From].End, d.Lag);
+            // Lag is waiting on the successor's side, so it counts in the successor's calendar.
+            var t = calendar.AddWork(_events[d.From].End, d.Lag);
             if (t > earliest)
             {
                 earliest = t;
             }
         }
 
-        e.Start = Calendar.NextWorkingInstant(earliest);
-        e.End = Calendar.AddWork(e.Start, e.Work);
+        e.Start = calendar.NextWorkingInstant(earliest);
+        e.End = calendar.AddWork(e.Start, e.Work);
     }
 
     private void Propagate(int eventId, HashSet<int> changed, HashSet<int> resources, int workChanged)
@@ -406,14 +547,15 @@ public sealed class Schedule
         var lateFinish = ProjectEnd;
         foreach (var d in _successors[e.Id])
         {
-            var t = Calendar.SubtractWork(_events[d.To].LateStart, d.Lag);
+            var successor = _events[d.To];
+            var t = CalendarOf(successor).SubtractWork(successor.LateStart, d.Lag);
             if (t < lateFinish)
             {
                 lateFinish = t;
             }
         }
 
-        return Calendar.SubtractWork(lateFinish, e.Work);
+        return CalendarOf(e).SubtractWork(lateFinish, e.Work);
     }
 
     private static readonly TimeSpan CriticalTolerance = TimeSpan.FromMinutes(1);
@@ -422,7 +564,7 @@ public sealed class Schedule
     private bool SetSlack(ScheduledEvent e)
     {
         var was = e.Critical;
-        e.Slack = Calendar.WorkBetween(e.Start, e.LateStart);
+        e.Slack = CalendarOf(e).WorkBetween(e.Start, e.LateStart);
         e.Critical = e.Slack <= CriticalTolerance;
         return was != e.Critical;
     }

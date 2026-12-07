@@ -88,6 +88,8 @@ html, body { margin: 0; height: 100%; }
 .tl-row-name { overflow: hidden; text-overflow: ellipsis; }
 .tl-lanes { margin-left: auto; line-height: 1.6; font-size: 0.7rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tl-row { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--grid); }
+.tl-row.own-calendar { background-color: var(--surface); }
+.tl-cal { font-size: 0.68rem; color: var(--muted); padding: 0 0.3rem; border: 1px solid var(--border); border-radius: 999px; line-height: 1.5; }
 
 .tl-body { position: relative; flex: none; height: 100%; overflow: hidden; touch-action: none; }
 
@@ -100,7 +102,7 @@ html, body { margin: 0; height: 100%; }
 .bar {
   position: absolute; height: 24px; border-radius: 6px; padding: 0 6px;
   display: flex; align-items: center; overflow: hidden; white-space: nowrap;
-  font-size: 0.72rem; color: white; cursor: grab; user-select: none;
+  font-size: 0.72rem; color: white; cursor: grab; user-select: none; z-index: 1;
   background: var(--step-0); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
 .bar.step-1 { background: var(--step-1); }
@@ -112,6 +114,6 @@ html, body { margin: 0; height: 100%; }
 .bar.conflict { box-shadow: inset 0 -3px 0 var(--conflict), inset 0 0 0 1px rgba(0, 0, 0, 0.08); }
 .bar.noncritical { opacity: 0.28; }
 .bar.critical { outline: 2px solid var(--critical); outline-offset: 1px; }
-.bar.selected { outline: 2px solid var(--text); outline-offset: 1px; z-index: 1; }
+.bar.selected { outline: 2px solid var(--text); outline-offset: 1px; z-index: 2; }
 .bar.dragging { z-index: 5; opacity: 0.9; cursor: grabbing; box-shadow: 0 6px 16px rgba(20, 10, 60, 0.25); }
 .bar-label { overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

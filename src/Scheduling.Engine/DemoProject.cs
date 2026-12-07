@@ -12,7 +12,11 @@ public static class DemoProject
     /// <param name="resources">Rows on the timeline.</param>
     /// <param name="eventsPerResource">Average events per row; the total is rounded to whole jobs.</param>
     /// <param name="weeks">How far the jobs' start dates spread.</param>
-    public static Schedule Create(int resources, int eventsPerResource, int weeks = 12, int seed = 1, DateTime? start = null)
+    /// <param name="shifts">
+    /// Give some crews their own calendar: Paint works an early shift (06:00-14:00), Logistics works
+    /// Saturdays too (07:00-15:00, Monday to Saturday). The others work the standard 08:00-17:00 week.
+    /// </param>
+    public static Schedule Create(int resources, int eventsPerResource, int weeks = 12, int seed = 1, DateTime? start = null, bool shifts = false)
     {
         const int stepsPerJob = 4;
         var projectStart = start ?? new DateTime(2027, 1, 4, 8, 0, 0); // a Monday
@@ -21,7 +25,14 @@ public static class DemoProject
 
         for (var r = 0; r < resources; r++)
         {
-            schedule.AddResource($"{Crews[r % Crews.Length]} {r / Crews.Length + 1:000}");
+            var crew = Crews[r % Crews.Length];
+            var calendar = !shifts ? null : crew switch
+            {
+                "Paint" => EarlyShift,
+                "Logistics" => SixDays,
+                _ => null,
+            };
+            schedule.AddResource($"{crew} {r / Crews.Length + 1:000}", calendar);
         }
 
         var jobs = resources * eventsPerResource / stepsPerJob;
@@ -52,6 +63,14 @@ public static class DemoProject
     }
 
     private static readonly string[] Crews = ["Assembly", "Welding", "Paint", "Electrical", "QA", "Logistics", "Machining", "Packing"];
+
+    private static readonly WorkCalendar EarlyShift = new(
+        TimeSpan.FromHours(6), TimeSpan.FromHours(14),
+        DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday);
+
+    private static readonly WorkCalendar SixDays = new(
+        TimeSpan.FromHours(7), TimeSpan.FromHours(15),
+        DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday);
 
     private static readonly string[] Steps = ["Prepare", "Build", "Finish", "Inspect"];
 

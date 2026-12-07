@@ -5,16 +5,23 @@ namespace Scheduling;
 /// <summary>Who or what does the work: a person, a crew, a machine, a room.</summary>
 public sealed class Resource
 {
-    internal Resource(int id, string name)
+    internal Resource(int id, string name, WorkCalendar? calendar)
     {
         Id = id;
         Name = name;
+        Calendar = calendar;
     }
 
     /// <summary>Dense: 0, 1, 2, ... in the order resources were added.</summary>
     public int Id { get; }
 
     public string Name { get; set; }
+
+    /// <summary>
+    /// When this resource works, if not on the schedule's calendar (a night shift, a crew that works
+    /// Saturdays). Its events' work and the lag before them are counted in it.
+    /// </summary>
+    public WorkCalendar? Calendar { get; }
 
     /// <summary>
     /// How many lanes its events need so that none overlaps another in the same lane: 1 when nothing

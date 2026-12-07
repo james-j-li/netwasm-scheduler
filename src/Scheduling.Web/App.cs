@@ -17,7 +17,7 @@ public sealed class App : Component
     {
         var (resources, perResource) = ReadSize(TimelineJs.Search());
         var sw = Stopwatch.StartNew();
-        var schedule = DemoProject.Create(resources, perResource);
+        var schedule = DemoProject.Create(resources, perResource, shifts: true);
         var createMs = sw.Elapsed.TotalMilliseconds;
         TimelineJs.Mark("sched:data");
         TimelineJs.Report(string.Create(CultureInfo.InvariantCulture,
@@ -40,6 +40,13 @@ public sealed class App : Component
                     Attr("aria-label", "History"),
                     HistoryButton(m, "undo", "Undo", "Ctrl+Z", () => m.History.NextUndo, m.Undo),
                     HistoryButton(m, "redo", "Redo", "Ctrl+Shift+Z", () => m.History.NextRedo, m.Redo)),
+                Button(
+                    Type("button"),
+                    Id("level"),
+                    Class("btn"),
+                    Attr("title", "Delay events until none overlaps another on its resource, keeping every dependency and calendar (one undo takes it back)"),
+                    OnClick(m.Level),
+                    "Level"),
                 Button(
                     Type("button"),
                     Id("toggle-deps"),

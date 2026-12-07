@@ -234,6 +234,17 @@ await page.waitForTimeout(150);
 const redone = await barAt(target.id);
 check(redone && Math.abs(redone.x - moved.x) < 1 && Math.abs(redone.y - moved.y) < 1, 'Ctrl+Shift+Z moves it again');
 
+const overlapping = async () => Number((/([\d,]+) overlapping/.exec(await page.textContent('.stats'))?.[1] ?? 'NaN').replaceAll(',', ''));
+const overlapsBefore = await overlapping();
+const levelT0 = Date.now();
+await page.click('#level');
+await page.waitForFunction(() => /Levelled/.test(document.querySelector('#last-action').textContent));
+const levelMs = await page.evaluate(() => window.__schedPerf.lastEngineMs);
+check(await overlapping() === 0, `Level leaves nothing overlapping (was ${overlapsBefore.toLocaleString('en')}; engine ${levelMs.toFixed(0)} ms, click to done ${Date.now() - levelT0} ms)`);
+await page.keyboard.press('Control+z');
+await page.waitForTimeout(200);
+check(await overlapping() === overlapsBefore, 'one Ctrl+Z takes the levelling back');
+
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';
 const lines = [];

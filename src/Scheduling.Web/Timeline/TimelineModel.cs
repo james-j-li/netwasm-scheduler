@@ -505,7 +505,7 @@ public sealed class TimelineModel
         if (p[1] == "resize")
         {
             var end = e.End + shift;
-            var work = Schedule.Calendar.WorkBetween(e.Start, end);
+            var work = Schedule.CalendarOf(e).WorkBetween(e.Start, end);
             work = TimeSpan.FromMinutes(Math.Max(SnapMinutes, Math.Round(work.TotalMinutes / SnapMinutes) * SnapMinutes));
             changed = History.SetWork(id, work);
             what = $"Resized “{e.Name}” to {work.TotalHours:0.##} h of work";
@@ -520,6 +520,20 @@ public sealed class TimelineModel
         }
 
         AfterEdit(changed, what, sw);
+    }
+
+    /// <summary>Delays events until none overlaps another on its resource; one undo takes it back.</summary>
+    public void Level()
+    {
+        var sw = Stopwatch.StartNew();
+        var endBefore = Schedule.ProjectEnd;
+        var conflicts = Schedule.ConflictCount;
+        var delayed = History.Level();
+        var what = delayed.Count == 0
+            ? "Nothing overlaps: nothing to level"
+            : string.Create(CultureInfo.InvariantCulture,
+                $"Levelled {conflicts:N0} overlapping events by delaying {delayed.Count:N0}; the project ends {Schedule.ProjectEnd:ddd d MMM HH:mm} (was {endBefore:ddd d MMM HH:mm})");
+        AfterEdit(delayed, what, sw);
     }
 
     /// <summary>Undoes the last drop (Ctrl+Z).</summary>

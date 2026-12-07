@@ -53,6 +53,9 @@ public sealed class WorkCalendar
     /// <summary>A date (its time of day is ignored) on which no work happens.</summary>
     public void AddHoliday(DateTime date) => _holidays.Add(date.Date);
 
+    /// <summary>Whether this weekday is a working day (holidays aside).</summary>
+    public bool IsWorkingDayOfWeek(DayOfWeek day) => _workingDays[(int)day];
+
     public bool IsWorkingDay(DateTime date) => _workingDays[(int)date.DayOfWeek] && !_holidays.Contains(date.Date);
 
     /// <summary>The first instant at or after <paramref name="t"/> when work can start.</summary>

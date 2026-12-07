@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace Scheduling;
 
 /// <summary>
-/// Undo and redo for the edits a user makes on a <see cref="Schedule"/>: moving an event and changing its
-/// work. Make the edits through this class instead of the schedule, and it remembers what each one
+/// Undo and redo for the edits a user makes on a <see cref="Schedule"/>: moving an event, changing its
+/// work, and levelling. Make the edits through this class instead of the schedule, and it remembers what each one
 /// replaced.
 /// </summary>
 /// <remarks>
@@ -47,7 +47,7 @@ public sealed class EditHistory
     public IReadOnlyCollection<int> Move(int eventId, DateTime notBefore, int resourceId)
     {
         var e = Schedule.Events[eventId];
-        var edit = new Edit(
+        var edit = new Single(
             "Move " + e.Name,
             eventId,
             Before: new Inputs(e.ResourceId, e.Work, e.NotBefore),
@@ -59,12 +59,47 @@ public sealed class EditHistory
     public IReadOnlyCollection<int> SetWork(int eventId, TimeSpan work)
     {
         var e = Schedule.Events[eventId];
-        var edit = new Edit(
+        var edit = new Single(
             "Resize " + e.Name,
             eventId,
             Before: new Inputs(e.ResourceId, e.Work, e.NotBefore),
             After: new Inputs(e.ResourceId, work, e.NotBefore));
         return Record(edit);
+    }
+
+    /// <summary>
+    /// <see cref="Schedule.Level"/>, remembered as one edit: one undo takes every delay it added away.
+    /// </summary>
+    /// <returns>Ids of the events it delayed.</returns>
+    public IReadOnlyList<int> Level()
+    {
+        var before = new Inputs[Schedule.Events.Count];
+        foreach (var e in Schedule.Events)
+        {
+            before[e.Id] = new Inputs(e.ResourceId, e.Work, e.NotBefore);
+        }
+
+        var delayed = Schedule.Level();
+        if (delayed.Count == 0)
+        {
+            return delayed;
+        }
+
+        var changes = new List<(int, Inputs, Inputs)>(delayed.Count);
+        foreach (var id in delayed)
+        {
+            var e = Schedule.Events[id];
+            changes.Add((id, before[id], new Inputs(e.ResourceId, e.Work, e.NotBefore)));
+        }
+
+        _undo.Add(new Bulk("Level resources", changes));
+        if (_undo.Count > Limit)
+        {
+            _undo.RemoveAt(0);
+        }
+
+        _redo.Clear();
+        return delayed;
     }
 
     /// <summary>Puts back what the last edit replaced. Returns the events that changed (empty if nothing to undo).</summary>
@@ -80,7 +115,7 @@ public sealed class EditHistory
         _redo.Clear();
     }
 
-    private IReadOnlyCollection<int> Record(Edit edit)
+    private IReadOnlyCollection<int> Record(Single edit)
     {
         var changed = Apply(edit.EventId, edit.After);
         _undo.Add(edit);
@@ -93,7 +128,7 @@ public sealed class EditHistory
         return changed;
     }
 
-    private IReadOnlyCollection<int> Step(List<Edit> from, List<Edit> to, Func<Edit, Inputs> inputs)
+    private IReadOnlyCollection<int> Step(List<Edit> from, List<Edit> to, Func<Single, Inputs> inputs)
     {
         if (from.Count == 0)
         {
@@ -103,7 +138,24 @@ public sealed class EditHistory
         var edit = from[from.Count - 1];
         from.RemoveAt(from.Count - 1);
         to.Add(edit);
-        return Apply(edit.EventId, inputs(edit));
+        if (edit is Bulk bulk)
+        {
+            // Many events at once: set them all, then one full pass, rather than one propagation each.
+            var undoing = from == _undo;
+            var ids = new List<int>(bulk.Changes.Count);
+            foreach (var (id, before, after) in bulk.Changes)
+            {
+                var i = undoing ? before : after;
+                Schedule.SetInputs(id, i.ResourceId, i.Work, i.NotBefore);
+                ids.Add(id);
+            }
+
+            Schedule.ScheduleAll();
+            return ids;
+        }
+
+        var single = (Single)edit;
+        return Apply(single.EventId, inputs(single));
     }
 
     private IReadOnlyCollection<int> Apply(int eventId, Inputs inputs)
@@ -120,5 +172,9 @@ public sealed class EditHistory
 
     private readonly record struct Inputs(int ResourceId, TimeSpan Work, DateTime? NotBefore);
 
-    private sealed record Edit(string Label, int EventId, Inputs Before, Inputs After);
+    private abstract record Edit(string Label);
+
+    private sealed record Single(string Label, int EventId, Inputs Before, Inputs After) : Edit(Label);
+
+    private sealed record Bulk(string Label, List<(int EventId, Inputs Before, Inputs After)> Changes) : Edit(Label);
 }

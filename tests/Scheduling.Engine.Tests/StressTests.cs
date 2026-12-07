@@ -58,6 +58,13 @@ public class StressTests(ITestOutputHelper output)
 
         var window = sw.Elapsed;
 
+        var conflictsBefore = s.ConflictCount;
+        var endBefore = s.ProjectEnd;
+        sw.Restart();
+        var delayed = s.Level();
+        var level = sw.Elapsed;
+        Assert.Equal(0, s.ConflictCount);
+
         Assert.Equal(20000, s.Events.Count);
         Assert.Equal(15000, s.DependencyCount);
         Assert.Contains(s.Events, e => e.Critical);
@@ -65,6 +72,7 @@ public class StressTests(ITestOutputHelper output)
         output.WriteLine($"create+schedule {create.TotalMilliseconds:F1} ms, ScheduleAll {scheduleAll.TotalMilliseconds:F1} ms, " +
             $"critical path {critical.TotalMilliseconds:F1} ms, 200 moves {moves.TotalMilliseconds:F1} ms ({moved} changes), " +
             $"200 moves + 200 resizes with the critical path tracked {trackedMoves.TotalMilliseconds:F1} ms, " +
-            $"1000-row window query {window.TotalMilliseconds:F2} ms ({hits.Count} hits), conflicts {s.ConflictCount}");
+            $"1000-row window query {window.TotalMilliseconds:F2} ms ({hits.Count} hits), conflicts {conflictsBefore}, " +
+            $"levelled in {level.TotalMilliseconds:F1} ms ({delayed.Count} events delayed, project end {endBefore:d MMM} to {s.ProjectEnd:d MMM})");
     }
 }
