@@ -1,0 +1,11 @@
+<Project>
+  <!-- NetWasm.UI is 0.x: a minor release may change APIs, so the range is capped. -->
+  <ItemGroup>
+    <PackageVersion Include="NwUi.Browser" Version="[0.19.0, 0.20.0)" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.1" />
+  </ItemGroup>
+</Project>

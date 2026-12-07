@@ -1,0 +1,250 @@
+using Scheduling;
+
+namespace Scheduling.Tests;
+
+public class ScheduleTests
+{
+    private static DateTime D(int day, int hour) => new(2027, 1, day, hour, 0, 0); // 2027-01-04 is a Monday
+
+    private static TimeSpan H(double hours) => TimeSpan.FromHours(hours);
+
+    private static Schedule NewSchedule(int resources = 2)
+    {
+        var s = new Schedule(WorkCalendar.Standard(), D(4, 8));
+        for (var i = 0; i < resources; i++)
+        {
+            s.AddResource("R" + i);
+        }
+
+        return s;
+    }
+
+    [Fact]
+    public void A_chain_runs_one_after_another_in_working_time()
+    {
+        var s = NewSchedule();
+        var a = s.AddEvent("a", 0, H(6));
+        var b = s.AddEvent("b", 1, H(5));
+        s.AddDependency(a.Id, b.Id);
+        s.ScheduleAll();
+
+        Assert.Equal((D(4, 8), D(4, 14)), (a.Start, a.End));
+        Assert.Equal((D(4, 14), D(5, 10)), (b.Start, b.End)); // 3h Monday, 2h Tuesday
+    }
+
+    [Fact]
+    public void Lag_is_working_time_and_the_latest_predecessor_wins()
+    {
+        var s = NewSchedule();
+        var a = s.AddEvent("a", 0, H(2));
+        var b = s.AddEvent("b", 0, H(4), notBefore: D(4, 8));
+        var c = s.AddEvent("c", 1, H(1));
+        s.AddDependency(a.Id, c.Id, lag: H(8)); // a ends Mon 10:00, +8h -> Tue 09:00
+        s.AddDependency(b.Id, c.Id);            // b ends Mon 12:00
+        s.ScheduleAll();
+
+        Assert.Equal(D(5, 9), c.Start);
+    }
+
+    [Fact]
+    public void Moving_an_event_pushes_its_successors_and_reports_them()
+    {
+        var s = NewSchedule();
+        var a = s.AddEvent("a", 0, H(4));
+        var b = s.AddEvent("b", 1, H(4));
+        var unrelated = s.AddEvent("x", 1, H(1), notBefore: D(20, 8));
+        s.AddDependency(a.Id, b.Id);
+        s.ScheduleAll();
+
+        var changed = s.Move(a.Id, D(6, 8), 1);
+
+        Assert.Equal(1, a.ResourceId);
+        Assert.Equal((D(6, 8), D(6, 12)), (a.Start, a.End));
+        Assert.Equal((D(6, 12), D(6, 16)), (b.Start, b.End));
+        Assert.Contains(a.Id, changed);
+        Assert.Contains(b.Id, changed);
+        Assert.DoesNotContain(unrelated.Id, changed);
+        Assert.Equal(new[] { a, b, unrelated }, s.EventsOn(1));
+        Assert.Empty(s.EventsOn(0));
+    }
+
+    [Fact]
+    public void A_successor_dropped_before_its_predecessor_ends_waits_for_it()
+    {
+        var s = NewSchedule();
+        var a = s.AddEvent("a", 0, H(9));
+        var b = s.AddEvent("b", 1, H(2));
+        s.AddDependency(a.Id, b.Id);
+        s.ScheduleAll();
+
+        s.Move(b.Id, D(4, 9), 1);
+
+        Assert.Equal(D(5, 8), b.Start); // a ends Monday 17:00
+    }
+
+    [Fact]
+    public void Resizing_changes_the_end_and_pushes_successors()
+    {
+        var s = NewSchedule();
+        var a = s.AddEvent("a", 0, H(2));
+        var b = s.AddEvent("b", 0, H(2));
+        s.AddDependency(a.Id, b.Id);
+        s.ScheduleAll();
+
+        s.SetWork(a.Id, H(11));
+
+        Assert.Equal(D(5, 10), a.End);
+        Assert.Equal(D(5, 10), b.Start);
+    }
+
+    [Fact]
+    public void Overlaps_on_one_resource_are_flagged_and_cleared_when_moved_apart()
+    {
+        var s = NewSchedule();
+        var a = s.AddEvent("a", 0, H(4));
+        var b = s.AddEvent("b", 0, H(4), notBefore: D(4, 10));
+        var c = s.AddEvent("c", 0, H(1), notBefore: D(4, 15));
+        var other = s.AddEvent("d", 1, H(4));
+        s.ScheduleAll();
+
+        Assert.True(a.Conflict);
+        Assert.True(b.Conflict);
+        Assert.False(c.Conflict);
+        Assert.False(other.Conflict); // same time, different resource
+        Assert.Equal(2, s.ConflictCount);
+
+        var changed = s.Move(b.Id, D(5, 8), 0);
+
+        Assert.False(a.Conflict);
+        Assert.False(b.Conflict);
+        Assert.Contains(a.Id, changed); // its flag changed although it did not move
+        Assert.Equal(0, s.ConflictCount);
+    }
+
+    [Fact]
+    public void An_event_inside_a_long_one_is_a_conflict_for_both()
+    {
+        var s = NewSchedule(1);
+        var longOne = s.AddEvent("long", 0, H(9));
+        var mid = s.AddEvent("mid", 0, H(1), notBefore: D(4, 11));
+        var later = s.AddEvent("later", 0, H(1), notBefore: D(4, 14));
+        s.ScheduleAll();
+
+        Assert.True(longOne.Conflict && mid.Conflict && later.Conflict);
+    }
+
+    [Fact]
+    public void The_critical_path_is_the_longest_chain()
+    {
+        // start -> (long | short) -> end: the long branch is critical, the short one has slack.
+        var s = NewSchedule(3);
+        var start = s.AddEvent("start", 0, H(2));
+        var longBranch = s.AddEvent("long", 1, H(9));
+        var shortBranch = s.AddEvent("short", 2, H(3));
+        var end = s.AddEvent("end", 0, H(2));
+        s.AddDependency(start.Id, longBranch.Id);
+        s.AddDependency(start.Id, shortBranch.Id);
+        s.AddDependency(longBranch.Id, end.Id);
+        s.AddDependency(shortBranch.Id, end.Id);
+        s.ScheduleAll();
+        s.ComputeCriticalPath();
+
+        Assert.True(start.Critical);
+        Assert.True(longBranch.Critical);
+        Assert.True(end.Critical);
+        Assert.False(shortBranch.Critical);
+        Assert.Equal(H(6), shortBranch.Slack);
+        Assert.Equal(s.ProjectEnd, end.End);
+    }
+
+    [Fact]
+    public void A_dependency_cycle_is_reported_with_its_events()
+    {
+        var s = NewSchedule(1);
+        var a = s.AddEvent("a", 0, H(1));
+        var b = s.AddEvent("b", 0, H(1));
+        var c = s.AddEvent("c", 0, H(1));
+        var free = s.AddEvent("free", 0, H(1));
+        s.AddDependency(a.Id, b.Id);
+        s.AddDependency(b.Id, c.Id);
+        s.AddDependency(c.Id, a.Id);
+
+        var ex = Assert.Throws<DependencyCycleException>(s.ScheduleAll);
+        Assert.Equal(new[] { a.Id, b.Id, c.Id }, ex.EventIds);
+        Assert.DoesNotContain(free.Id, ex.EventIds);
+        Assert.Throws<ArgumentException>(() => s.AddDependency(a.Id, a.Id));
+    }
+
+    [Fact]
+    public void The_window_query_finds_long_events_that_started_before_it()
+    {
+        var s = NewSchedule(1);
+        var longOne = s.AddEvent("long", 0, H(45));                      // Mon 08 - Fri 17
+        var before = s.AddEvent("before", 0, H(1), notBefore: D(4, 8));   // Mon 08-09
+        var inside = s.AddEvent("inside", 0, H(1), notBefore: D(6, 10));  // Wed 10-11
+        var after = s.AddEvent("after", 0, H(1), notBefore: D(7, 12));     // Thu 12-13
+        s.ScheduleAll();
+
+        var hits = new List<ScheduledEvent>();
+        s.EventsInWindow(0, D(6, 8), D(6, 17), hits);
+
+        Assert.Equal(new[] { longOne, inside }, hits.OrderBy(e => e.Id));
+        Assert.DoesNotContain(before, hits);
+        Assert.DoesNotContain(after, hits);
+    }
+
+    [Fact]
+    public void The_window_query_agrees_with_a_full_scan_on_a_generated_project()
+    {
+        var s = DemoProject.Create(resources: 40, eventsPerResource: 20, seed: 7);
+        var hits = new List<ScheduledEvent>();
+        for (var day = 0; day < 80; day += 3)
+        {
+            var from = s.ProjectStart.AddDays(day).AddHours(1);
+            var to = from.AddHours(30);
+            for (var r = 0; r < s.Resources.Count; r++)
+            {
+                hits.Clear();
+                s.EventsInWindow(r, from, to, hits);
+                var expected = s.Events.Where(e => e.ResourceId == r && e.Start < to && e.End > from).Select(e => e.Id).OrderBy(i => i);
+                Assert.Equal(expected, hits.Select(e => e.Id).OrderBy(i => i));
+            }
+        }
+    }
+
+    [Fact]
+    public void An_incremental_move_ends_where_a_full_reschedule_would()
+    {
+        var incremental = DemoProject.Create(resources: 50, eventsPerResource: 20, seed: 3);
+        var full = DemoProject.Create(resources: 50, eventsPerResource: 20, seed: 3);
+        var moves = new[] { (12, 3, 7), (400, 9, 0), (13, 20, 41), (999, 1, 22) };
+
+        foreach (var (id, days, resource) in moves)
+        {
+            var to = incremental.ProjectStart.AddDays(days);
+            incremental.Move(id, to, resource);
+            full.Move(id, to, resource);
+        }
+
+        full.ScheduleAll();
+        for (var i = 0; i < full.Events.Count; i++)
+        {
+            var (a, b) = (incremental.Events[i], full.Events[i]);
+            Assert.Equal((b.Start, b.End, b.ResourceId, b.Conflict), (a.Start, a.End, a.ResourceId, a.Conflict));
+        }
+
+        Assert.Equal(full.ConflictCount, incremental.ConflictCount);
+        Assert.Equal(full.ProjectEnd, incremental.ProjectEnd);
+    }
+
+    [Fact]
+    public void The_demo_project_is_the_same_every_time()
+    {
+        var a = DemoProject.Create(100, 20, seed: 5);
+        var b = DemoProject.Create(100, 20, seed: 5);
+
+        Assert.Equal(2000, a.Events.Count);
+        Assert.Equal(1500, a.DependencyCount);
+        Assert.Equal(a.Events.Select(e => (e.ResourceId, e.Start, e.End)), b.Events.Select(e => (e.ResourceId, e.Start, e.End)));
+    }
+}

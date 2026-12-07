@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The scheduling engine: no UI, no browser, no dependencies. netstandard2.1 so the same assembly
+    runs in the WebAssembly timeline (NetWasm) and in any .NET server, with identical results.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <RootNamespace>Scheduling</RootNamespace>
+  </PropertyGroup>
+</Project>

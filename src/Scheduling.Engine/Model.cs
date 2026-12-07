@@ -1,0 +1,99 @@
+using System;
+
+namespace Scheduling;
+
+/// <summary>Who or what does the work: a person, a crew, a machine, a room.</summary>
+public sealed class Resource
+{
+    internal Resource(int id, string name)
+    {
+        Id = id;
+        Name = name;
+    }
+
+    /// <summary>Dense: 0, 1, 2, ... in the order resources were added.</summary>
+    public int Id { get; }
+
+    public string Name { get; set; }
+}
+
+/// <summary>
+/// A piece of work on one resource. You set the inputs (<see cref="ResourceId"/>, <see cref="Work"/>,
+/// <see cref="NotBefore"/>); the engine computes the rest when it schedules.
+/// </summary>
+public sealed class ScheduledEvent
+{
+    internal ScheduledEvent(int id, string name, int resourceId, TimeSpan work, DateTime? notBefore)
+    {
+        Id = id;
+        Name = name;
+        ResourceId = resourceId;
+        Work = work;
+        NotBefore = notBefore;
+    }
+
+    /// <summary>Dense: 0, 1, 2, ... in the order events were added.</summary>
+    public int Id { get; }
+
+    public string Name { get; set; }
+
+    // ---- inputs -----------------------------------------------------------------------------------
+
+    public int ResourceId { get; internal set; }
+
+    /// <summary>How much working time it takes (see <see cref="WorkCalendar"/>).</summary>
+    public TimeSpan Work { get; internal set; }
+
+    /// <summary>A "start no earlier than" constraint; null means as soon as its predecessors allow.</summary>
+    public DateTime? NotBefore { get; internal set; }
+
+    // ---- computed by the engine -------------------------------------------------------------------
+
+    public DateTime Start { get; internal set; }
+
+    public DateTime End { get; internal set; }
+
+    /// <summary>Overlaps another event on the same resource. The engine flags; it does not level.</summary>
+    public bool Conflict { get; internal set; }
+
+    /// <summary>Latest start that does not delay the project (after <see cref="Schedule.ComputeCriticalPath"/>).</summary>
+    public DateTime LateStart { get; internal set; }
+
+    /// <summary>Working time this event can slip without delaying the project.</summary>
+    public TimeSpan Slack { get; internal set; }
+
+    /// <summary>On the critical path: zero slack.</summary>
+    public bool Critical { get; internal set; }
+
+    public override string ToString() => $"#{Id} {Name} r{ResourceId} {Start:yyyy-MM-dd HH:mm}-{End:yyyy-MM-dd HH:mm}";
+}
+
+/// <summary>Finish-to-start: <see cref="To"/> starts after <see cref="From"/> finishes, plus a working-time lag.</summary>
+public readonly struct Dependency
+{
+    public Dependency(int from, int to, TimeSpan lag)
+    {
+        From = from;
+        To = to;
+        Lag = lag;
+    }
+
+    public int From { get; }
+
+    public int To { get; }
+
+    public TimeSpan Lag { get; }
+}
+
+/// <summary>Dependencies that loop back on themselves have no schedule.</summary>
+public sealed class DependencyCycleException : InvalidOperationException
+{
+    public DependencyCycleException(int[] eventIds)
+        : base("The dependencies form a cycle through events " + string.Join(", ", eventIds) + ".")
+    {
+        EventIds = eventIds;
+    }
+
+    /// <summary>Events that are on, or wait behind, a cycle.</summary>
+    public int[] EventIds { get; }
+}
