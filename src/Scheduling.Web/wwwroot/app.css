@@ -1,0 +1,105 @@
+:root {
+  --bg: #f7f7fb;
+  --surface: #ffffff;
+  --text: #1c1b29;
+  --muted: #6b6a80;
+  --border: #e4e3ee;
+  --grid: #eeedf5;
+  --night: rgba(90, 85, 140, 0.05);
+  --weekend: rgba(90, 85, 140, 0.08);
+  --primary: #7c3aed;
+  --conflict: #dc2626;
+  --critical: #f59e0b;
+  --step-0: #8b5cf6;
+  --step-1: #3b82f6;
+  --step-2: #14b8a6;
+  --step-3: #f97316;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+#app { height: 100%; }
+
+.app { display: flex; flex-direction: column; height: 100%; }
+
+/* ---- toolbar and status bar -------------------------------------------------------------- */
+.toolbar, .statusbar {
+  display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+  padding: 0.6rem 1rem; background: var(--surface); border-bottom: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+.statusbar { border-top: 1px solid var(--border); border-bottom: 0; color: var(--muted); min-height: 2.5rem; }
+.brand { display: flex; align-items: center; gap: 0.5rem; margin-right: 0.5rem; }
+.tag { font-size: 0.7rem; padding: 0.1rem 0.45rem; border-radius: 999px; background: #ede9fe; color: var(--primary); font-weight: 600; }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 0.5rem; overflow: hidden; }
+.segmented .btn { border: 0; border-radius: 0; }
+.segmented .btn + .btn { border-left: 1px solid var(--border); }
+.btn {
+  font: inherit; font-size: 0.8125rem; padding: 0.35rem 0.75rem; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface); color: var(--text);
+}
+.btn:hover { background: #f3f2fa; }
+.btn.active { background: var(--primary); color: white; border-color: var(--primary); }
+.stats { color: var(--muted); font-variant-numeric: tabular-nums; }
+.critical-note { color: #b45309; }
+.details { margin-left: auto; color: var(--text); }
+
+/* ---- the timeline ------------------------------------------------------------------------ */
+.tl-viewport { flex: 1; overflow: auto; position: relative; outline: none; background: var(--surface); }
+.tl-canvas { position: relative; }
+
+.tl-head-row {
+  position: sticky; top: 0; z-index: 3; display: flex; height: 52px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.tl-corner {
+  position: sticky; left: 0; z-index: 4; flex: none; width: 220px;
+  display: flex; align-items: end; justify-content: space-between; padding: 0 0.75rem 0.45rem;
+  background: var(--surface); border-right: 1px solid var(--border);
+  font-size: 0.75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.tl-count { text-transform: none; font-weight: 400; letter-spacing: 0; }
+.tl-header { position: relative; flex: none; height: 100%; }
+.tl-tick {
+  position: absolute; top: 26px; height: 26px; border-left: 1px solid var(--border);
+  font-size: 0.72rem; color: var(--muted); padding: 0.3rem 0.35rem; overflow: hidden; white-space: nowrap;
+}
+.tl-tick.major { top: 0; color: var(--text); font-weight: 600; border-bottom: 1px solid var(--grid); overflow: visible; }
+/* A period's label stays readable while the period scrolls past, beside the names column. */
+.tl-tick.major span { position: sticky; left: calc(220px + 0.4rem); }
+
+.tl-body-row { display: flex; }
+.tl-labels {
+  position: sticky; left: 0; z-index: 2; flex: none; width: 220px; height: 100%;
+  background: var(--surface); border-right: 1px solid var(--border);
+}
+.tl-row-label {
+  position: absolute; left: 0; right: 0; height: 36px; padding: 0 0.75rem;
+  display: flex; align-items: center; font-size: 0.8125rem; border-bottom: 1px solid var(--grid);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.tl-body { position: relative; flex: none; height: 100%; overflow: hidden; touch-action: none; }
+
+/* ---- bars -------------------------------------------------------------------------------- */
+.bar {
+  position: absolute; height: 24px; border-radius: 6px; padding: 0 6px;
+  display: flex; align-items: center; overflow: hidden; white-space: nowrap;
+  font-size: 0.72rem; color: white; cursor: grab; user-select: none;
+  background: var(--step-0); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.bar.step-1 { background: var(--step-1); }
+.bar.step-2 { background: var(--step-2); }
+.bar.step-3 { background: var(--step-3); }
+.bar::after { /* the resize handle */
+  content: ""; position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: ew-resize;
+}
+.bar.conflict { box-shadow: inset 0 -3px 0 var(--conflict), inset 0 0 0 1px rgba(0, 0, 0, 0.08); }
+.bar.noncritical { opacity: 0.28; }
+.bar.critical { outline: 2px solid var(--critical); outline-offset: 1px; }
+.bar.selected { outline: 2px solid var(--text); outline-offset: 1px; z-index: 1; }
+.bar.dragging { z-index: 5; opacity: 0.9; cursor: grabbing; box-shadow: 0 6px 16px rgba(20, 10, 60, 0.25); }
+.bar-label { overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

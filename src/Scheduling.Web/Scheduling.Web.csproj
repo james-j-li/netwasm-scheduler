@@ -1,0 +1,26 @@
+<Project Sdk="NetWasm.Sdk">
+  <!--
+    The resource timeline: the engine (Scheduling.Engine) compiled to WebAssembly with a virtualized
+    NetWasm.UI view on top. C# owns the data and decides what is rendered; timeline.mjs owns the two
+    things that must run every frame (reporting the scroll position, and moving a bar under the
+    pointer) and hands C# only the result.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <RootNamespace>Scheduling.Web</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="../Scheduling.Engine/Scheduling.Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="wwwroot/**" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <NetWasmJavaScriptModule Include="Timeline/timeline.mjs" Module="timeline" />
+  </ItemGroup>
+</Project>
