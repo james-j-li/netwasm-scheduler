@@ -27,6 +27,7 @@ public sealed class Schedule
     private int[]? _topoOrder;
     private int[]? _topoIndex;
     private int _dependencyCount;
+    private bool _trackCritical;
 
     public Schedule(WorkCalendar calendar, DateTime projectStart)
     {
@@ -130,6 +131,10 @@ public sealed class Schedule
         }
 
         RecomputeProjectEnd();
+        if (_trackCritical)
+        {
+            ComputeCriticalPath();
+        }
     }
 
     /// <summary>
@@ -137,7 +142,8 @@ public sealed class Schedule
     /// (what dragging a bar means), then reschedules it and everything after it. Its predecessors still
     /// hold: dropped before one of them ends, it starts when that one ends.
     /// </summary>
-    /// <returns>Ids of the events whose start, end, resource or conflict flag changed.</returns>
+    /// <returns>Ids of the events whose start, end, resource or conflict flag changed (and, while
+    /// <see cref="TrackCriticalPath"/> is on, whose critical flag changed).</returns>
     public IReadOnlyCollection<int> Move(int eventId, DateTime notBefore, int resourceId)
     {
         CheckEvent(eventId);
@@ -153,12 +159,13 @@ public sealed class Schedule
         }
 
         e.NotBefore = notBefore;
-        Propagate(eventId, changed, resources);
+        Propagate(eventId, changed, resources, workChanged: -1);
         return changed;
     }
 
     /// <summary>Changes how much work an event takes (what resizing a bar means), and reschedules.</summary>
-    /// <returns>Ids of the events whose start, end, resource or conflict flag changed.</returns>
+    /// <returns>Ids of the events whose start, end, resource or conflict flag changed (and, while
+    /// <see cref="TrackCriticalPath"/> is on, whose critical flag changed).</returns>
     public IReadOnlyCollection<int> SetWork(int eventId, TimeSpan work)
     {
         CheckEvent(eventId);
@@ -171,37 +178,57 @@ public sealed class Schedule
         e.Work = work;
         var changed = new HashSet<int> { eventId };
         var resources = new HashSet<int> { e.ResourceId };
-        Propagate(eventId, changed, resources);
+        Propagate(eventId, changed, resources, workChanged: eventId);
         return changed;
     }
 
     /// <summary>
     /// Late starts, slack and the critical path (the classic backward pass from <see cref="ProjectEnd"/>;
-    /// resource conflicts are not taken into account). Costs a pass over every event, so it is not
-    /// redone on each move: call it when you want to show the critical path.
+    /// resource conflicts are not taken into account). A pass over every event: to keep it current
+    /// through moves and resizes at the cost of only what they touch, set
+    /// <see cref="TrackCriticalPath"/> instead.
     /// </summary>
     public void ComputeCriticalPath()
     {
         var order = EnsureTopology();
-        var tolerance = TimeSpan.FromMinutes(1);
         for (var i = order.Length - 1; i >= 0; i--)
         {
             var e = _events[order[i]];
-            var lateFinish = ProjectEnd;
-            foreach (var d in _successors[e.Id])
+            e.LateStart = LateStartOf(e);
+            SetSlack(e);
+        }
+
+        _criticalEnd = ProjectEnd;
+    }
+
+    /// <summary>
+    /// While true, <see cref="Move"/> and <see cref="SetWork"/> keep <see cref="ScheduledEvent.LateStart"/>,
+    /// <see cref="ScheduledEvent.Slack"/> and <see cref="ScheduledEvent.Critical"/> current, and report the
+    /// events whose <see cref="ScheduledEvent.Critical"/> flag changed. Turning it on computes the
+    /// critical path once.
+    /// </summary>
+    /// <remarks>
+    /// A late start depends only on the project end, the event's own work and its successors' late
+    /// starts. So a move that leaves the project end where it was changes no late start at all, only the
+    /// slack of the events that moved; a resize changes the late starts upstream of the resized event,
+    /// and the walk stops where one comes out unchanged. Only a change of the project end itself, which
+    /// moves every late start, costs the full pass.
+    /// </remarks>
+    public bool TrackCriticalPath
+    {
+        get => _trackCritical;
+        set
+        {
+            if (value && !_trackCritical)
             {
-                var t = Calendar.SubtractWork(_events[d.To].LateStart, d.Lag);
-                if (t < lateFinish)
-                {
-                    lateFinish = t;
-                }
+                ComputeCriticalPath();
             }
 
-            e.LateStart = Calendar.SubtractWork(lateFinish, e.Work);
-            e.Slack = Calendar.WorkBetween(e.Start, e.LateStart);
-            e.Critical = e.Slack <= tolerance;
+            _trackCritical = value;
         }
     }
+
+    private DateTime _criticalEnd;
 
     // ---- reading ----------------------------------------------------------------------------------
 
@@ -258,8 +285,9 @@ public sealed class Schedule
         e.End = Calendar.AddWork(e.Start, e.Work);
     }
 
-    private void Propagate(int eventId, HashSet<int> changed, HashSet<int> resources)
+    private void Propagate(int eventId, HashSet<int> changed, HashSet<int> resources, int workChanged)
     {
+        var moved = new List<int>();
         EnsureTopology();
         var index = _topoIndex!;
 
@@ -287,6 +315,7 @@ public sealed class Schedule
             {
                 changed.Add(id);
                 resources.Add(e.ResourceId);
+                moved.Add(id);
             }
         }
 
@@ -297,6 +326,99 @@ public sealed class Schedule
         }
 
         RecomputeProjectEnd();
+        if (_trackCritical)
+        {
+            UpdateCriticalPath(moved, workChanged, changed);
+        }
+    }
+
+    private void UpdateCriticalPath(List<int> moved, int workChanged, HashSet<int> changed)
+    {
+        if (ProjectEnd != _criticalEnd)
+        {
+            var was = new bool[_events.Count];
+            for (var i = 0; i < was.Length; i++)
+            {
+                was[i] = _events[i].Critical;
+            }
+
+            ComputeCriticalPath();
+            for (var i = 0; i < was.Length; i++)
+            {
+                if (was[i] != _events[i].Critical)
+                {
+                    changed.Add(i);
+                }
+            }
+
+            return;
+        }
+
+        // Late starts: from the resized event upstream, latest in dependency order first, so every
+        // successor is final before its predecessors read it. A late start that comes out unchanged
+        // stops the walk on that branch.
+        if (workChanged >= 0)
+        {
+            var index = _topoIndex!;
+            var pending = new SortedSet<int>(Comparer<int>.Create((a, b) => index[b].CompareTo(index[a]))) { workChanged };
+            while (pending.Count > 0)
+            {
+                var id = pending.Min;
+                pending.Remove(id);
+                var e = _events[id];
+                var late = LateStartOf(e);
+                if (late == e.LateStart && id != workChanged)
+                {
+                    continue;
+                }
+
+                e.LateStart = late;
+                if (SetSlack(e))
+                {
+                    changed.Add(id);
+                }
+
+                foreach (var d in _predecessors[id])
+                {
+                    pending.Add(d.From);
+                }
+            }
+        }
+
+        // Slack is the distance from start to late start, so every event that moved has new slack.
+        foreach (var id in moved)
+        {
+            if (SetSlack(_events[id]))
+            {
+                changed.Add(id);
+            }
+        }
+    }
+
+    private DateTime LateStartOf(ScheduledEvent e)
+    {
+        var lateFinish = ProjectEnd;
+        foreach (var d in _successors[e.Id])
+        {
+            var t = Calendar.SubtractWork(_events[d.To].LateStart, d.Lag);
+            if (t < lateFinish)
+            {
+                lateFinish = t;
+            }
+        }
+
+        return Calendar.SubtractWork(lateFinish, e.Work);
+    }
+
+    private static readonly TimeSpan CriticalTolerance = TimeSpan.FromMinutes(1);
+
+    /// <summary>Recomputes slack from start and late start. Returns whether the critical flag changed.</summary>
+    private bool SetSlack(ScheduledEvent e)
+    {
+        var was = e.Critical;
+        e.Slack = Calendar.WorkBetween(e.Start, e.LateStart);
+        e.Critical = e.Slack <= CriticalTolerance;
+        return was != e.Critical;
     }
 
     private int[] EnsureTopology()

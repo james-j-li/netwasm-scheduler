@@ -43,14 +43,29 @@ public sealed class App : Component
                     {
                         var ms = m.ToggleCritical();
                         critical.Value = m.ShowCritical.Peek()
-                            ? string.Create(CultureInfo.InvariantCulture, $"Critical path: {schedule.Events.Count(e => e.Critical):N0} events, computed in {ms:0.0} ms")
+                            ? string.Create(CultureInfo.InvariantCulture, $"computed in {ms:0.0} ms, then kept current on every drop")
                             : "";
                     }),
                     "Critical path"),
                 Div(
                     Class("stats"),
                     Span(Text(() => Stats(m, createMs)))),
-                Span(Class("stats critical-note"), Text(() => critical.Value))),
+                Span(Class("stats critical-note"), Text(() =>
+                {
+                    if (!m.ShowCritical.Value)
+                    {
+                        return "";
+                    }
+
+                    _ = m.Revision.Value;
+                    var count = 0;
+                    foreach (var e in schedule.Events)
+                    {
+                        count += e.Critical ? 1 : 0;
+                    }
+
+                    return string.Create(CultureInfo.InvariantCulture, $"Critical path: {count:N0} events, {critical.Value}");
+                }))),
             new TimelineView(m).Render(),
             Footer(
                 Class("statusbar"),

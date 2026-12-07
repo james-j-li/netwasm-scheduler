@@ -286,11 +286,6 @@ public sealed class TimelineModel
             what = $"Moved “{e.Name}” to {Schedule.Resources[row].Name}";
         }
 
-        if (ShowCritical.Peek())
-        {
-            Schedule.ComputeCriticalPath();
-        }
-
         var engineMs = sw.Elapsed.TotalMilliseconds;
         var horizon = AxisEnd(Schedule.ProjectEnd);
         if (horizon > Horizon.Peek())
@@ -307,17 +302,17 @@ public sealed class TimelineModel
 
     public void Select(string id) => Selected.Value = int.Parse(id, CultureInfo.InvariantCulture);
 
-    /// <summary>Shows or hides the critical path; computing it is a pass over every event, timed.</summary>
+    /// <summary>
+    /// Shows or hides the critical path. Showing it computes it once (a pass over every event, timed);
+    /// while it shows, the engine keeps it current through each drop at the cost of what the drop touched.
+    /// </summary>
     public double ToggleCritical()
     {
         var sw = Stopwatch.StartNew();
-        if (!ShowCritical.Peek())
-        {
-            Schedule.ComputeCriticalPath();
-        }
-
+        var show = !ShowCritical.Peek();
+        Schedule.TrackCriticalPath = show;
         var ms = sw.Elapsed.TotalMilliseconds;
-        ShowCritical.Value = !ShowCritical.Peek();
+        ShowCritical.Value = show;
         return ms;
     }
 

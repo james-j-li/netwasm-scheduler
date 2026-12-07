@@ -36,6 +36,19 @@ public class StressTests(ITestOutputHelper output)
 
         var moves = sw.Elapsed;
 
+        // The same moves again with the critical path kept current: most leave the project end alone
+        // and cost only the slack of what moved.
+        s.TrackCriticalPath = true;
+        sw.Restart();
+        for (var i = 0; i < 200; i++)
+        {
+            var id = (i * 89 + 5) % s.Events.Count;
+            s.Move(id, s.ProjectStart.AddDays(i % 60), i * 7 % 1000);
+            s.SetWork(id, TimeSpan.FromHours(2 + i % 10));
+        }
+
+        var trackedMoves = sw.Elapsed;
+
         sw.Restart();
         var hits = new List<ScheduledEvent>();
         for (var r = 0; r < 1000; r++)
@@ -51,6 +64,7 @@ public class StressTests(ITestOutputHelper output)
         Assert.NotEmpty(hits);
         output.WriteLine($"create+schedule {create.TotalMilliseconds:F1} ms, ScheduleAll {scheduleAll.TotalMilliseconds:F1} ms, " +
             $"critical path {critical.TotalMilliseconds:F1} ms, 200 moves {moves.TotalMilliseconds:F1} ms ({moved} changes), " +
+            $"200 moves + 200 resizes with the critical path tracked {trackedMoves.TotalMilliseconds:F1} ms, " +
             $"1000-row window query {window.TotalMilliseconds:F2} ms ({hits.Count} hits), conflicts {s.ConflictCount}");
     }
 }

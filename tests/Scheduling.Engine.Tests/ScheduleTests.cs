@@ -238,6 +238,50 @@ public class ScheduleTests
     }
 
     [Fact]
+    public void A_tracked_critical_path_matches_a_full_pass_after_every_move_and_resize()
+    {
+        var tracked = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 11);
+        var full = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 11);
+        tracked.TrackCriticalPath = true;
+        var rng = new Random(4);
+
+        for (var step = 0; step < 300; step++)
+        {
+            var id = rng.Next(tracked.Events.Count);
+            var before = tracked.Events.Select(e => e.Critical).ToArray();
+            IReadOnlyCollection<int> reported;
+            if (rng.Next(3) == 0)
+            {
+                var work = TimeSpan.FromMinutes(15 * (1 + rng.Next(80)));
+                reported = tracked.SetWork(id, work);
+                full.SetWork(id, work);
+            }
+            else
+            {
+                // Mostly small nudges, now and then far past the end (which moves the project end).
+                var days = rng.Next(10) == 0 ? 120 + rng.Next(30) : rng.Next(60);
+                var to = tracked.ProjectStart.AddDays(days).AddHours(rng.Next(9));
+                var resource = rng.Next(tracked.Resources.Count);
+                reported = tracked.Move(id, to, resource);
+                full.Move(id, to, resource);
+            }
+
+            full.ComputeCriticalPath();
+            for (var i = 0; i < full.Events.Count; i++)
+            {
+                var (a, b) = (tracked.Events[i], full.Events[i]);
+                Assert.True(
+                    (b.LateStart, b.Slack, b.Critical) == (a.LateStart, a.Slack, a.Critical),
+                    $"step {step}, event {i}: tracked {a.LateStart:u} {a.Slack} {a.Critical}, full {b.LateStart:u} {b.Slack} {b.Critical}");
+                if (before[i] != a.Critical)
+                {
+                    Assert.Contains(i, reported);
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void The_demo_project_is_the_same_every_time()
     {
         var a = DemoProject.Create(100, 20, seed: 5);
