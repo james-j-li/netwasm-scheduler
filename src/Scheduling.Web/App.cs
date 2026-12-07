@@ -60,12 +60,11 @@ public sealed class App : Component
                 Credit()));
     }
 
-    // The framework and the component work this builds on are other people's: say so on the page.
+    // The framework this builds on is somebody else's: say so on the page.
     private static Node Credit() => Span(
         Class("credit"),
         "Special thanks to ", A(Href("https://github.com/matengo/NetWasm.UI"), "NetWasm.UI"),
-        " and its creator ", A(Href("https://github.com/matengo"), "matengo"),
-        ", and to ", A(Href("https://github.com/blaizio/blaizio"), "Blaizio"), ".");
+        " and its creator ", A(Href("https://github.com/matengo"), "matengo"), ".");
 
     private static Node ZoomButton(TimelineModel m, Zoom zoom, int index) => Button(
         Type("button"),

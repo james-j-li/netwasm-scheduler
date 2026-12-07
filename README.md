@@ -110,8 +110,5 @@ down changes the resource), drag its right edge to change its work, click it for
 - **[NetWasm.UI](https://github.com/matengo/NetWasm.UI)**, by its creator
   [matengo](https://github.com/matengo). The timeline runs on it: the reactive model, the rendering
   and the C#-to-WebAssembly toolchain are theirs. This spike only measures how far it goes.
-- **[Blaizio](https://github.com/blaizio/blaizio)** and its contributors, whose component library is
-  ported to NetWasm.UI in [blaizio-netwasm](https://github.com/james-j-li/blaizio-netwasm), the
-  family this timeline is meant to join. No Blaizio code is in this repository.
 
 The scheduler's design is original: no code, API or styling is taken from any commercial scheduler.
