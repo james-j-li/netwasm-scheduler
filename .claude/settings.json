@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "blaizio-netwasm": {
+      "source": { "source": "github", "repo": "james-j-li/blaizio-netwasm" }
+    }
+  },
+  "enabledPlugins": {
+    "netwasm-scheduler@blaizio-netwasm": true
+  }
+}

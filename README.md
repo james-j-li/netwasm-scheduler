@@ -152,6 +152,21 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
 5. **Editing beyond drag and resize:** create and delete events, edit dependencies, and keyboard
    moves for accessibility.
 
+## Build with AI
+
+`plugin/` is a [Claude Code](https://claude.com/claude-code) plugin with three skills:
+`scheduler-engine` (the engine and the server API), `scheduler-timeline` (embedding and customising
+the timeline) and `scheduler-contributing` (changing this repository, with its performance rules).
+It is listed in the BlaizioNw marketplace:
+
+```sh
+/plugin marketplace add james-j-li/blaizio-netwasm
+/plugin install netwasm-scheduler@blaizio-netwasm
+```
+
+Opening this repository in Claude Code offers it, from `.claude/settings.json`. When an API or a
+rule changes, change the skill in the same PR.
+
 ## Run it
 
 Requires .NET SDK 10.0.303 or later (pinned in `global.json`).
