@@ -1,0 +1,32 @@
+Timeline benchmark: 20,000 events, 15,000 dependencies, 1,000 resources
+Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores; headless Chromium 158.0.8127.88
+
+Download   .wasm 525 KB (uncompressed)
+Load       runtime started 48.3 ms · project generated + scheduled in C# 37.6 ms · timeline mounted 143.6 ms · first bars 203.1 ms after navigation
+Critical   path computed in 30.4 ms (Critical path: 4 events, computed in 30.4 ms)
+
+Frame times (ms) while ...
+scroll down, Days (60 px/frame)    avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 25 (25.3 ms in C# in total) · bars added 1736 · long tasks 0
+scroll right, Days (80 px/frame)   avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 32 (13.8 ms in C# in total) · bars added 786 · long tasks 0
+scroll diagonal, Days              avg   16.9  p50   16.7  p95   16.7  max   33.3  >33ms   0/239
+                                   C# re-renders 35 (41.3 ms in C# in total) · bars added 2977 · long tasks 0
+scroll right, Hours (120 px/frame) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 48 (14.3 ms in C# in total) · bars added 518 · long tasks 0
+scroll down, Weeks (60 px/frame)   avg   18.2  p50   16.7  p95   33.3  max   49.9  >33ms   5/239
+                                   C# re-renders 25 (80.5 ms in C# in total) · bars added 8001 · long tasks 1
+drag sideways (move in time)       avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/295
+                                   drop: engine 0.5 ms + re-render 1.3 ms (avg 3.8 events changed) · whole handler 2.2 ms · to next frame 12.9 ms (max 13.5)
+drag down 3 rows (other resource)  avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/296
+                                   drop: engine 0.5 ms + re-render 1.4 ms (avg 4.1 events changed) · whole handler 2.2 ms · to next frame 13.3 ms (max 14.2)
+resize (drag right edge)           avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/297
+                                   drop: engine 0.5 ms + re-render 1.3 ms (avg 2.8 events changed) · whole handler 2.0 ms · to next frame 12.4 ms (max 13.6)
+drag with critical path shown      avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/156
+                                   drop: engine 23.9 ms + re-render 1.1 ms (avg 4.3 events changed) · whole handler 25.1 ms · to next frame 27.0 ms (max 29.4)
+
+Bars in the DOM at Weeks zoom: 1309
+
+ok   resource names stay pinned on the left after scrolling right
+ok   a drop lands where it was dropped (moved 144, 36 px; expected 144, 36)
+ok   the drop is reported with what it changed
