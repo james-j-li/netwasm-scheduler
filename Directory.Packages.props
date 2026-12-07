@@ -1,7 +1,7 @@
 <Project>
   <!-- NetWasm.UI is 0.x: a minor release may change APIs, so the range is capped. -->
   <ItemGroup>
-    <PackageVersion Include="NwUi.Browser" Version="[0.19.0, 0.20.0)" />
+    <PackageVersion Include="NwUi.Browser" Version="[0.20.0, 0.21.0)" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.11" />
