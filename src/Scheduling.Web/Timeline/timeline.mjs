@@ -27,7 +27,7 @@ export function report(json) {
   Object.assign(perf, JSON.parse(json));
 }
 
-export function attach(viewport, body, onScroll, onDrop, onSelect) {
+export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   detach();
   current = viewport;
 
@@ -120,7 +120,16 @@ export function attach(viewport, body, onScroll, onDrop, onSelect) {
   };
 
   const onKey = (e) => {
-    if (e.key === "Escape") onCancel();
+    if (e.key === "Escape") {
+      onCancel();
+      return;
+    }
+    if (drag || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === "z" || key === "y") {
+      e.preventDefault();
+      onCommand(key === "y" || e.shiftKey ? "redo" : "undo");
+    }
   };
 
   body.addEventListener("pointerdown", onDown);

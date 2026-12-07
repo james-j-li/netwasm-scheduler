@@ -48,7 +48,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         {
             using var vp = BrowserDom.GetHandle(viewport);
             using var b = BrowserDom.GetHandle(body);
-            TimelineJs.Attach(vp, b, m.OnScrollMessage, m.Drop, m.Select);
+            TimelineJs.Attach(vp, b, m.OnScrollMessage, m.Drop, m.Select, m.Command);
             TimelineJs.Mark("sched:mounted");
         });
         OnCleanup(TimelineJs.Detach);

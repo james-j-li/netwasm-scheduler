@@ -330,6 +330,67 @@ public class ScheduleTests
     }
 
     [Fact]
+    public void Undoing_every_edit_gives_back_the_original_schedule_and_redo_replays_them()
+    {
+        var s = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 21);
+        var original = Snapshot(s);
+        var history = new EditHistory(s);
+        var rng = new Random(8);
+        for (var step = 0; step < 150; step++)
+        {
+            var id = rng.Next(s.Events.Count);
+            if (rng.Next(3) == 0)
+            {
+                history.SetWork(id, TimeSpan.FromMinutes(15 * (1 + rng.Next(60))));
+            }
+            else
+            {
+                history.Move(id, s.ProjectStart.AddDays(rng.Next(50)).AddHours(rng.Next(9)), rng.Next(s.Resources.Count));
+            }
+        }
+
+        var edited = Snapshot(s);
+        Assert.NotEqual(original, edited);
+
+        while (history.CanUndo)
+        {
+            history.Undo();
+        }
+
+        Assert.Equal(original, Snapshot(s));
+        Assert.Empty(history.Undo());
+
+        while (history.CanRedo)
+        {
+            history.Redo();
+        }
+
+        Assert.Equal(edited, Snapshot(s));
+    }
+
+    [Fact]
+    public void A_new_edit_after_an_undo_forgets_what_could_have_been_redone()
+    {
+        var s = NewSchedule(2);
+        var a = s.AddEvent("a", 0, H(2));
+        s.ScheduleAll();
+        var history = new EditHistory(s);
+
+        history.Move(a.Id, D(5, 8), 1);
+        Assert.Equal("Move a", history.NextUndo);
+        history.Undo();
+        Assert.Equal((0, D(4, 8), (DateTime?)null), (a.ResourceId, a.Start, a.NotBefore));
+        Assert.True(history.CanRedo);
+
+        history.SetWork(a.Id, H(3));
+        Assert.False(history.CanRedo);
+        Assert.Equal(D(4, 11), a.End);
+    }
+
+    private static string Snapshot(Schedule s) => string.Join(";", s.Events.Select(e => $"{e.ResourceId},{e.Start:O},{e.End:O},{e.Lane},{e.Conflict},{e.NotBefore:O},{e.Work}"))
+        + "|" + string.Join(",", s.Resources.Select(r => r.LaneCount)) + "|" + s.ConflictCount + "|" + s.ProjectEnd.ToString("O");
+
+    [Fact]
     public void The_demo_project_is_the_same_every_time()
     {
         var a = DemoProject.Create(100, 20, seed: 5);

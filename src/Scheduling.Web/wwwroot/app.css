@@ -42,6 +42,7 @@ html, body { margin: 0; height: 100%; }
   border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface); color: var(--text);
 }
 .btn:hover { background: #f3f2fa; }
+.btn:disabled { color: var(--muted); cursor: default; background: var(--surface); opacity: 0.6; }
 .btn.active { background: var(--primary); color: white; border-color: var(--primary); }
 .stats { color: var(--muted); font-variant-numeric: tabular-nums; }
 .critical-note { color: #b45309; }

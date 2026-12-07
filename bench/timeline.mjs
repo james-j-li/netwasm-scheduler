@@ -222,6 +222,15 @@ const moved = await page.evaluate((id) => { const r = document.querySelector(`.b
 check(Math.abs(moved.x - target.x - 144) < 1, `a drop lands at the time it was dropped (moved ${(moved.x - target.x).toFixed(0)} px; expected 144)`);
 check(rowUnder && moved.y >= rowUnder.top && moved.bottom <= rowUnder.bottom, `a drop lands in the row it was dropped on (bar ${moved.y.toFixed(0)}-${moved.bottom.toFixed(0)}, row ${rowUnder?.top.toFixed(0)}-${rowUnder?.bottom.toFixed(0)})`);
 check(/\d+ events? changed/.test(await page.textContent('#last-action')), 'the drop is reported with what it changed');
+const barAt = (id) => page.evaluate((id) => { const b = document.querySelector(`.bar[data-id="${id}"]`); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left, y: r.top }; }, id);
+await page.keyboard.press('Control+z');
+await page.waitForTimeout(150);
+const undone = await barAt(target.id);
+check(undone && Math.abs(undone.x - target.x) < 1 && Math.abs(undone.y - target.y) < 1, `Ctrl+Z puts the bar back (at ${undone?.x.toFixed(0)}, ${undone?.y.toFixed(0)}; was ${target.x.toFixed(0)}, ${target.y.toFixed(0)})`);
+await page.keyboard.press('Control+Shift+z');
+await page.waitForTimeout(150);
+const redone = await barAt(target.id);
+check(redone && Math.abs(redone.x - moved.x) < 1 && Math.abs(redone.y - moved.y) < 1, 'Ctrl+Shift+Z moves it again');
 
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';

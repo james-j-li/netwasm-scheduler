@@ -81,6 +81,7 @@ public sealed class TimelineModel
     public TimelineModel(Schedule schedule)
     {
         Schedule = schedule;
+        History = new EditHistory(schedule);
         Origin = schedule.ProjectStart.Date;
         // The axis runs to a week past the end, whole weeks; moves can push the end later, so it grows.
         Horizon = new Signal<DateTime>(AxisEnd(schedule.ProjectEnd));
@@ -88,6 +89,9 @@ public sealed class TimelineModel
     }
 
     public Schedule Schedule { get; }
+
+    /// <summary>Every drop goes through it, so it can be undone.</summary>
+    public EditHistory History { get; }
 
     /// <summary>Time at x = 0.</summary>
     public DateTime Origin { get; }
@@ -379,7 +383,7 @@ public sealed class TimelineModel
             var end = e.End + shift;
             var work = Schedule.Calendar.WorkBetween(e.Start, end);
             work = TimeSpan.FromMinutes(Math.Max(SnapMinutes, Math.Round(work.TotalMinutes / SnapMinutes) * SnapMinutes));
-            changed = Schedule.SetWork(id, work);
+            changed = History.SetWork(id, work);
             what = $"Resized “{e.Name}” to {work.TotalHours:0.##} h of work";
         }
         else
@@ -387,10 +391,56 @@ public sealed class TimelineModel
             // The row under the middle of the bar where it was let go.
             var middle = _rowTop[e.ResourceId] + RowPadding + e.Lane * LaneHeight + 12 + dy;
             var row = RowAt(middle);
-            changed = Schedule.Move(id, e.Start + shift, row);
+            changed = History.Move(id, e.Start + shift, row);
             what = $"Moved “{e.Name}” to {Schedule.Resources[row].Name}";
         }
 
+        AfterEdit(changed, what, sw);
+    }
+
+    /// <summary>Undoes the last drop (Ctrl+Z).</summary>
+    public void Undo()
+    {
+        var label = History.NextUndo;
+        if (label is null)
+        {
+            return;
+        }
+
+        var sw = Stopwatch.StartNew();
+        AfterEdit(History.Undo(), "Undid “" + label + "”", sw);
+    }
+
+    /// <summary>Applies again the last drop undone (Ctrl+Shift+Z or Ctrl+Y).</summary>
+    public void Redo()
+    {
+        var label = History.NextRedo;
+        if (label is null)
+        {
+            return;
+        }
+
+        var sw = Stopwatch.StartNew();
+        AfterEdit(History.Redo(), "Redid “" + label + "”", sw);
+    }
+
+    /// <summary>A keyboard command from timeline.mjs.</summary>
+    public void Command(string command)
+    {
+        switch (command)
+        {
+            case "undo":
+                Undo();
+                break;
+            case "redo":
+                Redo();
+                break;
+        }
+    }
+
+    /// <summary>After the engine changed events: grow the axis, lay rows out again if lanes changed, re-render.</summary>
+    private void AfterEdit(IReadOnlyCollection<int> changed, string what, Stopwatch sw)
+    {
         var engineMs = sw.Elapsed.TotalMilliseconds;
         var horizon = AxisEnd(Schedule.ProjectEnd);
         if (horizon > Horizon.Peek())

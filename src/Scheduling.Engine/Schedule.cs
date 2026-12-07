@@ -145,12 +145,12 @@ public sealed class Schedule
 
     /// <summary>
     /// Puts an event on <paramref name="resourceId"/> with a "not before" of <paramref name="notBefore"/>
-    /// (what dragging a bar means), then reschedules it and everything after it. Its predecessors still
-    /// hold: dropped before one of them ends, it starts when that one ends.
+    /// (what dragging a bar means; null takes the constraint away), then reschedules it and everything
+    /// after it. Its predecessors still hold: dropped before one of them ends, it starts when that one ends.
     /// </summary>
     /// <returns>Ids of the events whose start, end, resource, lane or conflict flag changed (and, while
     /// <see cref="TrackCriticalPath"/> is on, whose critical flag changed).</returns>
-    public IReadOnlyCollection<int> Move(int eventId, DateTime notBefore, int resourceId)
+    public IReadOnlyCollection<int> Move(int eventId, DateTime? notBefore, int resourceId)
     {
         CheckEvent(eventId);
         CheckResource(resourceId);

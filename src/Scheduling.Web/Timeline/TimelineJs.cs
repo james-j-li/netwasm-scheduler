@@ -9,7 +9,8 @@ internal static partial class TimelineJs
 
     /// <summary>
     /// Starts reporting the viewport's scroll position ("left,top,width,height") and lets bars in
-    /// <paramref name="body"/> be dragged ("id,move|resize,dx,dy" on drop) or clicked (the id).
+    /// <paramref name="body"/> be dragged ("id,move|resize,dx,dy" on drop) or clicked (the id). Keyboard
+    /// commands arrive as "undo" and "redo".
     /// </summary>
     [JSImport("attach", Module)]
     public static partial void Attach(
@@ -17,7 +18,8 @@ internal static partial class TimelineJs
         JSObject body,
         Action<string> onScroll,
         Action<string> onDrop,
-        Action<string> onSelect);
+        Action<string> onSelect,
+        Action<string> onCommand);
 
     [JSImport("detach", Module)]
     public static partial void Detach();

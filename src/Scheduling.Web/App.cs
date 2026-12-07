@@ -34,6 +34,12 @@ public sealed class App : Component
                 Div(Class("brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "spike")),
                 Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Zoom"),
                     .. TimelineModel.Zooms.Select((z, i) => (Content)ZoomButton(m, z, i))]),
+                Div(
+                    Class("segmented"),
+                    Attr("role", "group"),
+                    Attr("aria-label", "History"),
+                    HistoryButton(m, "undo", "Undo", "Ctrl+Z", () => m.History.NextUndo, m.Undo),
+                    HistoryButton(m, "redo", "Redo", "Ctrl+Shift+Z", () => m.History.NextRedo, m.Redo)),
                 Button(
                     Type("button"),
                     Id("toggle-critical"),
@@ -80,6 +86,24 @@ public sealed class App : Component
         Class("credit"),
         "Special thanks to ", A(Href("https://github.com/matengo/NetWasm.UI"), "NetWasm.UI"),
         " and its creator ", A(Href("https://github.com/matengo"), "matengo"), ".");
+
+    /// <summary>Undo or redo: disabled with nothing to do, and its tooltip names what it would do.</summary>
+    private static Node HistoryButton(TimelineModel m, string id, string label, string keys, Func<string?> next, Action run) => Button(
+        Type("button"),
+        Id(id),
+        Class("btn"),
+        Attr("disabled", () =>
+        {
+            _ = m.Revision.Value;
+            return next() is null ? "" : null;
+        }),
+        Attr("title", () =>
+        {
+            _ = m.Revision.Value;
+            return next() is { } what ? $"{label} “{what}” ({keys})" : $"Nothing to {label.ToLowerInvariant()} ({keys})";
+        }),
+        OnClick(run),
+        label);
 
     private static Node ZoomButton(TimelineModel m, Zoom zoom, int index) => Button(
         Type("button"),
