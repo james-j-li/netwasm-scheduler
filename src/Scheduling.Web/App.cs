@@ -56,8 +56,16 @@ public sealed class App : Component
                 Class("statusbar"),
                 Attr("data-chrome", "bottom"),
                 Span(Id("last-action"), Text(() => m.LastAction.Value)),
-                Each(() => m.Selected.Value is int id ? [id] : Array.Empty<int>(), id => id, id => Details(m, id))));
+                Each(() => m.Selected.Value is int id ? [id] : Array.Empty<int>(), id => id, id => Details(m, id)),
+                Credit()));
     }
+
+    // The framework and the component work this builds on are other people's: say so on the page.
+    private static Node Credit() => Span(
+        Class("credit"),
+        "Special thanks to ", A(Href("https://github.com/matengo/NetWasm.UI"), "NetWasm.UI"),
+        " and its creator ", A(Href("https://github.com/matengo"), "matengo"),
+        ", and to ", A(Href("https://github.com/blaizio/blaizio"), "Blaizio"), ".");
 
     private static Node ZoomButton(TimelineModel m, Zoom zoom, int index) => Button(
         Type("button"),

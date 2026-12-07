@@ -46,6 +46,9 @@ html, body { margin: 0; height: 100%; }
 .stats { color: var(--muted); font-variant-numeric: tabular-nums; }
 .critical-note { color: #b45309; }
 .details { margin-left: auto; color: var(--text); }
+.credit { margin-left: auto; font-size: 0.75rem; }
+.credit a { color: var(--text); font-weight: 600; text-decoration: none; }
+.credit a:hover { text-decoration: underline; }
 
 /* ---- the timeline ------------------------------------------------------------------------ */
 .tl-viewport { flex: 1; overflow: auto; position: relative; outline: none; background: var(--surface); }
