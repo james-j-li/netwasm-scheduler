@@ -5,6 +5,9 @@ the scheduling engine shared between the browser and the server? This spike answ
 questions that decide it, with numbers: **is the engine fast enough**, and **can a NetWasm.UI
 timeline stay smooth at tens of thousands of events**.
 
+**Live demo: https://james-j-li.github.io/netwasm-scheduler/** (20,000 events; try
+`?resources=5000&events=20` for 100,000). Published by `.github/workflows/pages.yml` on every push.
+
 ![The timeline at Days zoom](docs/timeline-days.png)
 
 ## Verdict
