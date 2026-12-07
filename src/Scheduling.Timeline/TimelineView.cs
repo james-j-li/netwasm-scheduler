@@ -4,7 +4,7 @@ using NetWasm.UI.Browser;
 using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
 
-namespace Scheduling.Web.Timeline;
+namespace Scheduling.Timeline;
 
 /// <summary>
 /// The resource timeline: one scroll box holding two rows - the header row (sticky on top: the corner
@@ -148,7 +148,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         for (var i = 0; i < 7; i++)
         {
             var weekday = m.Origin.AddDays(i);
-            var colour = calendar.IsWorkingDayOfWeek(weekday.DayOfWeek) ? "transparent" : "var(--weekend)";
+            var colour = calendar.IsWorkingDayOfWeek(weekday.DayOfWeek) ? "transparent" : "var(--tl-weekend)";
             stops.Add($"{colour} {f(i * day)}px {f((i + 1) * day)}px");
         }
 
@@ -157,7 +157,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         {
             var open = calendar.DayStart.TotalHours * pph;
             var close = calendar.DayEnd.TotalHours * pph;
-            layers.Add($"repeating-linear-gradient(to right, var(--night) 0 {f(open)}px, transparent {f(open)}px {f(close)}px, var(--night) {f(close)}px {f(day)}px)");
+            layers.Add($"repeating-linear-gradient(to right, var(--tl-night) 0 {f(open)}px, transparent {f(open)}px {f(close)}px, var(--tl-night) {f(close)}px {f(day)}px)");
         }
 
         return $"background-image:{string.Join(",", layers)}";

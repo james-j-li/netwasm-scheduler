@@ -16,12 +16,20 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Builds the engine and the WebAssembly timeline; tests the engine (including the
-      # 20,000-event run, which prints its timings).
+      # Builds the engine, the timeline component, the demo and the server sample; tests the engine
+      # (including the 20,000-event run, which prints its timings) and the server.
       - run: dotnet build NetWasmScheduler.slnx
       - run: dotnet test tests/Scheduling.Engine.Tests --no-build --logger "console;verbosity=detailed"
+      - run: dotnet test tests/Scheduling.Server.Tests --no-build
 
       # The browser benchmark is not run here: frame times on a shared runner measure the runner.
       # It also checks that drops land and the names column stays pinned; run it locally:
       #   dotnet publish src/Scheduling.Web -c Release -o artifacts/web && node bench/timeline.mjs artifacts/web
       - run: dotnet publish src/Scheduling.Web -c Release -o artifacts/web
+
+      # The two packages, as a build artifact (not published to a feed).
+      - run: dotnet pack src/Scheduling.Engine -c Release -o artifacts/packages && dotnet pack src/Scheduling.Timeline -c Release -o artifacts/packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: artifacts/packages/*.nupkg

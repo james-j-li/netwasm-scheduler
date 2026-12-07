@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices.JavaScript;
 
-namespace Scheduling.Web.Timeline;
+namespace Scheduling.Timeline;
 
 /// <summary>The [JSImport] declarations for timeline.mjs.</summary>
 internal static partial class TimelineJs

@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Text;
 using NetWasm.UI.Reactive;
 
-namespace Scheduling.Web.Timeline;
+namespace Scheduling.Timeline;
 
 /// <summary>A zoom level: how many pixels an hour is, and what the header's two rows count in.</summary>
 public sealed record Zoom(string Name, double PxPerHour, TickUnit Minor, TickUnit Major);
@@ -37,6 +37,16 @@ public sealed class Row(int index, int top, int height, int lanes)
 }
 
 public sealed record Tick(string Key, double X, double Width, string Label, bool Major);
+
+/// <summary>How a timeline shows its events.</summary>
+public sealed class TimelineOptions
+{
+    /// <summary>
+    /// Which of the four bar colours (0-3: the --tl-step-0 to --tl-step-3 tokens) an event takes; by
+    /// default all take the first. A demo colours by step, an app perhaps by status or by project.
+    /// </summary>
+    public Func<ScheduledEvent, int> ColourOf { get; init; } = _ => 0;
+}
 
 /// <summary>
 /// What the timeline shows, in C#: zoom, the rendered window, the selection, and the geometry that
@@ -79,8 +89,9 @@ public sealed class TimelineModel
     private int _layoutVersion = -1;
     private (double Left, double Top, double Width, double Height) _viewport;
 
-    public TimelineModel(Schedule schedule)
+    public TimelineModel(Schedule schedule, TimelineOptions? options = null)
     {
+        Options = options ?? new TimelineOptions();
         Schedule = schedule;
         History = new EditHistory(schedule);
         Origin = schedule.ProjectStart.Date;
@@ -90,6 +101,8 @@ public sealed class TimelineModel
     }
 
     public Schedule Schedule { get; }
+
+    public TimelineOptions Options { get; }
 
     /// <summary>Every drop goes through it, so it can be undone.</summary>
     public EditHistory History { get; }
@@ -225,6 +238,11 @@ public sealed class TimelineModel
         }
     }
 
+    private int Colour(ScheduledEvent e) => Options.ColourOf(e) & 3;
+
+    /// <summary>Changes the zoom keeping the time at the centre of the screen where it was.</summary>
+    public void ZoomTo(int index) => TimelineJs.ScrollToLeft(SetZoom(index));
+
     /// <summary>Changes the zoom keeping the time at the centre of the screen where it was. Returns the new scrollLeft.</summary>
     public double SetZoom(int index)
     {
@@ -297,7 +315,7 @@ public sealed class TimelineModel
             var x = X(e.Start);
             var width = Math.Max(3, (e.End - e.Start).TotalHours * pph);
             var y = RowPadding + e.Lane * LaneHeight;
-            var classes = "bar step-" + (e.Id % 4) // the demo's jobs are four steps; colour by step
+            var classes = "bar step-" + Colour(e)
                 + (e.Conflict ? " conflict" : "")
                 + (critical ? (e.Critical ? " critical" : " noncritical") : "")
                 + (selected == e.Id ? " selected" : "");
@@ -352,7 +370,7 @@ public sealed class TimelineModel
             Schedule.EventsInWindow(r, from, to, _hits);
             foreach (var e in _hits)
             {
-                var flags = e.Id % 4
+                var flags = Colour(e)
                     | (e.Conflict ? FlagConflict : 0)
                     | (critical ? (e.Critical ? FlagCritical : FlagDimmed) : 0)
                     | (selected == e.Id ? FlagSelected : 0);

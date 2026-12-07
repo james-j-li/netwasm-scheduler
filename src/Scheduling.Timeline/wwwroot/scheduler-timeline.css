@@ -1,0 +1,99 @@
+/*
+  The timeline's stylesheet (Scheduling.Timeline). Every colour is a --tl-* token on .tl-viewport, and
+  each defaults to the matching token of a Blaizio / shadcn-style theme when the page has one
+  (--background, --foreground, --border, --primary, --destructive, --chart-1...), else to its own value.
+  So inside BlaizioNw it takes the family's look, light and dark, with nothing to configure; anywhere
+  else, set the --tl-* tokens (or the theme's) to restyle it.
+*/
+.tl-viewport {
+  --tl-surface: var(--background, #ffffff);
+  --tl-text: var(--foreground, #1c1b29);
+  --tl-muted: var(--muted-foreground, #6b6a80);
+  --tl-border: var(--border, #e4e3ee);
+  --tl-grid: var(--border, #eeedf5);
+  /* Plain colours, not color-mix() of the theme's: mixed tokens behind every row cost Chromium up to
+     a quarter of a second per frame while dragging (bench, no GPU). A dark theme sets these two. */
+  --tl-night: rgba(90, 85, 140, 0.05);
+  --tl-weekend: rgba(90, 85, 140, 0.08);
+  --tl-accent: var(--primary, #7c3aed);
+  --tl-conflict: var(--destructive, #dc2626);
+  --tl-critical: #f59e0b;
+  --tl-step-0: var(--chart-1, #8b5cf6);
+  --tl-step-1: var(--chart-4, #3b82f6);
+  --tl-step-2: var(--chart-5, #14b8a6);
+  --tl-step-3: var(--chart-3, #f97316);
+  --tl-bar-text: #ffffff;
+  color: var(--tl-text);
+}
+
+.tl-viewport { flex: 1; overflow: auto; position: relative; outline: none; background: var(--tl-surface); }
+.tl-canvas { position: relative; }
+
+.tl-head-row {
+  position: sticky; top: 0; z-index: 5; display: flex; height: 52px;
+  background: var(--tl-surface); border-bottom: 1px solid var(--tl-border);
+}
+.tl-corner {
+  position: sticky; left: 0; z-index: 6; flex: none; width: 220px;
+  display: flex; align-items: end; justify-content: space-between; padding: 0 0.75rem 0.45rem;
+  background: var(--tl-surface); border-right: 1px solid var(--tl-border);
+  font-size: 0.75rem; font-weight: 600; color: var(--tl-muted); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.tl-count { text-transform: none; font-weight: 400; letter-spacing: 0; }
+.tl-header { position: relative; flex: none; height: 100%; }
+.tl-tick {
+  position: absolute; top: 26px; height: 26px; border-left: 1px solid var(--tl-border);
+  font-size: 0.72rem; color: var(--tl-muted); padding: 0.3rem 0.35rem; overflow: hidden; white-space: nowrap;
+}
+.tl-tick.major { top: 0; color: var(--tl-text); font-weight: 600; border-bottom: 1px solid var(--tl-grid); overflow: visible; }
+/* A period's label stays readable while the period scrolls past, beside the names column. */
+.tl-tick.major span { position: sticky; left: calc(220px + 0.4rem); }
+
+.tl-body-row { display: flex; }
+.tl-labels {
+  position: sticky; left: 0; z-index: 4; flex: none; width: 220px; height: 100%;
+  background: var(--tl-surface); border-right: 1px solid var(--tl-border);
+}
+.tl-row-label {
+  position: absolute; left: 0; right: 0; height: 36px; padding-left: 0.75rem; padding-right: 0.75rem;
+  display: flex; align-items: flex-start; padding-top: 9px; gap: 0.5rem; font-size: 0.8125rem; border-bottom: 1px solid var(--tl-grid);
+  white-space: nowrap;
+}
+.tl-row-name { overflow: hidden; text-overflow: ellipsis; }
+.tl-lanes { margin-left: auto; line-height: 1.6; font-size: 0.7rem; color: var(--tl-muted); font-variant-numeric: tabular-nums; }
+.tl-row { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--tl-grid); }
+.tl-row.own-calendar { background-color: var(--tl-surface); }
+.tl-cal { font-size: 0.68rem; color: var(--tl-muted); padding: 0 0.3rem; border: 1px solid var(--tl-border); border-radius: 999px; line-height: 1.5; }
+
+.tl-body { position: relative; flex: none; height: 100%; overflow: hidden; touch-action: none; }
+
+/* ---- the Weeks-zoom canvas ---------------------------------------------------------------- */
+.tl-overview { position: absolute; left: 0; top: 0; z-index: 1; display: none; }
+.tl-overview canvas { display: block; cursor: pointer; }
+
+/* ---- dependency lines -------------------------------------------------------------------- */
+.tl-deps { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tl-dep { fill: none; stroke: #b9b6cf; stroke-width: 1.25; stroke-linejoin: round; }
+.tl-dep.selected { stroke: var(--tl-text); stroke-width: 1.75; }
+
+/* Stacking: bars 1, the selected bar 2, a dragged bar 3; the names column 4, the header 5, its corner 6.
+   Anything a bar can reach stays under the sticky parts. */
+/* ---- bars -------------------------------------------------------------------------------- */
+.bar {
+  position: absolute; height: 24px; border-radius: 6px; padding: 0 6px;
+  display: flex; align-items: center; overflow: hidden; white-space: nowrap;
+  font-size: 0.72rem; color: var(--tl-bar-text); cursor: grab; user-select: none; z-index: 1;
+  background: var(--tl-step-0); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.bar.step-1 { background: var(--tl-step-1); }
+.bar.step-2 { background: var(--tl-step-2); }
+.bar.step-3 { background: var(--tl-step-3); }
+.bar::after { /* the resize handle */
+  content: ""; position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: ew-resize;
+}
+.bar.conflict { box-shadow: inset 0 -3px 0 var(--tl-conflict), inset 0 0 0 1px rgba(0, 0, 0, 0.08); }
+.bar.noncritical { opacity: 0.28; }
+.bar.critical { outline: 2px solid var(--tl-critical); outline-offset: 1px; }
+.bar.selected { outline: 2px solid var(--tl-text); outline-offset: 1px; z-index: 2; }
+.bar.dragging { z-index: 3; opacity: 0.9; cursor: grabbing; box-shadow: 0 6px 16px rgba(20, 10, 60, 0.25); }
+.bar-label { overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

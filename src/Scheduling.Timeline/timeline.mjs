@@ -178,7 +178,8 @@ const FLAG_CONFLICT = 4, FLAG_DIM = 8, FLAG_CRITICAL = 16, FLAG_SELECTED = 32;
 export function overviewAttach(host, labelWidth, headerHeight) {
   const canvas = document.createElement("canvas");
   host.replaceChildren(canvas);
-  const css = getComputedStyle(document.documentElement);
+  // The colours are the --tl-* tokens as resolved on the timeline (they may come from a page theme).
+  const css = getComputedStyle(host);
   const colour = (name) => css.getPropertyValue(name).trim();
   overview = {
     host,
@@ -187,10 +188,10 @@ export function overviewAttach(host, labelWidth, headerHeight) {
     labelWidth,
     headerHeight,
     rects: overview?.rects ?? [],
-    steps: [0, 1, 2, 3].map((i) => colour(`--step-${i}`)),
-    conflict: colour("--conflict"),
-    critical: colour("--critical"),
-    text: colour("--text"),
+    steps: [0, 1, 2, 3].map((i) => colour(`--tl-step-${i}`)),
+    conflict: colour("--tl-conflict"),
+    critical: colour("--tl-critical"),
+    text: colour("--tl-text"),
   };
   drawOverview();
 }

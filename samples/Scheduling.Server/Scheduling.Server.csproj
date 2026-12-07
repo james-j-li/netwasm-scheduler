@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!--
+    The engine on a server: POST a project as JSON, get it back scheduled (and levelled, if asked).
+    The same Scheduling.Engine assembly as the browser timeline, so both compute the same schedule.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Scheduling.Engine/Scheduling.Engine.csproj" />
+  </ItemGroup>
+</Project>

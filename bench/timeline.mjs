@@ -235,6 +235,20 @@ await page.waitForTimeout(150);
 const redone = await barAt(target.id);
 check(redone && Math.abs(redone.x - moved.x) < 1 && Math.abs(redone.y - moved.y) < 1, 'Ctrl+Shift+Z moves it again');
 
+// A selected bar scrolled under the names column stays under it.
+await page.mouse.click(moved.x + 6, moved.y + 12);
+await page.waitForTimeout(150);
+const underNames = await page.evaluate((id) => {
+  const vp = document.querySelector('.tl-viewport');
+  const bar = document.querySelector(`.bar[data-id="${id}"]`);
+  if (!bar?.classList.contains('selected')) return 'not selected';
+  vp.scrollLeft += bar.getBoundingClientRect().left - vp.getBoundingClientRect().left - 60;
+  const r = document.querySelector(`.bar[data-id="${id}"]`).getBoundingClientRect();
+  const hit = document.elementFromPoint(vp.getBoundingClientRect().left + 100, r.top + 12);
+  return hit?.closest('.tl-labels') ? 'names on top' : hit?.className ?? 'nothing';
+}, target.id);
+check(underNames === 'names on top', `a selected bar scrolled under the names column stays under it (${underNames})`);
+
 const overlapping = async () => Number((/([\d,]+) overlapping/.exec(await page.textContent('.stats'))?.[1] ?? 'NaN').replaceAll(',', ''));
 const overlapsBefore = await overlapping();
 const levelT0 = Date.now();

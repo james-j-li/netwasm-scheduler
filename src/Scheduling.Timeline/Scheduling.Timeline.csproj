@@ -1,0 +1,25 @@
+<Project Sdk="NetWasm.Sdk">
+  <!--
+    The resource timeline as a NetWasm.UI component: TimelineModel (zoom, the rendered window,
+    selection, edits with undo, levelling) and TimelineView over a Scheduling.Engine Schedule.
+    timeline.mjs does the per-frame work (scroll reports, dragging, the zoomed-out canvas) and
+    scheduler-timeline.css styles it from its own tokens, which default to a Blaizio-style theme.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Scheduling.Timeline</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageId>NetWasmScheduler.Timeline</PackageId>
+    <Description>A virtualized resource timeline for NetWasm.UI: drag, resize, lanes, dependency lines, critical path, levelling and undo, over NetWasmScheduler.Engine.</Description>
+    <PackageTags>netwasm;netwasm-ui;scheduler;gantt;timeline;resource-scheduling</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="../Scheduling.Engine/Scheduling.Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <NwUiAsset Include="timeline.mjs" Module="timeline" />
+    <NwUiAsset Include="wwwroot/scheduler-timeline.css" />
+  </ItemGroup>
+</Project>

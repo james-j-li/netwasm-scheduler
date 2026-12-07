@@ -1,9 +1,7 @@
 <Project Sdk="NetWasm.Sdk">
   <!--
-    The resource timeline: the engine (Scheduling.Engine) compiled to WebAssembly with a virtualized
-    NetWasm.UI view on top. C# owns the data and decides what is rendered; timeline.mjs owns the two
-    things that must run every frame (reporting the scroll position, and moving a bar under the
-    pointer) and hands C# only the result.
+    The demo: a generated project on the timeline component (Scheduling.Timeline), with a toolbar and
+    a status bar. Everything about the timeline itself is in that project; this is the page around it.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0-netwasm</TargetFramework>
@@ -17,10 +15,10 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NwUi.Browser" />
-    <ProjectReference Include="../Scheduling.Engine/Scheduling.Engine.csproj" />
+    <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="wwwroot/**" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
-    <NetWasmJavaScriptModule Include="Timeline/timeline.mjs" Module="timeline" />
+    <NetWasmJavaScriptModule Include="app.interop.mjs" Module="app.interop" />
   </ItemGroup>
 </Project>

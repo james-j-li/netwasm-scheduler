@@ -4,5 +4,14 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Package metadata, shared. No licence is declared yet: the repository has no LICENSE file. -->
+    <Authors>james-j-li</Authors>
+    <RepositoryUrl>https://github.com/james-j-li/netwasm-scheduler</RepositoryUrl>
+    <PackageProjectUrl>https://james-j-li.github.io/netwasm-scheduler/</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Version>0.1.0</Version>
   </PropertyGroup>
+  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
 </Project>

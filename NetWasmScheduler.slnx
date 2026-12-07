@@ -1,9 +1,14 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Scheduling.Engine/Scheduling.Engine.csproj" />
+    <Project Path="src/Scheduling.Timeline/Scheduling.Timeline.csproj" />
     <Project Path="src/Scheduling.Web/Scheduling.Web.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Scheduling.Server/Scheduling.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Scheduling.Engine.Tests/Scheduling.Engine.Tests.csproj" />
+    <Project Path="tests/Scheduling.Server.Tests/Scheduling.Server.Tests.csproj" />
   </Folder>
 </Solution>

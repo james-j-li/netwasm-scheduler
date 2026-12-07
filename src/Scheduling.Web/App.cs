@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
-using Scheduling.Web.Timeline;
+using Scheduling.Timeline;
 using static NetWasm.UI.Html;
 
 namespace Scheduling.Web;
@@ -15,15 +15,16 @@ public sealed class App : Component
 {
     protected override Node Build()
     {
-        var (resources, perResource) = ReadSize(TimelineJs.Search());
+        var (resources, perResource) = ReadSize(AppJs.Search());
         var sw = Stopwatch.StartNew();
         var schedule = DemoProject.Create(resources, perResource, shifts: true);
         var createMs = sw.Elapsed.TotalMilliseconds;
-        TimelineJs.Mark("sched:data");
-        TimelineJs.Report(string.Create(CultureInfo.InvariantCulture,
+        AppJs.Mark("sched:data");
+        AppJs.Report(string.Create(CultureInfo.InvariantCulture,
             $"{{\"createMs\":{createMs:0.##},\"events\":{schedule.Events.Count},\"dependencies\":{schedule.DependencyCount}}}"));
 
-        var m = new TimelineModel(schedule);
+        // The demo's jobs are four steps, created in order: colour each bar by its step.
+        var m = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.Id % 4 });
         var critical = new Signal<string>("");
 
         return Div(
@@ -31,7 +32,7 @@ public sealed class App : Component
             Header(
                 Class("toolbar"),
                 Attr("data-chrome", "top"),
-                Div(Class("brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "spike")),
+                Div(Class("brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "demo")),
                 Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Zoom"),
                     .. TimelineModel.Zooms.Select((z, i) => (Content)ZoomButton(m, z, i))]),
                 Div(
@@ -129,7 +130,7 @@ public sealed class App : Component
         {
             if (m.ZoomIndex.Peek() != index)
             {
-                TimelineJs.ScrollToLeft(m.SetZoom(index));
+                m.ZoomTo(index);
             }
         }),
         zoom.Name);

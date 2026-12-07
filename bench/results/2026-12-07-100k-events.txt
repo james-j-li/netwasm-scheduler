@@ -1,32 +1,39 @@
 Timeline benchmark: 100,000 events, 75,000 dependencies, 5,000 resources
 Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores; headless Chromium 158.0.8127.88
 
-Download   .wasm 525 KB (uncompressed)
-Load       runtime started 45.8 ms · project generated + scheduled in C# 147.3 ms · timeline mounted 257.2 ms · first bars 322.7 ms after navigation
-Critical   path computed in 120.5 ms (Critical path: 4 events, computed in 120.5 ms)
+Download   .wasm 608 KB (uncompressed)
+Load       runtime started 52.3 ms · project generated + scheduled in C# 225.1 ms · timeline mounted 360.7 ms · first bars 440.2 ms after navigation
+Critical   path computed in 156.2 ms (Critical path: 4 events, computed in 156.2 ms, then kept current on every drop)
 
 Frame times (ms) while ...
-scroll down, Days (60 px/frame)    avg   16.7  p50   16.7  p95   16.8  max   33.3  >33ms   0/239
-                                   C# re-renders 25 (25.5 ms in C# in total) · bars added 1678 · long tasks 0
-scroll right, Days (80 px/frame)   avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
-                                   C# re-renders 32 (17.0 ms in C# in total) · bars added 782 · long tasks 0
-scroll diagonal, Days              avg   17.2  p50   16.7  p95   16.8  max   33.4  >33ms   0/239
-                                   C# re-renders 35 (52.0 ms in C# in total) · bars added 2966 · long tasks 0
-scroll right, Hours (120 px/frame) avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
-                                   C# re-renders 48 (16.8 ms in C# in total) · bars added 565 · long tasks 0
-scroll down, Weeks (60 px/frame)   avg   19.0  p50   16.7  p95   33.4  max   50.1  >33ms   9/239
-                                   C# re-renders 25 (85.4 ms in C# in total) · bars added 7994 · long tasks 6
-drag sideways (move in time)       avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/304
-                                   drop: engine 1.9 ms + re-render 1.6 ms (avg 4.0 events changed) · whole handler 4.0 ms · to next frame 12.0 ms (max 13.6)
-drag down 3 rows (other resource)  avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/297
-                                   drop: engine 1.8 ms + re-render 1.3 ms (avg 3.0 events changed) · whole handler 3.3 ms · to next frame 13.6 ms (max 14.5)
-resize (drag right edge)           avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/297
-                                   drop: engine 1.9 ms + re-render 1.3 ms (avg 3.0 events changed) · whole handler 3.7 ms · to next frame 13.0 ms (max 13.8)
-drag with critical path shown      avg   19.8  p50   16.7  p95   16.8  max  200.0  >33ms   4/158
-                                   drop: engine 159.4 ms + re-render 1.6 ms (avg 4.0 events changed) · whole handler 161.2 ms · to next frame 164.3 ms (max 219.8)
+scroll down, Days (60 px/frame)    avg   16.8  p50   16.7  p95   16.8  max   33.4  >33ms   0/239
+                                   C# re-renders 20 (32.0 ms in C# in total) · bars added 176 · long tasks 0
+scroll right, Days (80 px/frame)   avg   16.7  p50   16.7  p95   16.7  max   33.3  >33ms   0/239
+                                   C# re-renders 31 (15.6 ms in C# in total) · bars added 553 · long tasks 0
+scroll diagonal, Days              avg   17.9  p50   16.7  p95   33.3  max   50.0  >33ms   2/239
+                                   C# re-renders 33 (60.0 ms in C# in total) · bars added 1048 · long tasks 0
+scroll right, Hours (120 px/frame) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 48 (17.1 ms in C# in total) · bars added 414 · long tasks 0
+scroll down, Weeks (60 px/frame)   avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 21 (5.2 ms in C# in total) · bars added 176 · long tasks 0
+drag sideways (move in time)       avg   16.7  p50   16.7  p95   16.8  max   33.4  >33ms   1/298
+                                   drop: engine 1.9 ms + re-render 3.1 ms (avg 5.8 events changed) · whole handler 5.1 ms · to next frame 13.8 ms (max 14.3)
+drag down 3 rows (other resource)  avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/299
+                                   drop: engine 1.8 ms + re-render 3.6 ms (avg 4.0 events changed) · whole handler 5.6 ms · to next frame 13.7 ms (max 14.2)
+resize (drag right edge)           avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/300
+                                   drop: engine 2.1 ms + re-render 3.0 ms (avg 4.9 events changed) · whole handler 5.2 ms · to next frame 12.8 ms (max 13.7)
+drag with critical path shown      avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/152
+                                   drop: engine 1.8 ms + re-render 4.5 ms (avg 5.3 events changed) · whole handler 6.6 ms · to next frame 13.9 ms (max 14.1)
 
-Bars in the DOM at Weeks zoom: 1297
+Weeks zoom: 79 bars drawn on the canvas (last draw 0.20 ms), 0 bar elements
 
 ok   resource names stay pinned on the left after scrolling right
-ok   a drop lands where it was dropped (moved 144, 36 px; expected 144, 36)
+ok   Weeks zoom draws its bars on a canvas (79 drawn, 0 elements)
+ok   dependency lines are drawn at Days zoom (1006 path segments)
+ok   a drop lands at the time it was dropped (moved 144 px; expected 144)
+ok   a drop lands in the row it was dropped on (bar 372-396, row 338-402)
 ok   the drop is reported with what it changed
+ok   Ctrl+Z puts the bar back (at 726, 344; was 726, 344)
+ok   Ctrl+Shift+Z moves it again
+ok   Level leaves nothing overlapping (was 51,443; engine 666 ms, click to done 769 ms)
+ok   one Ctrl+Z takes the levelling back
