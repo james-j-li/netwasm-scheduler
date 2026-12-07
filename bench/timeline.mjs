@@ -124,7 +124,7 @@ await zoom('Hours');
 await scrollRun('scroll right, Hours (120 px/frame)', 120, 0, 240, [0, 3000]);
 await zoom('Weeks');
 await scrollRun('scroll down, Weeks (60 px/frame)', 0, 60);
-const weeksBars = await page.$$eval('.bar', (e) => e.length);
+const weeksBars = await page.evaluate(() => ({ dom: document.querySelectorAll('.bar').length, canvas: window.__schedPerf.overviewBars, drawMs: window.__schedPerf.overviewDrawMs }));
 await zoom('Days');
 
 // ---- dragging -------------------------------------------------------------------------------------
@@ -200,6 +200,7 @@ const names = await page.evaluate(() => {
   return { left: label?.left, vpLeft: vp.left };
 });
 check(names.left !== undefined && Math.abs(names.left - names.vpLeft) < 2, 'resource names stay pinned on the left after scrolling right');
+check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars on a canvas (${weeksBars.canvas} drawn, ${weeksBars.dom} elements)`);
 const deps = await page.evaluate(() => (document.querySelector('.tl-dep')?.getAttribute('d') ?? '').split('M').length - 1);
 check(deps > 50, `dependency lines are drawn at Days zoom (${deps} path segments)`);
 const target = await page.evaluate(() => {
@@ -266,7 +267,7 @@ for (const [name, s] of Object.entries(results)) {
   }
 }
 lines.push('');
-lines.push(`Bars in the DOM at Weeks zoom: ${weeksBars}`);
+lines.push(`Weeks zoom: ${weeksBars.canvas} bars drawn on the canvas (last draw ${weeksBars.drawMs?.toFixed(2)} ms), ${weeksBars.dom} bar elements`);
 lines.push('');
 lines.push(...checks);
 console.log(lines.join('\n'));

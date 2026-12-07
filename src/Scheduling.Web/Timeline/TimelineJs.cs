@@ -21,6 +21,14 @@ internal static partial class TimelineJs
         Action<string> onSelect,
         Action<string> onCommand);
 
+    /// <summary>Creates the Weeks-zoom canvas inside <paramref name="host"/>, kept over the visible body.</summary>
+    [JSImport("overviewAttach", Module)]
+    public static partial void OverviewAttach(JSObject host, int labelWidth, int headerHeight);
+
+    /// <summary>The bars to draw: x, y, width, flags, id for each; empty hides the canvas.</summary>
+    [JSImport("overviewSet", Module)]
+    public static partial void OverviewSet([JSMarshalAs<JSType.Array<JSType.Number>>] double[] rects);
+
     [JSImport("detach", Module)]
     public static partial void Detach();
 

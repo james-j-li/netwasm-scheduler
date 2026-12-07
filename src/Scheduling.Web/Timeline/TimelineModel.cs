@@ -264,6 +264,12 @@ public sealed class TimelineModel
         return rows;
     }
 
+    /// <summary>
+    /// Zoomed out to Weeks, about a thousand bars are on screen, too small to drag or read: they are
+    /// drawn on a canvas (<see cref="OverviewRects"/>) instead of being elements.
+    /// </summary>
+    public bool OverviewMode => Zoom.PxPerHour < 6;
+
     /// <summary>The bars of one row inside the rendered window, y relative to the row.</summary>
     public IReadOnlyList<Bar> BarsIn(Row row)
     {
@@ -271,6 +277,12 @@ public sealed class TimelineModel
         var w = Rendered.Value;
         _ = Revision.Value;
         var zoom = ZoomIndex.Value;
+        if (OverviewMode)
+        {
+            row.Bars.Clear();
+            return Array.Empty<Bar>();
+        }
+
         var pph = PxPerHour;
         var critical = ShowCritical.Value;
         var selected = Selected.Value;
@@ -309,6 +321,54 @@ public sealed class TimelineModel
     }
 
     private int _windowCalls;
+
+    /// <summary>Flags in <see cref="OverviewRects"/>; the low two bits are the step colour.</summary>
+    private const int FlagConflict = 4, FlagDimmed = 8, FlagCritical = 16, FlagSelected = 32;
+
+    /// <summary>
+    /// The rendered window's bars for the canvas, five numbers each: x, y (body pixels), width, flags,
+    /// event id. Empty unless <see cref="OverviewMode"/>.
+    /// </summary>
+    public double[] OverviewRects()
+    {
+        var sw = Stopwatch.StartNew();
+        var w = Rendered.Value;
+        _ = Revision.Value;
+        _ = ZoomIndex.Value;
+        var critical = ShowCritical.Value;
+        var selected = Selected.Value;
+        if (!OverviewMode)
+        {
+            return Array.Empty<double>();
+        }
+
+        var pph = PxPerHour;
+        var from = Origin + TimeSpan.FromHours(w.X0 / pph);
+        var to = Origin + TimeSpan.FromHours(w.X1 / pph);
+        var rects = new List<double>(5 * 1024);
+        for (var r = w.RowStart; r < w.RowEnd; r++)
+        {
+            _hits.Clear();
+            Schedule.EventsInWindow(r, from, to, _hits);
+            foreach (var e in _hits)
+            {
+                var flags = e.Id % 4
+                    | (e.Conflict ? FlagConflict : 0)
+                    | (critical ? (e.Critical ? FlagCritical : FlagDimmed) : 0)
+                    | (selected == e.Id ? FlagSelected : 0);
+                rects.Add(Math.Round(X(e.Start)));
+                rects.Add(_rowTop[r] + RowPadding + e.Lane * LaneHeight);
+                rects.Add(Math.Max(2, Math.Round((e.End - e.Start).TotalHours * pph)));
+                rects.Add(flags);
+                rects.Add(e.Id);
+            }
+        }
+
+        var result = rects.ToArray();
+        _barsMs += sw.Elapsed.TotalMilliseconds;
+        TimelineJs.Report($"{{\"barsCalls\":{_windowCalls},\"barsMsTotal\":{Fmt(_barsMs)}}}");
+        return result;
+    }
     private double _barsMs;
 
     public IReadOnlyList<Tick> VisibleTicks()

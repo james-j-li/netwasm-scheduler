@@ -30,10 +30,12 @@ export function report(json) {
 export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   detach();
   current = viewport;
+  currentBody = body;
 
   // ---- scrolling ------------------------------------------------------------------------------
   const send = () => {
     perf.scrolls++;
+    drawOverview();
     onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight}`);
   };
   viewport.addEventListener("scroll", send, { passive: true });
@@ -52,6 +54,11 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 
   const onDown = (e) => {
     if (e.button !== 0) return;
+    if (overview && overview.rects.length && overview.host.contains(e.target)) {
+      const id = overviewHit(e);
+      if (id !== null) onSelect(String(id));
+      return;
+    }
     const bar = e.target.closest(".bar");
     if (!bar || !body.contains(bar)) return;
     const rect = bar.getBoundingClientRect();
@@ -153,6 +160,111 @@ export function detach() {
   for (const d of detachers) d();
   detachers = [];
   current = null;
+  currentBody = null;
+  overview = null;
+}
+
+// ---- the Weeks-zoom canvas -----------------------------------------------------------------------
+//
+// Zoomed out, a thousand bars are too small to drag or read, and as elements they cost frames while
+// scrolling. C# hands over one flat array per change of the rendered window (x, y, width, flags, id per
+// bar, in body pixels); this keeps one canvas over the visible part of the body and redraws it on each
+// scroll, which for a thousand rectangles is well under a millisecond.
+
+let overview = null;
+let currentBody = null;
+const FLAG_CONFLICT = 4, FLAG_DIM = 8, FLAG_CRITICAL = 16, FLAG_SELECTED = 32;
+
+export function overviewAttach(host, labelWidth, headerHeight) {
+  const canvas = document.createElement("canvas");
+  host.replaceChildren(canvas);
+  const css = getComputedStyle(document.documentElement);
+  const colour = (name) => css.getPropertyValue(name).trim();
+  overview = {
+    host,
+    canvas,
+    ctx: canvas.getContext("2d"),
+    labelWidth,
+    headerHeight,
+    rects: overview?.rects ?? [],
+    steps: [0, 1, 2, 3].map((i) => colour(`--step-${i}`)),
+    conflict: colour("--conflict"),
+    critical: colour("--critical"),
+    text: colour("--text"),
+  };
+  drawOverview();
+}
+
+export function overviewSet(rects) {
+  if (!overview) {
+    overview = { rects }; // attach will pick these up
+    return;
+  }
+  overview.rects = rects;
+  drawOverview();
+}
+
+function drawOverview() {
+  const o = overview;
+  const vp = current;
+  if (!o?.ctx || !vp) return;
+  if (!o.rects.length) {
+    o.host.style.display = "none";
+    return;
+  }
+  const t0 = performance.now();
+  const left = vp.scrollLeft, top = vp.scrollTop;
+  const w = Math.max(0, vp.clientWidth - o.labelWidth);
+  const h = Math.max(0, vp.clientHeight - o.headerHeight);
+  const dpr = devicePixelRatio || 1;
+  o.host.style.display = "block";
+  // The body scrolls with the content; moving the host by the scroll offset keeps it over what is visible.
+  o.host.style.transform = `translate(${left}px, ${top}px)`;
+  o.host.style.width = `${w}px`;
+  o.host.style.height = `${h}px`;
+  if (o.canvas.width !== Math.round(w * dpr) || o.canvas.height !== Math.round(h * dpr)) {
+    o.canvas.width = Math.round(w * dpr);
+    o.canvas.height = Math.round(h * dpr);
+    o.canvas.style.width = `${w}px`;
+    o.canvas.style.height = `${h}px`;
+  }
+  const ctx = o.ctx;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, o.canvas.width, o.canvas.height);
+  ctx.setTransform(dpr, 0, 0, dpr, -left * dpr, -top * dpr);
+  const r = o.rects;
+  let drawn = 0;
+  for (let i = 0; i < r.length; i += 5) {
+    const x = r[i], y = r[i + 1], bw = r[i + 2], flags = r[i + 3];
+    if (x > left + w || x + bw < left || y > top + h || y + 24 < top) continue;
+    drawn++;
+    ctx.globalAlpha = flags & FLAG_DIM ? 0.28 : 1;
+    ctx.fillStyle = o.steps[flags & 3];
+    ctx.fillRect(x, y, bw, 24);
+    if (flags & FLAG_CONFLICT) {
+      ctx.fillStyle = o.conflict;
+      ctx.fillRect(x, y + 21, bw, 3);
+    }
+    ctx.globalAlpha = 1;
+    if (flags & (FLAG_CRITICAL | FLAG_SELECTED)) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = flags & FLAG_SELECTED ? o.text : o.critical;
+      ctx.strokeRect(x - 1, y - 1, bw + 2, 26);
+    }
+  }
+  perf.overviewBars = drawn;
+  perf.overviewDrawMs = performance.now() - t0;
+}
+
+/** The id of the bar under a pointer event on the canvas, topmost (last drawn) first; null if none. */
+function overviewHit(e) {
+  const b = currentBody.getBoundingClientRect();
+  const x = e.clientX - b.left, y = e.clientY - b.top;
+  const r = overview.rects;
+  for (let i = r.length - 5; i >= 0; i -= 5) {
+    if (x >= r[i] && x <= r[i] + Math.max(r[i + 2], 4) && y >= r[i + 1] && y <= r[i + 1] + 24) return r[i + 4];
+  }
+  return null;
 }
 
 /** After a zoom: keep the same moment in the middle of the screen. */

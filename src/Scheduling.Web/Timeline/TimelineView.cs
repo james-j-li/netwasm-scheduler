@@ -1,6 +1,7 @@
 using System.Globalization;
 using NetWasm.UI;
 using NetWasm.UI.Browser;
+using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
 
 namespace Scheduling.Web.Timeline;
@@ -18,12 +19,16 @@ public sealed class TimelineView(TimelineModel model) : Component
         var m = model;
         // Both columns show the same rows: compute them once per change, not once per column.
         var rows = new NetWasm.UI.Reactive.Computed<IReadOnlyList<Row>>(m.VisibleRows);
+        var overviewHost = Div(Class("tl-overview"), Attr("title", "Zoom in to Days or Hours to drag"));
         var body = Div(
             Class("tl-body"),
             Attr("data-snap-minutes", TimelineModel.SnapMinutes.ToString(CultureInfo.InvariantCulture)),
             Attr("data-px-per-hour", () => TimelineModel.Fmt(m.PxPerHour)),
             Style(() => $"width:{TimelineModel.Fmt(m.Width)}px;" + BodyStyle(m)),
             Each(() => rows.Value, r => r.Index, RenderRowBody),
+            // The Weeks-zoom canvas lives in here; timeline.mjs creates it, so this element has no children
+            // of NetWasm's for it to disturb.
+            overviewHost,
             // After the rows, so a row with its own (opaque) calendar background does not hide them;
             // under the bars, which sit above them by z-index.
             SvgEl(
@@ -56,9 +61,14 @@ public sealed class TimelineView(TimelineModel model) : Component
         {
             using var vp = BrowserDom.GetHandle(viewport);
             using var b = BrowserDom.GetHandle(body);
+            using var host = BrowserDom.GetHandle(overviewHost);
             TimelineJs.Attach(vp, b, m.OnScrollMessage, m.Drop, m.Select, m.Command);
+            TimelineJs.OverviewAttach(host, TimelineModel.LabelWidth, TimelineModel.HeaderHeight);
             TimelineJs.Mark("sched:mounted");
         });
+        // The canvas gets the window's bars whenever they change (in Weeks zoom; otherwise none, which
+        // hides it). Before the canvas exists, timeline.mjs keeps them for when it does.
+        _ = new Effect(() => TimelineJs.OverviewSet(m.OverviewRects()));
         OnCleanup(TimelineJs.Detach);
         return viewport;
     }
