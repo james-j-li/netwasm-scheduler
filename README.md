@@ -6,7 +6,9 @@ smooth at tens of thousands of events**. Both answers were yes. It has since gro
 component with lanes, dependency lines, the critical path, levelling and undo.
 
 **Live demo: https://james-j-li.github.io/netwasm-scheduler/** (20,000 events; try
-`?resources=5000&events=20` for 100,000). Published by `.github/workflows/pages.yml` on every push.
+`?resources=5000&events=20` for 100,000), and **[feature demos](#feature-demos)**, one feature at a
+time, at [`?demo=`](https://james-j-li.github.io/netwasm-scheduler/?demo=). Published by
+`.github/workflows/pages.yml` on every push.
 
 ![The timeline at Days zoom](docs/timeline-days.png)
 
@@ -121,16 +123,68 @@ component with lanes, dependency lines, the critical path, levelling and undo.
   bars move as a wave across the screen. Zooming eases the bars in; showing the critical path fades
   the rest back. A system setting for reduced motion (or `Animate = false`) turns all of it off.
 
+## Feature demos
+
+**https://james-j-li.github.io/netwasm-scheduler/?demo=** is a gallery of 36 small demos, one feature
+each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
+tick themselves off as you do them, the switches that matter, and the C# that sets it up (cut from
+the demo's own source when it is built, so it cannot drift). Each page is the component itself in
+plain HTML, with no UI library around it, in light or dark.
+
+| Group | Demo | `?demo=` |
+|---|---|---|
+| Editing | [Create and delete](https://james-j-li.github.io/netwasm-scheduler/?demo=create-delete) | `create-delete` |
+|  | [Rename in place](https://james-j-li.github.io/netwasm-scheduler/?demo=rename) | `rename` |
+|  | [Move and resize](https://james-j-li.github.io/netwasm-scheduler/?demo=move-resize) | `move-resize` |
+|  | [The keyboard](https://james-j-li.github.io/netwasm-scheduler/?demo=keyboard) | `keyboard` |
+|  | [Undo and redo](https://james-j-li.github.io/netwasm-scheduler/?demo=undo-redo) | `undo-redo` |
+|  | [Read-only and vetoes](https://james-j-li.github.io/netwasm-scheduler/?demo=read-only-veto) | `read-only-veto` |
+|  | [Menu and editor hooks](https://james-j-li.github.io/netwasm-scheduler/?demo=hooks) | `hooks` |
+| Look | [Bar styles and colours](https://james-j-li.github.io/netwasm-scheduler/?demo=bar-styles) | `bar-styles` |
+|  | [Density and zebra rows](https://james-j-li.github.io/netwasm-scheduler/?demo=density) | `density` |
+|  | [Dependency lines](https://james-j-li.github.io/netwasm-scheduler/?demo=dependency-modes) | `dependency-modes` |
+|  | [Theming and dark mode](https://james-j-li.github.io/netwasm-scheduler/?demo=theming) | `theming` |
+|  | [Bar content](https://james-j-li.github.io/netwasm-scheduler/?demo=bar-content) | `bar-content` |
+| Links | [Link by dragging](https://james-j-li.github.io/netwasm-scheduler/?demo=link-drag) | `link-drag` |
+|  | [Select a link](https://james-j-li.github.io/netwasm-scheduler/?demo=link-select) | `link-select` |
+|  | [Loops are refused](https://james-j-li.github.io/netwasm-scheduler/?demo=loop-refusal) | `loop-refusal` |
+|  | [The critical path](https://james-j-li.github.io/netwasm-scheduler/?demo=critical-path) | `critical-path` |
+| Rich events | [Time ranges and deadlines](https://james-j-li.github.io/netwasm-scheduler/?demo=time-ranges) | `time-ranges` |
+|  | [Progress](https://james-j-li.github.io/netwasm-scheduler/?demo=progress) | `progress` |
+|  | [Milestones](https://james-j-li.github.io/netwasm-scheduler/?demo=milestones) | `milestones` |
+|  | [Several at once](https://james-j-li.github.io/netwasm-scheduler/?demo=multi-select) | `multi-select` |
+|  | [Copy, cut and paste](https://james-j-li.github.io/netwasm-scheduler/?demo=clipboard) | `clipboard` |
+| Engine | [Working calendars](https://james-j-li.github.io/netwasm-scheduler/?demo=calendars) | `calendars` |
+|  | [Levelling](https://james-j-li.github.io/netwasm-scheduler/?demo=levelling) | `levelling` |
+|  | [The change log](https://james-j-li.github.io/netwasm-scheduler/?demo=change-log) | `change-log` |
+|  | [The same engine on a server](https://james-j-li.github.io/netwasm-scheduler/?demo=server) | `server` |
+| Grid | [Grid columns](https://james-j-li.github.io/netwasm-scheduler/?demo=columns) | `columns` |
+|  | [Filters](https://james-j-li.github.io/netwasm-scheduler/?demo=filter) | `filter` |
+|  | [Groups](https://james-j-li.github.io/netwasm-scheduler/?demo=groups) | `groups` |
+|  | [A tree of resources](https://james-j-li.github.io/netwasm-scheduler/?demo=tree) | `tree` |
+|  | [Layouts for overlaps](https://james-j-li.github.io/netwasm-scheduler/?demo=layouts) | `layouts` |
+| Navigation | [Continuous zoom](https://james-j-li.github.io/netwasm-scheduler/?demo=zoom) | `zoom` |
+|  | [The minimap](https://james-j-li.github.io/netwasm-scheduler/?demo=minimap) | `minimap` |
+|  | [The summary row](https://james-j-li.github.io/netwasm-scheduler/?demo=summary) | `summary` |
+|  | [Resource histograms](https://james-j-li.github.io/netwasm-scheduler/?demo=histograms) | `histograms` |
+|  | [Find and reveal](https://james-j-li.github.io/netwasm-scheduler/?demo=find) | `find` |
+|  | [20,000 and 100,000 events](https://james-j-li.github.io/netwasm-scheduler/?demo=big-data) | `big-data` |
+
+The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
+such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of
+them in Chromium on each CI run (see [Run it](#run-it)).
+
 ## What is in it
 
 | | |
 |---|---|
 | `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays) and finish-to-start dependencies with lag. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
-| `src/Scheduling.Web` | The demo: a generated project, plus a toolbar and a status bar around the component. |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 36 small demos in seven groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Web` | The site: the performance demo at `/` (a generated project, plus a toolbar and a status bar around the component) and the feature demo gallery at `?demo=` (`Gallery.cs`). |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
-| `tests/` | 56 engine tests and 5 server tests (see [Tests](#tests)). |
-| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 84 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down. `bench/screenshots.mjs` retakes the pictures in `docs/`. |
+| `tests/` | 56 engine tests, 5 server tests and 42 demo catalog tests (see [Tests](#tests)). |
+| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 84 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
 
 ### How the timeline divides the work
 
@@ -393,11 +447,13 @@ dotnet test NetWasmScheduler.slnx
 dotnet publish src/Scheduling.Web -c Release -o artifacts/web
 # serve artifacts/web with any static server, then open /?resources=1000&events=20
 node bench/timeline.mjs artifacts/web 1000 20      # needs the playwright package
+node bench/demos.mjs artifacts/web [screenshot-dir] # every feature demo, as CI runs it
 dotnet pack src/Scheduling.Engine -c Release -o artifacts/packages
 dotnet pack src/Scheduling.Timeline -c Release -o artifacts/packages
 ```
 
-`?resources=` and `?events=` (per resource) size the generated project. The demo's grid: `?grid=0` for
+`?demo=` opens the feature demo gallery, `?demo=<id>` one demo. `?resources=` and `?events=` (per
+resource) size the generated project. The demo's grid: `?grid=0` for
 0.4's one column, `?group=1` (by department), `?tree=1`, `?filter=paint`, `?sort=role` (and `&desc=1`),
 `?layout=pack` or `overlap`, `?finished=dim` or `hide`. Navigation: `?zoom=Months` (a preset) or
 `?scale=2.5` (px an hour), `?minimap=1`, `?summary=events` or `hours`, `?hist=50` (histograms on the
@@ -428,6 +484,12 @@ The engine tests cover:
 - load series (`LoadSeries`) per bucket against `LoadOf`, with uneven edges against a minute-by-minute
   count, for a group, and after random edits;
 - a 20,000-event run.
+
+The demo catalog tests (`tests/Scheduling.Demos.Tests`) build every demo outside a browser: ids are
+unique and kebab-case, each group has three or more, each demo's code was cut from its source and
+reads as plain C# (`new TimelineModel(`, no `ctx.`), its schedule reproduces itself on a full pass,
+its rows fit its box, no step is done before anything is tried, and the steps of `create-delete`, a
+refused drop and a link tick through the probe.
 
 ## Releasing
 

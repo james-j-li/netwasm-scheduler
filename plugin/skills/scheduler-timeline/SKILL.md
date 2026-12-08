@@ -19,9 +19,41 @@ bars and choose what each bar shows.
 The component depends on no UI library but NetWasm.UI. Menus and edit forms are the host's: the
 timeline calls hooks (`OnContextMenu`, `OnEditRequest`) and the host draws them with whatever it uses.
 
-Working examples: `src/Scheduling.Web/App.cs` in https://github.com/james-j-li/netwasm-scheduler
-(plain HTML toolbar), and `site/Pages/SchedulerPage.cs` in
+Working examples: the [feature demos](#feature-demos), `src/Scheduling.Web/App.cs` in
+https://github.com/james-j-li/netwasm-scheduler (plain HTML toolbar), and `site/Pages/SchedulerPage.cs` in
 https://github.com/james-j-li/blaizio-netwasm (BlaizioNw buttons, Blaizio theme).
+
+## Feature demos
+
+Every feature has a small working demo, live at
+https://james-j-li.github.io/netwasm-scheduler/?demo= (one per page at `?demo=<id>`), with the C#
+that sets it up beside it. Before writing timeline code for a feature, read its demo's code: the
+snippet on the page, or the `// <snippet id>` block in `src/Scheduling.Demos/Demos/*.cs`.
+
+| Group | Demo ids |
+|---|---|
+| Editing | `create-delete`, `rename`, `move-resize`, `keyboard`, `undo-redo`, `read-only-veto`, `hooks` |
+| Look | `bar-styles`, `density`, `dependency-modes`, `theming`, `bar-content` |
+| Links | `link-drag`, `link-select`, `loop-refusal`, `critical-path` |
+| Rich events | `time-ranges`, `progress`, `milestones`, `multi-select`, `clipboard` |
+| Engine | `calendars`, `levelling`, `change-log`, `server` |
+| Grid | `columns`, `filter`, `groups`, `tree`, `layouts` |
+| Navigation | `zoom`, `minimap`, `summary`, `histograms`, `find`, `big-data` |
+
+The catalog is a library of its own, `src/Scheduling.Demos` (`DemoCatalog.All`, `Groups`,
+`Find(id)`, `InGroup(group)`, `Step(demo, +1)`), with no page or styles, so a site can show the
+demos in its own chrome:
+
+```csharp
+var demo = DemoCatalog.Find("link-drag")!;
+// Your options wrapper runs on each demo's TimelineOptions (add your own hooks, then the demo's run).
+var run = demo.Start(new DemoContext(today, options => options));
+// run.Model is the TimelineModel for a TimelineView; give its box the attribute data-demo-box
+// (and the height of TimelineModel.HeaderHeight + run.Model.Height + 20, at most demo.Height).
+// run.Controls: DemoToggle, DemoChoice, DemoAction, DemoText, DemoSlider, DemoLink - draw each
+// with your own components. run.Notes, run.Log, run.Popup and run.Css are reactive (Func<...>).
+// demo.Steps[i].Text with run.IsDone(i) is the checklist; demo.Code is the snippet.
+```
 
 ## Reference it
 

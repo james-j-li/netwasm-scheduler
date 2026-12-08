@@ -1,0 +1,36 @@
+// The timeline's [JSImport] declarations (src/Scheduling.Timeline/TimelineJs.cs) as no-ops, so that
+// TimelineModel runs without a browser. Only the calls the model makes are here: the view's (attach and
+// the canvases, which take JSObjects) are left out with TimelineView.cs. Keep in step with TimelineJs.cs.
+namespace Scheduling.Timeline;
+
+internal static class TimelineJs
+{
+    public static void OverviewSet(double[] rects) { }
+    public static void FlipRows(bool before) { }
+    public static void FlipBefore() { }
+    public static void FlipAfter(string kind, int focus) { }
+    public static void Fx(string kind) { }
+    public static void Pulse(int id) { }
+    public static void Shake(int id) { }
+    public static void RenameStart(int id, string name) { }
+    public static string BarRect(int id) => "0,0,100,24";
+    public static void LinkTargets(string targets) { }
+    public static string ClientPoint(double x, double y) => "0,0";
+    public static double LocalNowMs() => 1.8e12;
+    public static void AfterPaint(string command) { }
+    public static void Glide(double scale, double leftHours, int ms) { }
+    public static void MinimapSet(double[] density, double axisHours, double nowHours, double endHours, double[] ranges) { }
+    public static void SummarySet(double[] cells, int hours) { }
+    public static void HistogramSet(double[] strips) { }
+    public static void ScrollTo(double left, double top, bool smooth) { }
+    public static void Detach() { }
+    public static void ScrollToLeft(double left) { }
+    public static string Search() => "";
+    public static void Mark(string name) { }
+    public static void Report(string json) { }
+}
+
+internal static class PackageVersion
+{
+    public const string Value = "test";
+}

@@ -82,6 +82,18 @@ public class EditingTests
         history.Batch("nothing", () => { });
         Assert.Equal("Move two", history.NextUndo);
         Assert.Equal(3, sets.Count);
+
+        // The history list: labels newest first, both ways.
+        history.Rename(a.Id, "ay");
+        Assert.Equal(2, history.UndoCount);
+        Assert.Equal(history.NextUndo, history.UndoLabel(0));
+        Assert.Equal("Move two", history.UndoLabel(1));
+        history.Undo();
+        history.Undo();
+        Assert.Equal(0, history.UndoCount);
+        Assert.Equal(2, history.RedoCount);
+        Assert.Equal("Move two", history.RedoLabel(0));
+        Assert.Equal(history.NextRedo, history.RedoLabel(0));
     }
 
     // ---- dependencies --------------------------------------------------------------------------------

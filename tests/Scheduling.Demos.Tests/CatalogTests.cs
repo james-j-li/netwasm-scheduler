@@ -1,0 +1,221 @@
+using Scheduling.Timeline;
+
+namespace Scheduling.Demos.Tests;
+
+/// <summary>Every demo in the catalog builds, schedules and starts with nothing done.</summary>
+public class CatalogTests
+{
+    // A Wednesday: the demos start the Monday after, 08:00.
+    private static readonly DateTime Today = new(2027, 3, 10);
+
+    public static TheoryData<string> Ids()
+    {
+        var data = new TheoryData<string>();
+        foreach (var d in DemoCatalog.All)
+        {
+            data.Add(d.Id);
+        }
+
+        return data;
+    }
+
+    [Fact]
+    public void Ids_are_unique_and_kebab_case()
+    {
+        var seen = new HashSet<string>();
+        foreach (var d in DemoCatalog.All)
+        {
+            Assert.True(seen.Add(d.Id), $"Two demos are called {d.Id}.");
+            Assert.Matches("^[a-z0-9]+(-[a-z0-9]+)*$", d.Id);
+            Assert.Same(d, DemoCatalog.Find(d.Id));
+        }
+
+        Assert.Null(DemoCatalog.Find("no-such-demo"));
+    }
+
+    [Fact]
+    public void Every_group_has_demos_and_every_demo_a_group()
+    {
+        foreach (var g in DemoCatalog.Groups)
+        {
+            Assert.True(DemoCatalog.InGroup(g).Count >= 3, $"{g} has fewer than three demos.");
+        }
+
+        foreach (var d in DemoCatalog.All)
+        {
+            Assert.Contains(d.Group, DemoCatalog.Groups);
+        }
+
+        // In group order.
+        var last = -1;
+        foreach (var d in DemoCatalog.All)
+        {
+            var g = IndexOf(DemoCatalog.Groups, d.Group);
+            Assert.True(g >= last, $"{d.Id} is out of group order.");
+            last = g;
+        }
+    }
+
+    [Fact]
+    public void Every_snippet_belongs_to_a_demo_and_every_demo_with_a_timeline_has_one()
+    {
+        foreach (var id in DemoSnippets.Ids)
+        {
+            Assert.NotNull(DemoCatalog.Find(id));
+        }
+
+        foreach (var d in DemoCatalog.All)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(d.Code), $"{d.Id} has no code.");
+            var lines = d.Code.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
+            Assert.InRange(lines, 3, 34);
+            // Written as a user writes it: no demo plumbing.
+            Assert.DoesNotContain("ctx.", d.Code);
+            Assert.DoesNotContain("DemoInstance", d.Code);
+            if (d.HasTimeline)
+            {
+                Assert.Contains("new TimelineModel(", d.Code);
+            }
+        }
+    }
+
+    [Fact]
+    public void The_plan_starts_on_the_next_monday_at_eight()
+    {
+        Assert.Equal(new DateTime(2027, 3, 15, 8, 0, 0), new DemoContext(Today).Now);
+        Assert.Equal(new DateTime(2027, 3, 15, 8, 0, 0), new DemoContext(new DateTime(2027, 3, 15, 13, 0, 0)).Now);
+        Assert.Equal(new DateTime(2027, 3, 15, 8, 0, 0), new DemoContext(new DateTime(2027, 3, 14)).Now);
+    }
+
+    [Theory]
+    [MemberData(nameof(Ids))]
+    public void Builds_schedules_and_starts_with_no_step_done(string id)
+    {
+        var demo = DemoCatalog.Find(id)!;
+        Assert.False(string.IsNullOrWhiteSpace(demo.Title));
+        Assert.False(string.IsNullOrWhiteSpace(demo.Summary));
+        Assert.InRange(demo.Steps.Count, 0, 3);
+        Assert.InRange(demo.Height, 200, 600);
+
+        var wrapped = 0;
+        var run = demo.Start(new DemoContext(Today, o =>
+        {
+            wrapped++;
+            return o;
+        }));
+        if (demo.HasTimeline)
+        {
+            // The rows fit the box with room for a scrollbar, so nothing starts hidden.
+            Assert.InRange(TimelineModel.HeaderHeight + run.Model.Height + 20, 0, demo.Height);
+        }
+        Assert.Same(demo, run.Demo);
+        Assert.Equal(1, wrapped);
+        var s = run.Schedule;
+        Assert.Same(s, run.Model.Schedule);
+        Assert.InRange(s.Resources.Count, 1, 30);
+        Assert.InRange(s.EventCount, demo.HasTimeline ? 1 : 0, 199);
+        Assert.True(demo.HasTimeline == run.Model.Schedule.EventCount > 0, $"{id}: a demo with a timeline has events, the card has none.");
+
+        // Scheduled, and without a loop: a full pass gives the same starts.
+        var starts = new List<DateTime>();
+        foreach (var e in s.Events)
+        {
+            starts.Add(e.Start);
+            Assert.True(e.IsRemoved || e.Start >= s.ProjectStart, $"{id}: {e.Name} starts before the project.");
+        }
+
+        s.ScheduleAll();
+        for (var i = 0; i < starts.Count; i++)
+        {
+            Assert.Equal(starts[i], s.Events[i].Start);
+        }
+
+        for (var i = 0; i < demo.Steps.Count; i++)
+        {
+            Assert.False(run.IsDone(i), $"{id}: step {i + 1} is done before anything happened.");
+            Assert.False(string.IsNullOrWhiteSpace(demo.Steps[i].Text));
+        }
+
+        // The controls answer.
+        foreach (var c in run.Controls)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(c.Label));
+            switch (c)
+            {
+                case DemoToggle t:
+                    _ = t.Get();
+                    break;
+                case DemoChoice ch:
+                    Assert.Contains(ch.Get(), ch.Options);
+                    break;
+                case DemoText x:
+                    Assert.NotNull(x.Get());
+                    break;
+                case DemoSlider sl:
+                    Assert.InRange(sl.Get(), sl.Min, sl.Max);
+                    break;
+            }
+        }
+
+        _ = run.Notes?.Invoke();
+        _ = run.Log?.Invoke();
+        _ = run.Css?.Invoke();
+        Assert.Null(run.Popup?.Invoke());
+    }
+
+    [Fact]
+    public void A_step_ticks_when_its_edit_is_made_and_stays_ticked()
+    {
+        var demo = DemoCatalog.Find("create-delete")!;
+        var run = demo.Start(new DemoContext(Today));
+        var m = run.Model;
+        Assert.False(run.IsDone(0));
+        var id = m.Create(0, run.Schedule.ProjectStart.AddDays(4), TimeSpan.FromHours(2), "Inspect");
+        Assert.True(run.IsDone(0));
+        Assert.False(run.IsDone(1));
+        m.Delete(id!.Value);
+        Assert.True(run.IsDone(1));
+        m.Undo();
+        Assert.True(run.IsDone(2));
+        m.Undo();
+        Assert.True(run.IsDone(0));
+        Assert.Equal(3, run.DoneCount);
+    }
+
+    [Fact]
+    public void The_probe_counts_links_renames_and_refusals()
+    {
+        var run = DemoCatalog.Find("read-only-veto")!.Start(new DemoContext(Today));
+        var m = run.Model;
+        var e = run.Schedule.Events[0];
+        // From code, CanEdit is not asked; from the timeline it is (a drop is the user's route).
+        m.Drop($"{e.Id},move,-2000,0");
+        Assert.True(run.IsDone(0));
+        Assert.Equal(1, run.Probe.Refused);
+
+        var links = DemoCatalog.Find("link-drag");
+        if (links is not null)
+        {
+            var r = links.Start(new DemoContext(Today));
+            Assert.True(r.Model.Link(0, 1));
+            r.Probe.Sync();
+            Assert.Equal(1, r.Probe.LinksAdded);
+            r.Model.Rename(0, "Design, again");
+            r.Probe.Sync();
+            Assert.Equal(1, r.Probe.Renamed);
+        }
+    }
+
+    private static int IndexOf(IReadOnlyList<string> list, string value)
+    {
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i] == value)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}

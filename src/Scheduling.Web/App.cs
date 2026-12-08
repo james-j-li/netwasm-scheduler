@@ -17,6 +17,12 @@ public sealed class App : Component
     protected override Node Build()
     {
         var search = AppJs.Search();
+        // ?demo= is the feature demos (Gallery.cs); without it, the performance demo below, as always.
+        if (Gallery.DemoParam(search) is not null)
+        {
+            return Gallery.Build(search);
+        }
+
         var (resources, perResource) = ReadSize(search);
         var sw = Stopwatch.StartNew();
         // The project starts this week, so that "now" and Today have something to show.
@@ -140,6 +146,7 @@ public sealed class App : Component
                 Class("toolbar"),
                 Attr("data-chrome", "top"),
                 Div(Class("brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "v" + TimelineModel.Version)),
+                A(Href("?demo="), Id("feature-demos"), Class("btn"), Attr("title", "Every feature on its own, in small demos"), "Feature demos"),
                 Input(
                     Type("search"),
                     Id("find"),

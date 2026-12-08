@@ -112,7 +112,8 @@ using (history.Batch("Plan the week"))      // every edit inside is ONE undo ste
 history.Batch("Tidy", () => history.SetPercentDone(coat.Id, 1));   // the same, as a lambda
 if (history.CanUndo) history.Undo();        // NextUndo / NextRedo give the labels
 ```
-`CanUndo` and `CanRedo` are false while a batch is open (`IsBatching`).
+`CanUndo` and `CanRedo` are false while a batch is open (`IsBatching`). For a history list:
+`UndoCount` and `RedoCount`, and `UndoLabel(back)` / `RedoLabel(ahead)` (0 is the next one).
 It records inputs, not results, so undo costs the same as the edit. Undo of an add removes the
 event; redo brings the same id back. Ids never change. `TimelineModel.History` is one
 of these; use it when a timeline shows the schedule.

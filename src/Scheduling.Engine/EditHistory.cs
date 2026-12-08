@@ -55,6 +55,21 @@ public sealed class EditHistory
 
     public string? NextRedo => _redo.Count > 0 ? _redo[_redo.Count - 1].Label : null;
 
+    /// <summary>How many steps <see cref="Undo"/> can take back (a batch counts as one).</summary>
+    public int UndoCount => _undo.Count;
+
+    /// <summary>How many steps <see cref="Redo"/> can bring back.</summary>
+    public int RedoCount => _redo.Count;
+
+    /// <summary>
+    /// The label of the undo step <paramref name="back"/> steps back: 0 is <see cref="NextUndo"/>, up to
+    /// <see cref="UndoCount"/> - 1, the oldest kept. For a history list.
+    /// </summary>
+    public string UndoLabel(int back) => _undo[_undo.Count - 1 - back].Label;
+
+    /// <summary>The label of the redo step <paramref name="ahead"/> steps ahead: 0 is <see cref="NextRedo"/>.</summary>
+    public string RedoLabel(int ahead) => _redo[_redo.Count - 1 - ahead].Label;
+
     // ---- batches ------------------------------------------------------------------------------------
 
     /// <summary>

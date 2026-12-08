@@ -1,0 +1,31 @@
+<Project Sdk="NetWasm.Sdk">
+  <!--
+    The feature demos: one small, focused schedule per feature of the timeline and the engine, each with
+    its try-it steps, the switches that matter for it and the code that sets it up. No UI of its own:
+    a host renders the catalog in its own style (src/Scheduling.Web as plain HTML; the BlaizioNw site
+    with its chrome). Same target as Scheduling.Timeline, so any NetWasm.UI app can reference it.
+
+    Each demo's Code is cut from its own Build method at build time (DemoSnippets.targets), so the
+    snippet a visitor copies is the code that runs.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Scheduling.Demos</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The server demo runs the server sample's own contract and scheduler, locally. -->
+    <Compile Include="../../samples/Scheduling.Server/Contracts.cs" Link="Server/Contracts.cs" />
+    <Compile Include="../../samples/Scheduling.Server/ProjectScheduler.cs" Link="Server/ProjectScheduler.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <DemoSource Include="Demos/*.cs" />
+  </ItemGroup>
+  <Import Project="DemoSnippets.targets" />
+</Project>
