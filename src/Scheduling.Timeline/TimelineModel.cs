@@ -382,6 +382,27 @@ public sealed class TimelineOptions
     public Action<DependencyRequestArgs>? OnDependencyRequest { get; init; }
 
     /// <summary>
+    /// Called when an edit made on the timeline would break a rule: an event's date rule can no longer be met, a pinned
+    /// event breaks a link, a link would close a loop, or the edited event now overlaps another. It carries the ways
+    /// out (<see cref="ConflictArgs.Fixes"/>) for the host's own dialog; the fix it calls and the edit are one undo step.
+    /// Null (the default): edits behave as without it (a loop is refused, the rest is shown).
+    /// </summary>
+    public Action<ConflictArgs>? OnConflict
+    {
+        get => _onConflict;
+        init
+        {
+            _onConflict = value;
+            Prompts = value is null ? null : TimelineModel.NewPrompts;
+        }
+    }
+
+    private readonly Action<ConflictArgs>? _onConflict;
+
+    // Set only by OnConflict's setter, so the prompts are left out of a build whose host never sets it.
+    internal Func<TimelineModel, TimelineModel.IConflictPrompts>? Prompts { get; private init; }
+
+    /// <summary>
     /// What each bar shows (its label, a second line at Comfortable density, a badge at its right end, extra
     /// classes); null (the default) shows the event's name. Called for the bars in the rendered window
     /// whenever they are recomputed: keep it cheap. Results are compared by value, so a bar whose content
@@ -459,6 +480,7 @@ public sealed partial class TimelineModel
     public TimelineModel(Schedule schedule, TimelineOptions? options = null)
     {
         Options = options ?? new TimelineOptions();
+        _prompts = Options.Prompts?.Invoke(this);
         Schedule = schedule;
         History = new EditHistory(schedule);
         Origin = schedule.ProjectStart.Date;
@@ -2565,12 +2587,16 @@ public sealed partial class TimelineModel
     private bool Animating => Options.Animate && !OverviewMode;
 
     /// <summary>Before an edit: timeline.mjs notes where every bar on screen is, to glide them from there.</summary>
+    private readonly IConflictPrompts? _prompts;
+
     private void BeginEdit()
     {
         if (Animating)
         {
             TimelineJs.FlipBefore();
         }
+
+        _prompts?.Watch();
     }
 
     /// <summary>
@@ -2621,6 +2647,11 @@ public sealed partial class TimelineModel
         if (Animating)
         {
             TimelineJs.FlipAfter(kind, focus);
+        }
+
+        if (kind is "drop" or "edit")
+        {
+            _prompts?.Check(changed, focus);
         }
     }
 

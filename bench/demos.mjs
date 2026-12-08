@@ -405,6 +405,38 @@ await page.click('[data-control="resources"] [data-option="Lathe"]');
 await page.click('[data-control="level"]');
 check(await tick(3) && (await page.$$('[data-demo-box] .bar.conflict')).length >= 2, 'Engine (level-options): levelling the Lathe only leaves the Mill overlapping and ticks its step');
 
+// Rules (conflict-prompts): each broken rule opens the host's chooser; a fix is picked; undo takes edit and fix back.
+await open('conflict-prompts');
+const choose = async (label) => {
+  await page.waitForSelector('.g-popup .menu-item', { timeout: 3000 }).catch(() => {});
+  const items = await page.$$('.g-popup .menu-item');
+  for (const item of items) {
+    const text = (await item.textContent()).trim();
+    if (text.startsWith(label)) { await item.click(); await settle(); return text; }
+  }
+  return null;
+};
+const foundations0 = await bar('Foundations');
+await dragBar('Foundations', 260, { edge: true });
+const pinFix = await choose('Pin it');
+check(!!pinFix && await tick(1) && !!(await page.$('[data-demo-box] .bar-pin')), `Rules (conflict-prompts): stretching Foundations into Tuesday asks first; “${pinFix}” pins Frame and ticks its step`);
+await page.click('[data-control="undo"]');
+await settle();
+const foundations1 = await bar('Foundations');
+check(Math.abs(foundations1.right - foundations0.right) < 2 && !(await page.$('[data-demo-box] .bar-pin')), 'Rules (conflict-prompts): one undo takes the resize and its fix back');
+const loopFix = await dragDot('Inspect', 'f', 'Foundations', 's').then(() => choose('Drop'));
+check(!!loopFix && await tick(2), `Rules (conflict-prompts): linking Inspect to Foundations offers “${loopFix}” instead of refusing, and ticks its step`);
+const hoist = await bar('Hoist test');
+const roofBar = await bar('Lift roof');
+await page.mouse.move(hoist.x, hoist.y);
+await page.mouse.down();
+await page.mouse.move((hoist.x + roofBar.x) / 2, hoist.y, { steps: 5 });
+await page.mouse.move(roofBar.x, roofBar.y, { steps: 5 });
+await page.mouse.up();
+await settle();
+const levelFix = await choose('Level');
+check(!!levelFix && await tick(3) && (await page.$$('[data-demo-box] .bar.conflict')).length === 0, `Rules (conflict-prompts): Hoist test dropped on Lift roof offers “${levelFix}”; it leaves no overlap and ticks its step`);
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------

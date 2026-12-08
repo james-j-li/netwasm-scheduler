@@ -299,6 +299,7 @@ public static class DemoOptions
             Zebra = o.Zebra,
             DependencyMode = o.DependencyMode,
             OnDependencyRequest = onDependencyRequest,
+            OnConflict = o.OnConflict,
             BarContent = o.BarContent,
             Columns = o.Columns,
             GroupBy = o.GroupBy,

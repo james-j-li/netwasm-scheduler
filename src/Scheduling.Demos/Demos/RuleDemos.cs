@@ -39,6 +39,8 @@ internal static class RuleDemos
             AsLateAsPossible,
             new DemoStep("Make Fit-out longer: Order signs, as late as possible, moves later with Open", (m, p) => Is(m, "Fit-out", f => f.Work > TimeSpan.FromHours(27)) && Is(m, "Order signs", e => e.Constraint == ConstraintType.AsLateAsPossible && e.End == m.Schedule.Events[Kit.IdOf(m.Schedule, "Open")].Start)),
             new DemoStep("Switch Order signs to as soon as possible with the button", (m, p) => Is(m, "Order signs", e => e.Constraint == ConstraintType.AsSoonAsPossible))),
+
+        .. ConflictDemos.All(),
     ];
 
     private static bool Is(TimelineModel m, string name, Func<ScheduledEvent, bool> test) =>

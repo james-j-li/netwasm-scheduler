@@ -491,6 +491,29 @@ public sealed class EditHistory
     /// <summary>Applies again the last edit (or batch) undone.</summary>
     public IReadOnlyCollection<int> Redo() => Step(_redo, _undo, undoing: false);
 
+    /// <summary>
+    /// Makes the last <paramref name="steps"/> undo steps one step, called <paramref name="label"/> (an edit and the fix a
+    /// host chose for it). Nothing happens with fewer than two steps, fewer on the list, or while a batch is open.
+    /// </summary>
+    public void JoinLast(int steps, string label)
+    {
+        if (_batch is not null || steps < 2 || steps > _undo.Count)
+        {
+            return;
+        }
+
+        var from = _undo.Count - steps;
+        var edits = _undo.GetRange(from, steps);
+        _undo.RemoveRange(from, steps);
+        _undo.Add(new Group(label, edits));
+    }
+
+    /// <summary>How many steps were ever put on the undo list (it keeps counting past <see cref="Limit"/>).</summary>
+    public long Recorded { get; private set; }
+
+    /// <summary>Forgets what could be redone (after an edit that was cancelled by undoing it).</summary>
+    public void ForgetRedo() => _redo.Clear();
+
     /// <summary>Forgets every edit (for example after loading another project).</summary>
     public void Clear()
     {
@@ -514,6 +537,7 @@ public sealed class EditHistory
         }
 
         _undo.Add(edit);
+        Recorded++;
         if (_undo.Count > Limit)
         {
             _undo.RemoveAt(0);
