@@ -122,6 +122,10 @@ public sealed partial class TimelineModel
         _ => " tone-neutral",
     };
 
+    // The global ranges on screen, while Bands sorts them (parallel arrays: no new generic types).
+    private TimeRange?[] _onScreen = new TimeRange?[8];
+    private int[] _onScreenX = new int[8], _onScreenWidth = new int[8];
+
     /// <summary>
     /// The ranges across every row that touch the rendered window, as bands in body pixels (a deadline: a
     /// line), the same instance while nothing about one changed.
@@ -142,6 +146,7 @@ public sealed partial class TimelineModel
         if (show)
         {
             IndexRanges(ranges);
+            var count = 0;
             foreach (var r in _globalRanges)
             {
                 if (!IsToneVisible(r.Tone))
@@ -156,7 +161,42 @@ public sealed partial class TimelineModel
                     continue;
                 }
 
-                var classes = (label ? (r.IsDeadline ? "tl-range-label deadline" : "tl-range-label") : r.IsDeadline ? "tl-deadline" : "tl-range") + ToneClass(r.Tone);
+                if (count == _onScreenX.Length)
+                {
+                    Array.Resize(ref _onScreenX, count * 2);
+                    Array.Resize(ref _onScreenWidth, count * 2);
+                    Array.Resize(ref _onScreen, count * 2);
+                }
+
+                // In x order (by hand: a generic sort over a new type costs download size), as they come.
+                var at = count++;
+                while (label && at > 0 && _onScreenX[at - 1] > x)
+                {
+                    _onScreenX[at] = _onScreenX[at - 1];
+                    _onScreenWidth[at] = _onScreenWidth[at - 1];
+                    _onScreen[at] = _onScreen[at - 1];
+                    at--;
+                }
+
+                (_onScreenX[at], _onScreenWidth[at], _onScreen[at]) = (x, width, r);
+            }
+
+            // The pills under the header must not cover each other: left to right, a pill that would start
+            // before the one before it ends (with a little gap) becomes a dot, its name in its tooltip.
+            var lastEnd = int.MinValue;
+            for (var i = 0; i < count; i++)
+            {
+                var (r, x, width) = (_onScreen[i]!, _onScreenX[i], _onScreenWidth[i]);
+                _onScreen[i] = null;
+                var dot = false;
+                if (label)
+                {
+                    dot = x < lastEnd + 4;
+                    var pill = dot ? 10 : Math.Min(256, 14 + r.Name.Length * 6 + (r.IsDeadline ? 2 : 0));
+                    lastEnd = Math.Max(lastEnd, x + pill);
+                }
+
+                var classes = (label ? (r.IsDeadline ? "tl-range-label deadline" : "tl-range-label") + (dot ? " dot" : "") : r.IsDeadline ? "tl-deadline" : "tl-range") + ToneClass(r.Tone);
                 var key = string.Concat(r.Id, "|", TimeText.Int(x), "|", TimeText.Int(width), "|", classes, "|", r.Name);
                 if (!cache.TryGetValue(key, out var band))
                 {

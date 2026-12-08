@@ -33,6 +33,7 @@ public sealed class App : Component
         var menu = new Signal<ContextMenuArgs?>(null);
         var editor = new Signal<EditRequestArgs?>(null);
         var linkEditor = new Signal<DependencyRequestArgs?>(null);
+        var rowMenu = new Signal<RowContextMenuArgs?>(null);
         // ?content=1 shows the BarContent hook: a badge with how much is done, the resource on a second line.
         var content = Flag(search, "content") > 0;
         // "Protect QA": the CanEdit hook refuses every edit to an event on a QA crew.
@@ -55,6 +56,13 @@ public sealed class App : Component
                 editor.Value = null;
                 linkEditor.Value = null;
                 menu.Value = args;
+            },
+            OnRowContextMenu = args =>
+            {
+                menu.Value = null;
+                editor.Value = null;
+                linkEditor.Value = null;
+                rowMenu.Value = args;
             },
             OnEditRequest = args =>
             {
@@ -255,7 +263,8 @@ public sealed class App : Component
                 Credit()),
             Each(() => menu.Value is { } a ? [a] : Array.Empty<ContextMenuArgs>(), a => a, a => ContextMenu(m, a, menu, editor)),
             Each(() => editor.Value is { } a ? [a] : Array.Empty<EditRequestArgs>(), a => a, a => Editor(m, a, editor)),
-            Each(() => linkEditor.Value is { } a ? [a] : Array.Empty<DependencyRequestArgs>(), a => a, a => LinkEditor(m, a, linkEditor)));
+            Each(() => linkEditor.Value is { } a ? [a] : Array.Empty<DependencyRequestArgs>(), a => a, a => LinkEditor(m, a, linkEditor)),
+            Each(() => rowMenu.Value is { } a ? [a] : Array.Empty<RowContextMenuArgs>(), a => a, a => RowMenu(m, a, rowMenu)));
     }
 
     private static string Percent(double done) => TimeText.Num((done * 100), 0) + "%";
@@ -483,6 +492,77 @@ public sealed class App : Component
                 }),
                 Div(Class("menu-title"), title),
                 .. items]));
+    }
+
+    /// <summary>The row menu (OnRowContextMenu): a crew's histogram, or folding a group.</summary>
+    private static Node RowMenu(TimelineModel m, RowContextMenuArgs a, Signal<RowContextMenuArgs?> rowMenu)
+    {
+        void Close() => rowMenu.Value = null;
+        Node Item(string id, string label, Action run) => Button(
+            Type("button"),
+            Id(id),
+            Class("menu-item"),
+            Attr("role", "menuitem"),
+            OnClick(() =>
+            {
+                Close();
+                run();
+            }),
+            label);
+
+        string title;
+        Node item;
+        if (a.ResourceId is int r)
+        {
+            title = m.Schedule.Resources[r].Name;
+            var shown = m.HasHistogram(r);
+            item = Item("rowmenu-hist", shown ? "Hide its histogram" : "Show its histogram", () => m.ShowHistogram(r, !shown));
+        }
+        else
+        {
+            var group = a.Group ?? "";
+            title = group.Length == 0 ? "(none)" : group;
+            var folded = m.IsCollapsed(group);
+            item = Item("rowmenu-fold", folded ? "Unfold this group" : "Fold this group", () =>
+            {
+                if (folded)
+                {
+                    m.Expand(group);
+                }
+                else
+                {
+                    m.Collapse(group);
+                }
+            });
+        }
+
+        AppJs.FocusSoon(".ctx-menu .menu-item");
+        Element? layer = null;
+        return layer = Div(
+            Class("menu-layer"),
+            OnClick(e =>
+            {
+                if (e.IsTarget(layer!))
+                {
+                    Close();
+                }
+            }),
+            Div(
+                Class("ctx-menu"),
+                Id("row-menu"),
+                Attr("role", "menu"),
+                Attr("aria-label", title),
+                Style(Place(a.ClientX, a.ClientY)),
+                OnKeyDown(e =>
+                {
+                    if (e.Key == "Escape")
+                    {
+                        Close();
+                        AppJs.FocusSoon(".tl-viewport");
+                    }
+                }),
+                Div(Class("menu-title"), title),
+                item));
     }
 
     /// <summary>

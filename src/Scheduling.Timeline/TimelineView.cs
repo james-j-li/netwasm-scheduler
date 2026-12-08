@@ -85,6 +85,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown + - , . [ ] L Enter Shift+Enter F2 Delete Escape Control+A Control+C Control+X Control+V Control+Z Control+Shift+Z Shift+F10"),
             Attr("aria-activedescendant", () => m.Selected.Value is int id ? BarId(id) : null),
             Attr("data-menu", m.Options.OnContextMenu is null ? "false" : "true"),
+            Attr("data-row-menu", m.Options.OnRowContextMenu is null ? "false" : "true"),
             Div(
                 Class("tl-canvas"),
                 Style(() => $"width:{TimelineModel.Fmt(m.GridWidth.Value + m.Width)}px"),

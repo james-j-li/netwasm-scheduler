@@ -76,6 +76,11 @@ public sealed class DemoProbe
 
     public DependencyRequestArgs? LastLink { get; private set; }
 
+    /// <summary>Calls of <see cref="TimelineOptions.OnRowContextMenu"/> (a right-click on a grid row or a group header).</summary>
+    public int RowMenus { get; private set; }
+
+    public RowContextMenuArgs? LastRowMenu { get; private set; }
+
     public int EditRequests { get; private set; }
 
     public int DependencyRequests { get; private set; }
@@ -108,6 +113,7 @@ public sealed class DemoProbe
         var menu = options.OnContextMenu;
         var edit = options.OnEditRequest;
         var link = options.OnDependencyRequest;
+        var rowMenu = options.OnRowContextMenu;
         return DemoOptions.Copy(
             options,
             canEdit: r =>
@@ -147,6 +153,13 @@ public sealed class DemoProbe
                 LastLink = a;
                 Bump();
                 link(a);
+            },
+            onRowContextMenu: rowMenu is null ? null : a =>
+            {
+                RowMenus++;
+                LastRowMenu = a;
+                Bump();
+                rowMenu(a);
             });
     }
 
@@ -261,8 +274,18 @@ public static class DemoOptions
         Func<EditRequest, bool>? canEdit,
         Action<ContextMenuArgs>? onContextMenu,
         Action<EditRequestArgs>? onEditRequest,
-        Action<DependencyRequestArgs>? onDependencyRequest) => new()
+        Action<DependencyRequestArgs>? onDependencyRequest) => Copy(o, canEdit, onContextMenu, onEditRequest, onDependencyRequest, o.OnRowContextMenu);
+
+    /// <summary>As the overload above, with the row menu hook (<see cref="TimelineOptions.OnRowContextMenu"/>) replaced too.</summary>
+    public static TimelineOptions Copy(
+        TimelineOptions o,
+        Func<EditRequest, bool>? canEdit,
+        Action<ContextMenuArgs>? onContextMenu,
+        Action<EditRequestArgs>? onEditRequest,
+        Action<DependencyRequestArgs>? onDependencyRequest,
+        Action<RowContextMenuArgs>? onRowContextMenu) => new()
         {
+            OnRowContextMenu = onRowContextMenu,
             ColourOf = o.ColourOf,
             Now = o.Now,
             Animate = o.Animate,

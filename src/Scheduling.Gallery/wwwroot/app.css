@@ -129,7 +129,11 @@ html, body { margin: 0; height: 100%; }
 .g-notice { padding: 0.6rem 0.8rem; border: 1px solid var(--g-border); border-left: 3px solid #f59e0b; border-radius: 0.5rem; background: var(--g-surface); }
 .g-tag { display: inline-block; font-size: 0.7rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--g-soft); color: var(--g-accent); }
 
-.g-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.8rem; margin-top: 1.2rem; }
+.g-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.8rem; margin-top: 0.7rem; }
+.g-group { margin-top: 1.8rem; }
+.g-group h2 { font-size: 1.05rem; }
+.g-group-desc { margin: 0.2rem 0 0; color: var(--g-muted); font-size: 0.88rem; }
+.g-count { margin-left: 0.5rem; font-size: 0.72rem; color: var(--g-muted); font-variant-numeric: tabular-nums; }
 .g-card {
   display: flex; flex-direction: column; gap: 0.35rem; padding: 0.9rem 1rem; border: 1px solid var(--g-border); border-radius: 0.75rem;
   background: var(--g-surface); color: var(--g-text) !important; text-decoration: none; transition: border-color 0.15s, transform 0.15s;

@@ -53,6 +53,34 @@ public static class DemoCatalog
         return null;
     }
 
+    /// <summary>One line about a group, for a heading or a card ("" for a name that is not a group).</summary>
+    public static string Description(string group) => group switch
+    {
+        Editing => "Make, change and take back events: by mouse, by keyboard and from the host's own menus.",
+        Look => "How bars, rows and lines are drawn, and how the timeline takes the page's theme.",
+        Links => "Dependencies: drawing them, the four link types, selecting one, loops refused, and the critical path.",
+        RichEvents => "More than a bar: time ranges, progress, milestones, several events at once and the clipboard.",
+        Engine => "The scheduling engine underneath: calendars, levelling, the change log and the same code on a server.",
+        Grid => "The resource grid on the left: columns, filters, groups, a tree and how overlaps are laid out.",
+        Navigation => "Getting around a big schedule: zoom, the minimap, the summary row, histograms and find.",
+        _ => "",
+    };
+
+    /// <summary>Where <paramref name="demo"/> is in <see cref="All"/> (0 for the first), or -1 if it is not in the catalog.</summary>
+    public static int IndexOf(FeatureDemo demo)
+    {
+        var all = All;
+        for (var i = 0; i < all.Count; i++)
+        {
+            if (all[i] == demo)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
     /// <summary>The demos of <paramref name="group"/>, in order.</summary>
     public static IReadOnlyList<FeatureDemo> InGroup(string group)
     {
@@ -71,16 +99,8 @@ public static class DemoCatalog
     /// <summary>The demo before (-1) or after (+1) <paramref name="demo"/> in <see cref="All"/>, or null at either end.</summary>
     public static FeatureDemo? Step(FeatureDemo demo, int by)
     {
-        var all = All;
-        for (var i = 0; i < all.Count; i++)
-        {
-            if (all[i] == demo)
-            {
-                var j = i + by;
-                return j >= 0 && j < all.Count ? all[j] : null;
-            }
-        }
-
-        return null;
+        var i = IndexOf(demo);
+        var j = i + by;
+        return i >= 0 && j >= 0 && j < All.Count ? All[j] : null;
     }
 }

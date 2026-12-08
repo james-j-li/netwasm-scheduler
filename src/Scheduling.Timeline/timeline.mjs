@@ -75,7 +75,10 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   // (touch) or a right-click asks the host for its menu, when it has one.
   let drag = null;
   let spaceDown = false;
-  let lastMenu = 0;
+  // When the last menu was opened by a long press or the Menu key. Not 0: performance.now() counts from
+  // the page's load, so a 0 here swallowed every right-click in the first 700 ms after navigation (a
+  // Release build shows its bars well inside that).
+  let lastMenu = -Infinity;
   let lastClick = { id: null, at: 0 };
   let lastEmpty = { at: 0, x: 0, y: 0 };
   const touches = new Map(); // touch pointers down, for a pinch
@@ -418,12 +421,25 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 
   // The browser's own menu stays unless the host has one.
   const onContext = (e) => {
+    // A group header's row in the body is a row, not a place in time: onRowContext answers it.
+    if (e.target.closest?.(".tl-group-row")) return;
     if (!hasMenu()) return;
     e.preventDefault();
     if (performance.now() - lastMenu < 700) { lastMenu = 0; return; } // already opened by a long press or the Menu key
     const bar = e.target.closest?.(".bar");
     const id = bar && body.contains(bar) ? bar.dataset.id : overview?.rects?.length ? overviewHit(e) : null;
     menu(id, e.clientX, e.clientY);
+  };
+
+  // A right-click on a grid row or a group header (in the grid, or its row across the body): the host's
+  // row menu, with the row's key (a resource id, or below zero a group).
+  const onRowContext = (e) => {
+    if (viewport.dataset.rowMenu !== "true") return;
+    const row = e.target.closest?.(".tl-labels > [data-key], .tl-group-row");
+    if (!row || !viewport.contains(row)) return;
+    e.preventDefault();
+    hideCard();
+    onCommand(`rowmenu:${row.dataset.key}:${e.clientX.toFixed(1)}:${e.clientY.toFixed(1)}`);
   };
 
   // The middle button would start the browser's autoscroll.
@@ -691,6 +707,38 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     const row = e.target.closest?.(".tl-labels > [role=row]");
     if (row && !e.target.closest(".tl-chevron")) focusRow(row);
   };
+  // ---- the theme ------------------------------------------------------------------------------
+  // The canvases (Weeks bars, the minimap, the summary row, histograms) hold colours, not tokens: when a
+  // theme class, a data-theme, an inline --tl-* token on the timeline or above it, a stylesheet or the
+  // system's scheme changes, they are drawn again with the colours resolved now (once a frame, and only
+  // if a colour actually changed).
+  let themeKey = "";
+  let themeFrame = 0;
+  const themeNow = () => {
+    const css = getComputedStyle(viewport);
+    return ["--tl-surface", "--tl-text", "--tl-step-0", "--tl-step-1", "--tl-conflict", "--tl-accent", "--tl-load-fill", "--tl-minimap-fill"]
+      .map((t) => css.getPropertyValue(t).trim()).join("|");
+  };
+  const themeCheck = () => {
+    themeFrame = 0;
+    if (!viewport.isConnected) return;
+    const key = themeNow();
+    if (key === themeKey) return;
+    themeKey = key;
+    perf.themeRepaints = (perf.themeRepaints ?? 0) + 1;
+    if (overview?.host) Object.assign(overview, overviewColours(overview.host));
+    drawOverview();
+    minimapDraw();
+    if (aux) { aux.colours = null; drawAux(); }
+  };
+  const themeSoon = () => { if (!themeFrame) themeFrame = requestAnimationFrame(themeCheck); };
+  themeKey = themeNow();
+  const themeWatch = new MutationObserver(themeSoon);
+  for (let el = viewport; el; el = el.parentElement) themeWatch.observe(el, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
+  if (document.head) themeWatch.observe(document.head, { childList: true, subtree: true, characterData: true });
+  const scheme = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+  scheme?.addEventListener?.("change", themeSoon);
+
   viewport.addEventListener("focusin", gridFocus);
   viewport.addEventListener("focusout", gridBlur);
   viewport.addEventListener("keydown", gridKey);
@@ -704,6 +752,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   body.addEventListener("pointercancel", onCancel);
   body.addEventListener("pointerleave", leave);
   body.addEventListener("contextmenu", onContext);
+  viewport.addEventListener("contextmenu", onRowContext);
   body.addEventListener("mousedown", onMouseDown);
   viewport.addEventListener("wheel", onWheel, { passive: false });
   viewport.addEventListener("blur", onBlur);
@@ -713,6 +762,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   detachers.push(() => {
     viewport.removeEventListener("scroll", send);
     viewport.removeEventListener("pointerover", rowOver);
+    themeWatch.disconnect();
+    scheme?.removeEventListener?.("change", themeSoon);
+    cancelAnimationFrame(themeFrame);
     viewport.removeEventListener("focusin", gridFocus);
     viewport.removeEventListener("focusout", gridBlur);
     viewport.removeEventListener("keydown", gridKey);
@@ -727,6 +779,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     body.removeEventListener("pointercancel", onCancel);
     body.removeEventListener("pointerleave", leave);
     body.removeEventListener("contextmenu", onContext);
+    viewport.removeEventListener("contextmenu", onRowContext);
     body.removeEventListener("mousedown", onMouseDown);
     viewport.removeEventListener("wheel", onWheel);
     cancelAnimationFrame(zoomFrame);

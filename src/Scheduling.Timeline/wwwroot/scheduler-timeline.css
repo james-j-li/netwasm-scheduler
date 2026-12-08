@@ -44,6 +44,7 @@
   --tl-group: rgba(90, 85, 140, 0.05);
   --tl-badge-neutral: #f0eff6;
   --tl-badge-neutral-text: #4b4a5e;
+  --tl-badge-neutral-border: #d9d7e6;
   --tl-badge-accent: #efe6fd;
   --tl-badge-accent-text: #6d28d9;
   --tl-badge-warning: #fdf1d8;
@@ -139,6 +140,7 @@
   --tl-group: rgba(255, 255, 255, 0.04);
   --tl-badge-neutral: #2a2935;
   --tl-badge-neutral-text: #c9c8d8;
+  --tl-badge-neutral-border: #43425a;
   --tl-badge-accent: #2f2346;
   --tl-badge-accent-text: #d4bbfd;
   --tl-badge-warning: #3a2e14;
@@ -205,6 +207,7 @@
     --tl-group: rgba(255, 255, 255, 0.04);
     --tl-badge-neutral: #2a2935;
     --tl-badge-neutral-text: #c9c8d8;
+    --tl-badge-neutral-border: #43425a;
     --tl-badge-accent: #2f2346;
     --tl-badge-accent-text: #d4bbfd;
     --tl-badge-warning: #3a2e14;
@@ -333,6 +336,9 @@
   font-size: 0.68rem; font-weight: 600; line-height: 1.6; padding: 0 0.45rem; border-radius: 999px; overflow: hidden; text-overflow: ellipsis;
   color: var(--tl-badge-neutral-text); background: var(--tl-badge-neutral);
 }
+/* The neutral badge has a hairline edge (an outline: no change of size), so it reads on any row shade. */
+.tl-badge { outline: 1px solid var(--tl-badge-neutral-border); outline-offset: -1px; }
+.tl-badge.accent, .tl-badge.warning, .tl-badge.danger { outline: 0; }
 .tl-badge.accent { color: var(--tl-badge-accent-text); background: var(--tl-badge-accent); }
 .tl-badge.warning { color: var(--tl-badge-warning-text); background: var(--tl-badge-warning); }
 .tl-badge.danger { color: var(--tl-badge-danger-text); background: var(--tl-badge-danger); }
@@ -455,6 +461,11 @@
   color: var(--tl-r-text); background: var(--tl-surface); border: 1px solid var(--tl-r-hatch); border-top: 0; border-radius: 0 0 0.4rem 0.4rem;
 }
 .tl-range-label.deadline span { position: absolute; left: 0; border-radius: 0 0.4rem 0.4rem 0; border-left: 2px solid var(--tl-r-text); }
+/* A pill that would cover the one before it is a dot on its time; its name is in the tooltip. */
+.tl-range-label.dot span {
+  position: absolute; left: -4px; top: 3px; width: 9px; height: 9px; max-width: none; padding: 0; font-size: 0; line-height: 0;
+  border: 1px solid var(--tl-surface); border-radius: 50%; background: var(--tl-r-text); pointer-events: auto; cursor: default;
+}
 /* A resource's range: inside its row, hatched, its name at the top-left; the bars sit above it. */
 .tl-row-range {
   position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; box-sizing: border-box;

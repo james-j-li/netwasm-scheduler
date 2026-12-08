@@ -55,6 +55,26 @@ const load = await page.evaluate(() => {
   const at = (name) => performance.getEntriesByName(name)[0]?.startTime;
   return { boot: at('sched:boot'), data: at('sched:data'), mounted: at('sched:mounted'), firstBar: performance.now(), perf: { ...window.__schedPerf } };
 });
+// A right-click on a bar straight after the first bars appear opens the host's menu and selects the bar.
+// (Until 0.6 it was swallowed for the first 700 ms after navigation, which a Release build is well inside.)
+const firstMenu = await (async () => {
+  const b = await page.evaluate(() => {
+    const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+    const pane = document.querySelector('.tl-labels').getBoundingClientRect().right;
+    const r = [...document.querySelectorAll('.bar')].map((x) => x.getBoundingClientRect())
+      .find((r) => r.width > 20 && r.left > pane + 10 && r.right < vp.right - 10 && r.top > vp.top + 60 && r.bottom < vp.bottom - 10);
+    return r ? { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2, at: performance.now() } : null;
+  });
+  if (!b) return { ok: false, selected: false, at: -1 };
+  await page.mouse.click(b.x, b.y, { button: 'right' });
+  const ok = await page.waitForSelector('.ctx-menu', { timeout: 3000 }).then(() => true, () => false);
+  const selected = await page.evaluate(() => !!document.querySelector('.bar.selected'));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  return { ok, selected, at: b.at };
+})();
 const wasmBytes = (await readdir(join(root, 'browser'))).filter((f) => f.endsWith('.wasm'));
 const wasmSize = (await stat(join(root, 'browser', wasmBytes[0]))).size;
 
@@ -215,6 +235,21 @@ const names = await page.evaluate(() => {
   return { left: label?.left, vpLeft: vp.left };
 });
 check(names.left !== undefined && Math.abs(names.left - names.vpLeft) < 2, 'resource names stay pinned on the left after scrolling right');
+// The canvases follow the theme: a dark class on the page redraws them with the dark colours, at once.
+await zoom('Weeks');
+const themed = await page.evaluate(async () => {
+  const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const before = window.__schedPerf.themeRepaints ?? 0;
+  document.documentElement.classList.add('dark');
+  await frame();
+  const dark = window.__schedPerf.themeRepaints ?? 0;
+  document.documentElement.classList.remove('dark');
+  await frame();
+  return { before, dark, light: window.__schedPerf.themeRepaints ?? 0 };
+});
+await zoom('Days');
+check(themed.dark === themed.before + 1 && themed.light === themed.dark + 1, `the canvases are drawn again when the page's theme class changes (${themed.before} → ${themed.dark} → ${themed.light} repaints)`);
+check(firstMenu.ok && firstMenu.selected, `a right-click on a bar ${firstMenu.at.toFixed(0)} ms after navigation (as soon as the first bars appear) opens the host's menu and selects the bar`);
 check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars on a canvas (${weeksBars.canvas} drawn, ${weeksBars.dom} elements)`);
 check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws milestones as diamonds and progress as a darker part (${weeksBars.diamonds} diamonds and ${weeksBars.done} progress fills drawn while scrolling)`);
 // 0.5.0: 888 KB after the size work (hand-written formatting, wasm-opt switches), plus 3% (915 KB);
@@ -1425,6 +1460,22 @@ const gk4 = await focusedRow();
 const gridRoles = await page.evaluate(() => ({ grid: document.querySelector('.tl-labels').getAttribute('role'), cells: document.querySelectorAll('.tl-labels [role=gridcell]').length }));
 check(gk0.index === '1' && gk0.expanded === 'false' && gk1.expanded === 'true' && gk2.index === '2' && gk3.expanded === 'false' && gk4.expanded === 'true' && gridRoles.grid === 'treegrid' && gridRoles.cells > 0,
   `the grid is a tree grid with one tab stop: Right unfolds, Down moves, Left folds, Enter toggles (${JSON.stringify([gk0, gk1, gk2, gk3, gk4].map((k) => `${k.index}:${k.expanded}`))})`);
+// OnRowContextMenu: a right-click on a group header, then on a resource's row in the grid.
+const rowMenuAt = async (selector) => {
+  const at = await page.evaluate((sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? { x: r.left + 40, y: r.top + r.height / 2 } : null; }, selector);
+  if (!at) return null;
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  const title = await page.waitForSelector('#row-menu', { timeout: 2000 }).then(() => page.evaluate(() => ({ title: document.querySelector('#row-menu .menu-title')?.textContent, item: document.querySelector('#row-menu .menu-item')?.id })), () => null);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  return title;
+};
+const groupMenu = await rowMenuAt('.tl-labels > .tl-group-label');
+const resourceMenu = await rowMenuAt('.tl-labels > .tl-row-label');
+const groupName = await page.evaluate(() => document.querySelector('.tl-labels > .tl-group-label .tl-group-name')?.textContent);
+const resourceName = await page.evaluate(() => document.querySelector('.tl-labels > .tl-row-label .tl-row-name')?.textContent);
+check(groupMenu?.title === groupName && groupMenu?.item === 'rowmenu-fold' && resourceMenu?.title === resourceName && resourceMenu?.item === 'rowmenu-hist',
+  `OnRowContextMenu: a right-click on a group header (${groupMenu?.title}) and on a resource's row in the grid (${resourceMenu?.title}) opens the host's row menu for that row`);
 await page.click('#toggle-group');
 await page.waitForTimeout(300);
 

@@ -248,6 +248,23 @@ public sealed record ContextMenuArgs(int? EventId, int ResourceId, DateTime Time
     public override string ToString() => "ContextMenuArgs";
 }
 
+/// <summary>
+/// A right-click on a row of the grid, or on a group header (in the grid or across the body): the resource
+/// (null on a group header), the group's name (null on a resource row), and where to open a menu (client
+/// pixels). A right-click on a resource row's empty time is <see cref="ContextMenuArgs"/>, as before.
+/// </summary>
+/// <remarks>A plain class, not a record: a record's equality, hashing and printing are code in the download.</remarks>
+public sealed class RowContextMenuArgs(int? resourceId, string? group, double clientX, double clientY)
+{
+    public int? ResourceId { get; } = resourceId;
+
+    public string? Group { get; } = group;
+
+    public double ClientX { get; } = clientX;
+
+    public double ClientY { get; } = clientY;
+}
+
 /// <summary>A request to open the host's editor for an event, with the bar's client rectangle to place it by (zero when the bar is not on screen).</summary>
 public sealed record EditRequestArgs(int EventId, double Left, double Top, double Width, double Height)
 {
@@ -300,6 +317,13 @@ public sealed class TimelineOptions
     /// The event under the pointer, if any, is selected first.
     /// </summary>
     public Action<ContextMenuArgs>? OnContextMenu { get; init; }
+
+    /// <summary>
+    /// Called on a right-click on a row of the grid (a resource) or on a group header, for the host's row
+    /// menu (hide, sort, fold, a resource's details...). While it is set, the browser's own menu does not
+    /// open there.
+    /// </summary>
+    public Action<RowContextMenuArgs>? OnRowContextMenu { get; init; }
 
     /// <summary>
     /// Called when the user asks to edit an event in full: Enter on an event already selected with Enter
@@ -1771,6 +1795,9 @@ public sealed partial class TimelineModel
             case "menu" when p.Length == 6:
                 ContextMenu(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), Num(p[5]));
                 break;
+            case "rowmenu" when p.Length == 4:
+                RowContextMenu(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]));
+                break;
             case "dblclick" when p.Length == 2:
                 var id = TimeText.ParseInt(p[1]);
                 if (!(Options.EditOnDoubleClick && RequestEdit(id)))
@@ -1874,6 +1901,30 @@ public sealed partial class TimelineModel
         }
 
         hook(new ContextMenuArgs(eventId, resource, TimeAt(bodyX), clientX, clientY));
+    }
+
+    /// <summary>A right-click on a row's key (a resource id, or below zero a group header): the host's row menu.</summary>
+    private void RowContextMenu(int key, double clientX, double clientY)
+    {
+        if (Options.OnRowContextMenu is not { } hook)
+        {
+            return;
+        }
+
+        if (key >= 0)
+        {
+            if (key < Schedule.Resources.Count)
+            {
+                hook(new RowContextMenuArgs(key, null, clientX, clientY));
+            }
+
+            return;
+        }
+
+        if (_groupNamesById.Count > -key - 1)
+        {
+            hook(new RowContextMenuArgs(null, _groupNamesById[-key - 1], clientX, clientY));
+        }
     }
 
     // ---- the keyboard -------------------------------------------------------------------------------

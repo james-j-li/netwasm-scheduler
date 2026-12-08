@@ -52,6 +52,13 @@ internal static class GridDemos
             new DemoStep("Fold a unit with its chevron", (m, p) => { _ = m.RowList.Value; return m.IsCollapsed(1) || m.IsCollapsed(2) || m.IsCollapsed(0) || m.IsCollapsed(7); }),
             new DemoStep("Sort by name: children stay under their parents", (m, p) => m.SortColumn.Value is not null)),
 
+        new("row-menu", DemoCatalog.Grid, "Row menu",
+            "OnRowContextMenu reports a right-click on a crew in the grid or on a group header, with the row and the pointer, for the page's own row menu.",
+            RowMenu,
+            new DemoStep("Right-click a crew's name in the grid", (m, p) => p.LastRowMenu is { ResourceId: not null }),
+            new DemoStep("Right-click a group header", (m, p) => p.LastRowMenu is { Group: not null }),
+            new DemoStep("Fold a group from its menu", (m, p) => p.Count("fold") > 0)),
+
         new("layouts", DemoCatalog.Grid, "Layouts for overlaps",
             "Stack gives overlapping events a lane each and the row grows; Pack keeps the row's height with thinner lanes; Overlap draws them over each other.",
             Layouts,
@@ -203,6 +210,80 @@ internal static class GridDemos
                 new DemoAction("Expand all", timeline.ExpandAll),
             ],
         };
+    }
+
+    private static DemoInstance RowMenu(DemoContext ctx)
+    {
+        var schedule = Workshop(ctx.Now); // snippet-hide
+        var p = ctx.Probe; // snippet-hide
+        // <snippet row-menu>
+        var menu = new Signal<RowContextMenuArgs?>(null);
+        var timeline = ctx.Model(schedule, new TimelineOptions
+        {
+            ColourOf = e => e.ResourceId,
+            Columns = [TimelineColumn.Name("Crew", 170), new() { Id = "role", Header = "Role", Width = 100, Value = r => ((Crew)r.Tag!).Role }],
+            GroupBy = r => ((Crew)r.Tag!).Department,
+            // A right-click on a grid row (a.ResourceId) or a group header (a.Group): your menu at a.ClientX, a.ClientY.
+            OnRowContextMenu = a => menu.Value = a,
+        });
+        // The menu calls timeline.Collapse(a.Group), timeline.Sort(...), timeline.FilterResources(...), ...
+        // </snippet>
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = Kit.Status(timeline),
+            Log = () =>
+            {
+                _ = p.Version.Value;
+                return p.LastRowMenu is { } a
+                    ? "OnRowContextMenu(ResourceId: " + (a.ResourceId is int id ? TimeText.Int(id) : "null") + ", Group: " + (a.Group is { } g ? "\"" + g + "\"" : "null")
+                        + ", ClientX: " + TimeText.Num(a.ClientX, 0) + ", ClientY: " + TimeText.Num(a.ClientY, 0) + ")"
+                    : "The hook's arguments show here.";
+            },
+            Popup = () => menu.Value is { } a ? RowPopup(timeline, a, menu, p) : null,
+        };
+    }
+
+    private static DemoPopup RowPopup(TimelineModel m, RowContextMenuArgs a, Signal<RowContextMenuArgs?> menu, DemoProbe p)
+    {
+        void Close() => menu.Value = null;
+        DemoAction Item(string label, Action run) => new(label, () =>
+        {
+            Close();
+            run();
+        });
+
+        if (a.Group is { } group)
+        {
+            var folded = m.IsCollapsed(group);
+            return new DemoPopup(group, a.ClientX, a.ClientY,
+            [
+                Item(folded ? "Unfold this group" : "Fold this group", () =>
+                {
+                    if (folded)
+                    {
+                        m.Expand(group);
+                    }
+                    else
+                    {
+                        m.Collapse(group);
+                        p.Mark("fold");
+                    }
+                }),
+                Item("Fold every group", () =>
+                {
+                    m.CollapseAll();
+                    p.Mark("fold");
+                }),
+            ], Close);
+        }
+
+        var crew = m.Schedule.Resources[a.ResourceId ?? 0];
+        return new DemoPopup(crew.Name, a.ClientX, a.ClientY,
+        [
+            Item("Only this crew", () => m.FilterResources(crew.Name)),
+            Item("Show every crew", () => m.FilterResources(null)),
+            Item("Sort crews by role", () => m.Sort("role", SortDirection.Ascending)),
+        ], Close);
     }
 
     private static DemoInstance Tree(DemoContext ctx)

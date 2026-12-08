@@ -136,7 +136,7 @@ internal static class Gallery
                 opts.Add(El("option", Attr("value", id), Attr("selected", () => route.Value == id ? "" : null), d.Title));
             }
 
-            groups.Add(El("h2", Class("g-rail-group"), g));
+            groups.Add(El("h2", Class("g-rail-group"), Attr("title", DemoCatalog.Description(g)), g));
             groups.Add(El("ul", [.. items]));
             options.Add(El("optgroup", [.. opts]));
         }
@@ -149,17 +149,24 @@ internal static class Gallery
 
     private static Node Index(string? unknown)
     {
-        var cards = new List<Content> { Class("g-cards") };
-        foreach (var d in DemoCatalog.All)
+        // By group: its name and one line about it, then a card per demo.
+        var groups = new List<Content> { Class("g-groups") };
+        foreach (var g in DemoCatalog.Groups)
         {
-            cards.Add(A(
-                Href("?demo=" + d.Id),
-                Attr("data-nav", ""),
-                Attr("data-card", d.Id),
-                Class("g-card"),
-                Span(Class("g-tag"), d.Group),
-                El("h3", d.Title),
-                P(d.Summary)));
+            var cards = new List<Content> { Class("g-cards") };
+            foreach (var d in DemoCatalog.InGroup(g))
+            {
+                cards.Add(A(
+                    Href("?demo=" + d.Id),
+                    Attr("data-nav", ""),
+                    Attr("data-card", d.Id),
+                    Class("g-card"),
+                    Span(Class("g-tag"), d.Group),
+                    El("h3", d.Title),
+                    P(d.Summary)));
+            }
+
+            groups.Add(El("section", Class("g-group"), Attr("data-group", g), El("h2", g), P(Class("g-group-desc"), DemoCatalog.Description(g)), Div([.. cards])));
         }
 
         return Div(
@@ -171,7 +178,7 @@ internal static class Gallery
                 + "a few things to try (they tick themselves), the switches that matter, and the code that sets it up. "
                 + "Each page is the component itself, live, in plain HTML: no UI library around it."),
             P(Class("g-lead"), "Looking for scale? The ", A(Href("../"), "performance demo"), " has 20,000 events with every feature on."),
-            Div([.. cards]));
+            Div([.. groups]));
     }
 
     // ---- one demo ---------------------------------------------------------------------------------
@@ -202,7 +209,8 @@ internal static class Gallery
             Attr("data-controls", TimeText.Int(run.Controls.Count)),
             Div(
                 Class("g-demo-head"),
-                Span(Class("g-tag"), demo.Group),
+                Span(Class("g-tag"), Attr("title", DemoCatalog.Description(demo.Group)), demo.Group),
+                Span(Class("g-count"), TimeText.Int(DemoCatalog.IndexOf(demo) + 1) + " of " + TimeText.Int(DemoCatalog.All.Count)),
                 El("h1", demo.Title),
                 P(Class("g-lead"), demo.Summary)),
             demo.Steps.Count == 0

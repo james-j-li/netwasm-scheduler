@@ -219,6 +219,14 @@ check(sorted && await tick(2), 'Grid (columns): clicking the Role header twice t
 await open('zoom');
 await page.click('[data-control="preset"] [data-option="Months"]');
 check(await tick(2), 'Navigation (zoom): the Months preset ticks its step');
+// ---- one step for each demo added since the gallery (0.6) -------------------------------------------
+// Grid (row-menu): a right-click on a crew's name in the grid calls OnRowContextMenu.
+await open('row-menu');
+const crewRow = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .tl-labels > .tl-row-label')?.getBoundingClientRect(); return r ? { x: r.left + 30, y: r.top + r.height / 2 } : null; });
+if (crewRow) await page.mouse.click(crewRow.x, crewRow.y, { button: 'right' });
+check(!!crewRow && await tick(1) && !!(await page.$('.g-popup')), 'Grid (row-menu): a right-click on a crew in the grid ticks its step and opens the page\'s row menu');
+await page.keyboard.press('Escape');
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
