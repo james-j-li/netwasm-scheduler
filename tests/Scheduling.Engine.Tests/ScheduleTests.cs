@@ -238,6 +238,42 @@ public class ScheduleTests
     }
 
     [Fact]
+    public void The_rules_project_has_every_rule_and_incremental_moves_match_a_full_reschedule()
+    {
+        var incremental = DemoProject.Create(resources: 40, eventsPerResource: 12, seed: 5, shifts: true, rules: true);
+        var full = DemoProject.Create(resources: 40, eventsPerResource: 12, seed: 5, shifts: true, rules: true);
+        var events = incremental.Events;
+        Assert.Contains(events, e => e.AssignmentCount > 1 && e.EffortDriven);
+        Assert.Contains(events, e => e.AssignmentCount > 1 && !e.EffortDriven);
+        Assert.Contains(events, e => e.SegmentCount > 1);
+        Assert.Contains(events, e => e.BufferBefore > TimeSpan.Zero && e.BufferAfter > TimeSpan.Zero);
+        Assert.Contains(events, e => e.IsPinned);
+        Assert.Contains(events, e => e.Deadline is not null);
+
+        var rng = new Random(9);
+        for (var step = 0; step < 120; step++)
+        {
+            var id = rng.Next(events.Count);
+            var to = incremental.ProjectStart.AddDays(rng.Next(60)).AddHours(rng.Next(9));
+            incremental.Move(id, to, events[id].ResourceId);
+            full.Move(id, to, events[id].ResourceId);
+        }
+
+        full.ScheduleAll();
+        for (var i = 0; i < events.Count; i++)
+        {
+            var (a, b) = (incremental.Events[i], full.Events[i]);
+            Assert.Equal((b.Start, b.End, b.BufferStart, b.BufferEnd, b.Conflict, b.Lane), (a.Start, a.End, a.BufferStart, a.BufferEnd, a.Conflict, a.Lane));
+            foreach (var x in b.Assignments)
+            {
+                Assert.Equal((b.LaneOn(x.ResourceId), b.ConflictOn(x.ResourceId)), (a.LaneOn(x.ResourceId), a.ConflictOn(x.ResourceId)));
+            }
+        }
+
+        Assert.Equal(full.ConflictCount, incremental.ConflictCount);
+    }
+
+    [Fact]
     public void A_tracked_critical_path_matches_a_full_pass_after_every_move_and_resize()
     {
         // Crews on different calendars: moving an event to another resource changes its late start too.

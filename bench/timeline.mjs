@@ -152,7 +152,7 @@ await zoom('Days');
 
 // ---- dragging -------------------------------------------------------------------------------------
 // The gesture is driven from Node (real pointer events) while a frame recorder runs in the page.
-async function gesture(name, toDx, toDy, mode, count = 8, pick = '.bar', at = [300, 800]) {
+async function gesture(name, toDx, toDy, mode, count = 8, pick = '.bar', at = [300, 800], minWidth = 60) {
   const before = (await page.evaluate(() => window.__schedPerf.drops.length));
   const all = [];
   const engine = [];
@@ -162,19 +162,19 @@ async function gesture(name, toDx, toDy, mode, count = 8, pick = '.bar', at = [3
     for (let tries = 0; !box && tries < 20; tries++) {
       await page.evaluate(([i, t, at]) => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = at[1] + i * 1200 + t * 400; vp.scrollLeft = at[0] + i * 150; }, [i, tries, at]);
       await page.waitForTimeout(150);
-      box = await page.evaluate(([i, pick]) => {
+      box = await page.evaluate(([i, pick, minWidth]) => {
         const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
         // Clear of the grid pane, whatever its width (four columns in the rich run).
         const pane = document.querySelector('.tl-labels').getBoundingClientRect().right;
         const bars = [...document.querySelectorAll(pick)].map((b) => b.getBoundingClientRect())
-          .filter((r) => r.width > 60 && r.left > Math.max(vp.left + 300, pane + 80) && r.right < vp.right - 300 && r.top > vp.top + 140 && r.bottom < vp.bottom - 140);
+          .filter((r) => r.width > minWidth && r.left > Math.max(vp.left + 300, pane + 80) && r.right < vp.right - 300 && r.top > vp.top + 140 && r.bottom < vp.bottom - 140);
         if (!bars.length) return null;
         const r = bars[(i * 7) % bars.length];
         return { x: r.left, y: r.top + r.height / 2, w: r.width };
-      }, [i, pick]);
+      }, [i, pick, minWidth]);
     }
     if (!box) throw new Error(`${name}: no bar to drag`);
-    const sx = mode === 'resize' ? box.x + box.w - 3 : box.x + 20;
+    const sx = mode === 'resize' ? box.x + box.w - 3 : box.x + Math.min(20, box.w / 2);
     await page.evaluate(() => {
       window.__rec = { times: [], running: true, last: performance.now() };
       const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
@@ -254,8 +254,11 @@ check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars o
 check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws milestones as diamonds and progress as a darker part (${weeksBars.diamonds} diamonds and ${weeksBars.done} progress fills drawn while scrolling)`);
 // 0.5.0: 888 KB after the size work (hand-written formatting, wasm-opt switches), plus 3% (915 KB); the
 // gallery is its own app since 0.6 (890 KB without it). 0.6.0: 931 KB with the four link types,
-// constraints, deadlines, pins, backward and ALAP scheduling (engine +21 KB, timeline +13 KB), plus 1%.
-const WASM_BUDGET_KB = 940;
+// constraints, deadlines, pins, backward and ALAP scheduling (engine +21 KB, timeline +13 KB), plus 1%. 0.6.0 part 2:
+// 978 KB with assignments, effort, splits, buffers and levelling options (cut from 997 KB: no Math.Round(x, 2), insertion
+// sorts, arrays for splits, bar styles made in the model; the conflict prompts are left out unless OnConflict is set),
+// plus 1%.
+const WASM_BUDGET_KB = 988;
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);
@@ -1610,6 +1613,61 @@ if (pinTarget) {
   unpinned = !(await page.$(`.bar[data-id="${pinTarget.id}"] .bar-pin`));
 }
 check(pinned && unpinned, `an Alt-drag pins the bar where it lands (${pinSaid}) and one Ctrl+Z takes the move and the pin back`);
+
+// ---- 0.6 part 2: the rules project also has second resources, splits and buffers ----------------------
+// Each is drawn: an event on two rows has a bar on the other row too, a split one its parts, buffers their tails.
+const seen = { assist: 0, split: 0, buffers: 0 };
+for (let n = 0; n < 12 && !(seen.assist && seen.split && seen.buffers); n++) {
+  await page.evaluate((n) => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 300 + n * 900; vp.scrollLeft = 300 + (n % 4) * 300; }, n);
+  await page.waitForTimeout(150);
+  const got = await page.evaluate(() => ({
+    assist: document.querySelectorAll('.bar.assist').length,
+    split: document.querySelectorAll('.bar.split .tl-seg').length,
+    buffers: document.querySelectorAll('.bar .tl-buf').length,
+  }));
+  for (const k of Object.keys(seen)) seen[k] += got[k];
+}
+check(seen.assist > 0 && seen.split > 0 && seen.buffers > 0, `the rules project draws bars on second resources (${seen.assist}), split events in parts (${seen.split}) and buffers (${seen.buffers})`);
+// A part of a split event dragged later (its pause grows), and an event's bar on its second row dragged along in time.
+// They are a few in the project: each drag looks for one, row stretch after row stretch.
+const dragFound = async (name, pick, minWidth, dx, count = 3) => {
+  const all = [];
+  let done = 0;
+  for (let n = 0; n < 120 && done < count; n++) {
+    await page.evaluate((n) => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 200 + n * 700; vp.scrollLeft = 200 + (n % 5) * 400; }, n);
+    await page.waitForTimeout(120);
+    const box = await page.evaluate(([pick, minWidth]) => {
+      const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+      const pane = document.querySelector('.tl-labels').getBoundingClientRect().right;
+      const r = [...document.querySelectorAll(pick)].map((b) => b.getBoundingClientRect())
+        .find((r) => r.width > minWidth && r.left > pane + 80 && r.right < vp.right - 200 && r.top > vp.top + 100 && r.bottom < vp.bottom - 60);
+      return r ? { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 } : null;
+    }, [pick, minWidth]);
+    if (!box) continue;
+    await page.evaluate(() => {
+      window.__rec = { times: [], running: true, last: performance.now() };
+      const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+      requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
+    });
+    await page.mouse.move(box.x, box.y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + dx, box.y, { steps: 20 });
+    await page.mouse.up();
+    await page.waitForTimeout(120);
+    all.push(...(await page.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); })));
+    done++;
+  }
+  results[name] = { ...stats(all.length ? all : [0]), drops: done };
+  return done;
+};
+const before2 = await said();
+const partDrags = await dragFound('drag a part of a split event', '.bar.split .tl-seg[data-seg="1"]', 10, 90);
+const partSaid = await said();
+const assistDrags = await dragFound('drag an event by its bar on a second resource', '.bar.assist', 24, 120);
+const assistSaid = await said();
+const parts2 = results['drag a part of a split event'], assist2 = results['drag an event by its bar on a second resource'];
+check(partDrags > 0 && assistDrags > 0 && /^Moved part 2 of/.test(partSaid) && partSaid !== before2 && parts2.over33 === 0 && assist2.over33 === 0 && /^Moved “.*” on /.test(assistSaid),
+  `a part of a split event drags on its own (${partSaid.slice(0, 48)}…) and a second resource's bar moves the event (${assistSaid.slice(0, 48)}…), no frame over 33 ms`);
 
 // A drop at 100,000 events (5,000 resources) with all four link types, leads, constraints, deadlines, pins and ALAP.
 const bigResources = 5000;

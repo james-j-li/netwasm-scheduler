@@ -472,8 +472,9 @@ check(back.same && afterNext.search === '?demo=rename' && afterNext.bars > 0 && 
 const wasm = (await readdir(join(root, 'browser'))).find((f) => f.endsWith('.wasm'));
 const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // 0.6.0: 1,247 KB (43 demos, the 0.6 rules in the engine and the timeline), plus 2%; 0.6.0 part 2: 1,292 KB at its
-// first step (45 demos, richer calendars, the server contract's calendars), plus 2%.
-const GALLERY_BUDGET_KB = 1318;
+// first step (45 demos, richer calendars, the server contract's calendars), plus 2%; 1,471 KB at its end (51 demos:
+// assignments, effort, splits, buffers, levelling options and conflict prompts), plus 2%.
+const GALLERY_BUDGET_KB = 1500;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);
