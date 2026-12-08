@@ -28,6 +28,8 @@ public sealed class TimelineView(TimelineModel model) : Component
         // timeline.mjs owns this layer's children (the drag ghost, the hover card, the time beside a
         // dragged bar), so NetWasm has nothing in it to disturb.
         var fxLayer = Div(Class("tl-fx"), Attr("aria-hidden", "true"));
+        // The minimap's strip: timeline.mjs owns its canvas and its frame.
+        var minimapHost = Div(Class("tl-minimap"));
         var body = Div(
             Class("tl-body"),
             Attr("data-snap-minutes", () => TimeText.Int(m.SnapStepMinutes)),
@@ -107,7 +109,14 @@ public sealed class TimelineView(TimelineModel model) : Component
                         Attr("tabindex", "0"),
                         Attr("aria-rowcount", () => { _ = m.RowList.Value; return m.RowCount.ToString(CultureInfo.InvariantCulture); }),
                         Each(() => rows.Value, r => r.Key, RenderRow)),
-                    body)));
+                    body),
+                // The foot, pinned to the bottom: the minimap (and its label under the grid).
+                Div(
+                    Class(() => m.ShowMinimap.Value ? "tl-foot" : "tl-foot off"),
+                    Div(
+                        Class("tl-foot-row tl-minimap-row"),
+                        Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), "Overview"),
+                        minimapHost))));
 
         OnMount(() =>
         {
@@ -118,11 +127,25 @@ public sealed class TimelineView(TimelineModel model) : Component
             TimelineJs.Attach(vp, b, m.OnScrollMessage, m.Drop, m.Select, m.Command);
             TimelineJs.FxAttach(fx, m.Origin.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             TimelineJs.OverviewAttach(host, m.GridWidth.Peek(), TimelineModel.HeaderHeight);
+            using var mini = BrowserDom.GetHandle(minimapHost);
+            TimelineJs.MinimapAttach(mini);
             TimelineJs.Mark("sched:mounted");
         });
         // The canvas gets the window's bars whenever they change (in Weeks zoom; otherwise none, which
         // hides it). Before the canvas exists, timeline.mjs keeps them for when it does.
         _ = new Effect(() => TimelineJs.OverviewSet(m.OverviewRects()));
+        // The minimap's density follows the schedule (worked out after the next frame, once).
+        _ = new Effect(() =>
+        {
+            _ = m.Revision.Value;
+            _ = m.Horizon.Value;
+            _ = m.Ranges.Value;
+            _ = m.ShowRanges.Value;
+            if (m.ShowMinimap.Value)
+            {
+                m.QueueMinimap();
+            }
+        });
         OnCleanup(TimelineJs.Detach);
         return viewport;
     }

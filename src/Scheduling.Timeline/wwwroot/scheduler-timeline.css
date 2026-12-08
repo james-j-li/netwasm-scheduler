@@ -115,6 +115,11 @@
   --tl-range-danger: rgba(220, 38, 38, 0.06);
   --tl-range-danger-text: var(--destructive, #b91c1c);
   --tl-range-danger-hatch: rgba(220, 38, 38, 0.2);
+  /* The minimap: its strip, the density columns, the over-booked part, the visible window's frame. */
+  --tl-minimap-bg: #f7f6fb;
+  --tl-minimap-fill: #8b5cf6;
+  --tl-minimap-over: #dc2626;
+  --tl-minimap-frame: #6d28d9;
   color: var(--tl-text);
 }
 
@@ -180,6 +185,10 @@
   --tl-range-danger: rgba(248, 113, 113, 0.07);
   --tl-range-danger-text: var(--destructive, #fca5a5);
   --tl-range-danger-hatch: rgba(248, 113, 113, 0.2);
+  --tl-minimap-bg: #1b1a24;
+  --tl-minimap-fill: #a78bfa;
+  --tl-minimap-over: #f87171;
+  --tl-minimap-frame: #c4b5fd;
 }
 @media (prefers-color-scheme: dark) {
   .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
@@ -242,12 +251,16 @@
     --tl-range-danger: rgba(248, 113, 113, 0.07);
     --tl-range-danger-text: var(--destructive, #fca5a5);
     --tl-range-danger-hatch: rgba(248, 113, 113, 0.2);
+  --tl-minimap-bg: #1b1a24;
+  --tl-minimap-fill: #a78bfa;
+  --tl-minimap-over: #f87171;
+  --tl-minimap-frame: #c4b5fd;
 }
 }
 
 /* The timeline places its own scroll: no scroll anchoring (it would follow a band or a row as the window re-renders). */
 .tl-viewport { flex: 1; overflow: auto; overflow-anchor: none; position: relative; outline: none; background: var(--tl-surface); }
-.tl-canvas { position: relative; }
+.tl-canvas { position: relative; min-width: 100%; }
 
 .tl-head-row {
   position: sticky; top: 0; z-index: 5; display: flex; height: 52px;
@@ -681,3 +694,26 @@
 @media (prefers-reduced-motion: reduce) {
   .tl-viewport *, .tl-viewport *::before, .tl-viewport *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- the foot: the minimap (and the summary row), pinned to the bottom of the viewport ---------- */
+.tl-foot { position: sticky; bottom: 0; z-index: 5; }
+.tl-foot.off { display: none; }
+.tl-foot-row { display: flex; background: var(--tl-surface); border-top: 1px solid var(--tl-border); }
+.tl-foot-corner {
+  position: sticky; left: 0; z-index: 6; flex: none; width: var(--tl-grid-width, 220px); box-sizing: border-box;
+  display: flex; align-items: center; padding: 0 0.75rem; background: var(--tl-surface); border-right: 1px solid var(--tl-border);
+  font-size: 0.68rem; font-weight: 600; color: var(--tl-muted); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.tl-minimap-row { height: 56px; }
+.tl-minimap { position: sticky; left: var(--tl-grid-width, 220px); flex: none; height: 100%; overflow: hidden; background: var(--tl-minimap-bg); cursor: pointer; touch-action: none; }
+.tl-minimap canvas { display: block; }
+.tl-minimap-frame {
+  position: absolute; left: 0; top: 3px; bottom: 3px; box-sizing: border-box; cursor: grab;
+  border: 1.5px solid var(--tl-minimap-frame); border-radius: 6px; outline: none;
+}
+.tl-minimap-frame::before { content: ""; position: absolute; inset: 0; border-radius: 4px; background: var(--tl-minimap-frame); opacity: 0.12; }
+.tl-minimap.dragging .tl-minimap-frame { cursor: grabbing; }
+.tl-minimap-frame:focus-visible { box-shadow: 0 0 0 2px var(--tl-ring); }
+.tl-minimap-edge { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+.tl-minimap-edge.left { left: -4px; }
+.tl-minimap-edge.right { right: -4px; }

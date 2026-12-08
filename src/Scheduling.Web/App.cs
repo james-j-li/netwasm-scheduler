@@ -77,6 +77,8 @@ public sealed class App : Component
             GroupBy = Word(search, "group") == "1" ? Department : null,
             ParentOf = Word(search, "tree") == "1" ? r => r.Id >= DemoDepartments ? r.Id % DemoDepartments : null : null,
             Layout = Word(search, "layout") switch { "pack" => EventLayout.Pack, "overlap" => EventLayout.Overlap, _ => EventLayout.Stack },
+            // ?minimap=1 starts with the minimap shown.
+            Minimap = Word(search, "minimap") == "1",
         });
         if (Word(search, "filter") is { Length: > 0 } filterText)
         {
@@ -155,6 +157,14 @@ public sealed class App : Component
                 Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Overlapping events"),
                     LayoutButton(m, EventLayout.Stack, "Stack"), LayoutButton(m, EventLayout.Pack, "Pack"), LayoutButton(m, EventLayout.Overlap, "Overlap")),
                 ZoomControls(m),
+                Button(
+                    Type("button"),
+                    Id("toggle-minimap"),
+                    Class(() => m.ShowMinimap.Value ? "btn active" : "btn"),
+                    Attr("aria-pressed", () => m.ShowMinimap.Value ? "true" : "false"),
+                    Attr("title", "The whole project in a strip under the timeline; drag its frame to move, its edges to zoom"),
+                    OnClick(() => m.SetMinimap(!m.ShowMinimap.Peek())),
+                    "Minimap"),
                 Button(Type("button"), Id("today"), Class("btn"), Attr("title", "Scroll to now"), OnClick(m.GoToToday), "Today"),
                 Div(
                     Class("segmented"),

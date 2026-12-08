@@ -349,6 +349,12 @@ public sealed class TimelineOptions
 
     /// <summary>How rows place overlapping events (start value of <see cref="TimelineModel.EventLayout"/>): Stack by default.</summary>
     public EventLayout Layout { get; init; } = EventLayout.Stack;
+
+    /// <summary>
+    /// A strip under the timeline with the whole axis on it, how busy each moment is, and the visible window as
+    /// a frame to drag (start value of <see cref="TimelineModel.ShowMinimap"/>). Off by default.
+    /// </summary>
+    public bool Minimap { get; init; }
 }
 
 /// <summary>
@@ -403,6 +409,7 @@ public sealed partial class TimelineModel
         BarStyle = new Signal<BarStyle>(Options.BarStyle);
         Zebra = new Signal<bool>(Options.Zebra);
         DependencyMode = new Signal<DependencyMode>(Options.DependencyMode);
+        ShowMinimap = new Signal<bool>(Options.Minimap);
         _metrics = MetricsOf(Options.Density);
         GroupBy = new Signal<Func<Resource, string>?>(Options.GroupBy);
         ParentOf = new Signal<Func<Resource, int?>?>(Options.ParentOf);
@@ -1720,6 +1727,9 @@ public sealed partial class TimelineModel
             case "fit":
                 ZoomToFit();
                 break;
+            case "minimap":
+                SendMinimap(p.Length == 2 ? (int)Num(p[1]) : 0);
+                break;
             case "create" when p.Length == 4:
                 CreateByDrag(Num(p[1]), Num(p[2]), Num(p[3]));
                 break;
@@ -2028,7 +2038,7 @@ public sealed partial class TimelineModel
         var (left, top, width, height) = _viewport;
         var from = TimeAt(left);
         var to = TimeAt(left + Math.Max(0, width - GridWidth.Peek()));
-        var last = RowAt(top + Math.Max(0, height - HeaderHeight));
+        var last = RowAt(top + Math.Max(0, height - HeaderHeight - FootHeight));
         for (var v = RowAt(top); v <= last && v < _viewRes.Length; v++)
         {
             if (_viewRes[v] < 0)
@@ -2061,7 +2071,7 @@ public sealed partial class TimelineModel
     {
         var (left, top, width, height) = _viewport;
         var bodyWidth = Math.Max(0, width - GridWidth.Peek());
-        var bodyHeight = Math.Max(0, height - HeaderHeight);
+        var bodyHeight = Math.Max(0, height - HeaderHeight - FootHeight);
         var x = X(e.Start);
         var barWidth = Math.Min(Math.Max(3, X(e.End) - x), bodyWidth * 0.6);
         var v = RowOf(e.ResourceId);

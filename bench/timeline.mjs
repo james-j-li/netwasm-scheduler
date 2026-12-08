@@ -101,6 +101,7 @@ const scrollAct = async ([dx, dy, n]) => {
 };
 
 const results = {};
+const lines0 = []; // extra report lines (minimap, summary, histograms)
 async function scrollRun(name, dx, dy, n = 240, from = [0, 0]) {
   // Every run starts at a fixed place inside the data, not wherever the previous run stopped.
   await page.evaluate(([l, t]) => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = l; vp.scrollTop = t; }, from);
@@ -997,6 +998,82 @@ check(stats(sweep.times).over33 === 0 && Math.abs(sweepEnd - sweepStart) / sweep
 await page.click('[data-zoom=Days]');
 await page.waitForTimeout(300);
 
+// ---- the minimap: the frame is the visible window; drag it, drag its edge, click, keys ------------
+await page.click('#toggle-minimap');
+await page.waitForSelector('.tl-minimap-frame', { state: 'visible' });
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = 1500; vp.scrollTop = 800; });
+await page.waitForTimeout(400);
+const miniState = () => page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport');
+  const body = document.querySelector('.tl-body');
+  const strip = document.querySelector('.tl-minimap').getBoundingClientRect();
+  const frame = document.querySelector('.tl-minimap-frame').getBoundingClientRect();
+  const grid = parseFloat(vp.style.getPropertyValue('--tl-grid-width'));
+  const total = parseFloat(body.style.width);
+  const visible = vp.clientWidth - grid;
+  return {
+    left: vp.scrollLeft, visible, total, pph: Number(body.dataset.pxPerHour),
+    strip: { x: strip.left, y: strip.top, w: strip.width, h: strip.height },
+    frame: { x: frame.left - strip.left, w: frame.width },
+    want: { x: (vp.scrollLeft / total) * strip.width, w: (visible / total) * strip.width },
+    text: document.querySelector('.tl-minimap-frame').getAttribute('aria-valuetext'),
+    perf: { ms: window.__schedPerf.minimapMs, buckets: window.__schedPerf.minimapBuckets, max: window.__schedPerf.minimapMax, drawMs: window.__schedPerf.minimapDrawMs },
+  };
+});
+const m0 = await miniState();
+check(Math.abs(m0.frame.x - m0.want.x) < 1.5 && Math.abs(m0.frame.w - Math.max(8, m0.want.w)) < 1.5 && m0.perf.buckets === Math.floor(m0.strip.w) && m0.perf.max > 0 && /–/.test(m0.text),
+  `the minimap shows the whole axis (${m0.perf.buckets} columns, density in ${m0.perf.ms?.toFixed(2)} ms) and its frame is the visible window (${m0.frame.x.toFixed(0)}+${m0.frame.w.toFixed(0)} px for ${m0.want.x.toFixed(0)}+${m0.want.w.toFixed(0)}; “${m0.text}”)`);
+// Dragging the frame pans.
+const fy = m0.strip.y + m0.strip.h / 2;
+const fx0 = m0.strip.x + m0.frame.x + m0.frame.w / 2;
+await page.mouse.move(fx0, fy);
+await page.mouse.down();
+await page.mouse.move(fx0 + 120, fy, { steps: 10 });
+await page.mouse.up();
+await page.waitForTimeout(300);
+const m1 = await miniState();
+const panWant = m0.left + (120 * m0.total) / m0.strip.w;
+check(Math.abs(m1.left - panWant) < 0.02 * m0.total / m0.strip.w * 120 + 2 && Math.abs(m1.frame.x - m1.want.x) < 1.5,
+  `dragging the minimap's frame 120 px pans the timeline (${m0.left} → ${m1.left}; expected ${panWant.toFixed(0)})`);
+// Dragging its right edge zooms out: the window grows, its left edge stays.
+const ex = m1.strip.x + m1.frame.x + m1.frame.w - 1;
+const leftHours = m1.left / m1.pph;
+await page.mouse.move(ex, fy);
+await page.mouse.down();
+await page.mouse.move(ex + 80, fy, { steps: 8 });
+await page.mouse.up();
+await page.waitForTimeout(400);
+const m2 = await miniState();
+const spanWant = (m1.frame.w + 80) / m1.strip.w * (m1.total / m1.pph);
+check(m2.pph < m1.pph && Math.abs(m2.left / m2.pph - leftHours) < 0.5 && Math.abs(m2.visible / m2.pph - spanWant) / spanWant < 0.05,
+  `dragging the frame's right edge zooms out to match (${m1.pph} → ${m2.pph.toFixed(3)} px/h; ${(m2.visible / m2.pph).toFixed(0)} h visible, expected ${spanWant.toFixed(0)}; left edge kept)`);
+// A click elsewhere centres the view there.
+const clickX = m2.strip.w * 0.7;
+await page.mouse.click(m2.strip.x + clickX, fy);
+await page.waitForTimeout(300);
+const m3 = await miniState();
+const centreHours = (m3.left + m3.visible / 2) / m3.pph;
+const clickHours = (clickX / m3.strip.w) * (m3.total / m3.pph);
+check(Math.abs(centreHours - clickHours) < (m3.visible / m3.pph) * 0.02 + 0.5, `a click on the minimap centres the view there (${centreHours.toFixed(1)} h for ${clickHours.toFixed(1)} h)`);
+// The frame is a slider: Right pans by a tenth of the screen, Shift+Right by half.
+await page.focus('.tl-minimap-frame');
+await page.keyboard.press('ArrowRight');
+await page.waitForTimeout(150);
+const m4 = await miniState();
+await page.keyboard.press('Shift+ArrowLeft');
+await page.waitForTimeout(150);
+const m5 = await miniState();
+const role = await page.evaluate(() => document.querySelector('.tl-minimap-frame').getAttribute('role'));
+check(role === 'slider' && Math.abs(m4.left - m3.left - m3.visible * 0.1) < 2 && Math.abs(m4.left - m5.left - m3.visible * 0.5) < 2,
+  `the frame is a slider: → pans ${(m4.left - m3.left).toFixed(0)} px, Shift+← ${(m4.left - m5.left).toFixed(0)} px (a tenth and half of ${m3.visible} px)`);
+await page.click('[data-zoom=Days]');
+await page.waitForTimeout(300);
+await scrollRun('minimap: scroll diagonal, Days', 40, 50, 240, [0, 2000]);
+lines0.push(`Minimap    density of ${m0.perf.buckets} columns over ${load.perf.events.toLocaleString('en')} events in ${m0.perf.ms?.toFixed(2)} ms (C#), drawn in ${m0.perf.drawMs?.toFixed(2)} ms`);
+check(m0.perf.ms < 5, `the minimap's density takes under 5 ms (${m0.perf.ms?.toFixed(2)} ms for ${load.perf.events.toLocaleString('en')} events)`);
+await page.click('#toggle-minimap');
+await page.waitForTimeout(200);
+
 // ---- rich load: 200 time ranges, a 500-bar selection and the BarContent hook, then scroll and drag ----
 await page.goto(`${base}/?resources=${resources}&events=${perResource}&ranges=200&select=500&content=1`);
 await page.waitForSelector('.bar', { timeout: 120000 });
@@ -1306,6 +1383,7 @@ lines.push('');
 lines.push(`Download   .wasm ${(wasmSize / 1024).toFixed(0)} KB (uncompressed)`);
 lines.push(`Load       runtime started ${ms(load.boot)} ms · project generated + scheduled in C# ${ms(load.perf.createMs)} ms · timeline mounted ${ms(load.mounted)} ms · first bars ${ms(load.firstBar)} ms after navigation`);
 lines.push(`Critical   path computed in ${ms(criticalMs)} ms (${criticalText.trim()})`);
+lines.push(...lines0);
 lines.push(`Grid       sort of ${resources.toLocaleString('en')} rows ${ms(sortMs)} ms in C# (longest of three) · fold of a ${Math.ceil(resources / 8).toLocaleString('en')}-row group: rows rebuilt in ${ms(foldFrames.rowsMs)} ms, handler ${ms(foldFrames.handler)} ms`);
 lines.push('');
 lines.push('Frame times (ms) while ...');

@@ -28,6 +28,7 @@ let hoverTimer = 0;
 let hoverSent = null;
 let pointerAt = null; // the last pointer position over the body (body pixels), for paste
 let linkInfo = null; // while a link is drawn: { loop: Set, linked: Set } from C#
+let zoomByHook = null; // attach's zoomBy(factor, clientX), for the minimap's keys
 const coarse = globalThis.matchMedia?.("(pointer: coarse)");
 
 export function search() {
@@ -55,6 +56,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     perf.scrolls++;
     lastTop = viewport.scrollTop;
     drawOverview();
+    minimapPlace();
     hideCard();
     onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight}`);
   };
@@ -542,6 +544,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       refreshHandle();
     });
   };
+  zoomByHook = zoomBy;
   const onWheel = (e) => {
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault(); // the page's own zoom
@@ -746,6 +749,8 @@ export function detach() {
   pointerAt = null;
   linkInfo = null;
   overview = null;
+  mini = null;
+  zoomByHook = null;
   fx = null;
   snapshot = null;
 }
@@ -1481,6 +1486,7 @@ function overviewHit(e) {
 /** After a zoom: keep the same moment in the middle of the screen. */
 export function scrollToLeft(left) {
   if (current) current.scrollLeft = left;
+  minimapPlace();
 }
 
 /**
@@ -1509,4 +1515,241 @@ export function glide(scale, leftHours, ms) {
     else { glideFrame = 0; vp.classList.remove("tl-zooming"); refreshHandle(); }
   };
   glideFrame = requestAnimationFrame(step);
+}
+
+// ---- the minimap --------------------------------------------------------------------------------------
+//
+// A strip under the timeline with the whole axis on one canvas: per pixel, how many events run then
+// (C# works the numbers out once per change of the schedule, debounced to a frame), the over-booked
+// part on top in the conflict colour, the ranges as tints, hairlines for now and the end. The visible
+// window is a frame over it: dragging the frame pans (scrollLeft, per frame, here), dragging an edge
+// zooms (C# hears once a frame), a click elsewhere centres the view there, the wheel pans; the frame is a
+// slider for the keyboard (Left and Right pan, Shift further, + and - zoom).
+
+let mini = null;
+
+/** The --tl-* colours the minimap draws with, read when it draws (rarely), so a theme switch is followed. */
+function minimapColours(host) {
+  const css = getComputedStyle(host);
+  const colour = (name) => css.getPropertyValue(name).trim();
+  return {
+    bg: colour("--tl-minimap-bg"),
+    fill: colour("--tl-minimap-fill"),
+    over: colour("--tl-minimap-over"),
+    now: colour("--tl-now"),
+    end: colour("--tl-accent"),
+    ranges: ["neutral", "accent", "warning", "danger"].map((t) => colour(`--tl-range-${t}-hatch`)),
+  };
+}
+
+export function minimapAttach(host) {
+  const vp = current, body = currentBody;
+  if (!vp || !body) return;
+  const canvas = document.createElement("canvas");
+  const frame = document.createElement("div");
+  frame.className = "tl-minimap-frame";
+  frame.tabIndex = 0;
+  frame.setAttribute("role", "slider");
+  frame.setAttribute("aria-label", "Visible time: Left and Right pan, Shift further, + and - zoom");
+  frame.setAttribute("aria-valuemin", "0");
+  frame.setAttribute("aria-valuemax", "100");
+  const left = document.createElement("span");
+  left.className = "tl-minimap-edge left";
+  const right = document.createElement("span");
+  right.className = "tl-minimap-edge right";
+  frame.append(left, right);
+  host.replaceChildren(canvas, frame);
+  mini = { host, canvas, ctx: canvas.getContext("2d"), frame, w: 0, h: 0, data: mini?.data ?? null, axis: 1, now: -1, end: -1, ranges: [], drag: null, frameId: 0 };
+
+  const geometry = () => {
+    const grid = parseFloat(vp.style.getPropertyValue("--tl-grid-width")) || 220;
+    const total = parseFloat(body.style.width) || body.offsetWidth || 1;
+    const visible = Math.max(1, vp.clientWidth - grid);
+    return { total, visible, pph: Number(body.dataset.pxPerHour) || 1 };
+  };
+  const stripX = (e) => e.clientX - host.getBoundingClientRect().left;
+  const panTo = (scrollLeft) => { vp.scrollLeft = Math.max(0, scrollLeft); };
+  const onDown = (e) => {
+    if (e.button !== 0 || !mini) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const g = geometry();
+    const x = stripX(e);
+    const edge = e.target.closest?.(".tl-minimap-edge");
+    if (!frame.contains(e.target)) {
+      // Elsewhere on the strip: the view centres there, and the drag goes on from there.
+      panTo((x / mini.w) * g.total - g.visible / 2);
+    }
+    frame.focus({ preventScroll: true });
+    mini.drag = { mode: edge ? (edge.classList.contains("left") ? "left" : "right") : "pan", x, left: vp.scrollLeft, g, pointer: e.pointerId, next: null };
+    host.setPointerCapture(e.pointerId);
+    host.classList.add("dragging");
+  };
+  const apply = () => {
+    mini.frameId = 0;
+    const d = mini?.drag;
+    if (!d || d.next === null) return;
+    const dx = d.next - d.x;
+    d.next = null;
+    const g = d.g;
+    if (d.mode === "pan") {
+      panTo(d.left + (dx * g.total) / mini.w);
+      return;
+    }
+    // An edge: the window [t0, t1] in hours, the other edge kept; the scale that makes it the visible width.
+    const hoursPerPx = g.total / g.pph / mini.w;
+    let t0 = d.left / g.pph, t1 = (d.left + g.visible) / g.pph;
+    if (d.mode === "left") t0 = Math.min(t1 - g.visible / 480, t0 + dx * hoursPerPx);
+    else t1 = Math.max(t0 + g.visible / 480, t1 + dx * hoursPerPx);
+    const scale = Math.max(0.055, Math.min(480, g.visible / Math.max(1e-6, t1 - t0)));
+    // The left edge keeps the right one where it is; the right edge keeps the left.
+    if (d.mode === "left") t0 = Math.max(0, t1 - g.visible / scale);
+    perf.minimapZooms = (perf.minimapZooms ?? 0) + 1;
+    command?.(`glide:${scale}:${t0}`);
+  };
+  const onMove = (e) => {
+    const d = mini?.drag;
+    if (!d || e.pointerId !== d.pointer) return;
+    d.next = stripX(e);
+    if (!mini.frameId) mini.frameId = requestAnimationFrame(apply);
+  };
+  const onUp = (e) => {
+    const d = mini?.drag;
+    if (!d || e.pointerId !== d.pointer) return;
+    if (d.next !== null) { cancelAnimationFrame(mini.frameId); apply(); }
+    mini.drag = null;
+    host.classList.remove("dragging");
+    refreshHandle();
+  };
+  const onWheel = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const g = geometry();
+    const delta = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode === 1 ? 33 : 1);
+    panTo(vp.scrollLeft + (delta / 100) * g.visible * 0.15);
+  };
+  const onKey = (e) => {
+    const g = geometry();
+    let handled = true;
+    switch (e.key) {
+      case "ArrowLeft": panTo(vp.scrollLeft - g.visible * (e.shiftKey ? 0.5 : 0.1)); break;
+      case "ArrowRight": panTo(vp.scrollLeft + g.visible * (e.shiftKey ? 0.5 : 0.1)); break;
+      case "Home": panTo(0); break;
+      case "End": panTo(g.total); break;
+      case "+": case "=": case "-": {
+        const r = vp.getBoundingClientRect();
+        zoomByHook?.(e.key === "-" ? 1 / 1.5 : 1.5, r.right - g.visible / 2);
+        break;
+      }
+      default: handled = false;
+    }
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+  host.addEventListener("pointerdown", onDown);
+  host.addEventListener("pointermove", onMove);
+  host.addEventListener("pointerup", onUp);
+  host.addEventListener("pointercancel", onUp);
+  host.addEventListener("wheel", onWheel, { passive: false });
+  frame.addEventListener("keydown", onKey);
+  detachers.push(() => {
+    host.removeEventListener("pointerdown", onDown);
+    host.removeEventListener("pointermove", onMove);
+    host.removeEventListener("pointerup", onUp);
+    host.removeEventListener("pointercancel", onUp);
+    host.removeEventListener("wheel", onWheel);
+    frame.removeEventListener("keydown", onKey);
+  });
+  minimapPlace();
+}
+
+/** From C#: the density (running, over-booked per bucket), the axis length, now and the end (hours), the ranges. */
+export function minimapSet(density, axisHours, nowHours, endHours, ranges) {
+  if (!mini) return;
+  Object.assign(mini, { data: density, axis: Math.max(1e-6, axisHours), now: nowHours, end: endHours, ranges });
+  minimapDraw();
+  minimapPlace();
+}
+
+/** Sizes the strip to the visible body (asking C# for a density of that width) and moves the frame over the visible window. */
+function minimapPlace() {
+  const m = mini, vp = current, body = currentBody;
+  if (!m || !vp || !body || !m.host.isConnected || m.host.offsetParent === null) return;
+  const grid = parseFloat(vp.style.getPropertyValue("--tl-grid-width")) || 220;
+  const w = Math.max(0, Math.floor(vp.clientWidth - grid));
+  if (w !== m.w) {
+    m.w = w;
+    m.host.style.width = `${w}px`;
+    command?.(`minimap:${w}`);
+    minimapDraw();
+  }
+  const total = parseFloat(body.style.width) || body.offsetWidth || 1;
+  const visible = Math.max(1, vp.clientWidth - grid);
+  const x = (vp.scrollLeft / total) * w;
+  const fw = Math.max(8, Math.min(w, (visible / total) * w));
+  m.frame.style.transform = `translateX(${Math.round(Math.min(x, w - fw))}px)`;
+  m.frame.style.width = `${Math.round(fw)}px`;
+  const pph = Number(body.dataset.pxPerHour) || 1;
+  const at = (px) => timeFormat.format(new Date((fx?.origin ?? 0) + (px / pph) * 3600e3)).replace(",", "");
+  const text = `${at(vp.scrollLeft)} – ${at(vp.scrollLeft + visible)}`;
+  if (m.frame.getAttribute("aria-valuetext") !== text) {
+    m.frame.setAttribute("aria-valuetext", text);
+    m.frame.setAttribute("aria-valuenow", String(Math.round((100 * vp.scrollLeft) / Math.max(1, total - visible))));
+  }
+  perf.minimapFrame = { x: Math.round(x), w: Math.round(fw), strip: w, text };
+}
+
+/** Draws the density, the ranges, now and the end: when the data, the size or the theme changes, never per frame. */
+function minimapDraw() {
+  const m = mini;
+  if (!m?.ctx || !m.data || !m.w) return;
+  const t0 = performance.now();
+  const dpr = devicePixelRatio || 1;
+  const w = m.w, h = m.host.clientHeight || 56;
+  if (m.canvas.width !== Math.round(w * dpr) || m.canvas.height !== Math.round(h * dpr)) {
+    m.canvas.width = Math.round(w * dpr);
+    m.canvas.height = Math.round(h * dpr);
+    m.canvas.style.width = `${w}px`;
+    m.canvas.style.height = `${h}px`;
+  }
+  const c = minimapColours(m.host);
+  const ctx = m.ctx;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = c.bg;
+  ctx.fillRect(0, 0, w, h);
+  const px = (hours) => (hours / m.axis) * w;
+  for (let i = 0; i + 2 < m.ranges.length; i += 3) {
+    const x0 = px(m.ranges[i]), x1 = px(m.ranges[i + 1]);
+    ctx.fillStyle = c.ranges[m.ranges[i + 2] & 3];
+    ctx.fillRect(Math.floor(x0), 0, Math.max(1, Math.round(x1 - x0)), h);
+  }
+  const d = m.data, n = d.length / 2;
+  let max = 1;
+  for (let i = 0; i < d.length; i += 2) if (d[i] > max) max = d[i];
+  const top = 6, room = h - top - 4, cw = w / n;
+  for (let i = 0; i < n; i++) {
+    const running = d[2 * i], over = d[2 * i + 1];
+    if (!running) continue;
+    const hr = Math.max(1, Math.round((running / max) * room)), ho = Math.round((over / max) * room);
+    const x = Math.floor(i * cw), width = Math.max(1, Math.floor((i + 1) * cw) - x);
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = c.fill;
+    ctx.fillRect(x, h - 4 - hr + ho, width, hr - ho);
+    if (ho > 0) {
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = c.over;
+      ctx.fillRect(x, h - 4 - hr, width, ho);
+    }
+  }
+  ctx.globalAlpha = 1;
+  for (const [hours, colour] of [[m.end, c.end], [m.now, c.now]]) {
+    if (hours < 0 || hours > m.axis) continue;
+    ctx.fillStyle = colour;
+    ctx.fillRect(Math.round(px(hours)), 0, 1, h);
+  }
+  perf.minimapDrawMs = performance.now() - t0;
+  perf.minimapMax = max;
 }

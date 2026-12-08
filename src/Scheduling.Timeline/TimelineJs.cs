@@ -94,6 +94,22 @@ internal static partial class TimelineJs
     [JSImport("glide", Module)]
     public static partial void Glide(double scale, double leftHours, int ms);
 
+    /// <summary>Gives timeline.mjs the minimap's host element: it builds the canvas and the frame inside.</summary>
+    [JSImport("minimapAttach", Module)]
+    public static partial void MinimapAttach(JSObject host);
+
+    /// <summary>
+    /// The minimap's picture: per bucket two numbers (events running, of them over-booked), the axis length,
+    /// now and the project end in hours from the origin (now -1: none), and the ranges (start, end, tone).
+    /// </summary>
+    [JSImport("minimapSet", Module)]
+    public static partial void MinimapSet(
+        [JSMarshalAs<JSType.Array<JSType.Number>>] double[] density,
+        double axisHours,
+        double nowHours,
+        double endHours,
+        [JSMarshalAs<JSType.Array<JSType.Number>>] double[] ranges);
+
     [JSImport("scrollTo", Module)]
     public static partial void ScrollTo(double left, double top, bool smooth);
 
