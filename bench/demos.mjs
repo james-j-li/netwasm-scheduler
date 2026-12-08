@@ -1,12 +1,15 @@
-// The feature demo check: opens the gallery (?demo=) of the published site in Chromium and checks every
+// The feature demo check: opens the gallery app (src/Scheduling.Gallery) in Chromium and checks every
 // demo in src/Scheduling.Demos - a card and a rail entry each, and on its page no console or page
-// errors, bars in its box, its controls, its code - then plays one step per group with the mouse and
-// sees it tick. Not a benchmark: nothing here is timed, so it runs in CI.
+// errors, bars in its box, its controls, its code - then plays one step per group (and one per newer
+// demo) with the mouse and sees it tick. Not a benchmark: nothing here is timed, so it runs in CI.
 //
-//   dotnet publish src/Scheduling.Web -c Release -o artifacts/web
-//   node bench/demos.mjs artifacts/web [screenshot-dir]
+//   dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
+//   dotnet publish src/Scheduling.Web -c Release -o artifacts/web      # optional: the redirect check
+//   node bench/demos.mjs artifacts/gallery [screenshot-dir] [web-dir=artifacts/web]
 //
-// With a screenshot directory, each demo page is saved there as <id>.png (and the index as index.png).
+// The gallery is served at /demos/ and the performance demo (when its folder exists) at /, as on GitHub
+// Pages. With a screenshot directory, each demo page is saved there as <id>.png (and the index as
+// index.png); DARK=1 takes them in dark mode.
 // Needs the playwright package (NODE_PATH=$(npm root -g) if it is installed globally).
 import { createServer } from 'node:http';
 import { readFile, readdir, stat, mkdir } from 'node:fs/promises';
@@ -16,19 +19,23 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const root = process.argv[2] ?? 'artifacts/web';
-const shots = process.argv[3];
+const root = process.argv[2] ?? 'artifacts/gallery';
+const shots = process.argv[3] || undefined;
+const webRoot = process.argv[4] ?? 'artifacts/web';
 const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' };
 
 const exists = async (p) => { try { return (await stat(p)).isFile(); } catch { return false; } };
+const hasWeb = await exists(join(webRoot, 'index.html'));
 const server = createServer(async (req, res) => {
   let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (path === '/demos') { res.writeHead(301, { location: '/demos/' }).end(); return; }
   if (path.endsWith('/')) path += 'index.html';
-  const file = join(root, path);
+  const file = path.startsWith('/demos/') ? join(root, path.slice(6)) : join(webRoot, path);
   if (!(await exists(file))) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(await readFile(file));
 }).listen(0);
-const base = `http://127.0.0.1:${server.address().port}`;
+const origin = `http://127.0.0.1:${server.address().port}`;
+const base = `${origin}/demos`;
 
 // ---- the catalog, from its source: every `new("id", DemoCatalog.Group, ...)` -----------------------
 const demosDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'Scheduling.Demos', 'Demos');
@@ -48,7 +55,8 @@ const checks = [];
 const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+if (process.env.DARK) await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
 let errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -234,10 +242,26 @@ const back = await page.evaluate(() => ({ search: location.search, bars: documen
 check(back.same && afterNext.search === '?demo=rename' && afterNext.bars > 0 && /Rename/.test(afterNext.title) && level2 > 0 && levelTicks && back.search === '?demo=rename' && back.bars > 0 && errors.length === 0,
   `Next, a rail link and Back move between demos without a reload, each timeline live (${afterNext.search}, ${level2} bars on levelling, back to ${back.search})${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
-// ---- the performance demo is still the default page ---------------------------------------------------
-await page.goto(`${base}/?resources=40&events=5`);
-await page.waitForSelector('.bar', { timeout: 60000 });
-check(!!(await page.$('#feature-demos')) && !(await page.$('.gallery')), 'the page without ?demo= is the performance demo, with a Feature demos link');
+// ---- the gallery's own download, and the performance demo's links -------------------------------------
+const wasm = (await readdir(join(root, 'browser'))).find((f) => f.endsWith('.wasm'));
+const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
+const GALLERY_BUDGET_KB = 1144;
+check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
+if (hasWeb) {
+  await page.goto(`${origin}/?resources=40&events=5`);
+  await page.waitForSelector('.bar', { timeout: 60000 });
+  const href = await page.evaluate(() => document.querySelector('#feature-demos')?.href ?? '');
+  check(href === `${origin}/demos/` && !(await page.$('.gallery')), `the performance demo has a Feature demos link to the gallery (${href})`);
+  await page.goto(`${origin}/?demo=link-drag`);
+  await page.waitForSelector('[data-demo-page="link-drag"]', { timeout: 60000 }).catch(() => {});
+  check(page.url() === `${base}/?demo=link-drag`, `an old /?demo=link-drag link lands on the gallery's page (${page.url()})`);
+  await open('zoom');
+  await page.click('#g-perf');
+  await page.waitForSelector('#feature-demos', { timeout: 60000 }).catch(() => {});
+  check(page.url() === `${origin}/`, `the gallery's Performance demo link goes back to the performance demo (${page.url()})`);
+} else {
+  console.log(`(no ${webRoot}/index.html: the performance demo's links are not checked)`);
+}
 
 await browser.close();
 server.close();

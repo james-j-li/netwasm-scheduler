@@ -26,7 +26,7 @@ https://github.com/james-j-li/blaizio-netwasm (BlaizioNw buttons, Blaizio theme)
 ## Feature demos
 
 Every feature has a small working demo, live at
-https://james-j-li.github.io/netwasm-scheduler/?demo= (one per page at `?demo=<id>`), with the C#
+https://james-j-li.github.io/netwasm-scheduler/demos/ (one per page at `?demo=<id>`), with the C#
 that sets it up beside it. Before writing timeline code for a feature, read its demo's code: the
 snippet on the page, or the `// <snippet id>` block in `src/Scheduling.Demos/Demos/*.cs`.
 

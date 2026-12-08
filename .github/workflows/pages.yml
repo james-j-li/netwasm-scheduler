@@ -1,6 +1,7 @@
 name: Demo
 
-# Publishes the timeline (src/Scheduling.Web) to GitHub Pages.
+# Publishes the performance demo (src/Scheduling.Web) to GitHub Pages, and the feature demo gallery
+# (src/Scheduling.Gallery) under /demos/ of the same site.
 # One-time setup in the repository: Settings > Pages > Build and deployment > Source = "GitHub Actions".
 
 on:
@@ -29,13 +30,17 @@ jobs:
           global-json-file: global.json
 
       - run: dotnet publish src/Scheduling.Web -c Release -o publish
+      # The gallery's index.html has <base href="./" />, so it works from the subfolder as it is.
+      - run: dotnet publish src/Scheduling.Gallery -c Release -o publish/demos
 
       # A project site lives at https://<owner>.github.io/<repo>/, so <base href> becomes /<repo>/.
-      # The app is one page (no routes), so there is no 404.html to provide.
+      # Each app is one page (no routes), so there is no 404.html to provide. An old /?demo=<id> link is
+      # sent on to /demos/?demo=<id> by the performance demo's index.html.
       - name: Prepare for GitHub Pages
         run: |
           sed -i 's|<base href="/" />|<base href="/${{ github.event.repository.name }}/" />|' publish/index.html
           grep -q '<base href="/${{ github.event.repository.name }}/" />' publish/index.html
+          grep -q '<base href="./" />' publish/demos/index.html
           touch publish/.nojekyll
 
       - uses: actions/upload-pages-artifact@v3

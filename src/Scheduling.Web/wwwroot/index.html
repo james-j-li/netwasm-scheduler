@@ -6,6 +6,8 @@
   <base href="/" />
   <title>NetWasm Scheduler</title>
   <link rel="stylesheet" href="app.css" />
+  <!-- The feature demos moved to demos/ (their own app): an old ?demo=<id> link goes on there. -->
+  <script>if (/(^|[?&])demo(=|&|$)/.test(location.search.slice(1))) location.replace(new URL("demos/" + location.search, document.baseURI));</script>
 </head>
 <body>
   <div id="app"></div>
