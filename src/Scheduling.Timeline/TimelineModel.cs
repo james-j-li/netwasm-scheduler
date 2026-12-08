@@ -67,6 +67,12 @@ public sealed record Bar(string Key, int Id, double X, double Y, double Width, s
 
     // Its BarContent badge shows (the bar is 90 px or wider).
     internal bool HasBadge { get; init; }
+
+    // When it starts and ends (ticks): a bar is kept through a zoom, never through an edit of its times, which
+    // rebuilds it (its hover card, its glide from the old place).
+    internal long Start { get; init; }
+
+    internal long End { get; init; }
 }
 
 /// <summary>
@@ -771,18 +777,19 @@ public sealed partial class TimelineModel
             // follows. The bar this row drew last time is reused when nothing else changed, without a key.
             var badge = content is { Badge: { Length: > 0 } } && width >= 90;
             if (!row.Bars.TryGetValue(e.Id, out var bar)
+                || bar.Start != e.Start.Ticks || bar.End != e.End.Ticks
                 || bar.Y != y || bar.Height != height || bar.Done != done || bar.LabelRoom != room || bar.HasBadge != badge
                 || !string.Equals(bar.Classes, classes, StringComparison.Ordinal)
                 || !string.Equals(bar.Name, e.Name, StringComparison.Ordinal)
                 || !Nullable.Equals(bar.Content, content))
             {
                 var key = string.Concat(
-                    string.Concat(TimeText.Int(e.Id), "|", Fmt(y), "|", classes, "|", e.Name),
+                    string.Concat(TimeText.Int(e.Id), "|", TimeText.Int(e.Start.Ticks / TimeSpan.TicksPerMinute), "|", TimeText.Int((e.End - e.Start).Ticks / TimeSpan.TicksPerMinute), "|", Fmt(y), "|", classes, "|", e.Name),
                     done == 0 ? "" : "|d" + TimeText.Int(done),
                     room == 0 ? "" : "|r" + TimeText.Int(room),
                     content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge, badge ? "\u0001b" : "") : "",
                     height == 0 ? "" : "|h" + TimeText.Int(height));
-                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge };
+                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge, Start = e.Start.Ticks, End = e.End.Ticks };
             }
             else if (bar.X != x || bar.Width != width)
             {

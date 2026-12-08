@@ -10,11 +10,11 @@ description: Change the netwasm-scheduler repository itself - the engine, the ti
 | Path | What |
 |---|---|
 | `src/Scheduling.Engine` | The engine: `Schedule`, `WorkCalendar`, `EditHistory` (with `Batch`), `ChangeSet` (the change log raised by `Schedule.Changed`), `Model.cs`, `DemoProject` (deterministic generated projects). netstandard2.1, no dependencies: keep it that way, it also runs on servers. |
-| `src/Scheduling.Timeline` | `TimelineModel` (C#: window, geometry, edits) split in partial files: `TimelineModel.cs`, `.Links.cs` (link handle, keyboard linking, line hit-testing), `.Ranges.cs` (time ranges), `.Selection.cs` (multi-select, group moves, clipboard, progress, milestones, `Edit`); `TimelineTypes.cs` (`TimeRange`, `RangeTone`, `RangeBand`, `BarContent`, `DependencyRequestArgs`); `TimelineView` (rendering), `timeline.mjs` (per-frame JS: drags, the link guide, the selection band, the progress grip, pinch), `wwwroot/scheduler-timeline.css`. |
+| `src/Scheduling.Timeline` | `TimelineModel` (C#: window, geometry, edits) split in partial files: `TimelineModel.cs`, `.Links.cs` (link handle, keyboard linking, line hit-testing), `.Ranges.cs` (time ranges), `.Selection.cs` (multi-select, group moves, clipboard, progress, milestones, `Edit`), `.Rows.cs` (the row view), `.Grid.cs`, `.Zoom.cs` (the continuous scale, presets, header units, snap), `.Minimap.cs` (density, the strip), `.Summary.cs` (the summary row, histograms); `TimeText.cs` (every number and date the timeline writes or reads: use it, never format strings or `double.Parse`); `TimelineTypes.cs` (`TimeRange`, `RangeTone`, `RangeBand`, `BarContent`, `DependencyRequestArgs`); `TimelineView` (rendering), `timeline.mjs` (per-frame JS: drags, the link guide, the selection band, the progress grip, pinch), `wwwroot/scheduler-timeline.css`. |
 | `src/Scheduling.Web` | The live demo around the component (`?resources=` and `?events=` size it). |
 | `samples/Scheduling.Server` | Minimal API: `POST /schedule`. |
 | `tests/Scheduling.Engine.Tests`, `tests/Scheduling.Server.Tests` | xunit. |
-| `bench/timeline.mjs` | Playwright benchmark with 47 correctness checks (drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion, Focus and All dependency lines, create by drag, F2 rename, Delete and undo to the same id, left-edge resize, read-only, the `CanEdit` veto, the context-menu hook, the editor hook, density; link by dragging the handle, the loop refusal, line select + Delete + undo, the progress grip and `.`, milestone create and move, the rubber band, group move = one undo, copy/paste keeping links, `Edit` = one undo, ranges and their toggle, pinch, `SelectMany`, `BarContent`), and a "rich" run (`?ranges=200&select=500&content=1`) that scrolls and drags with 200 time ranges, a 500-event selection and `BarContent`, and drags the whole selection. It waits for animations to finish before reading positions (`settle()`), and for Find's smooth scroll to end (`arm()` before Enter, `scrolled()` after). Save each release's run in `bench/results/`. |
+| `bench/timeline.mjs` | Playwright benchmark with 84 correctness checks (navigation since 0.5: header units at ten scales, presets, Fit, snap, a drag between presets, a zoom sweep with 0 frames over 33 ms, the minimap frame (drag, edge, click, keys), the summary row against a count of bars, histogram toggle/H/over-capacity, the Load sort, the pane edge half way down, the download budget (915 KB); drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion, Focus and All dependency lines, create by drag, F2 rename, Delete and undo to the same id, left-edge resize, read-only, the `CanEdit` veto, the context-menu hook, the editor hook, density; link by dragging the handle, the loop refusal, line select + Delete + undo, the progress grip and `.`, milestone create and move, the rubber band, group move = one undo, copy/paste keeping links, `Edit` = one undo, ranges and their toggle, pinch, `SelectMany`, `BarContent`), and a "rich" run (`?ranges=200&select=500&content=1`) that scrolls and drags with 200 time ranges, a 500-event selection and `BarContent`, and drags the whole selection. It waits for animations to finish before reading positions (`settle()`), and for Find's smooth scroll to end (`arm()` before Enter, `scrolled()` after). Save each release's run in `bench/results/`. |
 | `bench/screenshots.mjs` | Retakes `docs/*.png` (1440x860, deviceScaleFactor 2): `OUT=docs node bench/screenshots.mjs artifacts/web`. |
 | `plugin/` | This Claude Code plugin. |
 
@@ -76,6 +76,21 @@ to the timeline and paste the before/after numbers in the PR. Compare runs on on
 - Per-frame work (pointer moves, scrolling, the canvas, the hover card, the link guide, the selection
   band, the progress grip, pinch) stays in `timeline.mjs`; C# hears about a gesture once, on drop (a
   link drag asks C# once at its start for the events it may not reach).
+- The scale is continuous (`Scale`, px an hour; `_pph` inside the model for geometry). Cheap readers
+  read `Scale`; expensive ones read `Rendered`, whose `RenderWindow.Scale` makes them re-render once
+  per zoom step. A zoom keeps bars whose only change is x or width: their `X`/`Width` are set and
+  `Bar.Moved` bumped, so only the style changes. New per-bar state that depends on the scale must
+  follow that path or be in the key.
+- Calendar shading is a gradient in a 1 px-high tile with `background-size`; never a
+  `repeating-linear-gradient` over the body (hundreds of ms a frame while zooming). While
+  `.tl-zooming` is on, the shading is not drawn at all.
+- Work after a change that is not needed in the same frame (the minimap's density, the summary row,
+  histograms) is queued with `TimelineJs.AfterPaint(cmd)` and done once; the canvases are drawn in
+  `timeline.mjs`, again on each scroll.
+- Size: no format strings (`ToString("0.##")`, `{x:N0}`, `"yyyy-MM-dd"`), no `double.Parse`, no
+  `DateTime.Now` (`TimelineModel.LocalNow`), no `Math.Clamp` on doubles: each brings tens of KB of
+  BCL code into the download. Use `TimeText`. Check the size with
+  `dotnet publish ... -p:NetWasmDebugInfo=true` and a look at the name section.
 - Bars are found again by id in their row (`Row.Bars`) and reused while x, y, width, classes, name,
   progress, label room and `BarContent` are equal; build the key only for a changed bar. Anything new
   a bar shows must be compared there and be in its key.
@@ -90,9 +105,9 @@ to the timeline and paste the before/after numbers in the PR. Compare runs on on
 
 Time zones at the view edge; publishing packages (the owner's decision); SS/FF dependencies and
 "must finish by" constraints; levelling priorities and ranges; ranges drawn by the user and ranges
-the engine schedules around; continuous zoom and a minimap; a summary row and a resource histogram;
-the WebAssembly size (1,005 KB in 0.5.0: trims took 0.4's 1,006 KB to 905 KB, the grid added about
-100 KB; the bench fails above 1,024 KB).
+the engine schedules around; group roll-ups (a summary bar and a histogram per group); the critical
+path and the selection on the minimap; size (889 KB in 0.5.0; delegates behind lambdas are about
+60 KB and generic collections about 40 KB; the bench fails above 915 KB).
 
 Rows are a view (0.5): every y <-> resource mapping goes through the row list in
 `TimelineModel.Rows.cs` (`RowOf`, `ResourceAt`, `ResourceSteps`, `PositionOf`). A new feature that

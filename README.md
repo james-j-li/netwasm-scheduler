@@ -12,6 +12,8 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 
 ![Crews grouped by department, with role, status and load columns](docs/timeline-grid.png)
 
+![Months zoom with the minimap, the summary row and a resource histogram](docs/timeline-months.png)
+
 ## What it does
 
 - **Drag** a bar in time or onto another resource, and **resize** it by either edge: the right edge
@@ -63,8 +65,8 @@ component with lanes, dependency lines, the critical path, levelling and undo.
   name (with its calendar, conflict count and lanes, as before), text, numbers (right-aligned, tabular
   figures), a badge in one of four tones, an avatar (initials on a category colour, a second line at
   the larger densities), and a load track (the work booked against the working time on screen, the
-  over-booked part in the conflict colour). Click a header to sort (ascending, descending, off); drag
-  a header's edge to resize its column, the pane's edge to resize the pane. Without `Columns` it is
+  over-booked part in the conflict colour; it sorts by that ratio). Click a header to sort (ascending, descending, off); drag
+  a header's edge to resize its column, the pane's edge (anywhere down the grid) to resize the pane. Without `Columns` it is
   0.4's one Name column of 220 px.
 - **Rows are a view** of the resources: a resource filter, a text filter (`FilterResources`, matched
   against the name and the text columns; the corner says "120 of 1,000 rows"), a sort, **groups**
@@ -76,9 +78,24 @@ component with lanes, dependency lines, the critical path, levelling and undo.
   leaves them out of the rubber band.
 - **Three layouts** for overlapping events: Stack (a lane each; the row grows), Pack (thinner lanes in
   one row height) and Overlap (drawn over each other, 4 px apart).
-- **Three zoom levels.** Weeks zoom is drawn on a canvas: about a thousand bars, too small to drag,
-  but quick to scroll and still clickable. **Ctrl+wheel** (or a trackpad pinch) zooms about the
-  pointer: the time under it stays under it.
+- **Continuous zoom** (0.5), from 480 px an hour (5-minute ticks) out to Quarters (a year across a
+  screen). **Ctrl+wheel**, a trackpad or touch pinch, Ctrl+= and Ctrl+- zoom about the pointer (the
+  time under it stays under it), Ctrl+0 fits the project. Five presets (Hours, Days, Weeks, Months,
+  Quarters), **Fit** (the project, or `ZoomToSelection`) and `ZoomToRange` glide there in 200 ms.
+  The header picks its units by width (5 min, 15 min, hours, 3 h, 6 h, days, weeks, months, quarters,
+  years); dragging snaps to 5 minutes from 120 px an hour, 15 minutes from 6. Under 6 px an hour the
+  bars are drawn on a canvas: too small to drag, but quick to scroll and still clickable. A zoom moves
+  the bars it keeps instead of rebuilding them.
+- **A minimap** (`TimelineOptions.Minimap`): a strip under the timeline with the whole axis, how many
+  events run at each moment (overlaps in the conflict colour), the ranges, now and the end. The visible
+  window is a frame: drag it to pan, drag its edges to zoom, click elsewhere to centre there, or focus
+  it (a slider) and use ← → (Shift for half a screen), Home, End, + and −.
+- **A summary row** (`TimelineOptions.Summary`): pinned at the foot, a number per header tick of the
+  events running there (`SummaryMode.Events`) or the working hours booked (`SummaryMode.Hours`), over
+  the rows and events the filters leave; a small bar where a tick is too narrow for a number.
+- **Resource histograms:** under a row, booked time against its capacity per tick (a hairline at
+  capacity, the part above it in the conflict colour). Toggle one by the icon on the row's name or H
+  on a focused row; `ShowHistogram`, `ShowAllHistograms`.
 - **The keyboard.** Click an event (or press an arrow key), then: ← → move it (an hour at Days zoom,
   Shift for a day), ↑ ↓ move it to the resource above or below, + and − change its work, [ and ] go
   to its neighbours on the resource, Enter brings it to the middle, Escape lets go. Every key edit
@@ -112,8 +129,8 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
 | `src/Scheduling.Web` | The demo: a generated project, plus a toolbar and a status bar around the component. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
-| `tests/` | 48 engine tests and 5 server tests (see [Tests](#tests)). |
-| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 64 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget. `bench/screenshots.mjs` retakes the pictures in `docs/`. |
+| `tests/` | 56 engine tests and 5 server tests (see [Tests](#tests)). |
+| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 84 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down. `bench/screenshots.mjs` retakes the pictures in `docs/`. |
 
 ### How the timeline divides the work
 
@@ -132,16 +149,19 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 
 ## Results
 
-Measured in headless Chromium on a 4-core 2.1–2.3 GHz Xeon container (no GPU), Release build (the 2026-12-08 runs of 0.5.0, except where a row names an older run). The raw
+Measured in headless Chromium on a 4-core 2.1–2.3 GHz Xeon container (no GPU), Release build (the 2026-12-08 runs of 0.5.0: the navigation runs, `*-0.5.0-navigation.txt`, for the download, scrolling, the zoom sweep, the minimap and the summary row; the earlier 0.5.0 runs, or the run a row names, for the rest). The raw
 output is in [`bench/results/`](bench/results). A laptop with a GPU will do better; compare runs on
 one machine.
 
 | | 20,000 events, 1,000 resources | 100,000 events, 5,000 resources |
 |---|---|---|
-| WebAssembly download | 1,005 KB (905 KB after 0.5's trims, before the grid; 1,006 KB in 0.4, 777 KB in 0.3, 652 KB in 0.2) | the same |
+| WebAssembly download | 889 KB (280 KB gzipped); 1,061 KB before the size work, 1,006 KB in 0.4, 777 KB in 0.3, 652 KB in 0.2 | the same |
 | Generate and schedule the project, in the browser | 43 ms | 122 ms |
 | First bars on screen (from navigation) | 259 ms | 291 ms |
-| Scroll at any zoom: frames over 33 ms | 0 of 239 (0.4.0) | 0 of 239 |
+| Scroll at any zoom: frames over 33 ms | 0 of 239 | 0 of 239 |
+| A continuous zoom sweep, Hours to Quarters and back, a wheel step every frame: frames over 33 ms | 0 of 179 | 0 of 179 |
+| Scroll with the minimap, the summary row and 50 histograms: frames over 33 ms | 0 of 239 | 0 of 239 |
+| The minimap's density (C#, one column a pixel); the summary row and 50 histograms (C#) | 0.5 ms; 3.1 ms | 2.0 ms; 5.0 ms |
 | Dragging: frames over 33 ms | 0 (0.4.0) | 0 to 1 |
 | With 200 time ranges, a 500-event selection and `BarContent`: scroll and drag, frames over 33 ms | 0 (0.4.0) | - |
 | Dragging the whole 500-event selection: frames over 33 ms; the drop (one undo) | 0 of 156; 11 ms | 0 of 160; 14 ms |
@@ -233,7 +253,7 @@ var link = new Signal<DependencyRequestArgs?>(null);
 var timeline = new TimelineModel(schedule, new TimelineOptions
 {
     ColourOf = e => e.ResourceId % 8,          // eight colours, --tl-step-0..7
-    Now = () => DateTime.Now,                  // optional: a "now" line and today's column
+    Now = TimelineModel.LocalNow,              // optional: a "now" line (DateTime.Now works, but is bigger)
     Density = TimelineDensity.Default,         // Compact, Default, Comfortable
     DependencyMode = DependencyMode.Focus,     // Off, Focus, All
     CanEdit = r => r.Kind != EditKind.Delete,  // asked before each edit the user makes
@@ -269,6 +289,7 @@ var grid = new TimelineModel(schedule, new TimelineOptions
     ],
     GroupBy = r => ((Crew)r.Tag!).Department,     // or ParentOf = r => ... for a tree
     Layout = EventLayout.Stack,                    // Pack, Overlap
+    Minimap = true, Summary = SummaryMode.Events,  // 0.5: the strip and the row at the foot
 });
 grid.Sort("role", SortDirection.Ascending);        // SortColumn, SortDirection are signals
 grid.SetColumnWidth("role", 140); grid.GridWidth.Value; grid.SetGridWidth(480);
@@ -279,6 +300,14 @@ grid.SetGroupBy(null); grid.Collapse("Paint"); grid.ExpandAll(); grid.IsCollapse
 grid.SetLayout(EventLayout.Pack);
 var load = schedule.LoadOf(crew.Id, from, to);    // Booked, Available, Ratio
 grid.RefreshGrid();                                // after the data behind a column changed
+
+// 0.5: navigation.
+timeline.SetScale(2.5);                            // px an hour, 0.055 to 480; Scale is a signal
+timeline.ZoomToPreset("Months");                   // Hours, Days, Weeks, Months, Quarters; ZoomTo(0..2) as before
+timeline.ZoomToFit(); timeline.ZoomToSelection(); timeline.ZoomToRange(from, to);
+timeline.SetMinimap(true); timeline.SetSummary(SummaryMode.Hours);
+timeline.ShowHistogram(crew.Id, true); timeline.ShowAllHistograms(false);
+schedule.LoadSeries(crew.Id, from, TimeSpan.FromDays(1), 7, booked, available);   // per bucket
 
 // 0.4: links, progress, milestones, ranges, several at once (each edit one undo).
 timeline.Link(cut.Id, paint.Id, lag: TimeSpan.FromHours(2));   // false, and LastAction says why, on a loop
@@ -326,11 +355,10 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
 4. **Levelling options:** priorities, and levelling only a selection or a date range.
 5. **Ranges from the user:** drawing, moving and resizing time ranges in the timeline (they are set
    from code now), and ranges the engine schedules around.
-6. **Continuous zoom** between the three levels, and a **minimap** of the whole project to jump with.
-7. **A summary row and a histogram:** a group's or the project's bars rolled up into one row, and a
-   resource histogram under the timeline (the group header's load strip is the start of it).
-8. **Size.** The download is 1,005 KB: 0.5's trims took 0.4's 1,006 KB to 905 KB, and the grid, rows
-   and filters added about 100 KB back. A hand-written date and number format would save 15 to 20 KB.
+6. **Roll-ups:** a group's bars summarised into one bar on its header row, and a histogram per group.
+7. **The minimap's detail:** the critical path and the selection marked on it.
+8. **Size.** 889 KB now. The biggest parts left are the delegates behind lambdas (about 60 KB) and
+   generic collections (about 40 KB); fewer closures in the view would take some of that.
 
 ## Build with AI
 
@@ -371,7 +399,9 @@ dotnet pack src/Scheduling.Timeline -c Release -o artifacts/packages
 
 `?resources=` and `?events=` (per resource) size the generated project. The demo's grid: `?grid=0` for
 0.4's one column, `?group=1` (by department), `?tree=1`, `?filter=paint`, `?sort=role` (and `&desc=1`),
-`?layout=pack` or `overlap`, `?finished=dim` or `hide`.
+`?layout=pack` or `overlap`, `?finished=dim` or `hide`. Navigation: `?zoom=Months` (a preset) or
+`?scale=2.5` (px an hour), `?minimap=1`, `?summary=events` or `hours`, `?hist=50` (histograms on the
+first 50 rows).
 
 ### Tests
 
@@ -395,6 +425,8 @@ The engine tests cover:
 - undo of random edits with links, lags, progress, milestones and batches, back to the exact original;
 - replaying the change log (`Schedule.Changed`) on a copy, to identical starts and ends;
 - the load of a resource over a range (`LoadOf`), against a minute-by-minute count, overlaps included;
+- load series (`LoadSeries`) per bucket against `LoadOf`, with uneven edges against a minute-by-minute
+  count, for a group, and after random edits;
 - a 20,000-event run.
 
 ## Special thanks

@@ -154,6 +154,10 @@ partial levelling yet.
 - `LoadOf(resourceId, from, to)` (0.5): a `ResourceLoad` with `Booked` (the working time of every
   event's part in the range; two overlapping events count twice), `Available` (the resource
   calendar's working time there) and `Ratio` (above 1 is over-booked). Milestones book nothing.
+- `LoadSeries(resourceId, from, bucket, count, booked, available?)` and
+  `LoadSeries(resourceId, edges, count, booked, available?)` (0.5): `LoadOf` for many buckets in one
+  pass (uniform buckets, or `count + 1` edges such as a header's ticks), into arrays you pass and
+  reuse. `LoadSeries(include, ...)` sums the resources `include` passes (null: all), e.g. a group.
 - `Resource.Tag` (0.5): the host's own object (a department, a person record). The engine never reads
   it; a timeline's columns, filters and groups do.
 
