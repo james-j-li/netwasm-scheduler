@@ -169,6 +169,29 @@ Native .NET, for comparison (the 20,000-event test):
 
 ## Use it
 
+### Install
+
+Both packages are on nuget.org as a prerelease (**0.2.1-preview.1**), so add `--prerelease`:
+
+```sh
+dotnet add package NetWasmScheduler.Timeline --prerelease   # the timeline, in a NetWasm.UI app
+dotnet add package NetWasmScheduler.Engine --prerelease     # the engine alone, e.g. on a server
+```
+
+[NetWasmScheduler.Timeline](https://www.nuget.org/packages/NetWasmScheduler.Timeline) brings the
+engine and NetWasm.UI, and links its stylesheet and script for you. It needs the .NET SDK 10.0.303 or
+later and `NetWasm.Sdk` in `global.json`:
+
+```json
+{
+  "sdk": { "version": "10.0.303", "rollForward": "latestFeature" },
+  "msbuild-sdks": { "NetWasm.Sdk": "0.16.0" }
+}
+```
+
+[NetWasmScheduler.Engine](https://www.nuget.org/packages/NetWasmScheduler.Engine) is
+netstandard2.1 with no dependencies, so any .NET app can use it.
+
 ### In a NetWasm.UI app
 
 ```csharp
@@ -250,9 +273,8 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
 1. **Time zones.** Times are wall-clock times of the place the work happens. A resource in another
    zone, and a viewer in a third, need conversion at the edges: the engine stays in local time, and
    the view converts.
-2. **Publish the packages.** `NetWasmScheduler.Engine` and `NetWasmScheduler.Timeline` are ready for
-   nuget.org: pushing a tag that matches `<Version>` in `Directory.Build.props` (`v` and the version, such as `v1.2.0`) runs
-   `.github/workflows/publish.yml`. The first release is the owner's call.
+2. **A stable release.** The packages are on nuget.org as prereleases. A tag `v<Version>` (or
+   `v<Version>-preview.N`) runs `.github/workflows/publish.yml`, which pushes them.
 3. **More dependency types** (start-to-start, finish-to-finish), and **constraints** other than
    "not before" (must finish by).
 4. **Levelling options:** priorities, and levelling only a selection or a date range.
