@@ -199,6 +199,7 @@ internal static class Gallery
         return Div(
             Class("g-demo"),
             Attr("data-demo-page", demo.Id),
+            Attr("data-controls", TimeText.Int(run.Controls.Count)),
             Div(
                 Class("g-demo-head"),
                 Span(Class("g-tag"), demo.Group),

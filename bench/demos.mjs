@@ -1,0 +1,246 @@
+// The feature demo check: opens the gallery (?demo=) of the published site in Chromium and checks every
+// demo in src/Scheduling.Demos - a card and a rail entry each, and on its page no console or page
+// errors, bars in its box, its controls, its code - then plays one step per group with the mouse and
+// sees it tick. Not a benchmark: nothing here is timed, so it runs in CI.
+//
+//   dotnet publish src/Scheduling.Web -c Release -o artifacts/web
+//   node bench/demos.mjs artifacts/web [screenshot-dir]
+//
+// With a screenshot directory, each demo page is saved there as <id>.png (and the index as index.png).
+// Needs the playwright package (NODE_PATH=$(npm root -g) if it is installed globally).
+import { createServer } from 'node:http';
+import { readFile, readdir, stat, mkdir } from 'node:fs/promises';
+import { extname, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const root = process.argv[2] ?? 'artifacts/web';
+const shots = process.argv[3];
+const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' };
+
+const exists = async (p) => { try { return (await stat(p)).isFile(); } catch { return false; } };
+const server = createServer(async (req, res) => {
+  let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (path.endsWith('/')) path += 'index.html';
+  const file = join(root, path);
+  if (!(await exists(file))) { res.writeHead(404).end(); return; }
+  res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(await readFile(file));
+}).listen(0);
+const base = `http://127.0.0.1:${server.address().port}`;
+
+// ---- the catalog, from its source: every `new("id", DemoCatalog.Group, ...)` -----------------------
+const demosDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'Scheduling.Demos', 'Demos');
+const catalog = [];
+const noTimeline = new Set();
+for (const file of (await readdir(demosDir)).filter((f) => f.endsWith('.cs')).sort()) {
+  const text = await readFile(join(demosDir, file), 'utf8');
+  for (const m of text.matchAll(/new\("([a-z0-9-]+)", DemoCatalog\.(\w+),/g)) catalog.push({ id: m[1], group: m[2] });
+  // A demo that is only a card (HasTimeline = false) has no box: the id before the flag is its own.
+  for (const m of text.matchAll(/HasTimeline = false/g)) {
+    const before = [...text.slice(0, m.index).matchAll(/new\("([a-z0-9-]+)", DemoCatalog\./g)].pop();
+    if (before) noTimeline.add(before[1]);
+  }
+}
+
+const checks = [];
+const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+let errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+if (shots) await mkdir(shots, { recursive: true });
+
+const settle = async () => {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 5000 }).catch(() => {});
+};
+const open = async (id) => {
+  await page.goto(`${base}/?demo=${id}`);
+  await page.waitForSelector(`[data-demo-page="${id}"]`, { timeout: 60000 });
+  if (!noTimeline.has(id)) await page.waitForSelector('[data-demo-box] .bar', { timeout: 10000 }).catch(() => {});
+  await settle();
+};
+const done = (n) => page.evaluate((n) => document.querySelector(`.g-step[data-step="${n}"]`)?.classList.contains('done') ?? false, n);
+const tick = (n) => page.waitForFunction((n) => document.querySelector(`.g-step[data-step="${n}"]`)?.classList.contains('done'), n, { timeout: 5000 }).then(() => true, () => false);
+const bar = (name) => page.evaluate((name) => {
+  const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name);
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { id: b.dataset.id, x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, right: r.right };
+}, name);
+
+// ---- the index -------------------------------------------------------------------------------------
+check(catalog.length >= 21 && new Set(catalog.map((d) => d.id)).size === catalog.length, `the catalog source lists ${catalog.length} demos, each id once`);
+await page.goto(`${base}/?demo=`);
+await page.waitForSelector('.g-card', { timeout: 60000 });
+const index = await page.evaluate(() => ({
+  cards: [...document.querySelectorAll('a.g-card[data-card]')].map((a) => a.dataset.card),
+  rail: [...document.querySelectorAll('.g-rail-list a[data-demo]')].map((a) => a.dataset.demo),
+  pick: [...document.querySelectorAll('#g-pick option')].map((o) => o.value),
+  title: document.title,
+}));
+const missing = (list) => catalog.filter((d) => !list.includes(d.id)).map((d) => d.id);
+check(missing(index.cards).length === 0 && index.cards.length === catalog.length, `every demo has a card on the index (${index.cards.length}; missing: ${missing(index.cards).join(', ') || 'none'})`);
+check(missing(index.rail).length === 0 && index.rail.length === catalog.length, `every demo has a rail entry (${index.rail.length}; missing: ${missing(index.rail).join(', ') || 'none'})`);
+check(missing(index.pick).length === 0, `every demo is in the narrow-screen select (${index.pick.length} options)`);
+check(/Feature demos/.test(index.title), `the index sets the document title (“${index.title}”)`);
+check(errors.length === 0, `the index opens with no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+if (shots) await page.screenshot({ path: join(shots, 'index.png'), fullPage: true });
+
+errors = [];
+await page.goto(`${base}/?demo=no-such-demo`);
+await page.waitForSelector('.g-card', { timeout: 60000 });
+const notice = await page.evaluate(() => document.querySelector('.g-notice')?.textContent ?? '');
+check(/no-such-demo/.test(notice), `an unknown id shows the index with a notice (“${notice}”)`);
+
+// ---- every demo ------------------------------------------------------------------------------------
+for (const { id } of catalog) {
+  errors = [];
+  await open(id);
+  const p = await page.evaluate(() => {
+    const pageEl = document.querySelector('[data-demo-page]');
+    return {
+      title: document.title,
+      h1: document.querySelector('.g-demo h1')?.textContent ?? '',
+      bars: document.querySelectorAll('[data-demo-box] .bar').length,
+      box: !!document.querySelector('[data-demo-box]'),
+      controls: document.querySelectorAll('.g-demo [data-control]').length,
+      expected: Number(pageEl?.getAttribute('data-controls') ?? -1),
+      code: document.querySelector('.g-code pre code')?.textContent?.trim().length ?? 0,
+      steps: document.querySelectorAll('.g-step').length,
+      doneAtStart: document.querySelectorAll('.g-step.done').length,
+      active: document.querySelector('.g-rail-list a.active')?.dataset.demo,
+    };
+  });
+  const what = [];
+  if (errors.length) what.push(`errors: ${errors.join(' | ')}`);
+  if (noTimeline.has(id) ? p.box : p.bars === 0) what.push(noTimeline.has(id) ? 'a box it should not have' : 'no bars');
+  if (p.controls < p.expected || p.expected < 0) what.push(`${p.controls} of ${p.expected} controls`);
+  if (p.code === 0) what.push('no code');
+  if (!p.h1 || !p.title.startsWith(p.h1)) what.push(`title “${p.title}”`);
+  if (p.doneAtStart > 0) what.push(`${p.doneAtStart} step(s) done before anything was tried`);
+  if (p.active !== id) what.push(`rail marks ${p.active}`);
+  check(what.length === 0, `${id}: ${p.bars} bars, ${p.controls} controls, ${p.steps} steps, ${p.code} chars of code${what.length ? ' - ' + what.join('; ') : ''}`);
+  if (shots) await page.screenshot({ path: join(shots, `${id}.png`), fullPage: true });
+}
+
+// ---- one step per group, played ----------------------------------------------------------------------
+errors = [];
+// Editing: drag across empty space to add an event, Delete it, Ctrl+Z brings it back.
+await open('create-delete');
+const empty = await page.evaluate(() => {
+  for (const row of document.querySelectorAll('[data-demo-box] .tl-row')) {
+    const r = row.getBoundingClientRect();
+    const y = r.top + r.height / 2;
+    for (let x = r.left + 20; x < r.right - 120; x += 20) {
+      let clear = true;
+      for (let dx = -10; dx <= 110 && clear; dx += 6) {
+        const el = document.elementFromPoint(x + dx, y);
+        clear = el?.closest('.tl-row') === row && !el.closest('.bar');
+      }
+      if (clear) return { x, y };
+    }
+  }
+  return null;
+});
+if (empty) {
+  await page.mouse.move(empty.x, empty.y);
+  await page.mouse.down();
+  await page.mouse.move(empty.x + 80, empty.y, { steps: 8 });
+  await page.mouse.up();
+}
+const created = await tick(1);
+await settle();
+await page.keyboard.press('Escape');
+const target = await bar('Cut panels');
+await page.mouse.click(target.x, target.y);
+await page.keyboard.press('Delete');
+const deleted = await tick(2);
+await page.keyboard.press('Control+z');
+const undone = await tick(3);
+check(empty && created && deleted && undone && !!(await bar('Cut panels')), `Editing (create-delete): a drag on empty space, Delete and Ctrl+Z tick all three steps`);
+
+// Reset: the same page built again, nothing done.
+await page.click('#g-reset');
+await settle();
+check(!(await done(1)) && !(await done(2)) && !!(await bar('Cut panels')), 'Reset demo builds the demo again with no step done');
+
+// Look: Solid bars.
+await open('bar-styles');
+await page.click('[data-control="bars"] [data-option="Solid"]');
+check(await tick(1), 'Look (bar-styles): the Solid option ticks its step');
+
+// Links: the dot at the end of Design dropped on Build.
+await open('link-drag');
+const design = await bar('Design');
+await page.mouse.move(design.x, design.y, { steps: 2 });
+await page.waitForFunction((id) => document.querySelector('.tl-link-handle.open')?.dataset.id === id, design.id, { timeout: 3000 }).catch(() => {});
+const handle = await page.evaluate(() => { const h = document.querySelector('.tl-link-handle.open'); if (!h) return null; const r = h.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+const build = await bar('Build');
+if (handle && build) {
+  await page.mouse.move(handle.x, handle.y);
+  await page.mouse.down();
+  await page.mouse.move(build.x, build.y, { steps: 10 });
+  await page.mouse.up();
+}
+check(!!handle && await tick(1), 'Links (link-drag): dragging the dot of Design onto Build ticks its step');
+
+// Rich events: hide the warning tone.
+await open('time-ranges');
+await page.click('[data-control="warning"]');
+check(await tick(1), 'Rich events (time-ranges): the Warning switch ticks its step');
+
+// Engine: Level.
+await open('levelling');
+const overlapping = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-conflicts:not(.none)').length);
+await page.click('[data-control="level"]');
+check(await tick(1), `Engine (levelling): Level ticks its step (${overlapping} rows marked as over-booked before)`);
+
+// Grid: the Role header sorts, then sorts descending.
+await open('columns');
+await page.click('[data-demo-box] .tl-col-head[data-col="role"] .tl-sort');
+const sorted = await tick(1);
+await page.click('[data-demo-box] .tl-col-head[data-col="role"] .tl-sort');
+check(sorted && await tick(2), 'Grid (columns): clicking the Role header twice ticks sort and descending');
+
+// Navigation: the Months preset.
+await open('zoom');
+await page.click('[data-control="preset"] [data-option="Months"]');
+check(await tick(2), 'Navigation (zoom): the Months preset ticks its step');
+check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
+// ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
+errors = [];
+await open('create-delete');
+await page.evaluate(() => { window.__sameDocument = true; });
+await page.click('#g-next');
+await page.waitForSelector('[data-demo-page="rename"]', { timeout: 10000 }).catch(() => {});
+await settle();
+const afterNext = await page.evaluate(() => ({ search: location.search, bars: document.querySelectorAll('[data-demo-box] .bar').length, title: document.title }));
+await page.click('.g-rail-list a[data-demo="levelling"]');
+await page.waitForSelector('[data-demo-page="levelling"]', { timeout: 10000 }).catch(() => {});
+await settle();
+const level2 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar').length);
+await page.click('[data-control="level"]');
+const levelTicks = await tick(1);
+await page.goBack();
+await page.waitForSelector('[data-demo-page="rename"]', { timeout: 10000 }).catch(() => {});
+await settle();
+const back = await page.evaluate(() => ({ search: location.search, bars: document.querySelectorAll('[data-demo-box] .bar').length, same: window.__sameDocument === true }));
+check(back.same && afterNext.search === '?demo=rename' && afterNext.bars > 0 && /Rename/.test(afterNext.title) && level2 > 0 && levelTicks && back.search === '?demo=rename' && back.bars > 0 && errors.length === 0,
+  `Next, a rail link and Back move between demos without a reload, each timeline live (${afterNext.search}, ${level2} bars on levelling, back to ${back.search})${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
+// ---- the performance demo is still the default page ---------------------------------------------------
+await page.goto(`${base}/?resources=40&events=5`);
+await page.waitForSelector('.bar', { timeout: 60000 });
+check(!!(await page.$('#feature-demos')) && !(await page.$('.gallery')), 'the page without ?demo= is the performance demo, with a Feature demos link');
+
+await browser.close();
+server.close();
+console.log(checks.join('\n'));
+const failed = checks.filter((c) => c.startsWith('FAIL')).length;
+console.log(`\n${checks.length - failed} of ${checks.length} checks passed (${catalog.length} demos)`);
