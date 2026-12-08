@@ -194,7 +194,7 @@ Native .NET, for comparison (the 20,000-event test):
 
 ### Install
 
-Both packages are on nuget.org as a prerelease (**0.2.1-preview.1**), so add `--prerelease`:
+Both packages are on nuget.org. Releases are prereleases for now, so add `--prerelease`:
 
 ```sh
 dotnet add package NetWasmScheduler.Timeline --prerelease   # the timeline, in a NetWasm.UI app
@@ -319,8 +319,8 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
 1. **Time zones.** Times are wall-clock times of the place the work happens. A resource in another
    zone, and a viewer in a third, need conversion at the edges: the engine stays in local time, and
    the view converts.
-2. **A stable release.** The packages are on nuget.org as prereleases. A tag `v<Version>` (or
-   `v<Version>-preview.N`) runs `.github/workflows/publish.yml`, which pushes them.
+2. **A stable release.** The packages are published as prereleases (Actions > Publish > Run
+   workflow, see [Releasing](#releasing)).
 3. **More dependency types** (start-to-start, finish-to-finish), and **constraints** other than
    "not before" (must finish by).
 4. **Levelling options:** priorities, and levelling only a selection or a date range.
@@ -396,6 +396,16 @@ The engine tests cover:
 - replaying the change log (`Schedule.Changed`) on a copy, to identical starts and ends;
 - the load of a resource over a range (`LoadOf`), against a minute-by-minute count, overlaps included;
 - a 20,000-event run.
+
+## Releasing
+
+A maintainer releases from GitHub: **Actions > Publish > Run workflow** on the default branch.
+**version** is `X.Y.Z`, or empty for the `<Version>` in `Directory.Build.props`; **prerelease**
+(ticked by default) publishes `X.Y.Z-preview.N`, numbered on from the last preview of that version,
+and unticked publishes the stable `X.Y.Z`. The run commits the version when it changed, packs both
+packages, pushes them to nuget.org through Trusted Publishing (no API key is stored), then creates
+the tag and a GitHub release, marked as a prerelease for a preview, with the packages attached. A
+version that is already tagged is refused.
 
 ## Special thanks
 
