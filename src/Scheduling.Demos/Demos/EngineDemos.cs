@@ -24,6 +24,8 @@ internal static class EngineDemos
             new DemoStep("Press Level: the overlaps are delayed apart", (m, p) => m.LastAction.Value.StartsWith("Levelled", StringComparison.Ordinal)),
             new DemoStep("Undo it in one step", (m, p) => p.Undos > 0 && m.Schedule.ConflictCount > 0)),
 
+        .. LevelDemos.All(),
+
         new("change-log", DemoCatalog.Engine, "The change log",
             "Schedule.Changed raises one ChangeSet per edit, undo, redo or batch: what was added, removed and rescheduled, ready to sync to a store or a server.",
             ChangeLog,

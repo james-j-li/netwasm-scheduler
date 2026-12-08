@@ -391,6 +391,20 @@ await page.click('[data-control="undo"]');
 await page.click('[data-control="undo"]');
 check(await tick(3), 'Work (buffers): two undos tick the last step');
 
+// Engine (level-options): Level with priorities; undo, allow splits, level; undo, Lathe only, level.
+await open('level-options');
+await page.click('[data-control="level"]');
+const listed = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+check(await tick(1) && /Moved:/.test(listed) && !/Repair/.test(listed), `Engine (level-options): levelling with priorities lists what moved, Repair not among them, and ticks its step`);
+await page.click('[data-control="undo"]');
+await page.click('[data-control="allow-splits"]');
+await page.click('[data-control="level"]');
+check(await tick(2) && !!(await page.$('[data-demo-box] .bar.split')), 'Engine (level-options): with splits allowed, levelling splits Batch B around Repair and ticks its step');
+await page.click('[data-control="undo"]');
+await page.click('[data-control="resources"] [data-option="Lathe"]');
+await page.click('[data-control="level"]');
+check(await tick(3) && (await page.$$('[data-demo-box] .bar.conflict')).length >= 2, 'Engine (level-options): levelling the Lathe only leaves the Mill overlapping and ticks its step');
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
