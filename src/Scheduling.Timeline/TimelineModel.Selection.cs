@@ -572,7 +572,11 @@ public sealed partial class TimelineModel
         }
     }
 
-    private DateTime SnapTime(double x) => Origin + TimeSpan.FromMinutes(Math.Round(x / PxPerHour * 60 / SnapMinutes) * SnapMinutes);
+    private DateTime SnapTime(double x)
+    {
+        var snap = Snap;
+        return Origin + TimeSpan.FromMinutes(Math.Round(x / _pph * 60 / snap) * snap);
+    }
 
     private IReadOnlyList<int> PasteCore(int resourceId, DateTime start, bool fromUi)
     {

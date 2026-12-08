@@ -784,7 +784,7 @@ public sealed partial class TimelineModel
     private void RebuildRows(bool animate)
     {
         var sw = Stopwatch.StartNew();
-        var flip = animate && Options.Animate && Zooms[ZoomIndex.Peek()].PxPerHour >= 6;
+        var flip = animate && Options.Animate && _pph >= CanvasBelow;
         if (flip)
         {
             TimelineJs.FlipRows(true);

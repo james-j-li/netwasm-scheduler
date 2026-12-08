@@ -404,7 +404,7 @@ public sealed partial class TimelineModel
         get
         {
             _ = Revision.Value;
-            _ = ZoomIndex.Value;
+            _ = Scale.Value;
             _ = Layout.Value;
             if (SelectedDependency.Value is not (int from, int to) || !DependenciesDrawn || !Live(from) || !Live(to) || Schedule.LagOf(from, to) is not { } lag)
             {

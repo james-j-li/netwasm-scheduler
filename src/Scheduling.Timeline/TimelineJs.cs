@@ -86,6 +86,14 @@ internal static partial class TimelineJs
     [JSImport("afterPaint", Module)]
     public static partial void AfterPaint(string command);
 
+    /// <summary>
+    /// Glides over <paramref name="ms"/> to <paramref name="scale"/> px an hour with <paramref name="leftHours"/>
+    /// hours after the origin at the left edge: each frame sends "glide:&lt;scale&gt;:&lt;left hours&gt;" (one
+    /// step, the last, under reduced motion).
+    /// </summary>
+    [JSImport("glide", Module)]
+    public static partial void Glide(double scale, double leftHours, int ms);
+
     [JSImport("scrollTo", Module)]
     public static partial void ScrollTo(double left, double top, bool smooth);
 

@@ -154,8 +154,7 @@ public sealed class App : Component
                     "Group"),
                 Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Overlapping events"),
                     LayoutButton(m, EventLayout.Stack, "Stack"), LayoutButton(m, EventLayout.Pack, "Pack"), LayoutButton(m, EventLayout.Overlap, "Overlap")),
-                Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Zoom"),
-                    ZoomButton(m, TimelineModel.Zooms[0], 0), ZoomButton(m, TimelineModel.Zooms[1], 1), ZoomButton(m, TimelineModel.Zooms[2], 2)),
+                ZoomControls(m),
                 Button(Type("button"), Id("today"), Class("btn"), Attr("title", "Scroll to now"), OnClick(m.GoToToday), "Today"),
                 Div(
                     Class("segmented"),
@@ -651,18 +650,46 @@ public sealed class App : Component
         OnClick(run),
         label);
 
-    private static Node ZoomButton(TimelineModel m, Zoom zoom, int index) => Button(
+    /// <summary>
+    /// The zoom: a slider over the whole scale (logarithmic: each step zooms by the same factor), the five
+    /// presets, and Fit (the whole project across the screen).
+    /// </summary>
+    private static Node ZoomControls(TimelineModel m)
+    {
+        var span = Math.Log(TimelineModel.MaxScale / TimelineModel.MinScale);
+        return Div(
+            Class("zoom-controls"),
+            Attr("role", "group"),
+            Attr("aria-label", "Zoom"),
+            Input(
+                Type("range"),
+                Id("zoom-slider"),
+                Class("zoom-slider"),
+                Attr("min", "0"),
+                Attr("max", "1000"),
+                Attr("step", "1"),
+                Attr("aria-label", "Zoom"),
+                Attr("aria-valuetext", () => TimeText.Num(m.Scale.Value, 3) + " px an hour"),
+                // Most detail on the right.
+                Value(() => TimeText.Int((long)Math.Round(1000 * Math.Log(m.Scale.Value / TimelineModel.MinScale) / span))),
+                OnInput(e =>
+                {
+                    if (double.TryParse(e.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
+                    {
+                        m.SetScale(TimelineModel.MinScale * Math.Exp(v / 1000 * span));
+                    }
+                })),
+            Div(
+                [Class("segmented"), .. TimelineModel.Presets.Select(p => (Content)ZoomButton(m, p))]),
+            Button(Type("button"), Id("zoom-fit"), Class("btn"), Attr("title", "The whole project across the screen (Ctrl+0)"), OnClick(() => m.ZoomToFit()), "Fit"));
+    }
+
+    private static Node ZoomButton(TimelineModel m, Zoom zoom) => Button(
         Type("button"),
         Attr("data-zoom", zoom.Name),
-        Class(() => m.ZoomIndex.Value == index ? "btn active" : "btn"),
-        Attr("aria-pressed", () => m.ZoomIndex.Value == index ? "true" : "false"),
-        OnClick(() =>
-        {
-            if (m.ZoomIndex.Peek() != index)
-            {
-                m.ZoomTo(index);
-            }
-        }),
+        Class(() => m.Preset.Value == zoom ? "btn active" : "btn"),
+        Attr("aria-pressed", () => m.Preset.Value == zoom ? "true" : "false"),
+        OnClick(() => m.ZoomToPreset(zoom.Name)),
         zoom.Name);
 
     private static Node DependencyButton(TimelineModel m, DependencyMode mode) => Button(
@@ -670,7 +697,7 @@ public sealed class App : Component
         Attr("data-deps", mode.ToString()),
         Class(() => m.DependencyMode.Value == mode ? "btn active" : "btn"),
         Attr("aria-pressed", () => m.DependencyMode.Value == mode ? "true" : "false"),
-        Attr("title", () => m.Zoom.PxPerHour < 6 ? "Lines are drawn at Days and Hours zoom" : mode switch
+        Attr("title", () => m.Scale.Value < TimelineModel.CanvasBelow ? "Lines are drawn from Days zoom in" : mode switch
         {
             DependencyMode.Off => "No dependency lines",
             DependencyMode.Focus => "Lines of the selected event and the one under the pointer",

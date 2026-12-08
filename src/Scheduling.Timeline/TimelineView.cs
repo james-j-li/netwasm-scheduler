@@ -30,8 +30,9 @@ public sealed class TimelineView(TimelineModel model) : Component
         var fxLayer = Div(Class("tl-fx"), Attr("aria-hidden", "true"));
         var body = Div(
             Class("tl-body"),
-            Attr("data-snap-minutes", TimelineModel.SnapMinutes.ToString(CultureInfo.InvariantCulture)),
-            Attr("data-px-per-hour", () => TimelineModel.Fmt(m.PxPerHour)),
+            Attr("data-snap-minutes", () => TimeText.Int(m.SnapStepMinutes)),
+            // Exact (the round trip format): times are worked out from it in timeline.mjs.
+            Attr("data-px-per-hour", () => m.PxPerHour.ToString("R", CultureInfo.InvariantCulture)),
             // What timeline.mjs needs to draw a new bar while it is dragged out, and to know whether it may.
             Attr("data-bar-height", () => Px(m, d => d.Bar)),
             Attr("data-bar-top", () => Px(m, d => d.Padding)),
@@ -164,13 +165,23 @@ public sealed class TimelineView(TimelineModel model) : Component
         if (bar.IsMilestone)
         {
             // A diamond at its instant, the label beside it up to the next bar.
-            parts.Add(Style($"left:{TimelineModel.Fmt(bar.X)}px;top:{TimelineModel.Fmt(bar.Y)}px"));
+            parts.Add(Style(() =>
+            {
+                _ = bar.Moved.Value;
+                return "left:" + TimelineModel.Fmt(bar.X) + "px;top:" + TimelineModel.Fmt(bar.Y) + "px";
+            }));
             parts.Add(Span(Class("tl-diamond")));
             parts.Add(Span(Class("bar-label"), Style($"max-width:{bar.LabelRoom}px"), label));
             return Div([.. parts]);
         }
 
-        parts.Add(Style($"left:{TimelineModel.Fmt(bar.X)}px;top:{TimelineModel.Fmt(bar.Y)}px;width:{TimelineModel.Fmt(bar.Width)}px" + (bar.Height > 0 ? $";height:{bar.Height}px" : "")));
+        // A zoom moves the kept bar (bar.Moved): only this attribute changes.
+        var height = bar.Height > 0 ? ";height:" + TimeText.Int(bar.Height) + "px" : "";
+        parts.Add(Style(() =>
+        {
+            _ = bar.Moved.Value;
+            return "left:" + TimelineModel.Fmt(bar.X) + "px;top:" + TimelineModel.Fmt(bar.Y) + "px;width:" + TimelineModel.Fmt(bar.Width) + "px" + height;
+        }));
         if (bar.Done > 0)
         {
             parts.Add(Span(Class("bar-done"), Style($"width:{bar.Done}%")));
@@ -185,7 +196,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         parts.Add(content is { Detail: { Length: > 0 } detail }
             ? Span(Class("bar-text"), Span(Class("bar-label"), label), Span(Class("bar-detail"), detail))
             : Span(Class("bar-label"), label));
-        if (content is { Badge: { Length: > 0 } badge } && bar.Width >= 90)
+        if (content is { Badge: { Length: > 0 } badge } && bar.HasBadge)
         {
             parts.Add(Span(Class("bar-badge"), badge));
         }
@@ -558,7 +569,10 @@ public sealed class TimelineView(TimelineModel model) : Component
 
     /// <summary>
     /// A calendar's nights and days off as gradients, so they cost no elements at any size: one layer
-    /// for the week (each non-working day shaded), one for the hours outside the working day.
+    /// for the week (each non-working day shaded), one for the hours outside the working day. Each is one
+    /// period of a plain gradient in a tile one pixel high, repeated: the browser draws a tile that small
+    /// at once, so a zoom (a new tile every frame) costs nothing, where a repeating gradient over the whole
+    /// body cost hundreds of milliseconds a frame.
     /// </summary>
     private static string CalendarBackground(TimelineModel m, WorkCalendar calendar)
     {
@@ -566,23 +580,33 @@ public sealed class TimelineView(TimelineModel model) : Component
         var day = 24 * pph;
         var f = (Func<double, string>)TimelineModel.Fmt;
 
+        // Days off only while a day is 6 px or wider, nights while it is 60 px or wider: further out
+        // the stripes would be finer than the screen can draw.
+        if (day < 6)
+        {
+            return "background-image:none";
+        }
+
         // The week starts at x = 0 on m.Origin's weekday, so the stops run from that day.
-        var stops = new List<string>();
+        var image = new System.Text.StringBuilder("background-image:linear-gradient(to right");
         for (var i = 0; i < 7; i++)
         {
             var weekday = m.Origin.AddDays(i);
-            var colour = calendar.IsWorkingDayOfWeek(weekday.DayOfWeek) ? "transparent" : "var(--tl-weekend)";
-            stops.Add($"{colour} {f(i * day)}px {f((i + 1) * day)}px");
+            image.Append(calendar.IsWorkingDayOfWeek(weekday.DayOfWeek) ? ",transparent " : ",var(--tl-weekend) ")
+                .Append(f(i * day)).Append("px ").Append(f((i + 1) * day)).Append("px");
         }
 
-        var layers = new List<string> { $"repeating-linear-gradient(to right, {string.Join(", ", stops)})" };
-        if (pph >= 3)
+        image.Append(')');
+        var size = ";background-size:" + f(7 * day) + "px 1px";
+        if (day >= 60)
         {
             var open = calendar.DayStart.TotalHours * pph;
             var close = calendar.DayEnd.TotalHours * pph;
-            layers.Add($"repeating-linear-gradient(to right, var(--tl-night) 0 {f(open)}px, transparent {f(open)}px {f(close)}px, var(--tl-night) {f(close)}px {f(day)}px)");
+            image.Append(",linear-gradient(to right,var(--tl-night) 0 ").Append(f(open)).Append("px,transparent ")
+                .Append(f(open)).Append("px ").Append(f(close)).Append("px,var(--tl-night) ").Append(f(close)).Append("px ").Append(f(day)).Append("px)");
+            size += "," + f(day) + "px 1px";
         }
 
-        return $"background-image:{string.Join(",", layers)}";
+        return image.Append(size).ToString();
     }
 }

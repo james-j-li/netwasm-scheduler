@@ -122,3 +122,7 @@ html, body { margin: 0; height: 100%; }
 /* The row filter beside find: narrower until focused. */
 .find.filter { width: 8.5rem; }
 .find.filter:focus { width: 12rem; }
+
+/* The zoom: a slider over the whole scale, the presets, Fit. */
+.zoom-controls { display: inline-flex; align-items: center; gap: 0.4rem; }
+.zoom-slider { width: 7rem; accent-color: var(--primary); }

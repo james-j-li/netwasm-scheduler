@@ -132,7 +132,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
         clearTimeout(longPress);
         if (drag) onCancel();
         const t = touchPoint();
-        pinch = { d0: t.d, quiet: 0 };
+        pinch = { d0: t.d };
         return;
       }
       if (touches.size > 2) return;
@@ -251,14 +251,12 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch) {
       if (touches.size < 2) return;
-      // One zoom level per step of the fingers' distance, about their midpoint, like Ctrl+wheel.
+      // The scale follows the fingers' distance, about their midpoint, like Ctrl+wheel (once a frame).
       const t = touchPoint();
-      const now = performance.now();
       const ratio = t.d / Math.max(1, pinch.d0);
-      if (now > pinch.quiet && (ratio > 1.35 || ratio < 0.74)) {
+      if (Math.abs(ratio - 1) > 0.01) {
         pinch.d0 = t.d;
-        pinch.quiet = now + 280;
-        onCommand(`zoom:${ratio > 1 ? 1 : -1}:${(t.x - body.getBoundingClientRect().left).toFixed(1)}`);
+        zoomBy(ratio, t.x);
       }
       return;
     }
@@ -447,6 +445,16 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
         return;
       }
       if (!viewport.contains(document.activeElement)) return;
+      // Ctrl+= and Ctrl+- zoom about the middle, Ctrl+0 fits the project: the timeline's, not the page's.
+      if (key === "=" || key === "+" || key === "-" || key === "0") {
+        e.preventDefault();
+        hideCard();
+        const v = body.getBoundingClientRect(), vp = viewport.getBoundingClientRect();
+        const grid = parseFloat(viewport.style.getPropertyValue("--tl-grid-width")) || 220;
+        if (key === "0") onCommand("fit");
+        else zoomBy(key === "-" ? 1 / 1.5 : 1.5, (Math.max(v.left, vp.left + grid) + vp.right) / 2);
+        return;
+      }
       const clip = { a: "selectall", c: "copy", x: "cut", v: "paste" }[key];
       if (!clip) return;
       e.preventDefault();
@@ -509,19 +517,37 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     e.stopPropagation();
   };
   // ---- Ctrl+wheel and pinch zoom, about the pointer -------------------------------------------
-  let wheel = 0, wheelQuiet = 0;
+  // The scale changes smoothly: x1.15 per wheel notch (100 px of delta), multiplied up over a frame and
+  // sent to C# once per frame with the pointer's place, which stays at the same time.
+  let zoomFrame = 0, zoomFactor = 1, zoomX = 0, zoomQuiet = 0;
+  const zoomBy = (factor, clientX) => {
+    zoomFactor *= factor;
+    zoomX = clientX;
+    viewport.classList.add("tl-zooming");
+    clearTimeout(zoomQuiet);
+    zoomQuiet = setTimeout(() => viewport.classList.remove("tl-zooming"), 180);
+    if (zoomFrame) return;
+    zoomFrame = requestAnimationFrame(() => {
+      zoomFrame = 0;
+      const f = zoomFactor;
+      zoomFactor = 1;
+      if (Math.abs(f - 1) < 1e-4) return;
+      const x = zoomX - body.getBoundingClientRect().left;
+      perf.zoomSteps = (perf.zoomSteps ?? 0) + 1;
+      const t0 = performance.now();
+      onCommand(`zoomby:${f.toFixed(6)}:${x.toFixed(1)}`);
+      const dt = performance.now() - t0;
+      perf.zoomMsMax = Math.max(perf.zoomMsMax ?? 0, dt);
+      perf.zoomMsTotal = (perf.zoomMsTotal ?? 0) + dt;
+      refreshHandle();
+    });
+  };
   const onWheel = (e) => {
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault(); // the page's own zoom
-    const now = performance.now();
-    if (now < wheelQuiet) return;
-    wheel += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    if (Math.abs(wheel) < 40) return;
-    const dir = wheel < 0 ? 1 : -1;
-    wheel = 0;
-    wheelQuiet = now + 280; // one level per gesture, not one per wheel event
-    const x = e.clientX - body.getBoundingClientRect().left;
-    onCommand(`zoom:${dir}:${x.toFixed(1)}`);
+    hideCard();
+    const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 300 : e.deltaY;
+    zoomBy(Math.pow(1.15, -Math.max(-300, Math.min(300, delta)) / 100), e.clientX);
   };
 
   // ---- the selected event's lines draw themselves in ------------------------------------------
@@ -698,6 +724,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     body.removeEventListener("contextmenu", onContext);
     body.removeEventListener("mousedown", onMouseDown);
     viewport.removeEventListener("wheel", onWheel);
+    cancelAnimationFrame(zoomFrame);
+    clearTimeout(zoomQuiet);
+    cancelAnimationFrame(glideFrame);
     viewport.removeEventListener("blur", onBlur);
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("keyup", onKeyUp);
@@ -1267,7 +1296,8 @@ function band(d, p) {
 // Zoomed out, a thousand bars are too small to drag or read, and as elements they cost frames while
 // scrolling. C# hands over one flat array per change of the rendered window (x, y, width, flags, id per
 // bar, in body pixels); this keeps one canvas over the visible part of the body and redraws it on each
-// scroll, which for a thousand rectangles is well under a millisecond.
+// scroll, which for a thousand rectangles is well under a millisecond. Six numbers per bar: x, y, width,
+// height (0: the density's), flags, id.
 
 let overview = null;
 let currentBody = null;
@@ -1346,12 +1376,29 @@ function drawOverview() {
   ctx.clearRect(0, 0, o.canvas.width, o.canvas.height);
   ctx.setTransform(dpr, 0, 0, dpr, -left * dpr, -top * dpr);
   const r = o.rects;
-  const bh = Number(currentBody?.dataset.barHeight) || 24;
-  let drawn = 0, diamonds = 0, done = 0;
-  for (let i = 0; i < r.length; i += 5) {
-    const x = r[i], y = r[i + 1], bw = r[i + 2], flags = r[i + 3];
+  const barHeight = Number(currentBody?.dataset.barHeight) || 24;
+  let drawn = 0, diamonds = 0, done = 0, merged = 0;
+  // Bars under a pixel wide (far out) are not drawn one by one: each adds to its pixel column in its lane,
+  // and the columns are drawn once, darker where more bars share them. The work stays O(pixels).
+  const columns = o.columns ?? (o.columns = new Map());
+  columns.clear();
+  for (let i = 0; i < r.length; i += 6) {
+    const x = r[i], y = r[i + 1], bw = r[i + 2], bh = r[i + 3] || barHeight, flags = r[i + 4];
     if (x - bh > left + w || x + bw + bh < left || y > top + h || y + bh < top) continue;
     drawn++;
+    if (bw < 1 && !(flags & FLAG_MILESTONE)) {
+      const key = y * 64 + bh;
+      let lane = columns.get(key);
+      if (!lane) columns.set(key, (lane = { y, bh, count: new Float32Array(Math.ceil(w) + 2), colour: new Uint8Array(Math.ceil(w) + 2) }));
+      // The share of each pixel the bar covers, so a pixel full of short bars reads as full.
+      const px = Math.floor(x - left), at = px + 1;
+      if (at >= 0 && at < lane.count.length) {
+        lane.count[at] += Math.max(bw, 0.05);
+        lane.colour[at] = flags & 7 | (flags & FLAG_CONFLICT ? 8 : 0) | (flags & FLAG_DIM ? 16 : 0);
+      }
+      merged++;
+      continue;
+    }
     ctx.globalAlpha = flags & FLAG_DIM ? 0.28 : 1;
     ctx.fillStyle = o.steps[flags & 7];
     if (flags & FLAG_MILESTONE) {
@@ -1385,7 +1432,7 @@ function drawOverview() {
     if (flags & FLAG_CONFLICT && bw >= 4) {
       // A small notch at the top-right corner, as on the bars.
       ctx.fillStyle = o.conflict;
-      const n = Math.min(6, bw);
+      const n = Math.min(6, bw, bh);
       ctx.beginPath();
       ctx.moveTo(x + bw - n, y);
       ctx.lineTo(x + bw, y);
@@ -1399,6 +1446,19 @@ function drawOverview() {
       ctx.strokeRect(x - 1, y - 1, bw + 2, bh + 2);
     }
   }
+  for (const lane of columns.values()) {
+    const { count, colour } = lane;
+    for (let i = 0; i < count.length; i++) {
+      const c = count[i];
+      if (!c) continue;
+      const flags = colour[i];
+      ctx.globalAlpha = (flags & 16 ? 0.28 : 1) * Math.min(1, 0.45 + 0.55 * c);
+      ctx.fillStyle = flags & 8 ? o.conflict : o.steps[flags & 7];
+      ctx.fillRect(left + i - 1, lane.y, 1, lane.bh);
+    }
+  }
+  ctx.globalAlpha = 1;
+  perf.overviewMerged = merged;
   perf.overviewBars = drawn;
   perf.overviewDiamondsSeen = (perf.overviewDiamondsSeen ?? 0) + diamonds;
   perf.overviewDoneSeen = (perf.overviewDoneSeen ?? 0) + done;
@@ -1410,9 +1470,10 @@ function overviewHit(e) {
   const b = currentBody.getBoundingClientRect();
   const x = e.clientX - b.left, y = e.clientY - b.top;
   const r = overview.rects;
-  for (let i = r.length - 5; i >= 0; i -= 5) {
-    const half = r[i + 3] & FLAG_MILESTONE ? 6 : 0;
-    if (x >= r[i] - half && x <= r[i] + Math.max(r[i + 2], 4) + half && y >= r[i + 1] && y <= r[i + 1] + (Number(currentBody.dataset.barHeight) || 24)) return r[i + 4];
+  const barHeight = Number(currentBody.dataset.barHeight) || 24;
+  for (let i = r.length - 6; i >= 0; i -= 6) {
+    const half = r[i + 4] & FLAG_MILESTONE ? 6 : 0;
+    if (x >= r[i] - half && x <= r[i] + Math.max(r[i + 2], 4) + half && y >= r[i + 1] && y <= r[i + 1] + (r[i + 3] || barHeight)) return r[i + 5];
   }
   return null;
 }
@@ -1420,4 +1481,32 @@ function overviewHit(e) {
 /** After a zoom: keep the same moment in the middle of the screen. */
 export function scrollToLeft(left) {
   if (current) current.scrollLeft = left;
+}
+
+/**
+ * A glide to a scale and a left edge (ZoomToFit, ZoomToRange): one step a frame for `ms`, the scale eased on
+ * a log scale so each frame zooms by the same factor, the left edge in hours eased with it. C# renders
+ * each step ("glide:<px an hour>:<left hours>"); under reduced motion there is one step, the last.
+ */
+let glideFrame = 0;
+export function glide(scale, leftHours, ms) {
+  const vp = current, body = currentBody, send = command;
+  if (!vp || !body || !send) return;
+  cancelAnimationFrame(glideFrame);
+  const s0 = Number(body.dataset.pxPerHour) || scale;
+  const l0 = vp.scrollLeft / s0;
+  const t0 = performance.now();
+  const duration = still() ? 0 : ms;
+  vp.classList.add("tl-zooming");
+  const step = (t) => {
+    if (send !== command) return;
+    const k = duration > 0 ? Math.min(1, (t - t0) / duration) : 1;
+    const e = 1 - Math.pow(1 - k, 3);
+    const s = k >= 1 ? scale : s0 * Math.pow(scale / s0, e);
+    const l = k >= 1 ? leftHours : l0 + (leftHours - l0) * e;
+    send(`glide:${s}:${l}`);
+    if (k < 1) glideFrame = requestAnimationFrame(step);
+    else { glideFrame = 0; vp.classList.remove("tl-zooming"); refreshHandle(); }
+  };
+  glideFrame = requestAnimationFrame(step);
 }

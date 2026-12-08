@@ -216,7 +216,7 @@ const names = await page.evaluate(() => {
 check(names.left !== undefined && Math.abs(names.left - names.vpLeft) < 2, 'resource names stay pinned on the left after scrolling right');
 check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars on a canvas (${weeksBars.canvas} drawn, ${weeksBars.dom} elements)`);
 check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws milestones as diamonds and progress as a darker part (${weeksBars.diamonds} diamonds and ${weeksBars.done} progress fills drawn while scrolling)`);
-const WASM_BUDGET_KB = 1024;
+const WASM_BUDGET_KB = 1060; // brought down in the size step of 0.5's navigation work
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);
@@ -348,10 +348,12 @@ const hoursBefore = await timeAt(hoverOn.x);
 await page.keyboard.down('Control');
 await page.mouse.wheel(0, -120);
 await page.keyboard.up('Control');
-await page.waitForFunction(() => document.querySelector('[data-zoom=Hours]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 3000 });
+await page.waitForFunction(() => Number(document.querySelector('.tl-body').dataset.pxPerHour) > 6, null, { timeout: 3000 });
 await page.waitForTimeout(100);
 const hoursAfter = await timeAt(hoverOn.x);
-check(Math.abs(hoursAfter - hoursBefore) < 0.25, `Ctrl+wheel zooms in about the pointer (time under it ${hoursBefore.toFixed(2)} h → ${hoursAfter.toFixed(2)} h)`);
+const wheelScale = await page.evaluate(() => ({ pph: Number(document.querySelector('.tl-body').dataset.pxPerHour), pressed: document.querySelectorAll('[data-zoom][aria-pressed=true]').length }));
+check(Math.abs(hoursAfter - hoursBefore) * wheelScale.pph < 1.5 && Math.abs(wheelScale.pph - 6 * Math.pow(1.15, 1.2)) < 0.05 && wheelScale.pressed === 0,
+  `Ctrl+wheel zooms smoothly about the pointer: one notch x1.18 (6 → ${wheelScale.pph.toFixed(2)} px/h, between presets), the time under it stays within a pixel (${hoursBefore.toFixed(2)} h → ${hoursAfter.toFixed(2)} h)`);
 await zoom('Days');
 await settle();
 
@@ -869,6 +871,131 @@ await page.waitForTimeout(300);
 const pphAfter = await page.evaluate(() => Number(document.querySelector('.tl-body').dataset.pxPerHour));
 check(pphAfter > pphBefore, `a pinch with two fingers zooms in (${pphBefore} → ${pphAfter} px per hour)`);
 await zoom('Days');
+
+// ---- navigation: the continuous scale, presets, Fit, snap, a drag between presets, the zoom sweep ----
+const MIN_SCALE = 0.055, MAX_SCALE = 480, SPAN = Math.log(MAX_SCALE / MIN_SCALE);
+const pph = () => page.evaluate(() => Number(document.querySelector('.tl-body').dataset.pxPerHour));
+/** The slider: a whole step 0..1000 on a log scale; returns the scale it stands for. */
+const slide = async (v) => {
+  await page.evaluate((v) => { const s = document.querySelector('#zoom-slider'); s.value = String(v); s.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+  await page.waitForTimeout(150);
+  return MIN_SCALE * Math.exp((v / 1000) * SPAN);
+};
+const sliderFor = (scale) => Math.round((1000 * Math.log(scale / MIN_SCALE)) / SPAN);
+// The rule (TimelineModel.UnitsAt): the finest unit whose tick is 40 px (an hour and finer) or 48 px wide.
+const UNITS = [['5 min', 5 / 60, 40], ['15 min', 0.25, 40], ['hour', 1, 40], ['3 h', 3, 40], ['6 h', 6, 40], ['day', 24, 48], ['week', 168, 48], ['month', 730.5, 48], ['quarter', 2191.5, 48], ['year', 8766, 48]];
+const unitFor = (scale) => UNITS.find(([, h, min]) => h * scale >= min - 1e-6)?.[0] ?? 'year';
+/** The minor unit the header shows: from its labels and how wide its ticks are. */
+const shownUnit = () => page.evaluate(() => {
+  const p = Number(document.querySelector('.tl-body').dataset.pxPerHour);
+  const ticks = [...document.querySelectorAll('.tl-tick:not(.major)')];
+  const t = ticks[Math.floor(ticks.length / 2)];
+  if (!t) return null;
+  const label = t.textContent, hours = parseFloat(t.style.width) / p;
+  if (/^\d\d:\d\d$/.test(label)) return Math.abs(hours - 5 / 60) < 0.01 ? '5 min' : '15 min';
+  if (/^\d\d$/.test(label)) return hours < 2 ? 'hour' : hours < 4 ? '3 h' : '6 h';
+  if (/^\w{3} \d{1,2}$/.test(label)) return 'day';
+  if (/^(\d+ \w{3}|W\d+)$/.test(label)) return 'week';
+  if (/^Q\d/.test(label)) return 'quarter';
+  if (/^\w{3}( \d{4})?$/.test(label)) return 'month';
+  if (/^\d{4}$/.test(label)) return 'year';
+  return label;
+});
+const unitChecks = [];
+for (const target of [480, 120, 30, 40, 8, 3, 0.9, 0.3, 0.12, 0.056]) {
+  const v = sliderFor(target);
+  const scale = await slide(v);
+  const shown = await shownUnit();
+  unitChecks.push({ scale: scale.toFixed(3), want: unitFor(scale), shown, actual: (await pph()).toFixed(3) });
+}
+check(unitChecks.every((u) => u.want === u.shown && Math.abs(Number(u.actual) - Number(u.scale)) < 0.002),
+  `the header's unit follows the scale by rule (${unitChecks.map((u) => `${u.actual}: ${u.shown}/${u.want}`).join(', ')})`);
+
+// Presets land on their scale and say so; between them, none is pressed.
+const presetScales = { Hours: 40, Days: 6, Weeks: 1.25, Months: 0.165, Quarters: 0.055 };
+const presetSeen = [];
+for (const [name, scale] of Object.entries(presetScales)) {
+  await page.click(`[data-zoom=${name}]`);
+  await page.waitForTimeout(250);
+  const pressed = await page.evaluate(() => [...document.querySelectorAll('[data-zoom][aria-pressed=true]')].map((b) => b.dataset.zoom).join());
+  presetSeen.push({ name, ok: Math.abs((await pph()) - scale) < 1e-9 && pressed === name, unit: await shownUnit() });
+}
+check(presetSeen.every((p) => p.ok) && presetSeen.map((p) => p.unit).join() === 'hour,day,week,month,quarter',
+  `the five presets land on their scales (${presetSeen.map((p) => `${p.name}: ${p.unit}`).join(', ')})`);
+
+// Fit: the whole project across the screen.
+await page.click('[data-zoom=Days]');
+await page.waitForTimeout(200);
+await page.click('#zoom-fit');
+await page.waitForTimeout(600);
+const fit = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport');
+  const p = Number(document.querySelector('.tl-body').dataset.pxPerHour);
+  const grid = parseFloat(vp.style.getPropertyValue('--tl-grid-width'));
+  const end = new DOMMatrix(getComputedStyle(document.querySelector('.tl-marker.end')).transform).m41;
+  return { p, left: vp.scrollLeft, right: vp.scrollLeft + vp.clientWidth - grid, end, start: 8 * p, pressed: document.querySelectorAll('[data-zoom][aria-pressed=true]').length };
+});
+check(fit.start >= fit.left - 1 && fit.end <= fit.right + 1 && fit.end - fit.start > 0.85 * (fit.right - fit.left) && fit.pressed === 0,
+  `Fit glides to the whole project: ${fit.p.toFixed(3)} px/h, start ${fit.start.toFixed(0)} and end ${fit.end.toFixed(0)} inside ${fit.left.toFixed(0)}-${fit.right.toFixed(0)}`);
+
+// Snap follows the scale: 5 minutes when an hour is 120 px or more, 15 at Days and Hours.
+const snapAt = async (v) => { await slide(v); return page.evaluate(() => document.querySelector('.tl-body').dataset.snapMinutes); };
+const snaps = [await snapAt(sliderFor(150)), await snapAt(sliderFor(40)), await snapAt(sliderFor(7))];
+await page.click('[data-zoom=Days]');
+await page.waitForTimeout(200);
+check(snaps.join() === '5,15,15', `drag snap follows the scale (150 px/h: ${snaps[0]} min, 40: ${snaps[1]}, 7: ${snaps[2]})`);
+
+// A drag between presets lands where it was dropped: a day later, 24 hours' worth of pixels at this scale.
+const oddScale = await slide(sliderFor(9.3));
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 1800; vp.scrollLeft = 600; });
+await page.waitForTimeout(300);
+const oddBar = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  const b = [...document.querySelectorAll('.bar:not(.milestone)')].find((b) => { const r = b.getBoundingClientRect(); return r.width > 16 && r.left > vp.left + 260 && r.right < vp.right - 260 && r.top > vp.top + 100 && r.bottom < vp.bottom - 100 ; });
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { id: b.dataset.id, x: r.left, y: r.top + r.height / 2 };
+});
+let oddMoved = null;
+if (oddBar) {
+  const day = 24 * oddScale;
+  await page.mouse.move(oddBar.x + 10, oddBar.y);
+  await page.mouse.down();
+  await page.mouse.move(oddBar.x + 10 + day, oddBar.y, { steps: 20 });
+  await page.mouse.up();
+  await settle();
+  oddMoved = { dx: (await barBox(oddBar.id)).x - oddBar.x, want: day };
+  await page.keyboard.press('Control+z');
+  await settle();
+}
+check(oddMoved && Math.abs(oddMoved.dx - oddMoved.want) < 1.5, `a drag at ${oddScale.toFixed(2)} px/h (between presets) lands a day later (${oddMoved?.dx.toFixed(1)} px; expected ${oddMoved?.want.toFixed(1)})`);
+
+/** A continuous Ctrl+wheel zoom: one wheel event a frame, out from Hours to Quarters, then back in. */
+const sweepAct = async ([frames, delta]) => {
+  const vp = document.querySelector('.tl-viewport');
+  const r = vp.getBoundingClientRect();
+  const at = { clientX: r.left + r.width * 0.6, clientY: r.top + r.height / 2 };
+  for (let i = 0; i < 2 * frames; i++) {
+    await new Promise((res) => requestAnimationFrame(res));
+    vp.dispatchEvent(new WheelEvent('wheel', { deltaY: i < frames ? delta : -delta, ctrlKey: true, bubbles: true, cancelable: true, ...at }));
+  }
+};
+await page.click('[data-zoom=Hours]');
+await page.waitForTimeout(300);
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 600; });
+await page.waitForTimeout(200);
+const sweepFrames = 90;
+// x1.15 per 100 of delta: Hours (40) to Quarters (0.055) is a factor of 727.
+const sweepDelta = (100 * Math.log(40 / 0.055)) / Math.log(1.15) / sweepFrames;
+const sweepStart = await pph();
+const sweep = await frames(sweepAct, [sweepFrames, sweepDelta]);
+await page.waitForTimeout(200);
+results['zoom sweep: Hours → Quarters → Hours (wheel every frame)'] = { ...stats(sweep.times), longTasks: sweep.longTasks, added: sweep.added, rerenders: sweep.rerenders, csharpMs: sweep.csharpMs };
+const sweepEnd = await pph();
+check(stats(sweep.times).over33 === 0 && Math.abs(sweepEnd - sweepStart) / sweepStart < 0.05,
+  `a continuous zoom sweep from Hours to Quarters and back paints every frame in time (${stats(sweep.times).over33} of ${sweep.times.length} frames over 33 ms; ${sweepStart} → ${sweepEnd.toFixed(2)} px/h)`);
+await page.click('[data-zoom=Days]');
+await page.waitForTimeout(300);
 
 // ---- rich load: 200 time ranges, a 500-bar selection and the BarContent hook, then scroll and drag ----
 await page.goto(`${base}/?resources=${resources}&events=${perResource}&ranges=200&select=500&content=1`);

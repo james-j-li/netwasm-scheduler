@@ -204,7 +204,7 @@ public sealed partial class TimelineModel
         }
 
         // Cell boundaries: one per minor tick (at most 400).
-        var unit = Zoom.Minor;
+        var unit = MinorUnit;
         var from = Floor(TimeAt(w.X0), unit);
         var to = TimeAt(w.X1);
         var edges = new DateTime[401];
