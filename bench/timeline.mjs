@@ -201,8 +201,15 @@ const names = await page.evaluate(() => {
 });
 check(names.left !== undefined && Math.abs(names.left - names.vpLeft) < 2, 'resource names stay pinned on the left after scrolling right');
 check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars on a canvas (${weeksBars.canvas} drawn, ${weeksBars.dom} elements)`);
-const deps = await page.evaluate(() => (document.querySelector('.tl-dep')?.getAttribute('d') ?? '').split('M').length - 1);
-check(deps > 50, `dependency lines are drawn at Days zoom (${deps} path segments)`);
+// Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
+const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);
+const focusIdle = await pathSegments('.tl-dep:not(.selected)');
+await page.click('[data-deps=All]');
+await page.waitForTimeout(150);
+const deps = await pathSegments('.tl-dep:not(.selected)');
+check(focusIdle === 0 && deps > 50, `dependency lines: none by default with nothing selected or hovered (${focusIdle}), every line on screen in All mode at Days zoom (${deps} path segments)`);
+await page.click('[data-deps=Focus]');
+await page.waitForTimeout(100);
 const target = await page.evaluate(() => {
   const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
   const bars = [...document.querySelectorAll('.bar')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 50 && r.left > vp.left + 300 && r.right < vp.right - 300 && r.top > vp.top + 150 && r.bottom < vp.bottom - 150; });
@@ -342,6 +349,205 @@ await page.waitForTimeout(30);
 const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
 check(running === 0, `reduced motion: an edit animates nothing (${running} running)`);
 await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+// ---- editing: focus lines, create, rename, delete, the left edge, read-only, the veto, the hooks ----
+const eventCount = async () => Number((/([\d,]+) events/.exec(await page.textContent('.stats'))?.[1] ?? 'NaN').replaceAll(',', ''));
+const lastAction = () => page.textContent('#last-action');
+const focusTimeline = () => page.evaluate(() => document.querySelector('.tl-viewport').focus());
+const openView = async (id) => {
+  await page.click('#view-menu');
+  await page.click(`#${id}`);
+  await page.click('#view-menu');
+  await page.waitForTimeout(100);
+};
+/** A bar well inside the screen, optionally on a row whose name starts with `row`, at least `minWidth` wide. */
+const findBar = (minWidth, row = '') => page.evaluate(([minWidth, row]) => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  const b = [...document.querySelectorAll('.tl-row .bar')].find((b) => {
+    const r = b.getBoundingClientRect();
+    return r.width > minWidth && r.left > vp.left + 260 && r.right < vp.right - 60 && r.top > vp.top + 70 && r.bottom < vp.bottom - 40
+      && b.closest('.tl-row').getAttribute('aria-label').startsWith(row);
+  });
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { id: b.dataset.id, name: b.getAttribute('aria-label'), x: r.left, y: r.top, w: r.width, h: r.height, right: r.right };
+}, [minWidth, row]);
+const barBox = (id) => page.evaluate((id) => { const b = document.querySelector(`.bar[data-id="${id}"]`); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left, right: r.right, y: r.top, name: b.getAttribute('aria-label') }; }, id);
+
+// Focus mode: selecting draws the event's chain; hovering another draws its chain too.
+await page.mouse.move(5, 5);
+await page.fill('#find', 'Job 777 · Build');
+await page.press('#find', 'Enter');
+await page.waitForFunction(() => document.querySelector('.bar.selected')?.getAttribute('aria-label') === 'Job 777 · Build', null, { timeout: 5000 });
+await settle();
+const chain = await pathSegments('.tl-dep.selected');
+const other = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  const b = [...document.querySelectorAll('.bar:not(.selected):not(.linked)')].find((b) => {
+    const r = b.getBoundingClientRect();
+    return r.width > 30 && r.left > vp.left + 260 && r.right < vp.right - 40 && r.top > vp.top + 70 && r.bottom < vp.bottom - 40 && /waits for|wait for it/.test(b.dataset.tip);
+  });
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 };
+});
+let hovered = 0;
+if (other) {
+  await page.mouse.move(other.x, other.y, { steps: 2 });
+  await page.waitForFunction(() => (document.querySelector('.tl-dep:not(.selected)')?.getAttribute('d') ?? '') !== '', null, { timeout: 3000 }).catch(() => {});
+  hovered = await pathSegments('.tl-dep:not(.selected)');
+}
+check(chain >= 6 && hovered >= 2, `Focus lines: the selected event's chain (${chain / 2} links) and the hovered event's (${hovered / 2})`);
+await page.mouse.move(5, 5);
+await page.keyboard.press('Escape');
+
+// Create: a drag across empty space at Days zoom draws a new event, selected.
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = 2400; vp.scrollTop = 1500; });
+await page.waitForTimeout(250);
+const empty = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  for (const row of document.querySelectorAll('.tl-row')) {
+    const r = row.getBoundingClientRect();
+    if (r.top < vp.top + 80 || r.bottom > vp.bottom - 30) continue;
+    const y = r.top + 18;
+    for (let x = vp.left + 300; x < vp.right - 200; x += 20) {
+      let clear = true;
+      for (let dx = -10; dx <= 110 && clear; dx += 6) {
+        const el = document.elementFromPoint(x + dx, y);
+        clear = el?.closest('.tl-row') === row && !el.closest('.bar');
+      }
+      if (clear) return { x, y, row: row.getAttribute('aria-label') };
+    }
+  }
+  return null;
+});
+const before = await eventCount();
+await page.mouse.move(empty.x, empty.y);
+await page.mouse.down();
+await page.mouse.move(empty.x + 72, empty.y, { steps: 8 });
+const ghostShown = await page.evaluate(() => !!document.querySelector('.tl-new'));
+await page.mouse.up();
+await page.waitForFunction(() => document.querySelector('.bar.selected')?.getAttribute('aria-label') === 'New event', null, { timeout: 5000 }).catch(() => {});
+await settle();
+const created = await page.evaluate(() => { const b = document.querySelector('.bar.selected'); return b && { id: b.dataset.id, name: b.getAttribute('aria-label'), row: b.closest('.tl-row').getAttribute('aria-label') }; });
+check(ghostShown && created?.name === 'New event' && created.row === empty.row && await eventCount() === before + 1,
+  `a drag across empty space creates an event there, selected (${created?.name} on ${created?.row}; ${before.toLocaleString('en')} → ${(await eventCount()).toLocaleString('en')} events)`);
+
+// Rename in place: F2, type, Enter.
+await page.keyboard.press('F2');
+await page.waitForSelector('.tl-rename', { timeout: 3000 });
+await page.fill('.tl-rename', 'Renamed by the bench');
+await page.keyboard.press('Enter');
+await page.waitForFunction((id) => document.querySelector(`.bar[data-id="${id}"]`)?.getAttribute('aria-label') === 'Renamed by the bench', created?.id, { timeout: 3000 }).catch(() => {});
+check((await barBox(created?.id))?.name === 'Renamed by the bench' && !(await page.$('.tl-rename')), 'F2 renames in place: Enter keeps the new name');
+
+// Delete, then undo brings it back under the same id; two more undos take the rename and the create back.
+await focusTimeline();
+await page.keyboard.press('Delete');
+await settle();
+const deleted = !(await barBox(created?.id)) && await eventCount() === before;
+await page.keyboard.press('Control+z');
+await settle();
+const restored = (await barBox(created?.id))?.name === 'Renamed by the bench' && await eventCount() === before + 1;
+await page.keyboard.press('Control+z');
+await page.keyboard.press('Control+z');
+await settle();
+check(deleted && restored && !(await barBox(created?.id)) && await eventCount() === before,
+  `Delete removes the event; Ctrl+Z brings it back (same id), two more take the rename and the create back`);
+
+// The left edge: dragged right, the start moves and the end stays.
+const edge = await findBar(110);
+await page.mouse.move(edge.x + 2, edge.y + edge.h / 2);
+await page.mouse.down();
+await page.mouse.move(edge.x + 2 + 24, edge.y + edge.h / 2, { steps: 6 });
+await page.mouse.up();
+await settle();
+const edged = await barBox(edge.id);
+check(edged && edged.x - edge.x >= 23 && Math.abs(edged.right - edge.right) < 1,
+  `dragging the left edge moves the start and keeps the end (start +${(edged?.x - edge.x).toFixed(0)} px, end ${(edged?.right - edge.right).toFixed(1)} px)`);
+await page.keyboard.press('Control+z');
+await settle();
+
+// Read-only: no drag, no delete, no create; selecting still works.
+await openView('toggle-readonly');
+const locked = await findBar(60);
+await page.mouse.move(locked.x + 20, locked.y + locked.h / 2);
+await page.mouse.down();
+await page.mouse.move(locked.x + 20 + 144, locked.y + locked.h / 2, { steps: 8 });
+await page.mouse.up();
+await settle();
+const lockedAfter = await barBox(locked.id);
+await page.mouse.click(locked.x + 20, locked.y + locked.h / 2);
+await page.keyboard.press('Delete');
+await page.keyboard.press('F2');
+await page.waitForTimeout(150);
+const lockedCount = await eventCount();
+check(Math.abs(lockedAfter.x - locked.x) < 1 && await barBox(locked.id) && !(await page.$('.tl-rename')) && lockedCount === before
+  && (await page.evaluate((id) => document.querySelector(`.bar[data-id="${id}"]`).classList.contains('selected'), locked.id)),
+  'read-only: dragging, Delete and F2 change nothing; selecting still works');
+await openView('toggle-readonly');
+
+// The CanEdit veto: the demo's "Protect QA crews" refuses edits on QA rows; the bar stays and shakes.
+await openView('toggle-protect');
+let qa = null;
+for (let tries = 0; !qa && tries < 30; tries++) {
+  await page.evaluate((t) => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = t * 600; vp.scrollLeft = 1800 + (t % 5) * 300; }, tries);
+  await page.waitForTimeout(150);
+  qa = await findBar(50, 'QA');
+}
+await page.mouse.move(qa.x + 20, qa.y + qa.h / 2);
+await page.mouse.down();
+await page.mouse.move(qa.x + 20 + 144, qa.y + qa.h / 2, { steps: 8 });
+await page.mouse.up();
+const vetoShake = await page.evaluate((id) => document.querySelector(`.bar[data-id="${id}"]`)?.getAnimations().length ?? 0, qa.id);
+await settle();
+const qaAfter = await barBox(qa.id);
+const vetoText = await lastAction();
+check(Math.abs(qaAfter.x - qa.x) < 1 && /^Not allowed: moving/.test(vetoText) && vetoShake > 0, `the CanEdit veto refuses an edit: the bar stays and shakes (“${vetoText.slice(0, 60)}…”)`);
+await openView('toggle-protect');
+
+// The context-menu hook: a right-click on a bar opens the host's menu for it (and not the browser's).
+const target2 = await findBar(60);
+const prevented = await page.evaluate(({ id, x, y }) => {
+  const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 });
+  document.querySelector(`.bar[data-id="${id}"]`).dispatchEvent(ev);
+  return ev.defaultPrevented;
+}, { id: target2.id, x: target2.x + 10, y: target2.y + 8 });
+await page.waitForSelector('.ctx-menu', { timeout: 3000 }).catch(() => {});
+const menuTitle = await page.evaluate(() => document.querySelector('.ctx-menu .menu-title')?.textContent);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(100);
+await page.mouse.click(target2.x + 10, target2.y + 8, { button: 'right' });
+await page.waitForSelector('.ctx-menu', { timeout: 3000 }).catch(() => {});
+const menuSelected = await page.evaluate((id) => document.querySelector(`.bar[data-id="${id}"]`)?.classList.contains('selected'), target2.id);
+await page.click('#menu-rename');
+await page.waitForSelector('.tl-rename', { timeout: 3000 }).catch(() => {});
+const renameFromMenu = !!(await page.$('.tl-rename'));
+await page.keyboard.press('Escape');
+check(prevented && menuTitle === target2.name && menuSelected && renameFromMenu,
+  `right-click calls OnContextMenu for the bar and the browser's menu stays shut (“${menuTitle}”; its Rename opens the text box)`);
+
+// The editor hook: Shift+Enter on the selected event asks the host's editor, beside the bar.
+await focusTimeline();
+await page.keyboard.press('Shift+Enter');
+await page.waitForSelector('.editor', { timeout: 3000 }).catch(() => {});
+const editorName = await page.evaluate(() => document.querySelector('#editor-name')?.value);
+await page.keyboard.press('Escape');
+check(editorName === target2.name, `Shift+Enter calls OnEditRequest (the demo's editor opens for “${editorName}”)`);
+
+// Density: rows of 28, 36 or 44 px, and each further lane 23, 28 or 35 px.
+const rowHeights = () => page.evaluate(() => [...document.querySelectorAll('.tl-row')].slice(0, 40).map((r) => Math.round(r.getBoundingClientRect().height)));
+const fits = (hs, row, lane) => hs.length > 0 && hs.every((h) => h >= row && (h - row) % lane === 0);
+await page.click('#view-menu');
+await page.click('[data-density=Compact]');
+const compact = await rowHeights();
+await page.click('[data-density=Comfortable]');
+const comfortable = await rowHeights();
+await page.click('[data-density=Default]');
+await page.click('#view-menu');
+const normal = await rowHeights();
+check(fits(compact, 28, 23) && fits(normal, 36, 28) && fits(comfortable, 44, 35),
+  `density: Compact, Default and Comfortable rows (first heights ${compact[0]} / ${normal[0]} / ${comfortable[0]} px)`);
 
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';

@@ -9,7 +9,7 @@
     <RepositoryUrl>https://github.com/james-j-li/netwasm-scheduler</RepositoryUrl>
     <PackageProjectUrl>https://james-j-li.github.io/netwasm-scheduler/</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
   <ItemGroup Condition="'$(IsPackable)' != 'false'">
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" Visible="false" />

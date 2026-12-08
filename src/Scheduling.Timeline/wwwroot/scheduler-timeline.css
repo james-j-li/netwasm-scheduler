@@ -1,9 +1,23 @@
 /*
   The timeline's stylesheet (Scheduling.Timeline). Every colour is a --tl-* token on .tl-viewport, and
   each defaults to the matching token of a Blaizio / shadcn-style theme when the page has one
-  (--background, --foreground, --border, --primary, --destructive, --chart-1...), else to its own value.
-  So inside BlaizioNw it takes the family's look, light and dark, with nothing to configure; anywhere
-  else, set the --tl-* tokens (or the theme's) to restyle it.
+  (--background, --foreground, --border, --primary, --ring, --radius, --destructive, --chart-1...),
+  else to its own value. So inside BlaizioNw it takes the family's look, light and dark, with nothing to
+  configure; anywhere else, set the --tl-* tokens (or the theme's) to restyle it.
+
+  Performance rules (README, "What it found"): every token behind rows and bars is a plain value or a
+  var() of one. No color-mix() or relative colours: resolved per row and per bar, they cost Chromium up
+  to a quarter of a second per frame while dragging. So each bar colour has an explicit tint
+  (--tl-step-N-soft) for light and for dark, rather than one mixed from it.
+
+  Dark mode: the dark values below apply under .dark or [data-theme="dark"] on any ancestor (BlaizioNw
+  sets .dark on <html>), or .tl-dark on the timeline itself. To follow the system setting instead, put
+  .tl-system-theme on an ancestor (or <html>): then prefers-color-scheme: dark applies them, unless an
+  ancestor says .light. A page that does neither stays light: a white page with a dark timeline on it
+  would be worse than a light one.
+
+  --tl-row-height and --tl-bar-height are set on the viewport by the component from its density, and the
+  component positions rows and bars from the same numbers: read them, do not override them.
 */
 .tl-viewport {
   --tl-surface: var(--background, #ffffff);
@@ -11,25 +25,114 @@
   --tl-muted: var(--muted-foreground, #6b6a80);
   --tl-border: var(--border, #e4e3ee);
   --tl-grid: var(--border, #eeedf5);
-  /* Plain colours, not color-mix() of the theme's: mixed tokens behind every row cost Chromium up to
-     a quarter of a second per frame while dragging (bench, no GPU). A dark theme sets these two. */
-  --tl-night: rgba(90, 85, 140, 0.05);
-  --tl-weekend: rgba(90, 85, 140, 0.08);
   --tl-accent: var(--primary, #7c3aed);
+  --tl-accent-text: var(--primary-foreground, #ffffff);
+  /* The selection ring. */
+  --tl-ring: var(--ring, var(--tl-accent));
   --tl-conflict: var(--destructive, #dc2626);
+  /* The overlap count beside a resource's name: a quiet chip, not a second alarm. */
+  --tl-conflict-chip: #fde7e7;
+  --tl-conflict-chip-text: #b4231f;
   --tl-critical: #f59e0b;
-  --tl-step-0: var(--chart-1, #8b5cf6);
-  --tl-step-1: var(--chart-4, #3b82f6);
-  --tl-step-2: var(--chart-5, #14b8a6);
-  --tl-step-3: var(--chart-3, #f97316);
-  /* Near-black, not white: the bar fills are mid-tone chart colours (lightness 0.6-0.7), where a white
-     label sits at 2.5-3.9:1 and a near-black one at 4.5:1 and up, in both themes. */
+  /* Shading outside working time, row hover, zebra rows and today's column: plain translucent values. */
+  --tl-night: rgba(90, 85, 140, 0.025);
+  --tl-weekend: rgba(90, 85, 140, 0.04);
+  --tl-hover: rgba(90, 85, 140, 0.05);
+  --tl-zebra: rgba(90, 85, 140, 0.03);
+  --tl-today: rgba(124, 58, 237, 0.06);
+  /* Dependency lines: the rest, and the selected (or hovered) chain. */
+  --tl-line: #c9c6da;
+  --tl-line-focus: var(--tl-accent);
+  --tl-bar-radius: calc(var(--radius, 0.625rem) * 0.5);
+  --tl-row-height: 36px;
+  --tl-bar-height: 24px;
+  /* Eight bar colours, each with its tint for Soft bars. The first five follow the theme's chart colours. */
+  --tl-step-0: var(--chart-1, #a765ec);
+  --tl-step-1: var(--chart-4, #0092fb);
+  --tl-step-2: var(--chart-5, #00a5a6);
+  --tl-step-3: var(--chart-3, #df4b9d);
+  --tl-step-4: var(--chart-2, #6d7aff);
+  --tl-step-5: #40a35c;
+  --tl-step-6: #dfa635;
+  --tl-step-7: #828d9f;
+  --tl-step-0-soft: #f3e9ff;
+  --tl-step-1-soft: #dcf2ff;
+  --tl-step-2-soft: #d5f6f6;
+  --tl-step-3-soft: #ffe5f2;
+  --tl-step-4-soft: #e7edff;
+  --tl-step-5-soft: #dff6e2;
+  --tl-step-6-soft: #fbedd5;
+  --tl-step-7-soft: #eaeff7;
+  /* Labels: Soft bars use the text colour (14:1 and up on the tints, both themes). Solid bars use this
+     near-black, not white: on the mid-tone fills a white label sits at 2.5-3.9:1, this at 5:1 and up. */
   --tl-bar-text: #120b20;
   /* The hover card and the time beside a dragged bar. */
   --tl-card: var(--popover, var(--tl-surface));
   --tl-card-text: var(--popover-foreground, var(--tl-text));
+  --tl-shadow: rgba(20, 10, 60, 0.25);
   --tl-now: var(--tl-conflict);
   color: var(--tl-text);
+}
+
+/* Dark: the same tokens, for a dark page. Two copies of one block, because CSS cannot share it between a
+   selector and a media query. Keep them equal. */
+.dark .tl-viewport, [data-theme="dark"] .tl-viewport, .tl-viewport.tl-dark {
+  --tl-surface: var(--background, #14131b);
+  --tl-text: var(--foreground, #ecebf3);
+  --tl-muted: var(--muted-foreground, #a3a2b8);
+  --tl-border: var(--border, #2d2c3a);
+  --tl-grid: var(--border, #24232f);
+  --tl-accent: var(--primary, #a78bfa);
+  --tl-accent-text: var(--primary-foreground, #14131b);
+  --tl-conflict: var(--destructive, #f87171);
+  --tl-conflict-chip: #3a1b1d;
+  --tl-conflict-chip-text: #fca5a5;
+  --tl-critical: #fbbf24;
+  --tl-night: rgba(255, 255, 255, 0.0125);
+  --tl-weekend: rgba(255, 255, 255, 0.025);
+  --tl-hover: rgba(255, 255, 255, 0.04);
+  --tl-zebra: rgba(255, 255, 255, 0.02);
+  --tl-today: rgba(167, 139, 250, 0.08);
+  --tl-line: #4a4860;
+  --tl-step-0-soft: #342646;
+  --tl-step-1-soft: #0f304a;
+  --tl-step-2-soft: #003737;
+  --tl-step-3-soft: #442032;
+  --tl-step-4-soft: #252b4c;
+  --tl-step-5-soft: #14361d;
+  --tl-step-6-soft: #3d2a02;
+  --tl-step-7-soft: #292e36;
+  --tl-shadow: rgba(0, 0, 0, 0.5);
+}
+@media (prefers-color-scheme: dark) {
+  .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
+    --tl-surface: var(--background, #14131b);
+    --tl-text: var(--foreground, #ecebf3);
+    --tl-muted: var(--muted-foreground, #a3a2b8);
+    --tl-border: var(--border, #2d2c3a);
+    --tl-grid: var(--border, #24232f);
+    --tl-accent: var(--primary, #a78bfa);
+    --tl-accent-text: var(--primary-foreground, #14131b);
+    --tl-conflict: var(--destructive, #f87171);
+    --tl-conflict-chip: #3a1b1d;
+    --tl-conflict-chip-text: #fca5a5;
+    --tl-critical: #fbbf24;
+    --tl-night: rgba(255, 255, 255, 0.0125);
+    --tl-weekend: rgba(255, 255, 255, 0.025);
+    --tl-hover: rgba(255, 255, 255, 0.04);
+    --tl-zebra: rgba(255, 255, 255, 0.02);
+    --tl-today: rgba(167, 139, 250, 0.08);
+    --tl-line: #4a4860;
+    --tl-step-0-soft: #342646;
+    --tl-step-1-soft: #0f304a;
+    --tl-step-2-soft: #003737;
+    --tl-step-3-soft: #442032;
+    --tl-step-4-soft: #252b4c;
+    --tl-step-5-soft: #14361d;
+    --tl-step-6-soft: #3d2a02;
+    --tl-step-7-soft: #292e36;
+    --tl-shadow: rgba(0, 0, 0, 0.5);
+  }
 }
 
 .tl-viewport { flex: 1; overflow: auto; position: relative; outline: none; background: var(--tl-surface); }
@@ -52,6 +155,13 @@
   font-size: 0.72rem; color: var(--tl-muted); padding: 0.3rem 0.35rem; overflow: hidden; white-space: nowrap;
 }
 .tl-tick.major { top: 0; color: var(--tl-text); font-weight: 600; border-bottom: 1px solid var(--tl-grid); overflow: visible; }
+/* Days: working days in the text colour, days off quieter (still 4.5:1); today in a pill. */
+.tl-tick:not(.major):not(.weekend) { color: var(--tl-text); }
+.tl-tick:not(.major).weekend { color: var(--tl-muted); }
+.tl-tick.today > span {
+  display: inline-block; margin: -0.1rem 0 0 -0.2rem; padding: 0.05rem 0.4rem; border-radius: 999px;
+  color: var(--tl-accent-text); background: var(--tl-accent); font-weight: 600;
+}
 /* A period's label stays readable while the period scrolls past, beside the names column. */
 .tl-tick.major span { position: sticky; left: calc(220px + 0.4rem); }
 
@@ -61,17 +171,32 @@
   background: var(--tl-surface); border-right: 1px solid var(--tl-border);
 }
 .tl-row-label {
-  position: absolute; left: 0; right: 0; height: 36px; padding-left: 0.75rem; padding-right: 0.75rem;
-  display: flex; align-items: flex-start; padding-top: 9px; gap: 0.5rem; font-size: 0.8125rem; border-bottom: 1px solid var(--tl-grid);
-  white-space: nowrap;
+  position: absolute; left: 0; right: 0; height: var(--tl-row-height); padding-left: 0.75rem; padding-right: 0.75rem;
+  display: flex; align-items: flex-start; padding-top: calc((var(--tl-row-height) - 18px) / 2); gap: 0.5rem;
+  font-size: 0.8125rem; border-bottom: 1px solid var(--tl-grid); white-space: nowrap;
 }
+.tl-compact .tl-row-label { font-size: 0.75rem; }
 .tl-row-name { overflow: hidden; text-overflow: ellipsis; }
-.tl-lanes { margin-left: auto; line-height: 1.6; font-size: 0.7rem; color: var(--tl-muted); font-variant-numeric: tabular-nums; }
+/* How many of the row's events overlap another: a chip, pushed right with the lane count. */
+.tl-conflicts {
+  margin-left: auto; font-size: 0.66rem; font-weight: 600; line-height: 1.5; padding: 0 0.4rem; border-radius: 999px;
+  color: var(--tl-conflict-chip-text); background: var(--tl-conflict-chip); font-variant-numeric: tabular-nums;
+}
+.tl-conflicts.none { padding: 0; background: none; }
+.tl-lanes { line-height: 1.6; font-size: 0.7rem; color: var(--tl-muted); font-variant-numeric: tabular-nums; }
 .tl-row { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--tl-grid); }
 .tl-row.own-calendar { background-color: var(--tl-surface); }
+/* One row at a time: an inset shadow paints over the row's own background (nights, a calendar) and under its bars. */
+.tl-row:hover { box-shadow: inset 0 0 0 100vmax var(--tl-hover); }
+.tl-zebra .tl-row.odd:not(.own-calendar), .tl-zebra .tl-row-label.odd { background-color: var(--tl-zebra); }
+/* Today's column: one element behind every row. */
+.tl-today { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; background: var(--tl-today); }
 .tl-cal { font-size: 0.68rem; color: var(--tl-muted); padding: 0 0.3rem; border: 1px solid var(--tl-border); border-radius: 999px; line-height: 1.5; }
 
 .tl-body { position: relative; flex: none; height: 100%; overflow: hidden; touch-action: none; }
+/* Space held, or the middle button: the timeline pans. */
+.tl-grab .tl-body, .tl-grab .bar { cursor: grab; }
+.tl-panning .tl-body, .tl-panning .bar { cursor: grabbing; }
 
 /* ---- the Weeks-zoom canvas ---------------------------------------------------------------- */
 .tl-overview { position: absolute; left: 0; top: 0; z-index: 1; display: none; }
@@ -79,31 +204,54 @@
 
 /* ---- dependency lines -------------------------------------------------------------------- */
 .tl-deps { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.tl-dep { fill: none; stroke: #b9b6cf; stroke-width: 1.25; stroke-linejoin: round; }
-.tl-dep.selected { stroke: var(--tl-text); stroke-width: 1.75; }
+.tl-dep { fill: none; stroke: var(--tl-line); stroke-width: 1; stroke-linejoin: round; stroke-linecap: round; }
+/* In Focus mode this path holds the hovered event's chain. */
+.tl-body[data-deps="focus"] .tl-dep { stroke: var(--tl-muted); stroke-width: 1.25; }
+.tl-dep.selected, .tl-body[data-deps="focus"] .tl-dep.selected { stroke: var(--tl-line-focus); stroke-width: 1.5; }
 
 /* Stacking: bars 1, the selected bar 2, a dragged bar 3; the names column 4, the header 5, its corner 6.
    Anything a bar can reach stays under the sticky parts. */
 /* ---- bars -------------------------------------------------------------------------------- */
+/* Soft (the default): a light tint with a solid leading edge in the full colour, and the label in the
+   text colour. Solid (.tl-solid): the full colour, with a dark label. */
 .bar {
-  position: absolute; height: 24px; border-radius: 6px; padding: 0 6px;
-  display: flex; align-items: center; overflow: hidden; white-space: nowrap;
-  font-size: 0.72rem; color: var(--tl-bar-text); cursor: grab; user-select: none; z-index: 1;
-  background: var(--tl-step-0); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  position: absolute; box-sizing: border-box; height: var(--tl-bar-height); border-radius: var(--tl-bar-radius);
+  padding: 0 6px 0 5px; display: flex; align-items: center; overflow: hidden; white-space: nowrap;
+  font-size: 0.72rem; font-weight: 500; color: var(--tl-text); cursor: grab; user-select: none; z-index: 1;
+  background-color: var(--tl-step-0-soft); border-left: 3px solid var(--tl-step-0);
 }
-.bar.step-1 { background: var(--tl-step-1); }
-.bar.step-2 { background: var(--tl-step-2); }
-.bar.step-3 { background: var(--tl-step-3); }
-.bar::after { /* the resize handle */
-  content: ""; position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: ew-resize;
-}
-.bar.conflict { box-shadow: inset 0 -3px 0 var(--tl-conflict), inset 0 0 0 1px rgba(0, 0, 0, 0.08); }
-.bar.noncritical { opacity: 0.28; }
+.bar.step-1 { background-color: var(--tl-step-1-soft); border-left-color: var(--tl-step-1); }
+.bar.step-2 { background-color: var(--tl-step-2-soft); border-left-color: var(--tl-step-2); }
+.bar.step-3 { background-color: var(--tl-step-3-soft); border-left-color: var(--tl-step-3); }
+.bar.step-4 { background-color: var(--tl-step-4-soft); border-left-color: var(--tl-step-4); }
+.bar.step-5 { background-color: var(--tl-step-5-soft); border-left-color: var(--tl-step-5); }
+.bar.step-6 { background-color: var(--tl-step-6-soft); border-left-color: var(--tl-step-6); }
+.bar.step-7 { background-color: var(--tl-step-7-soft); border-left-color: var(--tl-step-7); }
+.tl-solid .bar { color: var(--tl-bar-text); background-color: var(--tl-step-0); }
+.tl-solid .bar.step-1 { background-color: var(--tl-step-1); }
+.tl-solid .bar.step-2 { background-color: var(--tl-step-2); }
+.tl-solid .bar.step-3 { background-color: var(--tl-step-3); }
+.tl-solid .bar.step-4 { background-color: var(--tl-step-4); }
+.tl-solid .bar.step-5 { background-color: var(--tl-step-5); }
+.tl-solid .bar.step-6 { background-color: var(--tl-step-6); }
+.tl-solid .bar.step-7 { background-color: var(--tl-step-7); }
+.tl-compact .bar { font-size: 0.68rem; }
+/* The handles: the left edge moves the start, the right edge the end. */
+.bar::before, .bar::after { content: ""; position: absolute; top: 0; height: 100%; cursor: ew-resize; }
+.bar::before { left: 0; width: 4px; } /* with the 3px edge beside it: the 6px timeline.mjs takes for the left edge */
+.bar::after { right: 0; width: 8px; }
+.tl-readonly .bar { cursor: default; }
+.tl-readonly .bar::before, .tl-readonly .bar::after { display: none; }
+/* Overlapping another event on its resource: a small notch at the top-right corner (the row's chip
+   counts them). Overlapping the selected event: a full outline. */
+.bar.conflict { background-image: linear-gradient(225deg, var(--tl-conflict) 0 5px, transparent 5px); }
+.bar.overlap { outline: 2px solid var(--tl-conflict); outline-offset: 1px; }
+.bar.noncritical { opacity: 0.3; }
 .bar.critical { outline: 2px solid var(--tl-critical); outline-offset: 1px; }
-.bar.selected { outline: 2px solid var(--tl-text); outline-offset: 1px; z-index: 2; }
-.bar.dragging { z-index: 3; opacity: 0.9; cursor: grabbing; box-shadow: 0 6px 16px rgba(20, 10, 60, 0.25); }
+.bar.selected { outline: 2px solid var(--tl-ring); outline-offset: 2px; z-index: 2; }
+.bar.dragging { z-index: 3; opacity: 0.92; cursor: grabbing; box-shadow: 0 6px 16px var(--tl-shadow); }
 /* What the selected event waits for, and what waits for it. */
-.bar.linked { outline: 2px dashed var(--tl-text); outline-offset: 1px; }
+.bar.linked { outline: 1px solid var(--tl-accent); outline-offset: 1px; }
 .bar-label { overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 
 .tl-viewport:focus-visible { outline: 2px solid var(--tl-accent); outline-offset: -2px; }
@@ -121,13 +269,27 @@
   color: var(--tl-surface); background: var(--tl-accent); translate: -50% 0;
   transition: transform 0.5s cubic-bezier(.2, .8, .2, 1);
 }
-.tl-flag.now { background: var(--tl-now); }
+/* In the top row, clear of today's pill below it. */
+.tl-flag.now { background: var(--tl-now); bottom: auto; top: 4px; }
 
 /* ---- the layer timeline.mjs owns: the drag ghost, the hover card, the drag time ----------- */
-.tl-fx { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 1; pointer-events: none; }
+/* Over the bars (the rename box covers the selected bar), under the names column and the header. */
+.tl-fx { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 3; pointer-events: none; }
 .tl-ghost {
-  position: absolute; height: 24px; border-radius: 6px; pointer-events: none;
+  position: absolute; height: var(--tl-bar-height); border-radius: var(--tl-bar-radius); pointer-events: none;
   border: 1.5px dashed var(--tl-muted); background: transparent; opacity: 0.8;
+}
+/* A new event being dragged out across empty space. */
+.tl-new {
+  position: absolute; height: var(--tl-bar-height); border-radius: var(--tl-bar-radius); pointer-events: none;
+  box-sizing: border-box; border: 1.5px dashed var(--tl-accent); background: var(--tl-today);
+}
+/* Renaming in place: a text box over the bar. */
+.tl-rename {
+  position: absolute; box-sizing: border-box; height: var(--tl-bar-height); pointer-events: auto;
+  margin: 0; padding: 0 6px; font: inherit; font-size: 0.75rem; color: var(--tl-text); background: var(--tl-surface);
+  border: 1px solid var(--tl-ring); border-radius: var(--tl-bar-radius); outline: 2px solid var(--tl-ring); outline-offset: 1px;
+  box-shadow: 0 6px 16px var(--tl-shadow);
 }
 /* Fixed, so the scroll box does not clip them; they follow the pointer and the bar. */
 .tl-card, .tl-pill {
@@ -142,7 +304,7 @@
   display: flex; flex-direction: column; gap: 0.15rem; min-width: 12rem; max-width: 20rem;
   padding: 0.55rem 0.7rem; border-radius: 0.6rem; font-size: 0.75rem; line-height: 1.4;
   color: var(--tl-card-text); background: var(--tl-card); border: 1px solid var(--tl-border);
-  box-shadow: 0 10px 30px -8px rgba(20, 10, 60, 0.28), 0 2px 6px rgba(20, 10, 60, 0.08);
+  box-shadow: 0 10px 30px -8px var(--tl-shadow), 0 2px 6px var(--tl-shadow);
 }
 .tl-card strong { font-size: 0.8125rem; margin-bottom: 0.1rem; }
 .tl-card span { color: var(--tl-muted); font-variant-numeric: tabular-nums; }
@@ -150,15 +312,14 @@
 .tl-card span.crit { color: var(--tl-critical); font-weight: 600; }
 .tl-pill {
   padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600; white-space: nowrap;
-  color: var(--tl-surface); background: var(--tl-text); box-shadow: 0 6px 18px rgba(20, 10, 60, 0.25);
+  color: var(--tl-surface); background: var(--tl-text); box-shadow: 0 6px 18px var(--tl-shadow);
   font-variant-numeric: tabular-nums; transition-duration: 0.1s;
 }
-.tl-row-label.drop-target { background: var(--tl-weekend); box-shadow: inset 3px 0 0 var(--tl-accent); }
+.tl-row-label.drop-target { background: var(--tl-hover); box-shadow: inset 3px 0 0 var(--tl-accent); }
 
 /* ---- motion ------------------------------------------------------------------------------ */
-.bar { transition: box-shadow 0.15s ease-out, filter 0.15s ease-out; }
-.bar:hover:not(.dragging) { filter: brightness(1.06); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08), 0 3px 10px -2px rgba(20, 10, 60, 0.3); }
-.bar.conflict:hover:not(.dragging) { box-shadow: inset 0 -3px 0 var(--tl-conflict), 0 3px 10px -2px rgba(20, 10, 60, 0.3); }
+.bar { transition: box-shadow 0.15s ease-out; }
+.bar:hover:not(.dragging) { box-shadow: 0 3px 10px -2px var(--tl-shadow); }
 .bar.dragging { transition: none; }
 /* Selecting draws its outline in. */
 .bar.selected { animation: tl-select 0.32s cubic-bezier(.34, 1.56, .64, 1); }
@@ -181,7 +342,7 @@
 .tl-fx-critical .bar.critical { animation: tl-select 0.45s cubic-bezier(.34, 1.56, .64, 1); }
 .tl-fx-critical .bar:not(.noncritical):not(.critical) { animation: tl-undim 0.35s ease-out; }
 @keyframes tl-dim { from { opacity: 1; } }
-@keyframes tl-undim { from { opacity: 0.28; } }
+@keyframes tl-undim { from { opacity: 0.3; } }
 
 /* Reduced motion, from the system or TimelineOptions.Animate = false: nothing moves by itself. */
 .tl-still *, .tl-still *::before, .tl-still *::after { animation: none !important; transition: none !important; }

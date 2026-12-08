@@ -4,11 +4,13 @@
 // waits on WebAssembly:
 //   - scrolling: report the scroll box's position and size; C# re-renders only when the visible
 //     window crosses a chunk boundary (TimelineModel.OnScroll), so most reports cost a comparison;
-//   - dragging and resizing a bar: move it under the pointer with a CSS transform, snapped, and tell
-//     C# once, on drop. C# reschedules (the event and everything after it) and re-renders the bars
+//   - dragging a bar, or either of its edges: move it under the pointer with a CSS transform, snapped,
+//     and tell C# once, on drop; drawing a new event across empty space (C# hears about it on release);
+//     panning with the middle button, Space held, or a finger; C# reschedules (the event and everything after it) and re-renders the bars
 //     that changed; the dragged element is replaced, so nothing here has to undo its transform.
-//   - the keyboard (arrows edit the selected event while the timeline has focus) and Ctrl+wheel zoom,
-//     handed to C# as commands;
+//   - the keyboard (arrows edit the selected event while the timeline has focus), Ctrl+wheel zoom,
+//     double-clicks, the context menu (right-click, long press, the Menu key) and the hovered event,
+//     handed to C# as commands; the text box that renames a bar in place;
 //   - motion: the hover card, the time beside a dragged bar, and the glide after an edit (FLIP: C#
 //     renders the result, then each bar is animated from where it was). See "motion" below.
 //
@@ -17,6 +19,10 @@
 const perf = (globalThis.__schedPerf ??= { drops: [], scrolls: 0 });
 let detachers = [];
 let current = null; // the attached viewport
+let command = null; // C#'s command handler (TimelineModel.Command)
+let longPress = 0;
+let hoverTimer = 0;
+let hoverSent = null;
 
 export function search() {
   return location.search;
@@ -35,6 +41,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   detach();
   current = viewport;
   currentBody = body;
+  command = onCommand;
 
   // ---- scrolling ------------------------------------------------------------------------------
   const send = () => {
@@ -48,36 +55,100 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   resize.observe(viewport);
   send();
 
-  // ---- drag and resize ------------------------------------------------------------------------
+  // ---- pointer gestures -----------------------------------------------------------------------
+  // On a bar: drag it (move), or its edges (resize the end, move the start). On empty space: drag out
+  // a new event; with the middle button, with Space held, or with a finger: pan. A long press (touch)
+  // or a right-click asks the host for its menu, when it has one.
   let drag = null;
+  let spaceDown = false;
+  let lastMenu = 0;
+  let lastClick = { id: null, at: 0 };
 
+  const pxPerHour = () => Number(body.dataset.pxPerHour);
+  const snapStep = () => (pxPerHour() * Number(body.dataset.snapMinutes)) / 60;
   const snap = (dx) => {
-    const pxPerHour = Number(body.dataset.pxPerHour);
-    const step = (pxPerHour * Number(body.dataset.snapMinutes)) / 60;
+    const step = snapStep();
     return step > 0 ? Math.round(dx / step) * step : dx;
+  };
+  const readOnly = () => body.dataset.readonly === "true";
+  const hasMenu = () => viewport.dataset.menu === "true";
+  const bodyPoint = (e) => {
+    const b = body.getBoundingClientRect();
+    return { x: e.clientX - b.left, y: e.clientY - b.top };
+  };
+
+  // A long press or the Menu key may be followed by the browser's own contextmenu event: that one is
+  // swallowed, so the host's menu opens once.
+  const menu = (id, clientX, clientY, swallowNext = false) => {
+    if (swallowNext) lastMenu = performance.now();
+    hideCard();
+    const b = body.getBoundingClientRect();
+    onCommand(`menu:${id ?? -1}:${(clientX - b.left).toFixed(1)}:${(clientY - b.top).toFixed(1)}:${clientX.toFixed(1)}:${clientY.toFixed(1)}`);
+  };
+
+  const startPan = (e) => {
+    drag = { mode: "pan", x: e.clientX, y: e.clientY, left: viewport.scrollLeft, top: viewport.scrollTop, pointer: e.pointerId, moved: false };
+    viewport.classList.add("tl-panning");
+    body.setPointerCapture(e.pointerId);
   };
 
   const onDown = (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 && e.button !== 1) return;
+    if (e.target.closest?.(".tl-rename")) return;
     hideCard();
     // Keys go to the timeline once it has been clicked (arrows move the selected event).
     if (document.activeElement !== viewport) viewport.focus({ preventScroll: true, focusVisible: false });
+    if (e.button === 1 || (spaceDown && e.pointerType === "mouse")) {
+      e.preventDefault();
+      startPan(e);
+      return;
+    }
     if (overview && overview.rects.length && overview.host.contains(e.target)) {
       const id = overviewHit(e);
       onSelect(String(id ?? -1));
       return;
     }
     const bar = e.target.closest(".bar");
+    const touch = e.pointerType !== "mouse";
+    if (touch) {
+      // A long press, without moving, asks for the menu.
+      const press = { x: e.clientX, y: e.clientY };
+      clearTimeout(longPress);
+      longPress = setTimeout(() => {
+        if (!drag || drag.moved || !hasMenu()) return;
+        const d = drag;
+        drag = null;
+        if (d.mode === "pan") viewport.classList.remove("tl-panning");
+        menu(bar ? bar.dataset.id : null, press.x, press.y, true);
+      }, 520);
+    }
     if (!bar || !body.contains(bar)) {
-      // Empty space lets go of the selection.
-      if (body.contains(e.target)) onSelect("-1");
+      if (!body.contains(e.target)) return;
+      // Empty space: a finger pans, so does a mouse on a read-only timeline or at Weeks zoom; otherwise
+      // a drag draws a new event (a click lets go of the selection).
+      if (touch || readOnly() || pxPerHour() < 6) {
+        startPan(e);
+        drag.click = true;
+        return;
+      }
+      const p = bodyPoint(e);
+      const row = e.target.closest(".tl-row");
+      drag = { mode: "create", x0: snap(p.x), y: p.y, row, x: e.clientX, cy: e.clientY, pointer: e.pointerId, moved: false };
+      body.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+    if (readOnly()) {
+      onSelect(bar.dataset.id);
+      if (touch) startPan(e);
       return;
     }
     const rect = bar.getBoundingClientRect();
+    const edge = rect.width >= 20 ? 6 : 0;
     drag = {
       bar,
       id: bar.dataset.id,
-      mode: e.clientX > rect.right - 8 ? "resize" : "move",
+      mode: e.clientX > rect.right - 8 ? "resize" : e.clientX < rect.left + edge ? "start" : "move",
       x: e.clientX,
       y: e.clientY,
       width: rect.width,
@@ -101,6 +172,18 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     const rawX = e.clientX - drag.x;
     const rawY = e.clientY - drag.y;
     if (!drag.moved && Math.abs(rawX) < 3 && Math.abs(rawY) < 3) return;
+    if (!drag.moved) clearTimeout(longPress);
+    if (drag.mode === "pan") {
+      drag.moved = true;
+      viewport.scrollLeft = drag.left - rawX;
+      viewport.scrollTop = drag.top - rawY;
+      return;
+    }
+    if (drag.mode === "create") {
+      drag.moved = true;
+      newBar(drag, snap(bodyPoint(e).x), e);
+      return;
+    }
     if (!drag.moved) {
       drag.moved = true;
       drag.bar.classList.add("dragging");
@@ -113,6 +196,10 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       drag.dy = rawY;
       drag.bar.style.transform = `translate(${drag.dx}px, ${drag.dy}px)`;
       dropTarget(drag, e.clientY);
+    } else if (drag.mode === "start") {
+      drag.dx = Math.min(drag.dx, drag.width - 4);
+      drag.bar.style.transform = `translateX(${drag.dx}px)`;
+      drag.bar.style.width = `${Math.max(4, drag.width - drag.dx)}px`;
     } else {
       drag.bar.style.width = `${Math.max(4, drag.width + drag.dx)}px`;
     }
@@ -121,18 +208,40 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 
   const reset = (d) => {
     endDragFx(d);
-    if (!d.bar.isConnected) return; // C# replaced it
+    if (!d.bar?.isConnected) return; // C# replaced it
     d.bar.classList.remove("dragging");
     d.bar.style.transform = "";
     d.bar.style.width = `${d.width}px`;
   };
 
   const onUp = (e) => {
+    clearTimeout(longPress);
     if (!drag || e.pointerId !== drag.pointer) return;
     const d = drag;
     drag = null;
+    if (d.mode === "pan") {
+      viewport.classList.remove("tl-panning");
+      if (!d.moved && d.click) onSelect("-1");
+      return;
+    }
+    if (d.mode === "create") {
+      endDragFx(d);
+      const x1 = snap(bodyPoint(e).x);
+      if (d.moved && Math.abs(x1 - d.x0) >= snapStep()) onCommand(`create:${d.x0.toFixed(1)}:${x1.toFixed(1)}:${d.y.toFixed(1)}`);
+      else onSelect("-1");
+      return;
+    }
     if (!d.moved) {
       onSelect(d.id);
+      // Two clicks on one bar in quick succession: a double-click (counted here, because selecting
+      // re-renders the bar, and the browser's own dblclick does not survive the element changing).
+      const now = performance.now();
+      if (lastClick.id === d.id && now - lastClick.at < 450) {
+        lastClick = { id: null, at: 0 };
+        onCommand(`dblclick:${d.id}`);
+      } else {
+        lastClick = { id: d.id, at: now };
+      }
       return;
     }
     const t0 = performance.now();
@@ -143,15 +252,30 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   };
 
   const onCancel = () => {
+    clearTimeout(longPress);
     if (!drag) return;
-    reset(drag);
+    if (drag.mode === "pan") viewport.classList.remove("tl-panning");
+    else reset(drag);
     drag = null;
   };
+
+  // The browser's own menu stays unless the host has one.
+  const onContext = (e) => {
+    if (!hasMenu()) return;
+    e.preventDefault();
+    if (performance.now() - lastMenu < 700) { lastMenu = 0; return; } // already opened by a long press or the Menu key
+    const bar = e.target.closest?.(".bar");
+    const id = bar && body.contains(bar) ? bar.dataset.id : overview?.rects?.length ? overviewHit(e) : null;
+    menu(id, e.clientX, e.clientY);
+  };
+
+  // The middle button would start the browser's autoscroll.
+  const onMouseDown = (e) => { if (e.button === 1 && body.contains(e.target)) e.preventDefault(); };
 
   // ---- the keyboard ---------------------------------------------------------------------------
   // Undo and redo work wherever focus is (but not in a text field); the editing keys only while the
   // timeline has focus, so they never take the page's arrow keys.
-  const editingKeys = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-", "[", "]", "Enter", "Escape"]);
+  const editingKeys = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-", "[", "]", "Enter", "Escape", "F2", "Delete", "Backspace"]);
   const onKey = (e) => {
     if (e.key === "Escape" && drag) {
       onCancel();
@@ -166,11 +290,36 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       }
       return;
     }
-    if (drag || e.altKey || e.ctrlKey || e.metaKey || !editingKeys.has(e.key)) return;
+    if (typing || drag || e.altKey || e.ctrlKey || e.metaKey) return;
     if (!viewport.contains(document.activeElement)) return;
+    if (e.key === " ") {
+      // Space held: the mouse pans.
+      e.preventDefault();
+      spaceDown = true;
+      viewport.classList.add("tl-grab");
+      return;
+    }
+    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      if (!hasMenu()) return;
+      e.preventDefault();
+      const bar = body.querySelector(".bar.selected");
+      const r = (bar ?? viewport).getBoundingClientRect();
+      menu(bar?.dataset.id, bar ? r.left + Math.min(16, r.width / 2) : r.left + r.width / 2, bar ? r.bottom : r.top + r.height / 2, true);
+      return;
+    }
+    if (!editingKeys.has(e.key)) return;
     e.preventDefault();
     hideCard();
     onCommand(`key:${e.key}:${e.shiftKey ? "s" : ""}`);
+  };
+  const onKeyUp = (e) => {
+    if (e.key !== " ") return;
+    spaceDown = false;
+    viewport.classList.remove("tl-grab");
+  };
+  const onBlur = () => {
+    spaceDown = false;
+    viewport.classList.remove("tl-grab");
   };
 
   // ---- Ctrl+wheel and pinch zoom, about the pointer -------------------------------------------
@@ -199,13 +348,18 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   });
   if (selectedPath) lines.observe(selectedPath, { attributes: true, attributeFilter: ["d"] });
 
+  const leave = () => { hideCard(); hoverLines(null); };
   body.addEventListener("pointerdown", onDown);
   body.addEventListener("pointermove", onMove);
   body.addEventListener("pointerup", onUp);
   body.addEventListener("pointercancel", onCancel);
-  body.addEventListener("pointerleave", hideCard);
+  body.addEventListener("pointerleave", leave);
+  body.addEventListener("contextmenu", onContext);
+  body.addEventListener("mousedown", onMouseDown);
   viewport.addEventListener("wheel", onWheel, { passive: false });
+  viewport.addEventListener("blur", onBlur);
   window.addEventListener("keydown", onKey);
+  window.addEventListener("keyup", onKeyUp);
 
   detachers.push(() => {
     viewport.removeEventListener("scroll", send);
@@ -215,10 +369,16 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     body.removeEventListener("pointermove", onMove);
     body.removeEventListener("pointerup", onUp);
     body.removeEventListener("pointercancel", onCancel);
-    body.removeEventListener("pointerleave", hideCard);
+    body.removeEventListener("pointerleave", leave);
+    body.removeEventListener("contextmenu", onContext);
+    body.removeEventListener("mousedown", onMouseDown);
     viewport.removeEventListener("wheel", onWheel);
+    viewport.removeEventListener("blur", onBlur);
     window.removeEventListener("keydown", onKey);
+    window.removeEventListener("keyup", onKeyUp);
     clearTimeout(cardTimer);
+    clearTimeout(longPress);
+    clearTimeout(hoverTimer);
   });
 }
 
@@ -227,6 +387,8 @@ export function detach() {
   detachers = [];
   current = null;
   currentBody = null;
+  command = null;
+  hoverSent = null;
   overview = null;
   fx = null;
   snapshot = null;
@@ -320,12 +482,8 @@ export function flipAfter(kind, focus) {
     }
     if (focus >= 0) {
       const el = body.querySelector(`.bar[data-id="${focus}"]`);
-      if (el?.classList.contains("conflict")) {
-        // Landed on top of something: a shake, then the red edge says what.
-        el.animate(
-          [{ transform: "none" }, { transform: "translateX(-5px)" }, { transform: "translateX(5px)" }, { transform: "translateX(-3px)" }, { transform: "translateX(2px)" }, { transform: "none" }],
-          { duration: 380, delay: 440, easing: "ease-in-out" });
-      }
+      // Landed on top of something: a shake, then the corner notch says what.
+      if (el?.classList.contains("conflict")) shakeBar(el, 440);
     }
     perf.lastFlip = { kind, moved, appeared, ms: performance.now() - t0 };
   });
@@ -362,6 +520,74 @@ export function pulse(id) {
   requestAnimationFrame(find);
 }
 
+function shakeBar(el, delay = 0) {
+  el.animate(
+    [{ transform: "none" }, { transform: "translateX(-5px)" }, { transform: "translateX(5px)" }, { transform: "translateX(-3px)" }, { transform: "translateX(2px)" }, { transform: "none" }],
+    { duration: 380, delay, easing: "ease-in-out" });
+}
+
+/** The bar shakes: an edit of it was refused. */
+export function shake(id) {
+  const el = currentBody?.querySelector(`.bar[data-id="${id}"]`);
+  if (el && !still()) shakeBar(el);
+}
+
+/** "left,top,width,height" of a bar in client pixels, or "" when it is not rendered. */
+export function barRect(id) {
+  const el = currentBody?.querySelector(`.bar[data-id="${id}"]`);
+  if (!el) return "";
+  const r = el.getBoundingClientRect();
+  return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}`;
+}
+
+/**
+ * A text box over the bar, to rename it in place: Enter sends the new name to C#, Escape (or an
+ * unchanged name) closes it, and leaving it keeps what was typed. Waits (up to a second) for the bar
+ * to be rendered after a scroll.
+ */
+export function renameStart(id, name) {
+  const body = currentBody, vp = current;
+  if (!body || !fx) return;
+  fx.layer.querySelector(".tl-rename")?.remove();
+  let tries = 0;
+  const open = () => {
+    const bar = body.querySelector(`.bar[data-id="${id}"]`);
+    if (!bar) {
+      if (++tries < 60) requestAnimationFrame(open);
+      return;
+    }
+    const row = bar.parentElement;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "tl-rename";
+    input.value = name;
+    input.setAttribute("aria-label", "New name");
+    input.style.left = `${bar.offsetLeft}px`;
+    input.style.top = `${(row?.offsetTop ?? 0) + bar.offsetTop}px`;
+    input.style.width = `${Math.max(bar.offsetWidth, 180)}px`;
+    let done = false;
+    const close = (keep) => {
+      if (done) return;
+      done = true;
+      const value = input.value;
+      input.remove();
+      vp?.focus({ preventScroll: true });
+      if (keep && value.trim() && value !== name) command?.(`rename:${id}:${value}`);
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); close(true); }
+      else if (e.key === "Escape") { e.preventDefault(); close(false); }
+    });
+    input.addEventListener("blur", () => close(true));
+    input.addEventListener("pointerdown", (e) => e.stopPropagation());
+    fx.layer.append(input);
+    input.focus({ preventScroll: true });
+    input.select();
+  };
+  requestAnimationFrame(open);
+}
+
 export function scrollTo(left, top, smooth) {
   current?.scrollTo({ left, top, behavior: smooth && !still() ? "smooth" : "instant" });
 }
@@ -378,11 +604,24 @@ function drawIn(path) {
 
 // ---- the hover card ---------------------------------------------------------------------------------
 
+/** In Focus mode C# draws the hovered event's chain: tell it which event that is, once the pointer rests a moment. */
+function hoverLines(bar) {
+  clearTimeout(hoverTimer);
+  const id = bar?.dataset.id ?? null;
+  if (id === hoverSent || !command) return;
+  if (currentBody?.dataset.deps !== "focus" && hoverSent === null) return;
+  hoverTimer = setTimeout(() => {
+    hoverSent = id;
+    command?.(`hover:${id ?? -1}`);
+  }, id ? 60 : 160);
+}
+
 function hover(e) {
   if (!fx) return;
   const bar = e.target.closest?.(".bar");
   if (bar === fx.hovered) return;
   fx.hovered = bar;
+  hoverLines(bar);
   clearTimeout(cardTimer);
   if (!bar) {
     hideCard();
@@ -440,6 +679,28 @@ function ghost(d) {
   fx.ghost = g;
 }
 
+/** A new event being drawn by dragging across empty space: its outline, and its times beside the pointer. */
+function newBar(d, x1, e) {
+  if (!fx) return;
+  if (!d.ghost) {
+    d.ghost = document.createElement("div");
+    d.ghost.className = "tl-new";
+    const top = (d.row?.offsetTop ?? 0) + Number(currentBody.dataset.barTop || 6);
+    d.ghost.style.top = `${top}px`;
+    fx.layer.append(d.ghost);
+    fx.ghost = d.ghost;
+  }
+  const left = Math.min(d.x0, x1), width = Math.abs(x1 - d.x0);
+  d.ghost.style.left = `${left}px`;
+  d.ghost.style.width = `${Math.max(2, width)}px`;
+  const pph = Number(currentBody.dataset.pxPerHour);
+  const at = (x) => timeFormat.format(new Date(fx.origin + (x / pph) * 3600e3)).replace(",", "");
+  fx.pill.textContent = `New event · ${at(left)} – ${at(left + width).replace(/^\w+ \d+ \w+ /, "")}`;
+  fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
+  fx.pill.style.top = `${Math.round(e.clientY + 18)}px`;
+  fx.pill.classList.add("open");
+}
+
 /** The resource under the pointer: its name in the time pill, its row picked out. */
 function dropTarget(d, clientY) {
   const v = current.getBoundingClientRect();
@@ -456,10 +717,10 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "nu
 function dragTime(d, e) {
   if (!fx) return;
   const pph = Number(currentBody.dataset.pxPerHour);
-  const x = d.mode === "move" ? d.left + d.dx : d.left + Math.max(4, d.width + d.dx);
+  const x = d.mode === "resize" ? d.left + Math.max(4, d.width + d.dx) : d.left + d.dx;
   const when = timeFormat.format(new Date(fx.origin + (x / pph) * 3600e3)).replace(",", "");
   const where = d.mode === "move" ? d.target?.querySelector(".tl-row-name")?.textContent : null;
-  fx.pill.textContent = d.mode === "move" ? `Not before ${when}${where ? " · " + where : ""}` : `Ends ${when}`;
+  fx.pill.textContent = d.mode === "move" ? `Not before ${when}${where ? " · " + where : ""}` : d.mode === "start" ? `Starts ${when}, same end` : `Ends ${when}`;
   fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
   fx.pill.style.top = `${Math.round(e.clientY + 18)}px`;
   fx.pill.classList.add("open");
@@ -471,6 +732,7 @@ function endDragFx(d) {
   fx.pill.classList.remove("open");
   fx.ghost?.remove();
   fx.ghost = null;
+  d.ghost?.remove();
 }
 
 // ---- the Weeks-zoom canvas -----------------------------------------------------------------------
@@ -482,14 +744,23 @@ function endDragFx(d) {
 
 let overview = null;
 let currentBody = null;
-const FLAG_CONFLICT = 4, FLAG_DIM = 8, FLAG_CRITICAL = 16, FLAG_SELECTED = 32;
+const FLAG_CONFLICT = 8, FLAG_DIM = 16, FLAG_CRITICAL = 32, FLAG_SELECTED = 64;
+
+/** The --tl-* colours as resolved on the timeline (they may come from a page theme, light or dark). */
+function overviewColours(host) {
+  const css = getComputedStyle(host);
+  const colour = (name) => css.getPropertyValue(name).trim();
+  return {
+    steps: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => colour(`--tl-step-${i}`)),
+    conflict: colour("--tl-conflict"),
+    critical: colour("--tl-critical"),
+    text: colour("--tl-ring") || colour("--tl-text"),
+  };
+}
 
 export function overviewAttach(host, labelWidth, headerHeight) {
   const canvas = document.createElement("canvas");
   host.replaceChildren(canvas);
-  // The colours are the --tl-* tokens as resolved on the timeline (they may come from a page theme).
-  const css = getComputedStyle(host);
-  const colour = (name) => css.getPropertyValue(name).trim();
   overview = {
     host,
     canvas,
@@ -497,10 +768,7 @@ export function overviewAttach(host, labelWidth, headerHeight) {
     labelWidth,
     headerHeight,
     rects: overview?.rects ?? [],
-    steps: [0, 1, 2, 3].map((i) => colour(`--tl-step-${i}`)),
-    conflict: colour("--tl-conflict"),
-    critical: colour("--tl-critical"),
-    text: colour("--tl-text"),
+    ...overviewColours(host),
   };
   drawOverview();
 }
@@ -511,6 +779,8 @@ export function overviewSet(rects) {
     return;
   }
   overview.rects = rects;
+  // Once per change of the window (not per frame): the page may have switched theme since.
+  if (rects.length && overview.host) Object.assign(overview, overviewColours(overview.host));
   drawOverview();
 }
 
@@ -543,23 +813,30 @@ function drawOverview() {
   ctx.clearRect(0, 0, o.canvas.width, o.canvas.height);
   ctx.setTransform(dpr, 0, 0, dpr, -left * dpr, -top * dpr);
   const r = o.rects;
+  const bh = Number(currentBody?.dataset.barHeight) || 24;
   let drawn = 0;
   for (let i = 0; i < r.length; i += 5) {
     const x = r[i], y = r[i + 1], bw = r[i + 2], flags = r[i + 3];
-    if (x > left + w || x + bw < left || y > top + h || y + 24 < top) continue;
+    if (x > left + w || x + bw < left || y > top + h || y + bh < top) continue;
     drawn++;
     ctx.globalAlpha = flags & FLAG_DIM ? 0.28 : 1;
-    ctx.fillStyle = o.steps[flags & 3];
-    ctx.fillRect(x, y, bw, 24);
-    if (flags & FLAG_CONFLICT) {
+    ctx.fillStyle = o.steps[flags & 7];
+    ctx.fillRect(x, y, bw, bh);
+    if (flags & FLAG_CONFLICT && bw >= 4) {
+      // A small notch at the top-right corner, as on the bars.
       ctx.fillStyle = o.conflict;
-      ctx.fillRect(x, y + 21, bw, 3);
+      const n = Math.min(6, bw);
+      ctx.beginPath();
+      ctx.moveTo(x + bw - n, y);
+      ctx.lineTo(x + bw, y);
+      ctx.lineTo(x + bw, y + n);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
     if (flags & (FLAG_CRITICAL | FLAG_SELECTED)) {
       ctx.lineWidth = 2;
       ctx.strokeStyle = flags & FLAG_SELECTED ? o.text : o.critical;
-      ctx.strokeRect(x - 1, y - 1, bw + 2, 26);
+      ctx.strokeRect(x - 1, y - 1, bw + 2, bh + 2);
     }
   }
   perf.overviewBars = drawn;
@@ -572,7 +849,7 @@ function overviewHit(e) {
   const x = e.clientX - b.left, y = e.clientY - b.top;
   const r = overview.rects;
   for (let i = r.length - 5; i >= 0; i -= 5) {
-    if (x >= r[i] && x <= r[i] + Math.max(r[i + 2], 4) && y >= r[i + 1] && y <= r[i + 1] + 24) return r[i + 4];
+    if (x >= r[i] && x <= r[i] + Math.max(r[i + 2], 4) && y >= r[i + 1] && y <= r[i + 1] + (Number(currentBody.dataset.barHeight) || 24)) return r[i + 4];
   }
   return null;
 }

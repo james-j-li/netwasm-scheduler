@@ -14,21 +14,32 @@ namespace Scheduling.Timeline;
 /// </summary>
 public sealed class TimelineView(TimelineModel model) : Component
 {
+    private static int s_instances;
+
+    // Element ids for aria-activedescendant, unique per timeline on the page.
+    private readonly string _ids = "tl" + Interlocked.Increment(ref s_instances).ToString(CultureInfo.InvariantCulture);
+
     protected override Node Build()
     {
         var m = model;
         // Both columns show the same rows: compute them once per change, not once per column.
         var rows = new NetWasm.UI.Reactive.Computed<IReadOnlyList<Row>>(m.VisibleRows);
-        var overviewHost = Div(Class("tl-overview"), Attr("title", "Zoom in to Days or Hours to drag"));
+        var overviewHost = Div(Class("tl-overview"), Attr("aria-hidden", "true"), Attr("title", "Zoom in to Days or Hours to drag"));
         // timeline.mjs owns this layer's children (the drag ghost, the hover card, the time beside a
         // dragged bar), so NetWasm has nothing in it to disturb.
-        var fxLayer = Div(Class("tl-fx"));
+        var fxLayer = Div(Class("tl-fx"), Attr("aria-hidden", "true"));
         var body = Div(
             Class("tl-body"),
             Attr("data-snap-minutes", TimelineModel.SnapMinutes.ToString(CultureInfo.InvariantCulture)),
             Attr("data-px-per-hour", () => TimelineModel.Fmt(m.PxPerHour)),
+            // What timeline.mjs needs to draw a new bar while it is dragged out, and to know whether it may.
+            Attr("data-bar-height", () => Px(m, d => d.Bar)),
+            Attr("data-bar-top", () => Px(m, d => d.Padding)),
+            Attr("data-readonly", () => m.ReadOnly.Value ? "true" : null),
+            Attr("data-deps", () => m.DependencyMode.Value == DependencyMode.Focus && m.ShowDependencies.Value ? "focus" : null),
             Style(() => $"width:{TimelineModel.Fmt(m.Width)}px;" + BodyStyle(m)),
             // First, so the rows' backgrounds are under them and every bar over them.
+            Div(Class("tl-today"), Attr("aria-hidden", "true"), Style(() => m.TodayColumn is { } c ? $"transform:translateX({c.X}px);width:{c.Width}px" : "display:none")),
             Div(Class("tl-marker end"), Attr("aria-hidden", "true"), Style(() => $"transform:translateX({m.ProjectEndX}px)")),
             Div(Class("tl-marker now"), Attr("aria-hidden", "true"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none")),
             Each(() => rows.Value, r => r.Index, RenderRowBody),
@@ -46,10 +57,18 @@ public sealed class TimelineView(TimelineModel model) : Component
                 SvgEl("path", Class("tl-dep selected"), Attr("d", m.SelectedDependencyPath))));
 
         var viewport = Div(
-            Class(m.Options.Animate ? "tl-viewport" : "tl-viewport tl-still"),
+            Class(() => ViewportClasses(m)),
+            // The row and bar sizes, for the stylesheet: set from the density, not to be overridden.
+            Style(() => $"--tl-row-height:{Px(m, d => d.Row)}px;--tl-bar-height:{Px(m, d => d.Bar)}px"),
             Attr("tabindex", "0"),
-            Attr("aria-label", "Resource timeline. Click an event, then arrow keys move it, Shift moves it further, + and - change its work, [ and ] go to its neighbours."),
-            Attr("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown + - [ ] Enter Escape Control+Z Control+Shift+Z"),
+            Attr("role", "application"),
+            Attr("aria-roledescription", "resource timeline"),
+            Attr("aria-label", () => m.ReadOnly.Value
+                ? "Resource timeline, read-only. Click an event to select it; [ and ] go to its neighbours, Enter brings it into view."
+                : "Resource timeline. Click an event, then arrow keys move it, Shift moves it further, + and - change its work, [ and ] go to its neighbours, F2 renames it, Delete deletes it. Drag on empty space to add an event."),
+            Attr("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown + - [ ] Enter Shift+Enter F2 Delete Escape Control+Z Control+Shift+Z Shift+F10"),
+            Attr("aria-activedescendant", () => m.Selected.Value is int id ? BarId(id) : null),
+            Attr("data-menu", m.Options.OnContextMenu is null ? "false" : "true"),
             Div(
                 Class("tl-canvas"),
                 Style(() => $"width:{TimelineModel.Fmt(TimelineModel.LabelWidth + m.Width)}px"),
@@ -57,6 +76,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                 // cannot leave its own grid cell, so the names scrolled away once you scrolled right.)
                 Div(
                     Class("tl-head-row"),
+                    Attr("aria-hidden", "true"),
                     Div(Class("tl-corner"), Span("Resource"), Span(Class("tl-count"), Text(() => $"{m.Schedule.Resources.Count:N0} rows"))),
                     Div(
                         Class("tl-header"),
@@ -67,7 +87,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                 Div(
                     Class("tl-body-row"),
                     Style(() => $"height:{TimelineModel.Fmt(m.Height)}px"),
-                    Div(Class("tl-labels"), Each(() => rows.Value, r => r.Index, RenderRow)),
+                    Div(Class("tl-labels"), Attr("aria-hidden", "true"), Each(() => rows.Value, r => r.Index, RenderRow)),
                     body)));
 
         OnMount(() =>
@@ -88,11 +108,34 @@ public sealed class TimelineView(TimelineModel model) : Component
         return viewport;
     }
 
+    private static string ViewportClasses(TimelineModel m)
+    {
+        var classes = "tl-viewport";
+        classes += m.Options.Animate ? "" : " tl-still";
+        classes += m.BarStyle.Value == BarStyle.Solid ? " tl-solid" : "";
+        classes += m.Zebra.Value ? " tl-zebra" : "";
+        classes += m.ReadOnly.Value ? " tl-readonly" : "";
+        return classes + m.Density.Value switch
+        {
+            TimelineDensity.Compact => " tl-compact",
+            TimelineDensity.Comfortable => " tl-comfortable",
+            _ => "",
+        };
+    }
+
+    private static string Px(TimelineModel m, Func<RowMetrics, int> size) =>
+        size(TimelineModel.MetricsOf(m.Density.Value)).ToString(CultureInfo.InvariantCulture);
+
+    private string BarId(int id) => _ids + "-e" + id.ToString(CultureInfo.InvariantCulture);
+
     private Node RenderBar(Bar bar)
     {
         var e = model.Schedule.Events[bar.Id];
         return Div(
             Class(bar.Classes),
+            Attr("id", BarId(bar.Id)),
+            Attr("role", "button"),
+            Attr("aria-current", bar.Classes.Contains(" selected", StringComparison.Ordinal) ? "true" : "false"),
             Attr("data-id", bar.Id.ToString(CultureInfo.InvariantCulture)),
             Attr("data-tip", Tip(e)),
             Attr("aria-label", e.Name),
@@ -143,10 +186,14 @@ public sealed class TimelineView(TimelineModel model) : Component
         : slack.TotalHours.ToString("0.#", CultureInfo.InvariantCulture) + " h";
 
     private Node RenderRow(Row row) => Div(
-        Class("tl-row-label"),
+        Class(row.Index % 2 == 1 ? "tl-row-label odd" : "tl-row-label"),
         Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
         Span(Class("tl-row-name"), model.Schedule.Resources[row.Index].Name),
         CalendarTag(model.Schedule.Resources[row.Index].Calendar),
+        Span(
+            Class(() => row.Conflicts.Value > 0 ? "tl-conflicts" : "tl-conflicts none"),
+            Attr("title", () => row.Conflicts.Value > 0 ? $"{row.Conflicts.Value} of its events overlap another" : null),
+            Text(() => row.Conflicts.Value > 0 ? row.Conflicts.Value.ToString(CultureInfo.InvariantCulture) : "")),
         Span(
             Class("tl-lanes"),
             Attr("title", () => row.Lanes.Value > 1 ? $"Up to {row.Lanes.Value} events overlap here; they are stacked in {row.Lanes.Value} lanes" : null),
@@ -175,14 +222,17 @@ public sealed class TimelineView(TimelineModel model) : Component
         // A resource on its own calendar covers the standard background with its own.
         var calendar = model.Schedule.Resources[row.Index].Calendar;
         return Div(
-            Class(calendar is null ? "tl-row" : "tl-row own-calendar"),
+            Class((calendar is null ? "tl-row" : "tl-row own-calendar") + (row.Index % 2 == 1 ? " odd" : "")),
+            Attr("role", "group"),
+            Attr("aria-label", model.Schedule.Resources[row.Index].Name),
+            Attr("data-row", row.Index.ToString(CultureInfo.InvariantCulture)),
             Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"
                 + (calendar is null ? "" : ";" + CalendarBackground(model, calendar))),
             Each(() => model.BarsIn(row), b => b.Key, RenderBar));
     }
 
     private static Node RenderTick(Tick t) => Div(
-        Class(t.Major ? "tl-tick major" : "tl-tick"),
+        Class((t.Major ? "tl-tick major" : "tl-tick") + (t.Today ? " today" : "") + (t.Weekend ? " weekend" : "")),
         Style($"left:{TimelineModel.Fmt(t.X)}px;width:{TimelineModel.Fmt(t.Width)}px"),
         Span(t.Label));
 
