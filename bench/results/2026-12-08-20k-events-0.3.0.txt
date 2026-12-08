@@ -1,0 +1,59 @@
+Timeline benchmark: 20,000 events, 15,000 dependencies, 1,000 resources
+Machine: Intel(R) Xeon(R) Processor @ 2.30GHz, 4 cores; headless Chromium 158.0.8127.88
+
+Download   .wasm 777 KB (uncompressed)
+Load       runtime started 51.1 ms · project generated + scheduled in C# 48.7 ms · timeline mounted 188.6 ms · first bars 258.6 ms after navigation
+Critical   path computed in 22.0 ms (Critical path: 4 events, computed in 22.0 ms, then kept current on every drop)
+
+Frame times (ms) while ...
+scroll down, Days (60 px/frame)    avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 21 (25.6 ms in C# in total) · bars added 176 · long tasks 0
+scroll right, Days (80 px/frame)   avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 32 (15.2 ms in C# in total) · bars added 558 · long tasks 0
+scroll diagonal, Days              avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 31 (37.0 ms in C# in total) · bars added 1062 · long tasks 0
+scroll right, Hours (120 px/frame) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 48 (15.7 ms in C# in total) · bars added 391 · long tasks 0
+scroll down, Weeks (60 px/frame)   avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 21 (5.7 ms in C# in total) · bars added 176 · long tasks 0
+drag sideways (move in time)       avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/289
+                                   drop: engine 0.5 ms + re-render 1.7 ms (avg 4.5 events changed) · whole handler 3.1 ms · to next frame 13.0 ms (max 14.0)
+drag down 3 rows (other resource)  avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/291
+                                   drop: engine 0.4 ms + re-render 1.7 ms (avg 4.4 events changed) · whole handler 2.8 ms · to next frame 13.5 ms (max 14.7)
+resize (drag right edge)           avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/288
+                                   drop: engine 0.3 ms + re-render 1.6 ms (avg 4.3 events changed) · whole handler 2.7 ms · to next frame 13.2 ms (max 13.8)
+drag with critical path shown      avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/146
+                                   drop: engine 0.5 ms + re-render 2.5 ms (avg 4.8 events changed) · whole handler 3.6 ms · to next frame 12.1 ms (max 14.1)
+
+Weeks zoom: 82 bars drawn on the canvas (last draw 0.10 ms), 0 bar elements
+
+ok   resource names stay pinned on the left after scrolling right
+ok   Weeks zoom draws its bars on a canvas (82 drawn, 0 elements)
+ok   dependency lines: none by default with nothing selected or hovered (0), every line on screen in All mode at Days zoom (818 path segments)
+ok   a drop lands at the time it was dropped (moved 144 px; expected 144)
+ok   a drop lands in the row it was dropped on (bar 352-376, row 318-410)
+ok   the drop is reported with what it changed
+ok   an edit animates: bars glide from where they were
+ok   Ctrl+Z puts the bar back (at 600, 324; was 600, 324)
+ok   Ctrl+Shift+Z moves it again
+ok   a selected bar scrolled under the names column stays under it (names on top)
+ok   Level leaves nothing overlapping (was 10,285; engine 64 ms, click to done 161 ms)
+ok   one Ctrl+Z takes the levelling back
+ok   arrow keys move the selected event (→ 6 px, Shift+→ 144 px)
+ok   two Ctrl+Z take both key moves back
+ok   Escape lets go of the selection
+ok   find reveals the event: scrolled to, selected, pulsing
+ok   hovering a bar opens its card (“Job 2582 · InspectElectrical 105Wed 13 Jan 11:00 – Thu 14 Ja…”)
+ok   Ctrl+wheel zooms in about the pointer (time under it 902.33 h → 902.33 h)
+ok   the project end is marked (“Ends Tue 23 Feb 15:00”)
+ok   reduced motion: an edit animates nothing (0 running)
+ok   Focus lines: the selected event's chain (3 links) and the hovered event's (3)
+ok   a drag across empty space creates an event there, selected (New event on Electrical 003; 20,000 → 20,001 events)
+ok   F2 renames in place: Enter keeps the new name
+ok   Delete removes the event; Ctrl+Z brings it back (same id), two more take the rename and the create back
+ok   dragging the left edge moves the start and keeps the end (start +120 px, end 0.0 px)
+ok   read-only: dragging, Delete and F2 change nothing; selecting still works
+ok   the CanEdit veto refuses an edit: the bar stays and shakes (“Not allowed: moving “Job 1405 · Build” to QA 001.…”)
+ok   right-click calls OnContextMenu for the bar and the browser's menu stays shut (“Job 4268 · Finish”; its Rename opens the text box)
+ok   Shift+Enter calls OnEditRequest (the demo's editor opens for “Job 4268 · Finish”)
+ok   density: Compact, Default and Comfortable rows (first heights 51 / 64 / 79 px)

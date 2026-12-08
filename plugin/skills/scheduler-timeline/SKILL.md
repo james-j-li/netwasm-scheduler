@@ -1,14 +1,19 @@
 ---
 name: scheduler-timeline
-description: Show a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (zoom, undo, level, dependencies, critical path), colours and theming, selection, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
+description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (zoom, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu and editor hooks, density, colours, theming and dark mode, selection, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
 ---
 
 # The timeline component
 
 `Scheduling.Timeline` (package id `NetWasmScheduler.Timeline`) is a virtualized resource timeline
 for NetWasm.UI over a `Schedule` from the engine (see the `scheduler-engine` skill). Users drag
-bars in time and between resources, resize by the right edge, undo/redo with Ctrl+Z /
-Ctrl+Shift+Z / Ctrl+Y, and see lanes, conflicts, dependency lines and the critical path.
+bars in time and between resources, resize by either edge (the left edge moves the start and keeps
+the end), drag on empty space to create an event, rename with F2 or a double-click, delete with
+Delete, pan with the middle button, Space+drag or a touch, undo/redo with Ctrl+Z / Ctrl+Shift+Z /
+Ctrl+Y, and see lanes, conflicts, dependency lines and the critical path.
+
+The component depends on no UI library but NetWasm.UI. Menus and edit forms are the host's: the
+timeline calls hooks (`OnContextMenu`, `OnEditRequest`) and the host draws them with whatever it uses.
 
 Working examples: `src/Scheduling.Web/App.cs` in https://github.com/james-j-li/netwasm-scheduler
 (plain HTML toolbar), and `site/Pages/SchedulerPage.cs` in
@@ -48,8 +53,8 @@ public sealed class PlanPage : Component
 **The parent needs a height.** Without one the viewport collapses to nothing. With Tailwind
 classes available, `Class("flex h-[34rem] flex-col")` is what the Blaizio site uses.
 
-`ColourOf` maps an event to one of four colours (0-3, the `--tl-step-0..3` tokens): by status,
-project, step or resource.
+`ColourOf` maps an event to one of eight colours (0-7, the `--tl-step-0..7` tokens; other values
+are masked with `& 7`): by status, project, step or resource.
 
 ## A toolbar
 
@@ -58,9 +63,13 @@ Everything a toolbar needs is on the model:
 | Control | Code |
 |---|---|
 | Zoom buttons | `TimelineModel.Zooms` (index 0 Hours, 1 Days (the default), 2 Weeks, drawn on a canvas); `m.ZoomTo(i)`; current: `m.ZoomIndex.Value` |
+| Today / go to a date | `m.GoToToday()` (needs `Now`; otherwise the project start), `m.GoTo(DateTime)` (scrolls, keeps the zoom) |
 | Undo / Redo | `m.Undo()`, `m.Redo()`; enabled when `m.History.CanUndo` / `CanRedo`; tooltip `m.History.NextUndo` |
 | Level | `m.Level()` (one undo step) |
-| Dependency lines | `m.ShowDependencies.Value = !m.ShowDependencies.Peek()` (drawn at Days and Hours zoom only: `m.DependenciesDrawn`) |
+| Dependency lines | `m.DependencyMode.Value = DependencyMode.Off / Focus / All`. Focus (the default) draws only the chains of the hovered and the selected event, All draws every line. `m.ShowDependencies` (a `Signal<bool>`) stays as a master switch. Drawn at Days and Hours zoom only: `m.DependenciesDrawn` |
+| Density | `m.SetDensity(TimelineDensity.Compact / Default / Comfortable)`; current: `m.Density.Value` |
+| Bar style, zebra rows | `m.BarStyle.Value = BarStyle.Soft / Solid`, `m.Zebra.Value = true` |
+| Read-only | `m.ReadOnly.Value = true` (every edit route refused, empty-space drag pans) |
 | Critical path | `m.ToggleCritical()` (returns the ms the first computation took); state: `m.ShowCritical.Value` |
 | Status line | `Text(() => m.LastAction.Value)` describes the last edit |
 | Selection | `m.Selected.Value` is the selected event id or null: `schedule.Events[id]` |
@@ -68,14 +77,49 @@ Everything a toolbar needs is on the model:
 | Version | `TimelineModel.Version` (the package version) |
 
 The user also has, with nothing to wire: the keyboard (once the timeline has focus: arrows move the
-selected event, Shift further, + and - its work, [ and ] its neighbours, Enter, Escape), Ctrl+wheel
-zoom about the pointer, a hover card, the time beside a dragged bar, and a project-end marker.
+selected event, Shift further, + and - its work, [ and ] its neighbours, F2 rename, Delete or
+Backspace delete, Enter twice or Shift+Enter asks the host's editor, the Menu key or Shift+F10 the
+host's menu, Escape), Ctrl+wheel zoom about the pointer, panning, a hover card, the time beside a
+dragged bar, a today column and a project-end marker.
+
+## Editing hooks
+
+```csharp
+var m = new TimelineModel(schedule, new TimelineOptions
+{
+    ColourOf = e => e.ResourceId % 8,
+    Now = () => DateTime.Now,
+    // Asked before every edit made by the user (drag, resize, create, delete, rename, keys).
+    // false refuses it: the bar shakes and LastAction says "Not allowed: ...".
+    CanEdit = r => r.Kind != EditKind.Delete || r.EventId is not { } id || !IsLocked(id),
+    // Right-click, long-press, the Menu key or Shift+F10. Set it and the browser menu is suppressed.
+    OnContextMenu = a => menu.Value = a,          // a.EventId is null on empty space
+    // Enter on a selected bar twice, Shift+Enter, m.RequestEdit(id), or a double-click when
+    // EditOnDoubleClick is true (otherwise a double-click renames inline).
+    OnEditRequest = a => editor.Value = a,
+});
+```
+
+- `EditRequest(EditKind Kind, int? EventId, int ResourceId, DateTime Start, TimeSpan Work, string Name)`;
+  `EditKind` is `Move`, `Resize`, `ResizeStart`, `Create`, `Delete`, `Rename`. `EventId` is null for
+  `Create`. The values are what the edit would make.
+- `ContextMenuArgs(int? EventId, int ResourceId, DateTime Time, double ClientX, double ClientY)`:
+  client coordinates for a fixed-position menu; `Time` is the snapped time under the pointer.
+- `EditRequestArgs(int EventId, double Left, double Top, double Width, double Height)`: the bar's
+  client rectangle, for placing a popover.
+
+`CanEdit` guards the user's routes only; calls from code (below) skip it, so check your own rules
+there. `ReadOnly` refuses both. The hooks run inside the timeline's event handler: set signals in
+them, and render the menu or editor elsewhere in your page.
 
 ## Options
 
-`TimelineOptions`: `ColourOf` (above); `Now` (a `Func<DateTime>` for a now line, none by default);
-`Animate` (true by default: bars glide after edits, Level ripples, zoom eases in; a reader's
-reduced-motion setting turns it off regardless).
+`TimelineOptions`: `ColourOf` (above); `Now` (a `Func<DateTime>` for the now line and the today
+column, none by default); `Animate` (true by default: bars glide after edits, Level ripples, zoom
+eases in; a reader's reduced-motion setting turns it off regardless); `ReadOnly`; `CanEdit`,
+`OnContextMenu`, `OnEditRequest`, `EditOnDoubleClick` (above); `Density` (`Default`); `BarStyle`
+(`Soft`: a tinted fill with a coloured edge, or `Solid`); `Zebra` (false); `DependencyMode`
+(`Focus`). The last five set the starting value of the model's signals of the same names.
 
 Reading `m.Revision.Value` inside a lambda makes it update after every edit, for example a status
 line that shows `schedule.ProjectEnd` or `schedule.ConflictCount`. Read the `History` properties in
@@ -92,32 +136,67 @@ With BlaizioNw, copy the toolbar from `SchedulerPage.Toolbar` (BzButton with `ar
 
 ## Theming
 
-Colours are `--tl-*` tokens on `.tl-viewport`, defaulting to the theme's own variables:
-`--tl-surface` (`--background`), `--tl-text` (`--foreground`), `--tl-muted`, `--tl-border`,
-`--tl-grid`, `--tl-accent` (`--primary`), `--tl-conflict` (`--destructive`), `--tl-critical`
-(amber), `--tl-step-0..3` (`--chart-1`, `--chart-4`, `--chart-5`, `--chart-3`), `--tl-bar-text`,
-`--tl-night` and `--tl-weekend` (shading outside working time). On a Blaizio page it follows the
-theme. For dark mode, set the two shades, as plain colours:
+Colours are `--tl-*` tokens on `.tl-viewport`, defaulting to the theme's own variables where it
+has them:
 
-```css
-.dark .tl-viewport { --tl-night: rgba(255,255,255,0.025); --tl-weekend: rgba(255,255,255,0.05); }
-```
-Do not use `color-mix()` in these tokens: computed per row, it cost up to a quarter of a second per
-frame while dragging in Chromium without a GPU.
+| Token | Default |
+|---|---|
+| `--tl-surface`, `--tl-text`, `--tl-muted`, `--tl-border`, `--tl-grid` | `--background`, `--foreground`, `--muted-foreground`, `--border` |
+| `--tl-accent`, `--tl-accent-text` | `--primary`, `--primary-foreground` |
+| `--tl-ring` | `--ring`, else the accent (the selected bar's ring) |
+| `--tl-conflict`, `--tl-conflict-chip`, `--tl-conflict-chip-text` | `--destructive`; the row-label conflict count |
+| `--tl-critical` | amber |
+| `--tl-step-0..7` | `--chart-1`, `--chart-4`, `--chart-5`, `--chart-3`, `--chart-2`, then plain colours |
+| `--tl-soft-0..7` | the soft bars' tinted fills, plain colours (set them if your `--chart-*` differ) |
+| `--tl-bar-text`, `--tl-card`, `--tl-shadow`, `--tl-now` | bar labels, hover card, now line |
+| `--tl-night`, `--tl-weekend`, `--tl-hover`, `--tl-zebra`, `--tl-today` | row and column shading |
+| `--tl-line`, `--tl-line-focus` | dependency lines, idle and focused |
+| `--tl-bar-radius` | `calc(var(--radius, 0.625rem) * 0.5)` |
+| `--tl-row-height`, `--tl-bar-height` | set by the component from the density: read them, do not set them |
+
+**Dark mode** is in the stylesheet and switched by a class: `.dark` or `[data-theme="dark"]` on any
+ancestor, or `tl-dark` on the viewport. To follow the operating system instead, put
+`tl-system-theme` on an ancestor (a `.light` ancestor opts back out). A page with none of these
+stays light. Override tokens in the same selectors for your own palette.
+
+Do not use `color-mix()`, filters or large shadows in these tokens or on per-row or per-bar
+elements: computed per row, `color-mix()` cost up to a quarter of a second per frame while dragging
+in Chromium without a GPU. Use plain colours.
 
 ## Fixed layout
 
-`TimelineModel.RowHeight` (36), `LaneHeight` (28), `HeaderHeight` (52), `LabelWidth` (220) and
-`SnapMinutes` (15) are constants. Changing them means changing the component (and its CSS); say so
-rather than overriding sizes from outside with CSS, which breaks hit-testing.
+Row sizes come from the density: `m.Metrics` (`RowMetrics(Row, Lane, Bar, Padding)`) and
+`TimelineModel.MetricsOf(density)`: Compact 28/23/20/4, Default 36/28/24/6, Comfortable 44/35/30/7.
+The constants `RowHeight` (36) and `LaneHeight` (28) are the Default density's. `HeaderHeight`
+(52), `LabelWidth` (220) and `SnapMinutes` (15) are fixed. Change sizes with `SetDensity`, never
+with CSS from outside, which breaks hit-testing.
 
 ## Changing the schedule from code
 
-`m.Move(eventId, notBefore, resourceId)` and `m.SetWork(eventId, work)` are edits like a drag: they
-go through `History` (one undo each), grow the axis, lay rows out again and animate. `m.Reveal(id)`
-scrolls to an event and selects it. Do not change the `Schedule` directly under a live timeline,
+These are edits like a drag: they go through `History` (one undo each), grow the axis, lay rows out
+again and animate. They do nothing while read-only (the `bool` ones return false):
+
+| Edit | Code |
+|---|---|
+| Move | `m.Move(eventId, notBefore, resourceId)` |
+| Change the work | `m.SetWork(eventId, work)` |
+| Move the start, keep the end | `bool m.SetStart(eventId, start)` |
+| Create | `int? m.Create(resourceId, start, work, name = "New event")`: the new id, selected |
+| Delete | `bool m.Delete(eventId)` (its dependencies go too; undo brings all back, same id) |
+| Rename | `bool m.Rename(eventId, name)`; `m.StartRename(eventId)` opens the inline box |
+| Ask the host's editor | `bool m.RequestEdit(eventId)` (calls `OnEditRequest`) |
+
+`m.Reveal(id)` scrolls to an event and selects it. Deleted events stay in `Schedule.Events` with
+`IsRemoved` set: skip them, and count with `Schedule.EventCount`. Do not change the `Schedule` directly under a live timeline,
 and do not poke `Revision` from outside: bumping it alone does not grow the axis or re-lay out rows
 that gained lanes. For anything else (a new project), build a new `TimelineModel` and view.
+
+## Accessibility
+
+The viewport is `role="application"` with an `aria-label`, `aria-keyshortcuts` and
+`aria-activedescendant` (the selected bar). Bars are `role="button"` with their name, times and
+state; rows are labelled groups; decorative layers are `aria-hidden`. Put your toolbar's own
+labels on your buttons, and give your menu `role="menu"` / `menuitem`.
 
 ## Keeping it fast
 

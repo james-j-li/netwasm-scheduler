@@ -12,8 +12,21 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 
 ## What it does
 
-- **Drag** a bar in time or onto another resource, and **resize** it by its right edge. The event
-  and everything that depends on it are rescheduled on drop.
+- **Drag** a bar in time or onto another resource, and **resize** it by either edge: the right edge
+  changes its work, the left edge moves its start and keeps its end. The event and everything that
+  depends on it are rescheduled on drop.
+- **Create, delete and rename.** Drag across empty space to create an event there. Delete or
+  Backspace removes the selected event and its dependencies; F2 or a double-click renames it in
+  place. All of it is undoable, and an undone delete comes back with the same id.
+- **Pan and jump:** drag with the middle button, hold Space and drag, or drag with a finger.
+  `GoToToday()` and `GoTo(date)` scroll there; today's column is tinted.
+- **Read-only and vetoes:** `ReadOnly` refuses every edit (dragging empty space then pans);
+  `CanEdit` is asked before each edit the user makes, and a refused bar shakes.
+- **Hooks, not widgets.** The component brings no menus or forms. Right-click, a long press, the
+  Menu key or Shift+F10 call `OnContextMenu`; Shift+Enter (or a double-click, if you ask) calls
+  `OnEditRequest` with the bar's rectangle. The host draws its own menu and editor; the demo has a
+  small plain one of each.
+- **Density:** Compact, Default and Comfortable rows.
 - **Undo and redo** every edit, including levelling: Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y.
 - **Lanes:** events that overlap on a resource are stacked, and the row grows to fit them. The red
   edge still marks them as overlapping.
@@ -21,7 +34,8 @@ component with lanes, dependency lines, the critical path, levelling and undo.
   dependency and calendar. It is one undo.
 - **Calendars per resource:** a crew can work its own hours and days. In the demo, Paint works
   06–14 and Logistics works six days a week, and their rows shade their own nights and days off.
-- **Dependency lines** at Days and Hours zoom. A selected event's lines are drawn on top.
+- **Dependency lines** at Days and Hours zoom, as rounded elbows. Focus mode (the default) draws only
+  the chains of the hovered and the selected event; All draws every line; Off none.
 - **Critical path**, kept current through every edit.
 - **Three zoom levels.** Weeks zoom is drawn on a canvas: about a thousand bars, too small to drag,
   but quick to scroll and still clickable. **Ctrl+wheel** (or a trackpad pinch) zooms about the
@@ -38,6 +52,13 @@ component with lanes, dependency lines, the critical path, levelling and undo.
   lines are drawn over the rest.
 - **Markers:** a line where the project ends, sliding when an edit moves it; a "now" line when the
   app passes `TimelineOptions.Now`.
+- **The look:** soft tinted bars with a coloured edge (or solid ones), a corner notch on overlapping
+  bars and a conflict count beside each resource's name, a ring around the selected bar, optional
+  zebra rows, weekend and today marks in the header, and eight colours. All of it is `--tl-*` tokens
+  in plain colours, with a dark mode (`.dark`, `[data-theme="dark"]`, `tl-dark`, or the system's with
+  `tl-system-theme`).
+- **Accessible:** the timeline is a labelled application region with its shortcuts listed; bars are
+  named buttons and the selected one is the active descendant.
 - **Motion.** After every edit each bar on screen glides from where it was to where the engine put
   it; the edited bar lands with a spring, and shakes if it now overlaps something. After Level the
   bars move as a wave across the screen. Zooming eases the bars in; showing the critical path fades
@@ -47,12 +68,12 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 
 | | |
 |---|---|
-| `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays) and finish-to-start dependencies with lag. It reschedules incrementally after a move or a resize. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
+| `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays) and finish-to-start dependencies with lag. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
 | `src/Scheduling.Web` | The demo: a generated project, plus a toolbar and a status bar around the component. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
-| `tests/` | 30 engine tests and 3 server tests (see [Tests](#tests)). |
-| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 20 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, and that reduced motion animates nothing. |
+| `tests/` | 33 engine tests and 3 server tests (see [Tests](#tests)). |
+| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 30 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks and density. |
 
 ### How the timeline divides the work
 
@@ -71,19 +92,19 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 
 ## Results
 
-Measured in headless Chromium on a 4-core 2.1–2.3 GHz Xeon container (no GPU), Release build (the 2026-12-08 run). The raw
+Measured in headless Chromium on a 4-core 2.1–2.3 GHz Xeon container (no GPU), Release build (the 2026-12-08 runs; 0.3.0 changed the 20,000-event numbers only as noted). The raw
 output is in [`bench/results/`](bench/results). A laptop with a GPU will do better; compare runs on
 one machine.
 
 | | 20,000 events, 1,000 resources | 100,000 events, 5,000 resources |
 |---|---|---|
-| WebAssembly download | 652 KB | 652 KB |
+| WebAssembly download | 777 KB (652 KB in 0.2) | 652 KB (0.2) |
 | Generate and schedule the project, in the browser | 43 ms | 122 ms |
-| First bars on screen (from navigation) | 257 ms | 291 ms |
-| Scroll at any zoom: frames over 33 ms | 0 to 1 of 239 | 0 of 239 |
+| First bars on screen (from navigation) | 259 ms | 291 ms |
+| Scroll at any zoom: frames over 33 ms | 0 of 239 (0.3.0) | 0 of 239 |
 | Dragging: frames over 33 ms | 0 | 0 to 1 |
 | A drop: engine + re-render | 0.3 + 2.0 ms | 1.4 + 2.1 ms |
-| A drop, until the next frame is painted (bars start gliding in that frame) | 14 ms | 14 ms |
+| A drop, until the next frame is painted (bars start gliding in that frame) | 13 ms | 14 ms |
 | A drop with the critical path shown, until the next frame | 14 ms (was 27) | 14 ms (was 164) |
 | Critical path, first computation | 21 ms | 112 ms |
 | Level everything (engine; until the glide starts) | 68 ms; 189 ms (10,285 overlaps) | 440 ms; 596 ms (51,443 overlaps) |
@@ -138,17 +159,30 @@ var paint = schedule.AddEvent("Paint", early.Id, TimeSpan.FromHours(4));
 schedule.AddDependency(cut.Id, paint.Id);
 schedule.ScheduleAll();
 
+var menu = new Signal<ContextMenuArgs?>(null);
+var editing = new Signal<EditRequestArgs?>(null);
 var timeline = new TimelineModel(schedule, new TimelineOptions
 {
-    ColourOf = e => e.ResourceId % 4,
-    Now = () => DateTime.Now,   // optional: a "now" line
+    ColourOf = e => e.ResourceId % 8,          // eight colours, --tl-step-0..7
+    Now = () => DateTime.Now,                  // optional: a "now" line and today's column
+    Density = TimelineDensity.Default,         // Compact, Default, Comfortable
+    DependencyMode = DependencyMode.Focus,     // Off, Focus, All
+    CanEdit = r => r.Kind != EditKind.Delete,  // asked before each edit the user makes
+    OnContextMenu = a => menu.Value = a,       // draw your own menu at a.ClientX, a.ClientY
+    OnEditRequest = a => editing.Value = a,    // and your own editor beside the bar
 });
-// In a component: new TimelineView(timeline). For a toolbar: timeline.ZoomTo(0), timeline.Undo(),
-// timeline.Level(), timeline.ShowDependencies.Value = false, timeline.Selected, timeline.LastAction...
+// In a component: new TimelineView(timeline).Render(). For a toolbar: timeline.ZoomTo(0),
+// timeline.GoToToday(), timeline.Undo(), timeline.Level(), timeline.DependencyMode.Value,
+// timeline.SetDensity(...), timeline.ReadOnly.Value, timeline.Selected, timeline.LastAction...
 
-// Edits from your own code (a form, a command) are undoable and animated like a drag:
+// Edits from your own code (a menu, a form) are undoable and animated like a drag:
 timeline.Move(paint.Id, notBefore: projectStart.AddDays(2), resourceId: early.Id);
 timeline.SetWork(cut.Id, TimeSpan.FromHours(8));
+timeline.SetStart(cut.Id, projectStart.AddHours(2));   // keeps the end
+int? id = timeline.Create(crew.Id, projectStart.AddDays(3), TimeSpan.FromHours(4), "Inspect");
+timeline.Rename(paint.Id, "Paint, first coat");
+timeline.Delete(id!.Value);       // undo brings it back with the same id
+timeline.GoTo(projectStart.AddDays(7));
 timeline.FindNext("Paint");      // scroll to, select and pulse the next match
 timeline.Reveal(cut.Id);         // the same for an id
 ```
@@ -180,8 +214,8 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
 3. **More dependency types** (start-to-start, finish-to-finish), and **constraints** other than
    "not before" (must finish by).
 4. **Levelling options:** priorities, and levelling only a selection or a date range.
-5. **Editing beyond drag, resize and the keyboard:** create and delete events, and edit
-   dependencies.
+5. **Editing dependencies** in the timeline (drawing and removing links). The engine has
+   `RemoveDependency`; it needs undo and a gesture.
 
 ## Build with AI
 
@@ -232,8 +266,11 @@ The engine tests cover:
 - cycles;
 - the window query, against a full scan;
 - incremental moves, against a full reschedule;
+- adding, removing and renaming events, with undo and redo back to the exact schedule;
+- lanes, conflicts and the tracked critical path after 300 random adds and removes, against a full pass;
+- moving a start while keeping the end;
 - the tracked critical path, against a full pass after each of 300 random edits on mixed calendars;
-- undo and redo of 150 random edits, back to the exact original;
+- undo and redo of 150 random edits (moves, resizes, adds, removes, renames), back to the exact original;
 - levelling: no overlap left, no dependency broken, one undo;
 - a 20,000-event run.
 
