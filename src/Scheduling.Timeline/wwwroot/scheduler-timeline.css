@@ -376,7 +376,11 @@
 .tl-row-label.hover, .tl-row.hover { box-shadow: inset 0 0 0 100vmax var(--tl-hover); }
 .tl-labels:focus-within .tl-row-label.focused, .tl-labels:focus-within .tl-group-label.focused { box-shadow: inset 2px 0 0 var(--tl-ring); }
 .tl-compact .tl-row-label { font-size: 0.75rem; }
-.tl-row-name { overflow: hidden; text-overflow: ellipsis; }
+.tl-row-name { overflow: hidden; text-overflow: ellipsis; min-width: 2.5rem; }
+.tl-cell-name .tl-cal { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl-labels:focus { outline: none; }
+.tl-labels > [role=row]:focus { outline: none; }
+.tl-labels > [role=row]:focus-visible, .tl-labels > [role=row].focused:focus { box-shadow: inset 0 0 0 2px var(--tl-ring); }
 /* How many of the row's events overlap another: a chip, pushed right with the lane count. */
 .tl-conflicts {
   margin-left: auto; font-size: 0.66rem; font-weight: 600; line-height: 1.5; padding: 0 0.4rem; border-radius: 999px;

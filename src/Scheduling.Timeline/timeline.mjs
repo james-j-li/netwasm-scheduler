@@ -50,8 +50,10 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   command = onCommand;
 
   // ---- scrolling ------------------------------------------------------------------------------
+  let lastTop = viewport.scrollTop;
   const send = () => {
     perf.scrolls++;
+    lastTop = viewport.scrollTop;
     drawOverview();
     hideCard();
     onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight}`);
@@ -594,6 +596,74 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     grip.addEventListener("pointerup", up);
     grip.addEventListener("pointercancel", up);
   };
+  // The grid's keyboard: one tab stop (the pane), then a roving focus on its rows.
+  const rowsOf = () => [...viewport.querySelectorAll(".tl-labels > [role=row]")];
+  const indexOf = (el) => Number(el.getAttribute("aria-rowindex"));
+  const focusRow = (el) => {
+    if (!el) return;
+    for (const r of viewport.querySelectorAll(".tl-labels > .focused")) r.classList.remove("focused");
+    el.classList.add("focused");
+    el.focus({ preventScroll: true });
+    const v = viewport.getBoundingClientRect(), r = el.getBoundingClientRect();
+    const head = 52;
+    if (r.top < v.top + head) viewport.scrollTop -= v.top + head - r.top;
+    else if (r.bottom > v.bottom) viewport.scrollTop += r.bottom - v.bottom;
+  };
+  const gridFocus = (e) => {
+    const pane = e.target.closest?.(".tl-labels");
+    if (!pane || e.target !== pane) return;
+    // The pane itself took focus (Tab): the browser may have scrolled to show it; put that back, and
+    // hand the focus to the first row on screen.
+    if (viewport.scrollTop !== lastTop) viewport.scrollTop = lastTop;
+    const top = viewport.getBoundingClientRect().top + 52;
+    const first = rowsOf().filter((r) => r.getBoundingClientRect().bottom > top).sort((a, b) => indexOf(a) - indexOf(b))[0];
+    if (first) { pane.setAttribute("tabindex", "-1"); focusRow(first); }
+  };
+  const gridBlur = (e) => {
+    const pane = viewport.querySelector(".tl-labels");
+    if (pane && !pane.contains(e.relatedTarget)) {
+      pane.setAttribute("tabindex", "0");
+      for (const r of pane.querySelectorAll(".focused")) r.classList.remove("focused");
+    }
+  };
+  const gridKey = (e) => {
+    const row = e.target.closest?.(".tl-labels > [role=row]");
+    if (!row || e.target !== row || e.altKey || e.ctrlKey || e.metaKey) return;
+    const expanded = row.getAttribute("aria-expanded");
+    const go = (delta) => {
+      const want = indexOf(row) + delta;
+      const next = rowsOf().find((r) => indexOf(r) === want);
+      if (next) { focusRow(next); return; }
+      // Past the rendered window: scroll a row's height, then look again once it has rendered.
+      viewport.scrollTop += delta * row.offsetHeight;
+      requestAnimationFrame(() => requestAnimationFrame(() => focusRow(rowsOf().find((r) => indexOf(r) === want))));
+    };
+    let handled = true;
+    switch (e.key) {
+      case "ArrowDown": go(1); break;
+      case "ArrowUp": go(-1); break;
+      case "Home": viewport.scrollTop = 0; requestAnimationFrame(() => requestAnimationFrame(() => focusRow(rowsOf().find((r) => indexOf(r) === 1)))); break;
+      case "ArrowLeft": if (expanded === "true") onCommand(`fold:${row.dataset.key}`); break;
+      case "ArrowRight": if (expanded === "false") onCommand(`fold:${row.dataset.key}`); break;
+      case "Enter": case " ": if (expanded) onCommand(`fold:${row.dataset.key}`); break;
+      default: handled = false;
+    }
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+      // A fold re-renders the rows: keep the focus on the same row (by key) once it has.
+      const key = row.dataset.key;
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown" && e.key !== "Home") requestAnimationFrame(() => focusRow(viewport.querySelector(`.tl-labels > [data-key="${key}"]`)));
+    }
+  };
+  const gridClick = (e) => {
+    const row = e.target.closest?.(".tl-labels > [role=row]");
+    if (row && !e.target.closest(".tl-chevron")) focusRow(row);
+  };
+  viewport.addEventListener("focusin", gridFocus);
+  viewport.addEventListener("focusout", gridBlur);
+  viewport.addEventListener("keydown", gridKey);
+  viewport.addEventListener("click", gridClick);
   viewport.addEventListener("pointerover", rowOver);
   viewport.addEventListener("pointerout", rowOut);
   viewport.addEventListener("pointerdown", gridDown);
@@ -612,6 +682,10 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   detachers.push(() => {
     viewport.removeEventListener("scroll", send);
     viewport.removeEventListener("pointerover", rowOver);
+    viewport.removeEventListener("focusin", gridFocus);
+    viewport.removeEventListener("focusout", gridBlur);
+    viewport.removeEventListener("keydown", gridKey);
+    viewport.removeEventListener("click", gridClick);
     viewport.removeEventListener("pointerout", rowOut);
     viewport.removeEventListener("pointerdown", gridDown);
     resize.disconnect();

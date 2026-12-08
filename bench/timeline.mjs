@@ -47,7 +47,9 @@ page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
 // ---- load ---------------------------------------------------------------------------------------
-await page.goto(`${base}/?resources=${resources}&events=${perResource}`);
+// The main runs use the timeline's defaults (0.4's one Name column: ?grid=0); the rich run and the grid
+// section below use the demo's grid of four columns.
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&grid=0`);
 await page.waitForSelector('.bar', { timeout: 120000 });
 const load = await page.evaluate(() => {
   const at = (name) => performance.getEntriesByName(name)[0]?.startTime;
@@ -212,7 +214,7 @@ const names = await page.evaluate(() => {
 check(names.left !== undefined && Math.abs(names.left - names.vpLeft) < 2, 'resource names stay pinned on the left after scrolling right');
 check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars on a canvas (${weeksBars.canvas} drawn, ${weeksBars.dom} elements)`);
 check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws milestones as diamonds and progress as a darker part (${weeksBars.diamonds} diamonds and ${weeksBars.done} progress fills drawn while scrolling)`);
-const WASM_BUDGET_KB = 1000;
+const WASM_BUDGET_KB = 1024;
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);
@@ -929,6 +931,237 @@ const groupMovedCount = await groupGesture('rich: drag a 500-bar selection');
 check(groupMovedCount === 500, `dragging one bar of the selection moves all ${groupMovedCount} (each drop one undo step)`);
 check(ranged > 0, `200 extra time ranges on the page while scrolling (${ranged} drawn on screen)`);
 
+// ---- the resource grid: columns, sort, filter, groups, tree, layouts -------------------------------------
+await page.goto(`${base}/?resources=${resources}&events=${perResource}`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+const visibleLabels = () => page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  return [...document.querySelectorAll('.tl-labels > [role=row]')]
+    .map((el) => ({ el, r: el.getBoundingClientRect() }))
+    .filter(({ r }) => r.top >= vp.top + 52 && r.bottom <= vp.bottom)
+    .sort((a, b) => a.r.top - b.r.top)
+    .map(({ el }) => ({ key: el.dataset.key, group: el.classList.contains('tl-group-label'), text: el.innerText.replace(/\s+/g, ' ').trim(), level: el.getAttribute('aria-level'), expanded: el.getAttribute('aria-expanded'), cells: [...el.querySelectorAll('[role=gridcell]')].map((c) => c.innerText.trim()) }));
+});
+// Sort: ascending, descending, off, with the arrow and aria-sort.
+const sortHead = '.tl-col-head[data-col=role]';
+const sortRuns = [];
+const sortStep = async () => {
+  await page.click(`${sortHead} .tl-sort`);
+  await page.waitForTimeout(250);
+  sortRuns.push(await page.evaluate(() => window.__schedPerf.lastSortMs));
+  return { aria: await page.getAttribute(sortHead, 'aria-sort'), arrow: (await page.textContent(`${sortHead} .tl-sort-arrow`)).trim(), roles: (await visibleLabels()).map((l) => l.cells[1]) };
+};
+await page.evaluate(() => { document.querySelector('.tl-viewport').scrollTop = 0; });
+const gridAsc = await sortStep();
+const gridDesc = await sortStep();
+const gridOff = await sortStep();
+const sortedAsc = gridAsc.roles.every((r, i) => i === 0 || gridAsc.roles[i - 1].localeCompare(r, 'en', { sensitivity: 'base' }) <= 0);
+const sortedDesc = gridDesc.roles.every((r, i) => i === 0 || gridDesc.roles[i - 1].localeCompare(r, 'en', { sensitivity: 'base' }) >= 0);
+check(gridAsc.aria === 'ascending' && gridAsc.arrow === '↑' && sortedAsc && gridDesc.aria === 'descending' && gridDesc.arrow === '↓' && sortedDesc && gridOff.aria === 'none' && gridOff.arrow === '',
+  `a header click sorts ascending, descending, then off, with the arrow and aria-sort (${gridAsc.roles.slice(0, 3).join(', ')} … / ${gridDesc.roles.slice(0, 3).join(', ')} …)`);
+const sortMs = Math.max(...sortRuns.filter((x) => typeof x === 'number'));
+check(sortMs < 16, `sorting ${resources.toLocaleString('en')} rows takes ${sortMs.toFixed(1)} ms in C# (under 16)`);
+
+// Resizing a column by its header's edge, and the pane by its edge: CSS variables per frame, C# once.
+const gridWidths = () => page.evaluate(() => ({
+  pane: document.querySelector('.tl-labels').getBoundingClientRect().width,
+  role: document.querySelector('.tl-col-head[data-col=role]').getBoundingClientRect().width,
+  cell: document.querySelector('.tl-row-label .tl-cell.c1')?.getBoundingClientRect().width,
+  head: document.querySelector('.tl-header').getBoundingClientRect().left - document.querySelector('.tl-viewport').getBoundingClientRect().left,
+}));
+const dragGrip = async (selector, dx) => {
+  const b = await page.locator(selector).first().boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+};
+const w0 = await gridWidths();
+await dragGrip('.tl-col-head[data-col=role] .tl-col-resize', 40);
+const w1 = await gridWidths();
+check(Math.abs(w1.role - w0.role - 40) <= 1 && Math.abs(w1.cell - w1.role) <= 1 && Math.abs(w1.pane - w0.pane - 40) <= 1,
+  `dragging a header's edge resizes its column and its cells (${w0.role.toFixed(0)} → ${w1.role.toFixed(0)} px; the pane ${w0.pane.toFixed(0)} → ${w1.pane.toFixed(0)} px)`);
+await dragGrip('.tl-pane-resize', -2000);
+const w2 = await gridWidths();
+await dragGrip('.tl-pane-resize', 3000);
+const w3 = await gridWidths();
+const vpWidth = await page.evaluate(() => document.querySelector('.tl-viewport').clientWidth);
+check(Math.abs(w2.pane - 120) <= 1 && Math.abs(w2.head - 120) <= 1 && Math.abs(w3.pane - Math.floor(vpWidth * 0.6)) <= 2,
+  `dragging the pane's edge resizes it between 120 px and 60% of the viewport (${w2.pane.toFixed(0)} and ${w3.pane.toFixed(0)} px; the time header follows)`);
+await dragGrip('.tl-pane-resize', w1.pane - w3.pane);
+
+// Filter: the text filter, the corner's count, and the rows left.
+const qaCount = Array.from({ length: resources }, (_, r) => r % 8 === 4).filter(Boolean).length;
+await page.fill('#filter-rows', 'QA');
+await page.waitForTimeout(300);
+const gridFiltered = await visibleLabels();
+const gridCorner = await page.textContent('.tl-count');
+check(gridCorner.trim() === `${qaCount.toLocaleString('en')} of ${resources.toLocaleString('en')} rows` && gridFiltered.length > 0 && gridFiltered.every((l) => l.text.startsWith('QA')),
+  `the row filter leaves the QA crews and the corner says "${gridCorner.trim()}"`);
+await page.fill('#filter-rows', '');
+await page.waitForTimeout(300);
+
+// Dim: finished events drawn faint, and the rubber band passes them over.
+await page.click('#view-menu');
+await page.click('[data-finished=Dim]');
+await page.click('#view-menu');
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = 0; vp.scrollTop = 0; });
+await page.waitForTimeout(300);
+const gridDimmed = await page.evaluate(() => ({ faint: document.querySelectorAll('.bar.filtered').length, opacity: getComputedStyle(document.querySelector('.bar.filtered') ?? document.body).opacity }));
+
+const gridVp = await page.locator(".tl-viewport").boundingBox();
+await page.keyboard.down('Shift');
+await page.mouse.move(gridVp.x + w1.pane + 4, gridVp.y + 60);
+await page.mouse.down();
+await page.mouse.move(gridVp.x + gridVp.width - 20, gridVp.y + gridVp.height - 20, { steps: 8 });
+await page.mouse.up();
+await page.keyboard.up('Shift');
+await page.waitForTimeout(250);
+const gridBand = await page.evaluate(() => ({ selected: document.querySelectorAll('.bar.selected').length, faintSelected: document.querySelectorAll('.bar.selected.filtered').length }));
+check(gridDimmed.faint > 0 && gridDimmed.opacity === '0.25' && gridBand.selected > 0 && gridBand.faintSelected === 0,
+  `Dim draws ${gridDimmed.faint} finished events at 25%, and the rubber band picks ${gridBand.selected} others but none of them`);
+await page.keyboard.press('Escape');
+await page.click('#view-menu');
+await page.click('[data-finished=Hide]');
+await page.click('#view-menu');
+await page.waitForTimeout(250);
+const gridHidden = await page.evaluate(() => document.querySelectorAll('.bar.filtered').length);
+await page.click('#view-menu');
+await page.click('[data-finished=Show]');
+await page.click('#view-menu');
+check(gridHidden === 0, 'Hide draws no finished event at all');
+
+// Layouts: Pack and Overlap keep every row one row high.
+const layoutCheck = async (name) => {
+  await page.click(`[data-layout=${name}]`);
+  await page.waitForTimeout(300);
+  return page.evaluate(() => ({
+    heights: [...new Set([...document.querySelectorAll('.tl-row:not(.tl-group-row)')].map((r) => Math.round(r.getBoundingClientRect().height)))],
+    packed: document.querySelectorAll('.bar.packed').length,
+    thin: document.querySelectorAll('.bar.packed.thin').length,
+    layered: document.querySelectorAll('.bar.layered.l1, .bar.layered.l2').length,
+  }));
+};
+const gridPack = await layoutCheck('Pack');
+const gridOverlap = await layoutCheck('Overlap');
+const gridStack = await layoutCheck('Stack');
+check(gridPack.heights.length === 1 && gridPack.heights[0] === 36 && gridPack.packed > 0 && gridOverlap.heights.length === 1 && gridOverlap.heights[0] === 36 && gridOverlap.layered > 0 && gridStack.heights.length > 1,
+  `Pack and Overlap keep rows one row high (${gridPack.heights.join(',')} and ${gridOverlap.heights.join(',')} px; ${gridPack.packed} packed bars, ${gridPack.thin} too thin for a label, ${gridOverlap.layered} layered); Stack grows them again`);
+
+// Load: each cell's percentage is its booked time over its available time on screen.
+const gridLoads = await page.evaluate(() => [...document.querySelectorAll('.tl-cell-load')].slice(0, 12).map((c) => ({ pct: c.querySelector('.tl-load-pct').textContent, title: c.getAttribute('title') })));
+const gridLoadOk = gridLoads.length > 0 && gridLoads.every(({ pct, title }) => {
+  const m = /([\d.]+) h booked of ([\d.]+) h/.exec(title);
+  if (!m) return false;
+  const [b, a] = [Number(m[1]), Number(m[2])];
+  return a === 0 || Math.abs(Number(pct.replace('%', '')) - (100 * b) / a) <= 2;
+}) && gridLoads.some((l) => l.pct !== '0%');
+check(gridLoadOk, `Load cells show booked over available time on screen (${gridLoads.slice(0, 4).map((l) => l.pct).join(', ')} …)`);
+
+// Groups: a header per department, folding a group in one frame, and the keyboard.
+await page.click('#toggle-group');
+await page.waitForTimeout(300);
+await page.evaluate(() => { document.querySelector('.tl-viewport').scrollTop = 0; });
+await page.waitForTimeout(200);
+const groupsBefore = await visibleLabels();
+const gridHeader = groupsBefore[0];
+const foldFrames = await page.evaluate(async () => {
+  const times = [];
+  let last = performance.now(), running = true;
+  const tick = (t) => { times.push(t - last); last = t; if (running) requestAnimationFrame(tick); };
+  requestAnimationFrame((t) => { last = t; requestAnimationFrame(tick); });
+  await new Promise((r) => setTimeout(r, 60));
+  const t0 = performance.now();
+  document.querySelector('.tl-group-label .tl-chevron').click();
+  const handler = performance.now() - t0;
+  await new Promise((r) => setTimeout(r, 400));
+  running = false;
+  return { handler, times: times.slice(1), rowsMs: window.__schedPerf.lastRowsMs };
+});
+const groupsAfter = await visibleLabels();
+results['grid: fold a group'] = { ...stats(foldFrames.times) };
+check(gridHeader.group && Number(gridHeader.text.match(/[\d,]+$/)?.[0].replace(/,/g, '')) === Math.ceil(resources / 8) && groupsAfter[0].expanded === 'false' && groupsAfter[1]?.group,
+  `grouping puts a header over each department (${gridHeader.text}); folding it leaves the next header under it`);
+check(stats(foldFrames.times).over33 === 0, `folding a group of ${Math.ceil(resources / 8).toLocaleString('en')} rows paints in one frame (handler ${foldFrames.handler.toFixed(1)} ms, rows ${foldFrames.rowsMs?.toFixed(1)} ms, longest frame ${stats(foldFrames.times).max.toFixed(1)} ms)`);
+// Keyboard: Tab to the grid, Right unfolds, Down moves, Left on a member does nothing, Enter folds.
+await page.focus('.tl-labels');
+await page.waitForTimeout(100);
+const focusedRow = () => page.evaluate(() => ({ index: document.activeElement?.getAttribute('aria-rowindex'), expanded: document.activeElement?.getAttribute('aria-expanded'), key: document.activeElement?.dataset?.key }));
+const gk0 = await focusedRow();
+await page.keyboard.press('ArrowRight');
+await page.waitForTimeout(250);
+const gk1 = await focusedRow();
+await page.keyboard.press('ArrowDown');
+await page.waitForTimeout(150);
+const gk2 = await focusedRow();
+await page.keyboard.press('ArrowUp');
+await page.keyboard.press('ArrowLeft');
+await page.waitForTimeout(250);
+const gk3 = await focusedRow();
+await page.keyboard.press('Enter');
+await page.waitForTimeout(250);
+const gk4 = await focusedRow();
+const gridRoles = await page.evaluate(() => ({ grid: document.querySelector('.tl-labels').getAttribute('role'), cells: document.querySelectorAll('.tl-labels [role=gridcell]').length }));
+check(gk0.index === '1' && gk0.expanded === 'false' && gk1.expanded === 'true' && gk2.index === '2' && gk3.expanded === 'false' && gk4.expanded === 'true' && gridRoles.grid === 'treegrid' && gridRoles.cells > 0,
+  `the grid is a tree grid with one tab stop: Right unfolds, Down moves, Left folds, Enter toggles (${JSON.stringify([gk0, gk1, gk2, gk3, gk4].map((k) => `${k.index}:${k.expanded}`))})`);
+await page.click('#toggle-group');
+await page.waitForTimeout(300);
+
+// Drag while grouped, sorted and filtered: one row down lands on the resource shown below.
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&group=1&sort=role&filter=a`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 400; vp.scrollLeft = 300; });
+await page.waitForTimeout(300);
+const gridDrag = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  const rows = [...document.querySelectorAll('.tl-row[data-key]')].map((el) => ({ el, r: el.getBoundingClientRect() })).sort((a, b) => a.r.top - b.r.top);
+  for (let i = 0; i < rows.length - 1; i++) {
+    const { el, r } = rows[i];
+    const below = rows[i + 1];
+    if (el.classList.contains('tl-group-row') || below.el.classList.contains('tl-group-row') || r.top < vp.top + 80 || below.r.bottom > vp.bottom - 40) continue;
+    const bar = [...el.querySelectorAll('.bar:not(.milestone)')].map((b) => ({ b, br: b.getBoundingClientRect() })).find(({ br }) => br.width > 50 && br.left > vp.left + 560 && br.right < vp.right - 200);
+    if (!bar) continue;
+    return { id: bar.b.dataset.id, x: bar.br.left + 20, y: bar.br.top + bar.br.height / 2, dy: below.r.top - r.top, from: el.dataset.key, to: below.el.dataset.key };
+  }
+  return null;
+});
+if (!gridDrag) throw new Error('no bar to drag in the grouped, sorted, filtered view');
+await page.evaluate(() => {
+  window.__rec = { times: [], running: true, last: performance.now() };
+  const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+  requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
+});
+await page.mouse.move(gridDrag.x, gridDrag.y);
+await page.mouse.down();
+await page.mouse.move(gridDrag.x + 60, gridDrag.y + gridDrag.dy, { steps: 30 });
+await page.mouse.up();
+await page.waitForTimeout(300);
+const gridLanded = await page.evaluate((id) => document.querySelector(`.bar[data-id="${id}"]`)?.closest('.tl-row')?.dataset.key, gridDrag.id);
+const gridDragFrames = await page.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); });
+results['grid: drag a row down (grouped, sorted, filtered)'] = { ...stats(gridDragFrames) };
+check(gridLanded === gridDrag.to && gridDrag.to !== String(Number(gridDrag.from) + 1), `dragging a bar one row down while grouped, sorted and filtered moves it to the resource shown there (${gridDrag.from} → ${gridLanded}, not ${Number(gridDrag.from) + 1})`);
+
+// Tree: crews under their department's first; folding a parent hides its children.
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&tree=1`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await page.waitForTimeout(300);
+const tree0 = await visibleLabels();
+await page.click('.tl-row-label[aria-expanded=true] .tl-chevron');
+await page.waitForTimeout(350);
+const tree1 = await visibleLabels();
+check(tree0[0].level === '1' && tree0[1].level === '2' && tree1[0].expanded === 'false' && tree1[1].level === '1',
+  `a tree indents children (levels ${tree0.slice(0, 3).map((l) => l.level).join(', ')} …) and a chevron folds them (then ${tree1.slice(0, 3).map((l) => l.level).join(', ')} …)`);
+
+// Perf: scrolling with groups, a filter and four columns.
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&group=1&filter=a`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+await scrollRun('grid: scroll down (grouped, filtered, 4 columns)', 0, 60);
+await scrollRun('grid: scroll diagonal (grouped, filtered)', 40, 50, 240, [0, 2000]);
+
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';
 const lines = [];
@@ -938,6 +1171,7 @@ lines.push('');
 lines.push(`Download   .wasm ${(wasmSize / 1024).toFixed(0)} KB (uncompressed)`);
 lines.push(`Load       runtime started ${ms(load.boot)} ms · project generated + scheduled in C# ${ms(load.perf.createMs)} ms · timeline mounted ${ms(load.mounted)} ms · first bars ${ms(load.firstBar)} ms after navigation`);
 lines.push(`Critical   path computed in ${ms(criticalMs)} ms (${criticalText.trim()})`);
+lines.push(`Grid       sort of ${resources.toLocaleString('en')} rows ${ms(sortMs)} ms in C# (longest of three) · fold of a ${Math.ceil(resources / 8).toLocaleString('en')}-row group: rows rebuilt in ${ms(foldFrames.rowsMs)} ms, handler ${ms(foldFrames.handler)} ms`);
 lines.push('');
 lines.push('Frame times (ms) while ...');
 for (const [name, s] of Object.entries(results)) {

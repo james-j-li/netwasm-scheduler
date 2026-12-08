@@ -119,3 +119,6 @@ html, body { margin: 0; height: 100%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+/* The row filter beside find: narrower until focused. */
+.find.filter { width: 8.5rem; }
+.find.filter:focus { width: 12rem; }

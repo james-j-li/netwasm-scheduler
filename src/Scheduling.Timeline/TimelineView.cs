@@ -97,7 +97,15 @@ public sealed class TimelineView(TimelineModel model) : Component
                 Div(
                     Class("tl-body-row"),
                     Style(() => $"height:{TimelineModel.Fmt(m.Height)}px"),
-                    Div(Class("tl-labels"), Attr("aria-hidden", "true"), Each(() => rows.Value, r => r.Key, RenderRow)),
+                    // The grid: a tree grid of rows (a group header or a resource), one tab stop; arrows move
+                    // between rows, Left and Right fold and unfold, Enter toggles (timeline.mjs).
+                    Div(
+                        Class("tl-labels"),
+                        Attr("role", "treegrid"),
+                        Attr("aria-label", "Resources"),
+                        Attr("tabindex", "0"),
+                        Attr("aria-rowcount", () => { _ = m.RowList.Value; return m.RowCount.ToString(CultureInfo.InvariantCulture); }),
+                        Each(() => rows.Value, r => r.Key, RenderRow)),
                     body)));
 
         OnMount(() =>
@@ -329,6 +337,11 @@ public sealed class TimelineView(TimelineModel model) : Component
         {
             Class(() => row.Position.Value % 2 == 1 ? "tl-row-label odd" : "tl-row-label"),
             Attr("data-key", row.Key.ToString(CultureInfo.InvariantCulture)),
+            Attr("role", "row"),
+            Attr("tabindex", "-1"),
+            Attr("aria-rowindex", () => (row.Position.Value + 1).ToString(CultureInfo.InvariantCulture)),
+            Attr("aria-level", (row.Level + 1).ToString(CultureInfo.InvariantCulture)),
+            Attr("aria-expanded", row.HasChildren ? () => row.Expanded.Value == 1 ? "true" : "false" : () => null),
             Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
         };
         for (var i = 0; i < columns.Count; i++)
@@ -348,6 +361,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             case ColumnKind.Name:
                 return Div(
                     Class(cls + " tl-cell-name"),
+                    Attr("role", "gridcell"),
                     Style(row.Level > 0 ? $"padding-left:calc(0.75rem + {16 * row.Level}px)" : ""),
                     Chevron(row),
                     Span(Class("tl-row-name"), column.Value is null ? resource.Name : Text(() => Value(m, column, resource))),
@@ -361,16 +375,18 @@ public sealed class TimelineView(TimelineModel model) : Component
                         Attr("title", () => row.Lanes.Value > 1 ? $"Up to {row.Lanes.Value} events overlap here; they are stacked in {row.Lanes.Value} lanes" : null),
                         Text(() => row.Lanes.Value > 1 ? $"×{row.Lanes.Value}" : "")));
             case ColumnKind.Number:
-                return Div(Class(cls + " tl-cell-number"), Text(() => Value(m, column, resource)));
+                return Div(Class(cls + " tl-cell-number"), Attr("role", "gridcell"), Text(() => Value(m, column, resource)));
             case ColumnKind.Badge:
                 return Div(
                     Class(cls),
+                    Attr("role", "gridcell"),
                     Span(
                         Class(() => { _ = m.GridRevision.Value; return "tl-badge" + Tone(column.Tone?.Invoke(resource) ?? RangeTone.Neutral); }),
                         Text(() => Value(m, column, resource))));
             case ColumnKind.Avatar:
                 return Div(
                     Class(cls + " tl-cell-avatar"),
+                    Attr("role", "gridcell"),
                     Style(row.Level > 0 ? $"padding-left:calc(0.75rem + {16 * row.Level}px)" : ""),
                     Chevron(row),
                     Span(
@@ -384,6 +400,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             case ColumnKind.Load:
                 return Div(
                     Class(cls + " tl-cell-load"),
+                    Attr("role", "gridcell"),
                     Attr("title", () => LoadTitle(m, resource.Id)),
                     Span(
                         Class("tl-load-track"),
@@ -391,7 +408,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                         Span(Class("tl-load-over"), Style(() => m.LoadCell(resource.Id).Over is var o and > 0 ? $"width:{o}%" : "display:none"))),
                     Span(Class(() => m.LoadCell(resource.Id).Over > 0 ? "tl-load-pct over" : "tl-load-pct"), Text(() => m.LoadCell(resource.Id).Label)));
             default:
-                return Div(Class(cls + " tl-cell-text"), Text(() => Value(m, column, resource)));
+                return Div(Class(cls + " tl-cell-text"), Attr("role", "gridcell"), Text(() => Value(m, column, resource)));
         }
     }
 
@@ -463,6 +480,12 @@ public sealed class TimelineView(TimelineModel model) : Component
     private Node RenderGroupLabel(Row row) => Div(
         Class("tl-group-label"),
         Attr("data-key", row.Key.ToString(CultureInfo.InvariantCulture)),
+        Attr("role", "row"),
+        Attr("tabindex", "-1"),
+        Attr("aria-rowindex", () => (row.Position.Value + 1).ToString(CultureInfo.InvariantCulture)),
+        Attr("aria-level", "1"),
+        Attr("aria-expanded", () => row.Expanded.Value == 1 ? "true" : "false"),
+        Attr("aria-label", (row.Group!.Length == 0 ? "(none)" : row.Group) + ", group"),
         Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
         Button(
             Type("button"),

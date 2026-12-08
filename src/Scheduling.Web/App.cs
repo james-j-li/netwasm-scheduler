@@ -36,6 +36,13 @@ public sealed class App : Component
         var content = Flag(search, "content") > 0;
         // "Protect QA": the CanEdit hook refuses every edit to an event on a QA crew.
         var protect = new Signal<bool>(false);
+        // The resource grid: who each crew is (Resource.Tag), and columns for it unless ?grid=0.
+        foreach (var r in schedule.Resources)
+        {
+            r.Tag = CrewInfo.For(r);
+        }
+
+        var grid = Word(search, "grid") != "0";
 
         var m = new TimelineModel(schedule, new TimelineOptions
         {
@@ -65,7 +72,28 @@ public sealed class App : Component
                 : null,
             CanEdit = request => !protect.Peek() || !(IsQa(schedule, request.ResourceId)
                 || (request.EventId is int id && IsQa(schedule, schedule.Events[id].ResourceId))),
+            Columns = grid ? CrewColumns() : null,
+            // ?group=1 groups the crews by department; ?tree=1 puts each crew under its department's first.
+            GroupBy = Word(search, "group") == "1" ? Department : null,
+            ParentOf = Word(search, "tree") == "1" ? r => r.Id >= DemoDepartments ? r.Id % DemoDepartments : null : null,
+            Layout = Word(search, "layout") switch { "pack" => EventLayout.Pack, "overlap" => EventLayout.Overlap, _ => EventLayout.Stack },
         });
+        if (Word(search, "filter") is { Length: > 0 } filterText)
+        {
+            m.FilterResources(filterText.Replace("%20", " "));
+        }
+
+        if (Word(search, "finished") is "dim" or "hide")
+        {
+            m.FilterMode.Value = Word(search, "finished") == "dim" ? FilterMode.Dim : FilterMode.Hide;
+            m.EventFilter.Value = Unfinished;
+        }
+
+        if (Word(search, "sort") is { Length: > 0 } sortBy)
+        {
+            m.Sort(sortBy, Word(search, "desc") == "1" ? SortDirection.Descending : SortDirection.Ascending);
+        }
+
         var critical = new Signal<string>("");
         var query = "";
         m.SetRanges(DemoRanges(schedule, monday, Flag(search, "ranges")));
@@ -108,6 +136,24 @@ public sealed class App : Component
                             m.FindNext(query);
                         }
                     })),
+                Input(
+                    Type("search"),
+                    Id("filter-rows"),
+                    Class("find filter"),
+                    Attr("placeholder", "Filter rows"),
+                    Attr("aria-label", "Show only the crews whose name, role or status contains this"),
+                    Value(m.FilterText ?? ""),
+                    OnInput(e => m.FilterResources(e.Value))),
+                Button(
+                    Type("button"),
+                    Id("toggle-group"),
+                    Class(() => m.GroupBy.Value is null ? "btn" : "btn active"),
+                    Attr("aria-pressed", () => m.GroupBy.Value is null ? "false" : "true"),
+                    Attr("title", "Group the crews by department"),
+                    OnClick(() => m.SetGroupBy(m.GroupBy.Peek() is null ? Department : null)),
+                    "Group"),
+                Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Overlapping events"),
+                    LayoutButton(m, EventLayout.Stack, "Stack"), LayoutButton(m, EventLayout.Pack, "Pack"), LayoutButton(m, EventLayout.Overlap, "Overlap")),
                 Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Zoom"),
                     ZoomButton(m, TimelineModel.Zooms[0], 0), ZoomButton(m, TimelineModel.Zooms[1], 1), ZoomButton(m, TimelineModel.Zooms[2], 2)),
                 Button(Type("button"), Id("today"), Class("btn"), Attr("title", "Scroll to now"), OnClick(m.GoToToday), "Today"),
@@ -486,9 +532,75 @@ public sealed class App : Component
             Div(Class("view-row"), Span("Bars"),
                 Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Bar style"),
                     BarStyleButton(m, BarStyle.Soft, "Soft"), BarStyleButton(m, BarStyle.Solid, "Solid"))),
+            Div(Class("view-row"), Span("Finished"),
+                Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Finished events"),
+                    FinishedButton(m, null, "Show"), FinishedButton(m, FilterMode.Dim, "Dim"), FinishedButton(m, FilterMode.Hide, "Hide"))),
             Toggle("toggle-zebra", "Zebra rows", m.Zebra, "Shade every other row"),
             Toggle("toggle-readonly", "Read-only", m.ReadOnly, "Nothing can be changed; selecting, find and hover still work"),
             Toggle("toggle-protect", "Protect QA crews", protect, "The CanEdit hook refuses every edit to an event on a QA crew")));
+
+    private static Node LayoutButton(TimelineModel m, EventLayout layout, string name) => Button(
+        Type("button"),
+        Attr("data-layout", name),
+        Class(() => m.EventLayout.Value == layout ? "btn active" : "btn"),
+        Attr("aria-pressed", () => m.EventLayout.Value == layout ? "true" : "false"),
+        Attr("title", layout switch
+        {
+            EventLayout.Pack => "Overlapping events share one row height in thinner lanes",
+            EventLayout.Overlap => "Overlapping events are drawn over each other, offset",
+            _ => "Overlapping events each get a lane; the row grows",
+        }),
+        OnClick(() => m.SetLayout(layout)),
+        name);
+
+    /// <summary>The event filter: finished events (100% done) shown, dimmed or hidden.</summary>
+    private static Node FinishedButton(TimelineModel m, FilterMode? mode, string name) => Button(
+        Type("button"),
+        Attr("data-finished", name),
+        Class(() => (m.EventFilter.Value is null ? mode is null : mode == m.FilterMode.Value) ? "btn active" : "btn"),
+        OnClick(() =>
+        {
+            if (mode is FilterMode f)
+            {
+                m.FilterMode.Value = f;
+                m.EventFilter.Value = Unfinished;
+            }
+            else
+            {
+                m.EventFilter.Value = null;
+            }
+        }),
+        name);
+
+    private static readonly Func<ScheduledEvent, bool> Unfinished = e => e.PercentDone < 1;
+
+    private const int DemoDepartments = 8;
+
+    private static readonly Func<Resource, string> Department = r => ((CrewInfo)r.Tag!).Department;
+
+    /// <summary>The demo's grid: the crew, its role, its status and its load on screen.</summary>
+    private static TimelineColumn[] CrewColumns() =>
+    [
+        TimelineColumn.Name("Crew", 190),
+        new() { Id = "role", Header = "Role", Width = 104, MinWidth = 64, Kind = ColumnKind.Text, Value = r => ((CrewInfo)r.Tag!).Role },
+        new() { Id = "status", Header = "Status", Width = 100, MinWidth = 72, Kind = ColumnKind.Badge, Value = r => ((CrewInfo)r.Tag!).Status, Tone = r => ((CrewInfo)r.Tag!).Tone },
+        new() { Id = "load", Header = "Load", Width = 116, MinWidth = 80, Kind = ColumnKind.Load, Sortable = false },
+    ];
+
+    /// <summary>A word from the query string (?layout=pack), or "".</summary>
+    private static string Word(string search, string name)
+    {
+        foreach (var pair in search.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            if (eq > 0 && pair.AsSpan(0, eq).SequenceEqual(name))
+            {
+                return pair[(eq + 1)..];
+            }
+        }
+
+        return "";
+    }
 
     private static Node DensityButton(TimelineModel m, TimelineDensity d, string name) => Button(
         Type("button"),
@@ -634,5 +746,34 @@ public sealed class App : Component
         }
 
         return (resources, perResource);
+    }
+}
+
+/// <summary>What the demo knows about a crew, kept in <see cref="Resource.Tag"/>: its department, role and status.</summary>
+internal sealed class CrewInfo(string department, string role, string status, RangeTone tone)
+{
+    private static readonly string[] Roles = ["Lead", "Technician", "Operator", "Apprentice", "Specialist"];
+
+    public string Department { get; } = department;
+
+    public string Role { get; } = role;
+
+    public string Status { get; } = status;
+
+    public RangeTone Tone { get; } = tone;
+
+    /// <summary>"Assembly 012" is in Assembly; its role and status follow from its number.</summary>
+    public static CrewInfo For(Resource r)
+    {
+        var space = r.Name.IndexOf(' ');
+        var department = space > 0 ? r.Name[..space] : r.Name;
+        var (status, tone) = (r.Id * 7 % 11) switch
+        {
+            0 => ("Away", RangeTone.Danger),
+            1 or 2 => ("Overtime", RangeTone.Warning),
+            3 => ("Training", RangeTone.Neutral),
+            _ => ("Active", RangeTone.Accent),
+        };
+        return new CrewInfo(department, Roles[r.Id / 8 % Roles.Length], status, tone);
     }
 }
