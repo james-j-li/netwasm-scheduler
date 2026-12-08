@@ -1,0 +1,337 @@
+using System.Text;
+using NetWasm.UI.Reactive;
+using Scheduling.Server;
+using Scheduling.Timeline;
+
+namespace Scheduling.Demos;
+
+/// <summary>Engine: calendars, levelling, the change log, the server.</summary>
+internal static class EngineDemos
+{
+    public static IEnumerable<FeatureDemo> All() =>
+    [
+        new("calendars", DemoCatalog.Engine, "Working calendars",
+            "Each resource can have its own hours, days and holidays: the same 16 hours of work lands differently on each, and their rows shade their own time off.",
+            Calendars,
+            new DemoStep("Hover each bar: the card shows 16 h of work and a different end", (m, p) => m.Hovered.Value is not null),
+            new DemoStep("Drag one bar onto another crew's row: it takes that crew's hours", (m, p) => p.Reassigned > 0)),
+
+        new("levelling", DemoCatalog.Engine, "Levelling",
+            "Level delays events until nothing overlaps on any resource, keeping every dependency and calendar; it is one undo, and the list below says what moved.",
+            Levelling,
+            new DemoStep("Press Level: the overlaps are delayed apart", (m, p) => m.LastAction.Value.StartsWith("Levelled", StringComparison.Ordinal)),
+            new DemoStep("Undo it in one step", (m, p) => p.Undos > 0 && m.Schedule.ConflictCount > 0)),
+
+        new("change-log", DemoCatalog.Engine, "The change log",
+            "Schedule.Changed raises one ChangeSet per edit, undo, redo or batch: what was added, removed and rescheduled, ready to sync to a store or a server.",
+            ChangeLog,
+            new DemoStep("Drag a bar: one change set lists it and everything rescheduled after it", (m, p) => p.ChangeSets > 0 && p.Moved > 0),
+            new DemoStep("Link two bars: the link is in the set", (m, p) => p.LinksAdded > 0),
+            new DemoStep("Undo: an undo is a change set too", (m, p) => p.Undos > 0)),
+
+        new("server", DemoCatalog.Engine, "The same engine on a server",
+            "samples/Scheduling.Server schedules a project posted as JSON with this same engine; below, the project on screen as that request, and the answer.",
+            ServerDemo,
+            new DemoStep("Drag a bar: its notBefore appears in the request", (m, p) => p.Moved > 0),
+            new DemoStep("Ask the server to level, and compare the answer", (m, p) => p.Count("level") > 0)),
+    ];
+
+    private static DemoInstance Calendars(DemoContext ctx)
+    {
+        // <snippet calendars>
+        var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);            // 08-17, Monday to Friday
+        var early = new WorkCalendar(TimeSpan.FromHours(6), TimeSpan.FromHours(14),
+            DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday);
+        var parttime = new WorkCalendar(TimeSpan.FromHours(9), TimeSpan.FromHours(15),
+            DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Thursday, DayOfWeek.Friday);
+        parttime.AddHoliday(ctx.Now.AddDays(1));                                   // Tuesday off too
+        var day = schedule.AddResource("Day crew");
+        var dawn = schedule.AddResource("Early crew", early);
+        var part = schedule.AddResource("Part-time crew", parttime);
+        foreach (var crew in new[] { day, dawn, part })
+        {
+            schedule.AddEvent("Service pump", crew.Id, TimeSpan.FromHours(16));    // the same work on each
+        }
+
+        schedule.ScheduleAll();
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 1 });
+        // </snippet>
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = Kit.Status(timeline),
+            Log = () =>
+            {
+                _ = timeline.Revision.Value;
+                var text = new StringBuilder();
+                foreach (var e in schedule.Events)
+                {
+                    text.Append(schedule.Resources[e.ResourceId].Name.PadRight(16)).Append(Kit.Hours(e.Work)).Append(" of work: ")
+                        .Append(TimeText.DateAndTime(e.Start)).Append(" → ").Append(TimeText.DateAndTime(e.End)).Append('\n');
+                }
+
+                return text.ToString();
+            },
+            Controls = Kit.UndoRedo(timeline),
+        };
+    }
+
+    private static DemoInstance Levelling(DemoContext ctx)
+    {
+        // <snippet levelling>
+        var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
+        var mri = schedule.AddResource("MRI");
+        var ct = schedule.AddResource("CT");
+        var lab = schedule.AddResource("Lab");
+        // Booked over each other on purpose: they overlap, and get lanes.
+        schedule.AddEvent("Brain scans", mri.Id, TimeSpan.FromHours(16));
+        schedule.AddEvent("Knee scans", mri.Id, TimeSpan.FromHours(12), ctx.Now.AddHours(3));
+        schedule.AddEvent("Spine scans", mri.Id, TimeSpan.FromHours(10), ctx.Now.AddDays(1));
+        var chest = schedule.AddEvent("Chest CTs", ct.Id, TimeSpan.FromHours(18));
+        schedule.AddEvent("Abdomen CTs", ct.Id, TimeSpan.FromHours(14), ctx.Now.AddHours(4));
+        var report = schedule.AddEvent("Report", lab.Id, TimeSpan.FromHours(12));
+        schedule.AddDependency(chest.Id, report.Id);
+        schedule.ScheduleAll();
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 2, DependencyMode = DependencyMode.All });
+        // A toolbar button: timeline.Level() (one undo step). The engine alone: schedule.Level() returns what it delayed.
+        // </snippet>
+        var before = new DateTime[schedule.Events.Count];
+        foreach (var e in schedule.Events)
+        {
+            before[e.Id] = e.Start;
+        }
+
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = () => { _ = timeline.Revision.Value; return TimeText.Int(schedule.ConflictCount) + " overlapping. " + timeline.LastAction.Value; },
+            Log = () =>
+            {
+                _ = timeline.Revision.Value;
+                var text = new StringBuilder();
+                foreach (var e in schedule.Events)
+                {
+                    if (!e.IsRemoved && e.Start != before[e.Id])
+                    {
+                        text.Append(e.Name.PadRight(14)).Append(Kit.When(before[e.Id])).Append(" → ").Append(Kit.When(e.Start)).Append('\n');
+                    }
+                }
+
+                return text.Length == 0 ? "Nothing has moved yet." : "Moved:\n" + text;
+            },
+            Controls =
+            [
+                new DemoAction("Level", timeline.Level) { Title = "timeline.Level()" },
+                .. Kit.UndoRedo(timeline),
+            ],
+        };
+    }
+
+    private static DemoInstance ChangeLog(DemoContext ctx)
+    {
+        // <snippet change-log>
+        var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
+        var a = schedule.AddResource("Crew A");
+        var b = schedule.AddResource("Crew B");
+        var dig = schedule.AddEvent("Dig", a.Id, TimeSpan.FromHours(10));
+        var pour = schedule.AddEvent("Pour", a.Id, TimeSpan.FromHours(12));
+        schedule.AddDependency(dig.Id, pour.Id);
+        schedule.AddEvent("Fence", b.Id, TimeSpan.FromHours(16), ctx.Now.AddDays(1));
+        schedule.AddEvent("Gates", b.Id, TimeSpan.FromHours(10), ctx.Now.AddDays(3));
+        schedule.ScheduleAll();
+        var log = new Signal<IReadOnlyList<string>>([]);
+        schedule.Changed += set =>                       // one per edit, undo, redo or batch
+        {
+            var line = "r" + set.Revision + ": updated " + string.Join(", ", set.EventsUpdated)
+                + (set.EventsAdded.Count > 0 ? "; added " + string.Join(", ", set.EventsAdded) : "")
+                + (set.EventsRemoved.Count > 0 ? "; removed " + string.Join(", ", set.EventsRemoved) : "")
+                + (set.DependenciesAdded.Count > 0 ? "; linked " + set.DependenciesAdded[0].From + "→" + set.DependenciesAdded[0].To : "")
+                + (set.DependenciesRemoved.Count > 0 ? "; unlinked " + set.DependenciesRemoved.Count : "");
+            log.Value = [line, .. log.Peek()];
+        };
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 5, DependencyMode = DependencyMode.All });
+        // </snippet>
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = Kit.Status(timeline),
+            Log = () =>
+            {
+                var lines = log.Value;
+                return lines.Count == 0 ? "Each edit's ChangeSet shows here, newest first (ids are event ids)." : string.Join("\n", lines);
+            },
+            Controls = Kit.UndoRedo(timeline),
+        };
+    }
+
+    private static DemoInstance ServerDemo(DemoContext ctx)
+    {
+        // <snippet server>
+        var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
+        var crew = schedule.AddResource("Crew");
+        var paint = schedule.AddResource("Paint", new WorkCalendar(TimeSpan.FromHours(6), TimeSpan.FromHours(14),
+            DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday));
+        var cut = schedule.AddEvent("Cut", crew.Id, TimeSpan.FromHours(12));
+        var coat = schedule.AddEvent("Paint", paint.Id, TimeSpan.FromHours(10));
+        schedule.AddEvent("Sand", paint.Id, TimeSpan.FromHours(10));
+        schedule.AddDependency(cut.Id, coat.Id);
+        schedule.ScheduleAll();
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 6 });
+        // On the server (samples/Scheduling.Server), the same engine behind POST /schedule:
+        //   ScheduleResponse answer = ProjectScheduler.Schedule(request);   // request: a ProjectRequest from JSON
+        // </snippet>
+        var p = ctx.Probe;
+        var level = new Signal<bool>(false);
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = () => "No server here: the request is run through the server sample's own ProjectScheduler, in this page. "
+                + "dotnet run --project samples/Scheduling.Server answers the same JSON.",
+            Log = () =>
+            {
+                _ = timeline.Revision.Value;
+                var request = RequestOf(schedule, level.Value);
+                string answer;
+                try
+                {
+                    answer = Json.Response(ProjectScheduler.Schedule(request));
+                }
+                catch (DependencyCycleException e)
+                {
+                    answer = "422 " + e.Message;
+                }
+                catch (ArgumentException e)
+                {
+                    answer = "400 " + e.Message;
+                }
+
+                return "POST /schedule\n" + Json.Request(request) + "\n\n200 OK\n" + answer;
+            },
+            Controls =
+            [
+                new DemoToggle("\"level\": true", () => level.Value, v =>
+                {
+                    level.Value = v;
+                    p.Mark("level");
+                }),
+            ],
+        };
+    }
+
+    /// <summary>The project on screen as the server sample's request: resources, events (with what the user set), links.</summary>
+    internal static ProjectRequest RequestOf(Schedule s, bool level)
+    {
+        var resources = new List<ResourceDto>();
+        foreach (var r in s.Resources)
+        {
+            resources.Add(new ResourceDto(r.Name, r.Calendar is { } c ? new CalendarDto(c.DayStart, c.DayEnd, null, null) : null));
+        }
+
+        // Events by index in the request: live ones only, in id order.
+        var index = new int[s.Events.Count];
+        var events = new List<EventDto>();
+        foreach (var e in s.Events)
+        {
+            index[e.Id] = e.IsRemoved ? -1 : events.Count;
+            if (!e.IsRemoved)
+            {
+                events.Add(new EventDto(e.Name, e.ResourceId, e.Work.TotalHours, e.NotBefore, e.PercentDone));
+            }
+        }
+
+        var links = new List<DependencyDto>();
+        foreach (var e in s.Events)
+        {
+            if (e.IsRemoved)
+            {
+                continue;
+            }
+
+            foreach (var d in s.SuccessorsOf(e.Id))
+            {
+                links.Add(new DependencyDto(index[d.From], index[d.To], d.Lag.TotalHours));
+            }
+        }
+
+        return new ProjectRequest(s.ProjectStart, null, resources, events, links, level);
+    }
+
+    /// <summary>The server's JSON (camelCase, as ASP.NET writes it), by hand: a serializer would cost the download more than this.</summary>
+    private static class Json
+    {
+        public static string Request(ProjectRequest r)
+        {
+            var j = new StringBuilder("{\n  \"start\": ").Append(Time(r.Start)).Append(",\n  \"resources\": [");
+            for (var i = 0; i < r.Resources.Count; i++)
+            {
+                var x = r.Resources[i];
+                j.Append(i == 0 ? "\n    " : ",\n    ").Append("{ \"name\": ").Append(Str(x.Name));
+                if (x.Calendar is { } c)
+                {
+                    j.Append(", \"calendar\": { \"dayStart\": \"").Append(Span(c.DayStart)).Append("\", \"dayEnd\": \"").Append(Span(c.DayEnd)).Append("\" }");
+                }
+
+                j.Append(" }");
+            }
+
+            j.Append("\n  ],\n  \"events\": [");
+            for (var i = 0; i < r.Events.Count; i++)
+            {
+                var e = r.Events[i];
+                j.Append(i == 0 ? "\n    " : ",\n    ").Append("{ \"name\": ").Append(Str(e.Name)).Append(", \"resource\": ").Append(TimeText.Int(e.Resource))
+                    .Append(", \"workHours\": ").Append(TimeText.Num(e.WorkHours));
+                if (e.NotBefore is { } nb)
+                {
+                    j.Append(", \"notBefore\": ").Append(Time(nb));
+                }
+
+                if (e.PercentDone > 0)
+                {
+                    j.Append(", \"percentDone\": ").Append(TimeText.Num(e.PercentDone));
+                }
+
+                j.Append(" }");
+            }
+
+            j.Append("\n  ],\n  \"dependencies\": [");
+            var deps = r.Dependencies ?? [];
+            for (var i = 0; i < deps.Count; i++)
+            {
+                var d = deps[i];
+                j.Append(i == 0 ? "\n    " : ",\n    ").Append("{ \"from\": ").Append(TimeText.Int(d.From)).Append(", \"to\": ").Append(TimeText.Int(d.To));
+                if (d.LagHours != 0)
+                {
+                    j.Append(", \"lagHours\": ").Append(TimeText.Num(d.LagHours));
+                }
+
+                j.Append(" }");
+            }
+
+            return j.Append("\n  ],\n  \"level\": ").Append(r.Level ? "true" : "false").Append("\n}").ToString();
+        }
+
+        public static string Response(ScheduleResponse r)
+        {
+            var j = new StringBuilder("{\n  \"projectEnd\": ").Append(Time(r.ProjectEnd)).Append(",\n  \"conflicts\": ").Append(TimeText.Int(r.Conflicts))
+                .Append(",\n  \"delayed\": [");
+            for (var i = 0; i < r.Delayed.Count; i++)
+            {
+                j.Append(i == 0 ? "" : ", ").Append(TimeText.Int(r.Delayed[i]));
+            }
+
+            j.Append("],\n  \"events\": [");
+            for (var i = 0; i < r.Events.Count; i++)
+            {
+                var e = r.Events[i];
+                j.Append(i == 0 ? "\n    " : ",\n    ").Append("{ \"id\": ").Append(TimeText.Int(e.Id)).Append(", \"name\": ").Append(Str(e.Name))
+                    .Append(", \"start\": ").Append(Time(e.Start)).Append(", \"end\": ").Append(Time(e.End))
+                    .Append(", \"lane\": ").Append(TimeText.Int(e.Lane)).Append(", \"conflict\": ").Append(e.Conflict ? "true" : "false")
+                    .Append(", \"critical\": ").Append(e.Critical ? "true" : "false").Append(", \"slackHours\": ").Append(TimeText.Num(e.SlackHours)).Append(" }");
+            }
+
+            return j.Append("\n  ]\n}").ToString();
+        }
+
+        private static string Time(DateTime t) => "\"" + TimeText.Iso(t) + "T" + TimeText.Two(t.Hour) + ":" + TimeText.Two(t.Minute) + ":" + TimeText.Two(t.Second) + "\"";
+
+        private static string Span(TimeSpan? t) => t is { } v ? TimeText.Two(v.Hours) + ":" + TimeText.Two(v.Minutes) + ":00" : "";
+
+        private static string Str(string s) => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    }
+}
