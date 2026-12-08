@@ -175,8 +175,9 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
 1. **Time zones.** Times are wall-clock times of the place the work happens. A resource in another
    zone, and a viewer in a third, need conversion at the edges: the engine stays in local time, and
    the view converts.
-2. **Publish the packages.** CI builds both as an artifact. A feed needs a licence first, and the
-   repository has none yet: that is the owner's call.
+2. **Publish the packages.** `NetWasmScheduler.Engine` and `NetWasmScheduler.Timeline` are ready for
+   nuget.org: pushing a tag that matches `<Version>` in `Directory.Build.props` (`v` and the version, such as `v1.2.0`) runs
+   `.github/workflows/publish.yml`. The first release is the owner's call.
 3. **More dependency types** (start-to-start, finish-to-finish), and **constraints** other than
    "not before" (must finish by).
 4. **Levelling options:** priorities, and levelling only a selection or a date range.
@@ -244,3 +245,7 @@ The engine tests cover:
   and the C#-to-WebAssembly toolchain are theirs.
 
 The scheduler's design is original: no code, API or styling is taken from any commercial scheduler.
+
+## Licence
+
+[MIT](LICENSE).
