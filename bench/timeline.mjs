@@ -143,8 +143,10 @@ async function gesture(name, toDx, toDy, mode, count = 8, pick = '.bar', at = [3
       await page.waitForTimeout(150);
       box = await page.evaluate(([i, pick]) => {
         const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+        // Clear of the grid pane, whatever its width (four columns in the rich run).
+        const pane = document.querySelector('.tl-labels').getBoundingClientRect().right;
         const bars = [...document.querySelectorAll(pick)].map((b) => b.getBoundingClientRect())
-          .filter((r) => r.width > 60 && r.left > vp.left + 300 && r.right < vp.right - 300 && r.top > vp.top + 140 && r.bottom < vp.bottom - 140);
+          .filter((r) => r.width > 60 && r.left > Math.max(vp.left + 300, pane + 80) && r.right < vp.right - 300 && r.top > vp.top + 140 && r.bottom < vp.bottom - 140);
         if (!bars.length) return null;
         const r = bars[(i * 7) % bars.length];
         return { x: r.left, y: r.top + r.height / 2, w: r.width };
@@ -551,6 +553,8 @@ await focusTimeline();
 await page.keyboard.press('Shift+Enter');
 await page.waitForSelector('.editor', { timeout: 3000 }).catch(() => {});
 const editorName = await page.evaluate(() => document.querySelector('#editor-name')?.value);
+// The editor takes the focus a moment after it opens; Escape before that would go to the timeline.
+await page.waitForFunction(() => document.querySelector('.editor')?.contains(document.activeElement), null, { timeout: 2000 }).catch(() => {});
 await page.keyboard.press('Escape');
 check(editorName === target2.name, `Shift+Enter calls OnEditRequest (the demo's editor opens for “${editorName}”)`);
 
@@ -744,6 +748,9 @@ const bandFrom = await page.evaluate(() => {
   }
   return null;
 });
+// How many bars the box will touch (the data decides: at 5,000 rows this place is sparser).
+const bandExpected = await page.evaluate(({ x, y }) => [...document.querySelectorAll('.bar')].map((b) => b.getBoundingClientRect())
+  .filter((r) => r.left < x + 420 && r.right > x && r.top < y + 220 && r.bottom > y).length, bandFrom);
 await page.mouse.move(bandFrom.x, bandFrom.y);
 await page.keyboard.down('Shift');
 await page.mouse.down();
@@ -754,8 +761,8 @@ await page.keyboard.up('Shift');
 await settle();
 const bandCount = await page.evaluate(() => document.querySelectorAll('.bar.selected').length);
 const bandText = await lastAction();
-check(bandShown && bandCount >= 3 && new RegExp(`^${bandCount} events selected`).test(bandText),
-  `Shift+drag draws a band and selects the bars in it (${bandCount} selected: “${bandText.slice(0, 40)}…”)`);
+check(bandShown && bandCount >= 2 && Math.abs(bandCount - bandExpected) <= 1 && new RegExp(`^${bandCount} events selected`).test(bandText),
+  `Shift+drag draws a band and selects the bars in it (${bandCount} selected of ${bandExpected} it touches: “${bandText.slice(0, 40)}…”)`);
 
 // Group move: dragging one selected bar moves them all, and one Ctrl+Z puts them all back.
 const groupBefore = await page.evaluate(() => [...document.querySelectorAll('.bar.selected')].map((b) => ({ id: b.dataset.id, x: Math.round(b.getBoundingClientRect().left) })));
@@ -898,14 +905,15 @@ async function groupGesture(name, count = 4) {
       const v = vp.getBoundingClientRect();
       const bars = [...document.querySelectorAll('.bar.selected')].filter((b) => b.getBoundingClientRect().width > 40);
       const r = bars[(i * 5) % bars.length].getBoundingClientRect();
-      vp.scrollLeft += r.left - (v.left + 420);
+      const pane = document.querySelector('.tl-labels').getBoundingClientRect().width;
+      vp.scrollLeft += r.left - (v.left + Math.max(420, pane + 200));
       vp.scrollTop += r.top - (v.top + 260);
     }, i);
     await page.waitForTimeout(250);
     const box = await page.evaluate(() => {
       const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
       const b = [...document.querySelectorAll('.bar.selected')].map((b) => b.getBoundingClientRect())
-        .find((r) => r.width > 40 && r.left > vp.left + 260 && r.right < vp.right - 300 && r.top > vp.top + 80 && r.bottom < vp.bottom - 80);
+        .find((r) => r.width > 40 && r.left > vp.left + Math.max(260, document.querySelector('.tl-labels').getBoundingClientRect().width + 40) && r.right < vp.right - 300 && r.top > vp.top + 80 && r.bottom < vp.bottom - 80);
       return b && { x: b.left + 20, y: b.top + b.height / 2 };
     });
     if (!box) throw new Error(`${name}: no selected bar to drag`);

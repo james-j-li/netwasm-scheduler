@@ -1099,6 +1099,7 @@ public sealed partial class TimelineModel
         // only the later one draws the lines once per edit instead of twice.
         var w = Rendered.Value;
         _ = Revision.Value;
+        _ = RowList.Value;
         _drawnMain.Clear();
         if (!DependenciesDrawn || w.RowEnd <= w.RowStart)
         {
@@ -1114,7 +1115,6 @@ public sealed partial class TimelineModel
         var from = Origin + TimeSpan.FromHours(w.X0 / PxPerHour);
         var to = Origin + TimeSpan.FromHours(w.X1 / PxPerHour);
         _visible.Clear();
-        _ = RowList.Value;
         _ = EventFilter.Value;
         _ = FilterMode.Value;
         var end = Math.Min(w.RowEnd, _viewRes.Length);
