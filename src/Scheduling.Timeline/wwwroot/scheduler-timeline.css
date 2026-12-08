@@ -71,6 +71,30 @@
   --tl-card-text: var(--popover-foreground, var(--tl-text));
   --tl-shadow: rgba(20, 10, 60, 0.25);
   --tl-now: var(--tl-conflict);
+  /* The done part of a bar (Soft): a mid tone of its colour, the label still 8.8:1 and up over it. */
+  --tl-step-0-done: #d3b2f7;
+  --tl-step-1-done: #80cafd;
+  --tl-step-2-done: #7cd4d4;
+  --tl-step-3-done: #f2a4ce;
+  --tl-step-4-done: #b4bdff;
+  --tl-step-5-done: #9cd3aa;
+  --tl-step-6-done: #efcf92;
+  --tl-step-7-done: #bec6d2;
+  /* Solid bars: the done part is a darker stripe along the bottom, under the label, not behind it. */
+  --tl-solid-done: rgba(18, 11, 32, 0.34);
+  /* Time ranges, one set per tone: the band, its label, and the hatch of a resource's range. */
+  --tl-range-neutral: rgba(90, 85, 140, 0.07);
+  --tl-range-neutral-text: var(--muted-foreground, #4b4a5e);
+  --tl-range-neutral-hatch: rgba(90, 85, 140, 0.16);
+  --tl-range-accent: rgba(124, 58, 237, 0.06);
+  --tl-range-accent-text: var(--primary, #6d28d9);
+  --tl-range-accent-hatch: rgba(124, 58, 237, 0.18);
+  --tl-range-warning: rgba(217, 119, 6, 0.08);
+  --tl-range-warning-text: #92400e;
+  --tl-range-warning-hatch: rgba(217, 119, 6, 0.22);
+  --tl-range-danger: rgba(220, 38, 38, 0.06);
+  --tl-range-danger-text: var(--destructive, #b91c1c);
+  --tl-range-danger-hatch: rgba(220, 38, 38, 0.2);
   color: var(--tl-text);
 }
 
@@ -103,6 +127,26 @@
   --tl-step-6-soft: #3d2a02;
   --tl-step-7-soft: #292e36;
   --tl-shadow: rgba(0, 0, 0, 0.5);
+  --tl-step-0-done: #603e85;
+  --tl-step-1-done: #09558d;
+  --tl-step-2-done: #006161;
+  --tl-step-3-done: #7f305b;
+  --tl-step-4-done: #404990;
+  --tl-step-5-done: #255f35;
+  --tl-step-6-done: #7b5915;
+  --tl-step-7-done: #4b525e;
+  --tl-range-neutral: rgba(255, 255, 255, 0.045);
+  --tl-range-neutral-text: var(--muted-foreground, #c9c8d9);
+  --tl-range-neutral-hatch: rgba(255, 255, 255, 0.1);
+  --tl-range-accent: rgba(167, 139, 250, 0.08);
+  --tl-range-accent-text: var(--primary, #c4b5fd);
+  --tl-range-accent-hatch: rgba(167, 139, 250, 0.2);
+  --tl-range-warning: rgba(251, 191, 36, 0.07);
+  --tl-range-warning-text: #fcd34d;
+  --tl-range-warning-hatch: rgba(251, 191, 36, 0.2);
+  --tl-range-danger: rgba(248, 113, 113, 0.07);
+  --tl-range-danger-text: var(--destructive, #fca5a5);
+  --tl-range-danger-hatch: rgba(248, 113, 113, 0.2);
 }
 @media (prefers-color-scheme: dark) {
   .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
@@ -132,7 +176,27 @@
     --tl-step-6-soft: #3d2a02;
     --tl-step-7-soft: #292e36;
     --tl-shadow: rgba(0, 0, 0, 0.5);
-  }
+    --tl-step-0-done: #603e85;
+    --tl-step-1-done: #09558d;
+    --tl-step-2-done: #006161;
+    --tl-step-3-done: #7f305b;
+    --tl-step-4-done: #404990;
+    --tl-step-5-done: #255f35;
+    --tl-step-6-done: #7b5915;
+    --tl-step-7-done: #4b525e;
+    --tl-range-neutral: rgba(255, 255, 255, 0.045);
+    --tl-range-neutral-text: var(--muted-foreground, #c9c8d9);
+    --tl-range-neutral-hatch: rgba(255, 255, 255, 0.1);
+    --tl-range-accent: rgba(167, 139, 250, 0.08);
+    --tl-range-accent-text: var(--primary, #c4b5fd);
+    --tl-range-accent-hatch: rgba(167, 139, 250, 0.2);
+    --tl-range-warning: rgba(251, 191, 36, 0.07);
+    --tl-range-warning-text: #fcd34d;
+    --tl-range-warning-hatch: rgba(251, 191, 36, 0.2);
+    --tl-range-danger: rgba(248, 113, 113, 0.07);
+    --tl-range-danger-text: var(--destructive, #fca5a5);
+    --tl-range-danger-hatch: rgba(248, 113, 113, 0.2);
+}
 }
 
 .tl-viewport { flex: 1; overflow: auto; position: relative; outline: none; background: var(--tl-surface); }
@@ -208,6 +272,45 @@
 /* In Focus mode this path holds the hovered event's chain. */
 .tl-body[data-deps="focus"] .tl-dep { stroke: var(--tl-muted); stroke-width: 1.25; }
 .tl-dep.selected, .tl-body[data-deps="focus"] .tl-dep.selected { stroke: var(--tl-line-focus); stroke-width: 1.5; }
+/* The selected line, and its lag at its middle (a dot for none). */
+.tl-dep.picked, .tl-body[data-deps="focus"] .tl-dep.picked { stroke: var(--tl-accent); stroke-width: 2; }
+.tl-dep-chip {
+  position: absolute; left: 0; top: 0; z-index: 2; translate: -50% -50%; pointer-events: none; white-space: nowrap;
+  font-size: 0.62rem; font-weight: 600; line-height: 1.5; padding: 0 0.35rem; border-radius: 999px;
+  color: var(--tl-accent-text); background: var(--tl-accent);
+}
+.tl-dep-chip.dot { width: 8px; height: 8px; padding: 0; box-sizing: border-box; border: 2px solid var(--tl-surface); }
+
+/* ---- time ranges ------------------------------------------------------------------------- */
+/* Each tone names its three tokens once; the rules below use them. */
+.tone-neutral { --tl-r: var(--tl-range-neutral); --tl-r-text: var(--tl-range-neutral-text); --tl-r-hatch: var(--tl-range-neutral-hatch); }
+.tone-accent { --tl-r: var(--tl-range-accent); --tl-r-text: var(--tl-range-accent-text); --tl-r-hatch: var(--tl-range-accent-hatch); }
+.tone-warning { --tl-r: var(--tl-range-warning); --tl-r-text: var(--tl-range-warning-text); --tl-r-hatch: var(--tl-range-warning-hatch); }
+.tone-danger { --tl-r: var(--tl-range-danger); --tl-r-text: var(--tl-range-danger-text); --tl-r-hatch: var(--tl-range-danger-hatch); }
+/* Across every row: one band, over the rows' shading and under every bar (as today's column). */
+.tl-range {
+  position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; box-sizing: border-box;
+  background: var(--tl-r); border-left: 1px solid var(--tl-r-hatch); border-right: 1px solid var(--tl-r-hatch);
+}
+/* A deadline: a range with no length, a line. */
+.tl-deadline { position: absolute; top: 0; bottom: 0; left: 0; width: 0; z-index: 1; pointer-events: none; border-left: 1px solid var(--tl-r-text); }
+/* Its name: a pill hanging from the header's bottom edge, kept beside the names column while it is on screen. */
+.tl-range-label { position: absolute; top: 100%; height: 0; pointer-events: none; }
+.tl-range-label span {
+  position: sticky; left: calc(220px + 0.4rem); display: inline-block; max-width: 16rem; overflow: hidden; text-overflow: ellipsis;
+  padding: 0 0.45rem; font-size: 0.66rem; font-weight: 600; line-height: 1.55; white-space: nowrap; pointer-events: auto;
+  color: var(--tl-r-text); background: var(--tl-surface); border: 1px solid var(--tl-r-hatch); border-top: 0; border-radius: 0 0 0.4rem 0.4rem;
+}
+.tl-range-label.deadline span { position: absolute; left: 0; border-radius: 0 0.4rem 0.4rem 0; border-left: 2px solid var(--tl-r-text); }
+/* A resource's range: inside its row, hatched, its name at the top-left; the bars sit above it. */
+.tl-row-range {
+  position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; box-sizing: border-box;
+  background: repeating-linear-gradient(135deg, var(--tl-r-hatch) 0 1px, transparent 1px 6px), var(--tl-r);
+}
+.tl-row-range-label {
+  position: absolute; left: 4px; top: 1px; font-size: 0.6rem; font-weight: 600; line-height: 1.2; white-space: nowrap;
+  color: var(--tl-r-text); pointer-events: none;
+}
 
 /* Stacking: bars 1, the selected bar 2, a dragged bar 3; the names column 4, the header 5, its corner 6.
    Anything a bar can reach stays under the sticky parts. */
@@ -218,15 +321,15 @@
   position: absolute; box-sizing: border-box; height: var(--tl-bar-height); border-radius: var(--tl-bar-radius);
   padding: 0 6px 0 5px; display: flex; align-items: center; overflow: hidden; white-space: nowrap;
   font-size: 0.72rem; font-weight: 500; color: var(--tl-text); cursor: grab; user-select: none; z-index: 1;
-  background-color: var(--tl-step-0-soft); border-left: 3px solid var(--tl-step-0);
+  background-color: var(--tl-step-0-soft); border-left: 3px solid var(--tl-step-0); --tl-done-colour: var(--tl-step-0-done);
 }
-.bar.step-1 { background-color: var(--tl-step-1-soft); border-left-color: var(--tl-step-1); }
-.bar.step-2 { background-color: var(--tl-step-2-soft); border-left-color: var(--tl-step-2); }
-.bar.step-3 { background-color: var(--tl-step-3-soft); border-left-color: var(--tl-step-3); }
-.bar.step-4 { background-color: var(--tl-step-4-soft); border-left-color: var(--tl-step-4); }
-.bar.step-5 { background-color: var(--tl-step-5-soft); border-left-color: var(--tl-step-5); }
-.bar.step-6 { background-color: var(--tl-step-6-soft); border-left-color: var(--tl-step-6); }
-.bar.step-7 { background-color: var(--tl-step-7-soft); border-left-color: var(--tl-step-7); }
+.bar.step-1 { background-color: var(--tl-step-1-soft); border-left-color: var(--tl-step-1); --tl-done-colour: var(--tl-step-1-done); }
+.bar.step-2 { background-color: var(--tl-step-2-soft); border-left-color: var(--tl-step-2); --tl-done-colour: var(--tl-step-2-done); }
+.bar.step-3 { background-color: var(--tl-step-3-soft); border-left-color: var(--tl-step-3); --tl-done-colour: var(--tl-step-3-done); }
+.bar.step-4 { background-color: var(--tl-step-4-soft); border-left-color: var(--tl-step-4); --tl-done-colour: var(--tl-step-4-done); }
+.bar.step-5 { background-color: var(--tl-step-5-soft); border-left-color: var(--tl-step-5); --tl-done-colour: var(--tl-step-5-done); }
+.bar.step-6 { background-color: var(--tl-step-6-soft); border-left-color: var(--tl-step-6); --tl-done-colour: var(--tl-step-6-done); }
+.bar.step-7 { background-color: var(--tl-step-7-soft); border-left-color: var(--tl-step-7); --tl-done-colour: var(--tl-step-7-done); }
 .tl-solid .bar { color: var(--tl-bar-text); background-color: var(--tl-step-0); }
 .tl-solid .bar.step-1 { background-color: var(--tl-step-1); }
 .tl-solid .bar.step-2 { background-color: var(--tl-step-2); }
@@ -242,6 +345,29 @@
 .bar::after { right: 0; width: 8px; }
 .tl-readonly .bar { cursor: default; }
 .tl-readonly .bar::before, .tl-readonly .bar::after { display: none; }
+/* ---- milestones: a diamond at its instant, its label beside it ---------------------------- */
+.tl-viewport .bar.milestone {
+  width: 14px; height: 14px; margin-top: calc((var(--tl-bar-height) - 14px) / 2); padding: 0;
+  background: none; border: 0; border-radius: 0; overflow: visible; outline: none; box-shadow: none;
+}
+.bar.milestone::before, .bar.milestone::after { display: none; }
+.tl-diamond {
+  position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; box-sizing: border-box;
+  transform: rotate(45deg); border-radius: 2px; background: var(--tl-step-0);
+}
+.bar.milestone.step-1 .tl-diamond { background: var(--tl-step-1); }
+.bar.milestone.step-2 .tl-diamond { background: var(--tl-step-2); }
+.bar.milestone.step-3 .tl-diamond { background: var(--tl-step-3); }
+.bar.milestone.step-4 .tl-diamond { background: var(--tl-step-4); }
+.bar.milestone.step-5 .tl-diamond { background: var(--tl-step-5); }
+.bar.milestone.step-6 .tl-diamond { background: var(--tl-step-6); }
+.bar.milestone.step-7 .tl-diamond { background: var(--tl-step-7); }
+.bar.milestone .bar-label { position: absolute; left: 19px; top: 50%; translate: 0 -50%; color: var(--tl-text); }
+.bar.milestone.selected .tl-diamond { outline: 2px solid var(--tl-ring); outline-offset: 2px; }
+.bar.milestone.critical .tl-diamond { outline: 2px solid var(--tl-critical); outline-offset: 1px; }
+.bar.milestone.linked .tl-diamond, .bar.milestone.link-ok .tl-diamond { outline: 1px solid var(--tl-accent); outline-offset: 1px; }
+.bar.milestone.link-bad .tl-diamond { outline: 2px dashed var(--tl-conflict); outline-offset: 2px; }
+
 /* Overlapping another event on its resource: a small notch at the top-right corner (the row's chip
    counts them). Overlapping the selected event: a full outline. */
 .bar.conflict { background-image: linear-gradient(225deg, var(--tl-conflict) 0 5px, transparent 5px); }
@@ -252,7 +378,39 @@
 .bar.dragging { z-index: 3; opacity: 0.92; cursor: grabbing; box-shadow: 0 6px 16px var(--tl-shadow); }
 /* What the selected event waits for, and what waits for it. */
 .bar.linked { outline: 1px solid var(--tl-accent); outline-offset: 1px; }
-.bar-label { overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+/* Drawing a link: the bar under the pointer as a target, or refused; the event a keyboard link starts from. */
+.bar.link-ok { outline: 2px solid var(--tl-accent); outline-offset: 2px; }
+.bar.link-bad { outline: 2px dashed var(--tl-conflict); outline-offset: 2px; }
+.bar.link-from { outline: 2px dashed var(--tl-accent); outline-offset: 2px; }
+.bar-label { overflow: hidden; text-overflow: ellipsis; pointer-events: none; position: relative; }
+
+/* ---- progress ---------------------------------------------------------------------------- */
+/* The done part, from the left; the label, a second line and a badge sit over it. */
+.bar-done { position: absolute; left: 0; top: 0; bottom: 0; background: var(--tl-done-colour); pointer-events: none; }
+.tl-solid .bar-done { top: auto; height: 4px; background: var(--tl-solid-done); }
+/* While the grip is dragged, timeline.mjs sets --tl-drag-done and the fill follows it. */
+.bar.progressing .bar-done { display: none; }
+.bar.progressing { background-image: linear-gradient(to right, var(--tl-done-colour) var(--tl-drag-done), transparent var(--tl-drag-done)); }
+.tl-solid .bar.progressing { background-image: linear-gradient(var(--tl-solid-done), var(--tl-solid-done)); background-size: var(--tl-drag-done) 4px; background-position: left bottom; background-repeat: no-repeat; }
+/* The grip at the progress edge of the selected bar: 12 px to grab (24 px for a finger), 6 px to see. */
+.bar-grip { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; z-index: 2; cursor: ew-resize; }
+.bar-grip::before {
+  content: ""; position: absolute; left: 3px; width: 6px; top: 3px; bottom: 3px; box-sizing: border-box;
+  border-radius: 2px; background: var(--tl-surface); border: 1px solid var(--tl-text);
+}
+.tl-readonly .bar-grip { display: none; }
+
+/* ---- bar content (TimelineOptions.BarContent) --------------------------------------------- */
+.bar-text { position: relative; display: flex; flex-direction: column; min-width: 0; pointer-events: none; line-height: 1.15; }
+.bar-text .bar-label { position: static; }
+.bar-detail { display: none; overflow: hidden; text-overflow: ellipsis; font-size: 0.62rem; font-weight: 400; }
+.tl-comfortable .bar-detail { display: block; }
+.bar-badge {
+  position: relative; margin-left: auto; padding: 0 0.35rem; flex: none; pointer-events: none;
+  font-size: 0.62rem; font-weight: 600; line-height: 1.45; border-radius: 999px;
+  color: var(--tl-text); background: var(--tl-surface); border: 1px solid var(--tl-border);
+}
+.bar-text + .bar-badge, .bar-label + .bar-badge { margin-left: auto; }
 
 .tl-viewport:focus-visible { outline: 2px solid var(--tl-accent); outline-offset: -2px; }
 
@@ -316,10 +474,33 @@
   font-variant-numeric: tabular-nums; transition-duration: 0.1s;
 }
 .tl-row-label.drop-target { background: var(--tl-hover); box-shadow: inset 3px 0 0 var(--tl-accent); }
+.tl-pill.warn { color: var(--tl-surface); background: var(--tl-conflict); }
+/* The link handle: one dot with an accent ring, moved to the right end of the bar under the pointer. */
+.tl-link-handle {
+  position: absolute; left: 0; top: 0; width: 8px; height: 8px; margin: -4px 0 0 -4px; display: none;
+  border-radius: 50%; background: var(--tl-surface); box-shadow: 0 0 0 2px var(--tl-accent); pointer-events: auto; cursor: crosshair;
+}
+.tl-link-handle::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+.tl-link-handle.open { display: block; }
+.tl-readonly .tl-link-handle { display: none; }
+.tl-link-guide { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; display: none; pointer-events: none; }
+.tl-link-guide.open { display: block; }
+.tl-link-guide line { stroke: var(--tl-accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+/* Shift+drag on empty space: the selection box. */
+.tl-band { position: absolute; display: none; box-sizing: border-box; pointer-events: none; border: 1px solid var(--tl-accent); background: var(--tl-today); }
+.tl-band.open { display: block; }
+
+/* Fingers: 24 px to grab the edges (12 px inside each end), the progress grip and the link handle. */
+@media (pointer: coarse) {
+  .bar::before, .bar::after { width: 12px; }
+  .bar-grip { width: 24px; margin-left: -12px; }
+  .bar-grip::before { left: 9px; }
+  .tl-link-handle::before { inset: -8px; }
+}
 
 /* ---- motion ------------------------------------------------------------------------------ */
 .bar { transition: box-shadow 0.15s ease-out; }
-.bar:hover:not(.dragging) { box-shadow: 0 3px 10px -2px var(--tl-shadow); }
+.bar:hover:not(.dragging):not(.milestone) { box-shadow: 0 3px 10px -2px var(--tl-shadow); }
 .bar.dragging { transition: none; }
 /* Selecting draws its outline in. */
 .bar.selected { animation: tl-select 0.32s cubic-bezier(.34, 1.56, .64, 1); }

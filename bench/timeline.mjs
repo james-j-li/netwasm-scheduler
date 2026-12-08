@@ -129,7 +129,7 @@ await zoom('Days');
 
 // ---- dragging -------------------------------------------------------------------------------------
 // The gesture is driven from Node (real pointer events) while a frame recorder runs in the page.
-async function gesture(name, toDx, toDy, mode, count = 8) {
+async function gesture(name, toDx, toDy, mode, count = 8, pick = '.bar', at = [300, 800]) {
   const before = (await page.evaluate(() => window.__schedPerf.drops.length));
   const all = [];
   const engine = [];
@@ -137,16 +137,16 @@ async function gesture(name, toDx, toDy, mode, count = 8) {
     // Rows grow with their lanes, so a screen may hold no bar that suits: look a little further down.
     let box = null;
     for (let tries = 0; !box && tries < 20; tries++) {
-      await page.evaluate(([i, t]) => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 800 + i * 1200 + t * 400; vp.scrollLeft = 300 + i * 150; }, [i, tries]);
+      await page.evaluate(([i, t, at]) => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = at[1] + i * 1200 + t * 400; vp.scrollLeft = at[0] + i * 150; }, [i, tries, at]);
       await page.waitForTimeout(150);
-      box = await page.evaluate((i) => {
+      box = await page.evaluate(([i, pick]) => {
         const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
-        const bars = [...document.querySelectorAll('.bar')].map((b) => b.getBoundingClientRect())
+        const bars = [...document.querySelectorAll(pick)].map((b) => b.getBoundingClientRect())
           .filter((r) => r.width > 60 && r.left > vp.left + 300 && r.right < vp.right - 300 && r.top > vp.top + 140 && r.bottom < vp.bottom - 140);
         if (!bars.length) return null;
         const r = bars[(i * 7) % bars.length];
         return { x: r.left, y: r.top + r.height / 2, w: r.width };
-      }, i);
+      }, [i, pick]);
     }
     if (!box) throw new Error(`${name}: no bar to drag`);
     const sx = mode === 'resize' ? box.x + box.w - 3 : box.x + 20;
@@ -549,6 +549,358 @@ const normal = await rowHeights();
 check(fits(compact, 28, 23) && fits(normal, 36, 28) && fits(comfortable, 44, 35),
   `density: Compact, Default and Comfortable rows (first heights ${compact[0]} / ${normal[0]} / ${comfortable[0]} px)`);
 
+// ---- phase 2: links, ranges, progress, milestones, selection, clipboard, Edit, pinch ----------------
+const depCount = async () => Number((/([\d,]+) dependencies/.exec(await page.textContent('.stats'))?.[1] ?? 'NaN').replaceAll(',', ''));
+const bodyRect = () => page.evaluate(() => { const r = document.querySelector('.tl-body').getBoundingClientRect(); return { x: r.left, y: r.top }; });
+/** Free stretches of empty row, each on its own row, at least `room` px wide, well inside the screen. */
+const emptySpots = (room = 120, want = 3) => page.evaluate(([room, want]) => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  const out = [];
+  for (const row of document.querySelectorAll('.tl-row')) {
+    const r = row.getBoundingClientRect();
+    if (r.top < vp.top + 80 || r.bottom > vp.bottom - 40) continue;
+    const y = r.top + 18;
+    for (let x = vp.left + 320; x < vp.right - room - 80; x += 20) {
+      let clear = true;
+      for (let dx = -16; dx <= room && clear; dx += 6) {
+        const el = document.elementFromPoint(x + dx, y);
+        clear = el?.closest('.tl-row') === row && !el.closest('.bar') && !el.closest('.tl-range, .tl-row-range, .tl-deadline');
+      }
+      if (clear) { out.push({ x, y, row: row.getAttribute('aria-label') }); break; }
+    }
+    if (out.length >= want) break;
+  }
+  return out;
+}, [room, want]);
+const createAt = async (spot, width = 72) => {
+  await page.mouse.move(spot.x, spot.y);
+  await page.mouse.down();
+  await page.mouse.move(spot.x + width, spot.y, { steps: 6 });
+  await page.mouse.up();
+  await settle();
+  return page.evaluate(() => document.querySelector('.bar.selected')?.dataset.id);
+};
+const center = (id) => page.evaluate((id) => { const b = document.querySelector(`.bar[data-id="${id}"]`); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, right: r.right, top: r.top, w: r.width, h: r.height }; }, id);
+/** Hovers a bar and returns the centre of its link handle. */
+const handleOf = async (id) => {
+  const c = await center(id);
+  await page.mouse.move(c.x, c.y, { steps: 2 });
+  await page.waitForFunction((id) => document.querySelector('.tl-link-handle.open')?.dataset.id === id, id, { timeout: 3000 }).catch(() => {});
+  return page.evaluate(() => { const h = document.querySelector('.tl-link-handle.open'); if (!h) return null; const r = h.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+};
+/** Drags from `from`'s link handle onto `to`; returns what the bar under the pointer and the pill said before the drop. */
+const linkDrag = async (from, to) => {
+  const h = await handleOf(from);
+  if (!h) return null;
+  const c = await center(to);
+  await page.mouse.move(h.x, h.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x, c.y, { steps: 10 });
+  const seen = await page.evaluate((to) => ({ cls: document.querySelector(`.bar[data-id="${to}"]`)?.className ?? '', pill: document.querySelector('.tl-pill.open')?.textContent ?? '', guide: !!document.querySelector('.tl-link-guide.open') }), to);
+  await page.mouse.up();
+  await settle();
+  return seen;
+};
+
+await page.keyboard.press('Escape');
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = 3600; vp.scrollTop = 2400; });
+await page.waitForTimeout(250);
+const spots = await emptySpots(150, 3);
+const events0 = await eventCount();
+const deps0 = await depCount();
+const a = await createAt(spots[0]);
+const b = await createAt({ x: spots[1].x + 60, y: spots[1].y });
+check(a && b && a !== b && await eventCount() === events0 + 2, `two events made for the link checks (${a}, ${b} on ${spots[0]?.row} and ${spots[1]?.row})`);
+
+// Link by drag: the dot beside A, dropped on B.
+const okSeen = await linkDrag(a, b);
+const deps1 = await depCount();
+check(okSeen?.guide && /link-ok/.test(okSeen.cls) && deps1 === deps0 + 1 && /waits for/.test(await lastAction()),
+  `dragging the link handle onto another event links them (guide shown, target outlined, ${deps0.toLocaleString('en')} → ${deps1.toLocaleString('en')} dependencies: “${(await lastAction()).slice(0, 50)}…”)`);
+
+// The loop refusal: B back onto A would loop; the target says so and nothing is added.
+const badSeen = await linkDrag(b, a);
+check(/link-bad/.test(badSeen?.cls ?? '') && badSeen.pill === 'Would loop' && await depCount() === deps1,
+  `a link that would loop is refused while dragging (“${badSeen?.pill}”, outlined ${/link-bad/.test(badSeen?.cls ?? '') ? 'as refused' : 'wrongly'})`);
+
+// Line selection: a click on the line picks it (thicker, with its lag); Delete unlinks; Ctrl+Z links again.
+const ca = await center(a);
+await page.mouse.click(ca.x, ca.y);
+await settle();
+const line = await page.evaluate(() => {
+  const d = document.querySelector('.tl-dep.selected')?.getAttribute('d') ?? '';
+  let cur = null; let best = null;
+  for (const m of d.matchAll(/([MLQ])([-\d.]+),([-\d.]+)(?: ([-\d.]+),([-\d.]+))?/g)) {
+    const p = m[1] === 'Q' ? { x: +m[4], y: +m[5] } : { x: +m[2], y: +m[3] };
+    if (m[1] === 'L' && cur) { const len = Math.hypot(p.x - cur.x, p.y - cur.y); if (!best || len > best.len) best = { len, x: (p.x + cur.x) / 2, y: (p.y + cur.y) / 2 }; }
+    cur = p;
+  }
+  return best;
+});
+await page.keyboard.press('Escape');
+const br = await bodyRect();
+await page.mouse.move(5, 5);
+if (line) await page.mouse.click(br.x + line.x, br.y + line.y + 2);
+await settle();
+const picked = await page.evaluate(() => ({ d: document.querySelector('.tl-dep.picked')?.getAttribute('d') ?? '', chip: getComputedStyle(document.querySelector('.tl-dep-chip')).display }));
+await focusTimeline();
+await page.keyboard.press('Delete');
+await settle();
+const deps2 = await depCount();
+await page.keyboard.press('Control+z');
+await settle();
+check(line && picked.d.length > 0 && picked.chip !== 'none' && deps2 === deps1 - 1 && await depCount() === deps1,
+  `a click on a line selects it (drawn thicker, lag chip shown); Delete unlinks (${deps1.toLocaleString('en')} → ${deps2.toLocaleString('en')}), Ctrl+Z links again`);
+await page.keyboard.press('Escape');
+
+// Progress: the grip on the selected bar, dragged to 60%, and Ctrl+Z.
+await page.mouse.click(ca.x, ca.y);
+await settle();
+const grip = await page.evaluate((id) => { const g = document.querySelector(`.bar[data-id="${id}"] .bar-grip`); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, a);
+const barA = await center(a);
+if (grip) {
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(barA.left + barA.w * 0.6, grip.y, { steps: 6 });
+  await page.mouse.up();
+  await settle();
+}
+const doneAt = () => page.evaluate((id) => { const d = document.querySelector(`.bar[data-id="${id}"] .bar-done`); return d ? d.style.width : ''; }, a);
+const done60 = await doneAt();
+await focusTimeline();
+await page.keyboard.press('.');
+await settle();
+const done65 = await doneAt();
+await page.keyboard.press('Control+z');
+await page.keyboard.press('Control+z');
+await settle();
+check(grip && done60 === '60%' && done65 === '65%' && (await doneAt()) === '',
+  `the progress grip sets percent done in 5% steps (${done60 || 'nothing'}), “.” adds 5% (${done65 || 'nothing'}), two Ctrl+Z take both back`);
+
+// Milestones: Alt+click on empty space makes one (a diamond, selected); it moves but has no width to resize.
+await page.keyboard.press('Escape');
+const mSpot = (await emptySpots(150, 4))[2] ?? spots[2];
+const events2 = await eventCount();
+await page.keyboard.down('Alt');
+await page.mouse.click(mSpot.x + 40, mSpot.y);
+await page.keyboard.up('Alt');
+await settle();
+const ms0 = await page.evaluate(() => { const b = document.querySelector('.bar.milestone.selected'); if (!b) return null; const r = b.getBoundingClientRect(); return { id: b.dataset.id, x: r.left, y: r.top, w: r.width, h: r.height }; });
+if (ms0) {
+  await page.mouse.move(ms0.x + ms0.w / 2, ms0.y + ms0.h / 2);
+  await page.mouse.down();
+  await page.mouse.move(ms0.x + ms0.w / 2 + 144, ms0.y + ms0.h / 2, { steps: 8 });
+  await page.mouse.up();
+  await settle();
+}
+const ms1 = ms0 && await center(ms0.id);
+check(ms0 && ms0.w === 14 && await eventCount() === events2 + 1 && ms1 && Math.abs(ms1.left - ms0.x - 144) < 2 && ms1.w === 14,
+  `Alt+click makes a milestone (a ${ms0?.w}px diamond, selected); dragging moves it (${ms1 ? (ms1.left - ms0.x).toFixed(0) : '-'} px) without resizing it`);
+await page.keyboard.press('Control+z');
+await page.keyboard.press('Control+z');
+await settle();
+
+// Rubber band: Shift+drag over empty space selects every bar it touches; the status says how many.
+await page.keyboard.press('Escape');
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = 2400; vp.scrollTop = 1500; });
+await page.waitForTimeout(250);
+const bandFrom = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  for (let y = vp.top + 90; y < vp.bottom - 300; y += 7) {
+    for (let x = vp.left + 300; x < vp.left + 600; x += 11) {
+      const el = document.elementFromPoint(x, y);
+      if (el?.closest('.tl-row') && !el.closest('.bar')) return { x, y };
+    }
+  }
+  return null;
+});
+await page.mouse.move(bandFrom.x, bandFrom.y);
+await page.keyboard.down('Shift');
+await page.mouse.down();
+await page.mouse.move(bandFrom.x + 420, bandFrom.y + 220, { steps: 10 });
+const bandShown = await page.evaluate(() => getComputedStyle(document.querySelector('.tl-band')).display !== 'none');
+await page.mouse.up();
+await page.keyboard.up('Shift');
+await settle();
+const bandCount = await page.evaluate(() => document.querySelectorAll('.bar.selected').length);
+const bandText = await lastAction();
+check(bandShown && bandCount >= 3 && new RegExp(`^${bandCount} events selected`).test(bandText),
+  `Shift+drag draws a band and selects the bars in it (${bandCount} selected: “${bandText.slice(0, 40)}…”)`);
+
+// Group move: dragging one selected bar moves them all, and one Ctrl+Z puts them all back.
+const groupBefore = await page.evaluate(() => [...document.querySelectorAll('.bar.selected')].map((b) => ({ id: b.dataset.id, x: Math.round(b.getBoundingClientRect().left) })));
+const lead = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  const b = [...document.querySelectorAll('.bar.selected')].find((b) => b.getBoundingClientRect().width > 40 && b.getBoundingClientRect().left > vp.left + 240);
+  const r = b.getBoundingClientRect();
+  return { x: r.left + 20, y: r.top + r.height / 2 };
+});
+await page.mouse.move(lead.x, lead.y);
+await page.mouse.down();
+await page.mouse.move(lead.x + 144, lead.y, { steps: 10 });
+await page.mouse.up();
+await settle();
+const xsNow = () => page.evaluate((ids) => ids.map((id) => Math.round(document.querySelector(`.bar[data-id="${id}"]`)?.getBoundingClientRect().left ?? NaN)), groupBefore.map((g) => g.id));
+const groupMoved = await xsNow();
+const groupText = await lastAction();
+await page.keyboard.press('Control+z');
+await settle();
+const groupBack = await xsNow();
+const shift = groupMoved[0] - groupBefore[0].x;
+const allMoved = shift > 100 && groupMoved.every((x, i) => x > groupBefore[i].x);
+const allBack = groupBack.every((x, i) => Math.abs(x - groupBefore[i].x) <= 1);
+check(allMoved && allBack, `dragging one of ${groupBefore.length} selected bars moves them all (${shift} px: “${groupText.slice(0, 40)}…”); one Ctrl+Z puts every one back`);
+await page.keyboard.press('Escape');
+
+// Clipboard: copy A and B (linked), paste at the pointer: two new events, still linked; Ctrl+Z takes it back.
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = 3600; vp.scrollTop = 2400; });
+await page.waitForTimeout(250);
+await page.mouse.click((await center(a)).x, (await center(a)).y);
+await page.keyboard.down('Control');
+await page.mouse.click((await center(b)).x, (await center(b)).y);
+await page.keyboard.up('Control');
+await settle();
+const pairSelected = await page.evaluate(() => document.querySelectorAll('.bar.selected').length);
+await page.keyboard.press('Control+c');
+const pasteSpot = (await emptySpots(200, 5)).at(-1);
+await page.mouse.move(pasteSpot.x, pasteSpot.y);
+const events3 = await eventCount();
+const deps3 = await depCount();
+await page.keyboard.press('Control+v');
+await settle();
+const pasted = { events: await eventCount() - events3, deps: await depCount() - deps3, selected: await page.evaluate(() => document.querySelectorAll('.bar.selected').length) };
+await page.keyboard.press('Control+z');
+await settle();
+check(pairSelected === 2 && pasted.events === 2 && pasted.deps === 1 && pasted.selected === 2 && await eventCount() === events3 && await depCount() === deps3,
+  `Ctrl+click selects two linked events; Ctrl+C, Ctrl+V pastes ${pasted.events} events with their ${pasted.deps} link, selected; one Ctrl+Z takes the paste back`);
+
+// Edit: the demo's editor saves name, work and percent done through TimelineModel.Edit, which is one undo.
+await page.keyboard.press('Escape');
+await page.mouse.click((await center(a)).x, (await center(a)).y);
+await focusTimeline();
+await page.keyboard.press('Shift+Enter');
+await page.waitForSelector('.editor', { timeout: 3000 }).catch(() => {});
+const wBefore = (await center(a)).w;
+await page.fill('#editor-name', 'Edited by the bench');
+await page.fill('#editor-work', '20');
+await page.fill('#editor-done', '40');
+await page.click('#editor-save');
+await settle();
+const edited = { name: (await barBox(a))?.name, w: (await center(a)).w, done: await doneAt() };
+await focusTimeline();
+await page.keyboard.press('Control+z');
+await settle();
+const unedited = { name: (await barBox(a))?.name, w: (await center(a)).w, done: await doneAt() };
+check(edited.name === 'Edited by the bench' && edited.w > wBefore && edited.done === '40%' && unedited.name === 'New event' && Math.abs(unedited.w - wBefore) < 1 && unedited.done === '',
+  `Edit changes name, work and progress at once (${wBefore.toFixed(0)} → ${edited.w.toFixed(0)} px, ${edited.done} done); one Ctrl+Z takes all three back`);
+
+// Take the bench's own events away again: the two links' events, each one undo per creation.
+await page.keyboard.press('Control+z'); // the link
+await page.keyboard.press('Control+z'); // B
+await page.keyboard.press('Control+z'); // A
+await settle();
+check(await eventCount() === events0 && await depCount() === deps0, `undo takes the link and both events back (${(await eventCount()).toLocaleString('en')} events, ${(await depCount()).toLocaleString('en')} dependencies)`);
+
+// Ranges: the demo's maintenance stop and Ship-by deadline across every row, a crew's training on its row.
+const rangesSeen = new Set();
+for (let left = 0; left <= 9600; left += 1200) {
+  await page.evaluate((l) => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = l; vp.scrollTop = 0; }, left);
+  await page.waitForTimeout(120);
+  for (const k of await page.evaluate(() => [
+    ...[...document.querySelectorAll('.tl-range')].map(() => 'range'),
+    ...[...document.querySelectorAll('.tl-deadline')].map(() => 'deadline'),
+    ...[...document.querySelectorAll('.tl-row-range')].map(() => 'row'),
+    ...[...document.querySelectorAll('.tl-range-label')].map((l) => 'label:' + l.textContent.trim()),
+  ])) rangesSeen.add(k);
+}
+await page.click('#toggle-ranges');
+await page.waitForTimeout(120);
+const rangesHidden = await page.evaluate(() => document.querySelectorAll('.tl-range, .tl-deadline, .tl-row-range, .tl-range-label').length);
+await page.click('#toggle-ranges');
+check(rangesSeen.has('range') && rangesSeen.has('deadline') && rangesSeen.has('row') && [...rangesSeen].some((k) => /^label:Ship by/.test(k)) && rangesHidden === 0,
+  `time ranges drawn: a band across every row, a deadline line, a range on one resource's row, header labels (${[...rangesSeen].filter((k) => k.startsWith('label:')).map((k) => k.slice(6)).join(', ')}); the Ranges button hides them`);
+
+// Pinch: two touch points moving apart zoom in about their middle.
+const cdp = await page.context().newCDPSession(page);
+const vpBox = await page.evaluate(() => { const r = document.querySelector('.tl-viewport').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+const pphBefore = await page.evaluate(() => Number(document.querySelector('.tl-body').dataset.pxPerHour));
+const touch = (type, d) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: vpBox.x - d, y: vpBox.y, id: 1 }, { x: vpBox.x + d, y: vpBox.y, id: 2 }] });
+await touch('touchStart', 40);
+for (let d = 40; d <= 120; d += 8) { await touch('touchMove', d); await page.waitForTimeout(16); }
+await touch('touchEnd', 0);
+await page.waitForTimeout(300);
+const pphAfter = await page.evaluate(() => Number(document.querySelector('.tl-body').dataset.pxPerHour));
+check(pphAfter > pphBefore, `a pinch with two fingers zooms in (${pphBefore} → ${pphAfter} px per hour)`);
+await zoom('Days');
+
+// ---- rich load: 200 time ranges, a 500-bar selection and the BarContent hook, then scroll and drag ----
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&ranges=200&select=500&content=1`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+const rich = await page.evaluate(() => ({
+  selected: Number(/^(\d+) events selected/.exec(document.querySelector('#last-action')?.textContent ?? '')?.[1] ?? 0),
+  text: document.querySelectorAll('.bar .bar-text').length,
+  badges: document.querySelectorAll('.bar .bar-badge').length,
+  bars: document.querySelectorAll('.tl-row .bar').length,
+}));
+check(rich.selected === 500, `the rich run starts with ${rich.selected} events selected (SelectMany)`);
+check(rich.text > 0 && rich.text === rich.bars && rich.badges > 0, `the BarContent hook draws every bar's content (${rich.text} of ${rich.bars} bars, ${rich.badges} with a badge)`);
+await scrollRun('rich: scroll down, Days', 0, 60);
+await scrollRun('rich: scroll right, Days', 80, 0);
+await scrollRun('rich: scroll diagonal, Days', 40, 50, 240, [0, 2000]);
+const ranged = await page.evaluate(() => document.querySelectorAll('.tl-range, .tl-deadline, .tl-row-range').length);
+// Single bars (not in the selection) dragged with the ranges and the selection on the page.
+// (Away from the selection, which covers the first rows' first two weeks.)
+await gesture('rich: drag sideways', 220, 0, 'move', 6, '.bar:not(.selected)', [3000, 800]);
+await gesture('rich: drag down 3 rows', 90, 108, 'move', 6, '.bar:not(.selected)', [3000, 800]);
+
+// Drags a selected bar (so all 500 move together on the drop), timing every frame from press to the frame after.
+async function groupGesture(name, count = 4) {
+  const all = [];
+  const handler = [];
+  let moved = 0;
+  for (let i = 0; i < count; i++) {
+    await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = 0; vp.scrollTop = 0; });
+    await page.waitForTimeout(250);
+    // Bring a selected bar (a different one each time) to the middle left of the screen.
+    await page.evaluate((i) => {
+      const vp = document.querySelector('.tl-viewport');
+      const v = vp.getBoundingClientRect();
+      const bars = [...document.querySelectorAll('.bar.selected')].filter((b) => b.getBoundingClientRect().width > 40);
+      const r = bars[(i * 5) % bars.length].getBoundingClientRect();
+      vp.scrollLeft += r.left - (v.left + 420);
+      vp.scrollTop += r.top - (v.top + 260);
+    }, i);
+    await page.waitForTimeout(250);
+    const box = await page.evaluate(() => {
+      const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+      const b = [...document.querySelectorAll('.bar.selected')].map((b) => b.getBoundingClientRect())
+        .find((r) => r.width > 40 && r.left > vp.left + 260 && r.right < vp.right - 300 && r.top > vp.top + 80 && r.bottom < vp.bottom - 80);
+      return b && { x: b.left + 20, y: b.top + b.height / 2 };
+    });
+    if (!box) throw new Error(`${name}: no selected bar to drag`);
+    await page.evaluate(() => {
+      window.__rec = { times: [], running: true, last: performance.now() };
+      const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+      requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
+    });
+    const drops = await page.evaluate(() => window.__schedPerf.drops.length);
+    await page.mouse.move(box.x, box.y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 144, box.y, { steps: 30 });
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    all.push(...await page.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); }));
+    handler.push(...(await page.evaluate((b) => window.__schedPerf.drops.slice(b), drops)).map((d) => d.handler));
+    moved = Number(/^Moved (\d+) events/.exec(await page.textContent('#last-action'))?.[1] ?? 0);
+  }
+  results[name] = { ...stats(all), groupDrop: stats(handler), moved };
+  return moved;
+}
+const groupMovedCount = await groupGesture('rich: drag a 500-bar selection');
+check(groupMovedCount === 500, `dragging one bar of the selection moves all ${groupMovedCount} (each drop one undo step)`);
+check(ranged > 0, `200 extra time ranges on the page while scrolling (${ranged} drawn on screen)`);
+
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';
 const lines = [];
@@ -564,6 +916,9 @@ for (const [name, s] of Object.entries(results)) {
   lines.push(row(name, s));
   if (s.rerenders !== undefined) {
     lines.push(`${''.padEnd(34)} C# re-renders ${s.rerenders} (${ms(s.csharpMs)} ms in C# in total) · bars added ${s.added} · long tasks ${s.longTasks}`);
+  }
+  if (s.groupDrop) {
+    lines.push(`${''.padEnd(34)} drop: ${s.moved} events moved as one edit · whole handler ${ms(s.groupDrop.avg)} ms (max ${ms(s.groupDrop.max)})`);
   }
   if (s.dropHandler) {
     lines.push(`${''.padEnd(34)} drop: engine ${ms(s.engine.avg)} ms + re-render ${ms(s.render.avg)} ms (avg ${s.changed.toFixed(1)} events changed) · whole handler ${ms(s.dropHandler.avg)} ms · to next frame ${ms(s.dropToFrame.avg)} ms (max ${ms(s.dropToFrame.max)})`);

@@ -147,6 +147,42 @@ public sealed class EditHistory
         return Record(new Single("Move " + e.Name, eventId, Inputs.Of(e), new Inputs(resourceId, e.Work, notBefore)));
     }
 
+    /// <summary>
+    /// Moves many events at once - each to its own "not before" and resource - and reschedules them in one
+    /// propagation (what dragging a selection of bars does), remembered as one undo step.
+    /// </summary>
+    /// <returns>Ids of the events that changed, as for <see cref="Schedule.Move"/>.</returns>
+    public IReadOnlyCollection<int> MoveMany(IEnumerable<(int EventId, DateTime? NotBefore, int ResourceId)> moves, string? label = null)
+    {
+        if (moves is null)
+        {
+            throw new ArgumentNullException(nameof(moves));
+        }
+
+        var changes = new List<(int, Inputs, Inputs)>();
+        var seen = new HashSet<int>();
+        foreach (var (id, notBefore, resourceId) in moves)
+        {
+            var e = Schedule.Events[id];
+            if (!seen.Add(id))
+            {
+                throw new ArgumentException($"Event {id} is moved twice.", nameof(moves));
+            }
+
+            changes.Add((id, Inputs.Of(e), new Inputs(resourceId, e.Work, notBefore)));
+        }
+
+        if (changes.Count == 0)
+        {
+            return Array.Empty<int>();
+        }
+
+        var edit = new Many(label ?? $"Move {changes.Count} events", changes);
+        var changed = ApplyMany(edit, undoing: false);
+        Push(edit);
+        return changed;
+    }
+
     /// <summary><see cref="Schedule.SetWork"/>, remembered.</summary>
     public IReadOnlyCollection<int> SetWork(int eventId, TimeSpan work)
     {
@@ -411,6 +447,8 @@ public sealed class EditHistory
                 return ids;
             }
 
+            case Many many:
+                return ApplyMany(many, undoing);
             case Added added when undoing:
                 // Whatever was connected to it since is connected again by a redo.
                 added.Dependencies = DependenciesOf(added.EventId);
@@ -452,6 +490,18 @@ public sealed class EditHistory
         }
     }
 
+    private IReadOnlyCollection<int> ApplyMany(Many many, bool undoing)
+    {
+        var updates = new List<(int, DateTime?, int, TimeSpan)>(many.Changes.Count);
+        foreach (var (id, before, after) in many.Changes)
+        {
+            var i = undoing ? before : after;
+            updates.Add((id, i.NotBefore, i.ResourceId, i.Work));
+        }
+
+        return Schedule.UpdateMany(updates);
+    }
+
     private IReadOnlyCollection<int> ApplyInputs(int eventId, Inputs inputs) =>
         Schedule.Update(eventId, inputs.NotBefore, inputs.ResourceId, inputs.Work);
 
@@ -467,6 +517,8 @@ public sealed class EditHistory
     private sealed record Bulk(string Label, List<(int EventId, Inputs Before, Inputs After)> Changes) : Edit(Label);
 
     private sealed record Group(string Label, List<Edit> Edits) : Edit(Label);
+
+    private sealed record Many(string Label, List<(int EventId, Inputs Before, Inputs After)> Changes) : Edit(Label);
 
     private sealed record Added(string Label, int EventId) : Edit(Label)
     {

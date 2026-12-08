@@ -8,9 +8,12 @@
 //     and tell C# once, on drop; drawing a new event across empty space (C# hears about it on release);
 //     panning with the middle button, Space held, or a finger; C# reschedules (the event and everything after it) and re-renders the bars
 //     that changed; the dragged element is replaced, so nothing here has to undo its transform.
-//   - the keyboard (arrows edit the selected event while the timeline has focus), Ctrl+wheel zoom,
-//     double-clicks, the context menu (right-click, long press, the Menu key) and the hovered event,
-//     handed to C# as commands; the text box that renames a bar in place;
+//   - the keyboard (arrows edit the selected event while the timeline has focus), Ctrl+wheel and pinch
+//     zoom, double-clicks, the context menu (right-click, long press, the Menu key), the hovered event,
+//     selecting several (Ctrl/Shift+click, a Shift+drag box) and copy and paste, handed to C# as
+//     commands; the text box that renames a bar in place;
+//   - the link handle (one element, moved to the bar under the pointer) and the line drawn from it, and
+//     the progress grip: per frame here, C# hears once on release;
 //   - motion: the hover card, the time beside a dragged bar, and the glide after an edit (FLIP: C#
 //     renders the result, then each bar is animated from where it was). See "motion" below.
 //
@@ -23,6 +26,9 @@ let command = null; // C#'s command handler (TimelineModel.Command)
 let longPress = 0;
 let hoverTimer = 0;
 let hoverSent = null;
+let pointerAt = null; // the last pointer position over the body (body pixels), for paste
+let linkInfo = null; // while a link is drawn: { loop: Set, linked: Set } from C#
+const coarse = globalThis.matchMedia?.("(pointer: coarse)");
 
 export function search() {
   return location.search;
@@ -56,13 +62,19 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   send();
 
   // ---- pointer gestures -----------------------------------------------------------------------
-  // On a bar: drag it (move), or its edges (resize the end, move the start). On empty space: drag out
-  // a new event; with the middle button, with Space held, or with a finger: pan. A long press (touch)
-  // or a right-click asks the host for its menu, when it has one.
+  // On a bar: drag it (move; several selected bars move together), or its edges (resize the end, move
+  // the start), or its progress grip; Ctrl+click adds it to the selection, Shift+click selects along its
+  // resource. On the link handle: draw a dependency to another bar. On empty space: drag out a new event,
+  // Alt+click for a milestone, Shift+drag for a selection box, click to select a dependency line; with the
+  // middle button, with Space held, or with a finger: pan; two fingers: pinch to zoom. A long press
+  // (touch) or a right-click asks the host for its menu, when it has one.
   let drag = null;
   let spaceDown = false;
   let lastMenu = 0;
   let lastClick = { id: null, at: 0 };
+  let lastEmpty = { at: 0, x: 0, y: 0 };
+  const touches = new Map(); // touch pointers down, for a pinch
+  let pinch = null;
 
   const pxPerHour = () => Number(body.dataset.pxPerHour);
   const snapStep = () => (pxPerHour() * Number(body.dataset.snapMinutes)) / 60;
@@ -76,6 +88,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     const b = body.getBoundingClientRect();
     return { x: e.clientX - b.left, y: e.clientY - b.top };
   };
+  // Fingers get wider edges: 12 px inside each end of a bar instead of 8 (the right) and 6 (the left).
+  const edgeZone = () => (coarse?.matches ? 12 : 8);
 
   // A long press or the Menu key may be followed by the browser's own contextmenu event: that one is
   // swallowed, so the host's menu opens once.
@@ -92,7 +106,35 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     body.setPointerCapture(e.pointerId);
   };
 
+  // A click on empty space: C# selects a dependency line near it, or lets go of everything. Two clicks
+  // in quick succession at one place are a double-click (which asks the host about the line).
+  const clickEmpty = (e) => {
+    const p = bodyPoint(e);
+    const now = performance.now();
+    const twice = now - lastEmpty.at < 450 && Math.abs(p.x - lastEmpty.x) < 6 && Math.abs(p.y - lastEmpty.y) < 6;
+    lastEmpty = twice ? { at: 0, x: 0, y: 0 } : { at: now, x: p.x, y: p.y };
+    onCommand(`click:${p.x.toFixed(1)}:${p.y.toFixed(1)}:${e.clientX.toFixed(1)}:${e.clientY.toFixed(1)}:${twice ? 2 : 1}`);
+    refreshHandle();
+  };
+
+  const touchPoint = () => {
+    const [a, b] = [...touches.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2 };
+  };
+
   const onDown = (e) => {
+    if (e.pointerType === "touch") {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        // A second finger: whatever the first started becomes a pinch.
+        clearTimeout(longPress);
+        if (drag) onCancel();
+        const t = touchPoint();
+        pinch = { d0: t.d, quiet: 0 };
+        return;
+      }
+      if (touches.size > 2) return;
+    }
     if (e.button !== 0 && e.button !== 1) return;
     if (e.target.closest?.(".tl-rename")) return;
     hideCard();
@@ -106,6 +148,15 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (overview && overview.rects.length && overview.host.contains(e.target)) {
       const id = overviewHit(e);
       onSelect(String(id ?? -1));
+      return;
+    }
+    if (e.target.closest?.(".tl-link-handle") && fx?.handle.dataset.id) {
+      startLink(e);
+      return;
+    }
+    const grip = e.target.closest?.(".bar-grip");
+    if (grip && !readOnly() && body.contains(grip)) {
+      startProgress(e, grip.closest(".bar"), grip);
       return;
     }
     const bar = e.target.closest(".bar");
@@ -125,30 +176,61 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (!bar || !body.contains(bar)) {
       if (!body.contains(e.target)) return;
       // Empty space: a finger pans, so does a mouse on a read-only timeline or at Weeks zoom; otherwise
-      // a drag draws a new event (a click lets go of the selection).
+      // a drag draws a new event (a click selects a line there, or lets go of the selection).
       if (touch || readOnly() || pxPerHour() < 6) {
         startPan(e);
         drag.click = true;
         return;
       }
       const p = bodyPoint(e);
+      e.preventDefault();
+      if (e.altKey) {
+        onCommand(`milestone:${snap(p.x).toFixed(1)}:${p.y.toFixed(1)}`);
+        refreshHandle();
+        return;
+      }
+      if (e.shiftKey) {
+        drag = { mode: "band", x0: p.x, y0: p.y, add: e.ctrlKey || e.metaKey, x: e.clientX, y: e.clientY, pointer: e.pointerId, moved: false };
+        body.setPointerCapture(e.pointerId);
+        return;
+      }
       const row = e.target.closest(".tl-row");
       drag = { mode: "create", x0: snap(p.x), y: p.y, row, x: e.clientX, cy: e.clientY, pointer: e.pointerId, moved: false };
       body.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.shiftKey) {
       e.preventDefault();
+      onSelect(`${bar.dataset.id}:${e.shiftKey ? "s" : "c"}`);
+      refreshHandle();
       return;
     }
     if (readOnly()) {
       onSelect(bar.dataset.id);
+      refreshHandle();
       if (touch) startPan(e);
       return;
     }
     const rect = bar.getBoundingClientRect();
-    const edge = rect.width >= 20 ? 6 : 0;
+    const milestone = bar.classList.contains("milestone");
+    const zone = edgeZone();
+    const edge = milestone ? 0 : rect.width >= 20 + zone ? zone - 2 : 0;
+    const mode = milestone ? "move" : e.clientX > rect.right - zone ? "resize" : e.clientX < rect.left + edge ? "start" : "move";
+    // A selected bar among several: the others on screen move with it.
+    let others = [];
+    if (mode === "move" && bar.classList.contains("selected")) {
+      const v = viewport.getBoundingClientRect();
+      others = [...body.querySelectorAll(".bar.selected")].filter((b) => {
+        if (b === bar) return false;
+        const r = b.getBoundingClientRect();
+        return r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom;
+      });
+    }
     drag = {
       bar,
       id: bar.dataset.id,
-      mode: e.clientX > rect.right - 8 ? "resize" : e.clientX < rect.left + edge ? "start" : "move",
+      mode,
+      others,
       x: e.clientX,
       y: e.clientY,
       width: rect.width,
@@ -164,7 +246,22 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   };
 
   const onMove = (e) => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch) {
+      if (touches.size < 2) return;
+      // One zoom level per step of the fingers' distance, about their midpoint, like Ctrl+wheel.
+      const t = touchPoint();
+      const now = performance.now();
+      const ratio = t.d / Math.max(1, pinch.d0);
+      if (now > pinch.quiet && (ratio > 1.35 || ratio < 0.74)) {
+        pinch.d0 = t.d;
+        pinch.quiet = now + 280;
+        onCommand(`zoom:${ratio > 1 ? 1 : -1}:${(t.x - body.getBoundingClientRect().left).toFixed(1)}`);
+      }
+      return;
+    }
     if (!drag) {
+      pointerAt = bodyPoint(e);
       hover(e);
       return;
     }
@@ -184,17 +281,35 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       newBar(drag, snap(bodyPoint(e).x), e);
       return;
     }
+    if (drag.mode === "band") {
+      drag.moved = true;
+      band(drag, bodyPoint(e));
+      return;
+    }
+    if (drag.mode === "link") {
+      drag.moved = true;
+      linkMove(drag, e, bodyPoint(e));
+      return;
+    }
+    if (drag.mode === "progress") {
+      drag.moved = true;
+      progressMove(drag, e);
+      return;
+    }
     if (!drag.moved) {
       drag.moved = true;
       drag.bar.classList.add("dragging");
       ghost(drag);
+      hideHandle();
     }
     drag.dx = snap(rawX);
     if (drag.mode === "move") {
       // Rows differ in height (they grow with their lanes), so vertical movement is free and C# finds
       // the row under the bar on drop.
       drag.dy = rawY;
-      drag.bar.style.transform = `translate(${drag.dx}px, ${drag.dy}px)`;
+      const t = `translate(${drag.dx}px, ${drag.dy}px)`;
+      drag.bar.style.transform = t;
+      for (const o of drag.others) o.style.transform = t;
       dropTarget(drag, e.clientY);
     } else if (drag.mode === "start") {
       drag.dx = Math.min(drag.dx, drag.width - 4);
@@ -208,31 +323,67 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 
   const reset = (d) => {
     endDragFx(d);
+    for (const o of d.others ?? []) if (o.isConnected) o.style.transform = "";
     if (!d.bar?.isConnected) return; // C# replaced it
+    if (d.mode === "progress") {
+      d.bar.classList.remove("progressing");
+      d.bar.style.removeProperty("--tl-drag-done");
+      if (d.grip?.isConnected) d.grip.style.left = d.gripLeft;
+      return;
+    }
     d.bar.classList.remove("dragging");
     d.bar.style.transform = "";
-    d.bar.style.width = `${d.width}px`;
+    d.bar.style.width = d.bar.classList.contains("milestone") ? "" : `${d.width}px`;
   };
 
   const onUp = (e) => {
     clearTimeout(longPress);
+    if (touches.delete(e.pointerId) && pinch) {
+      if (touches.size < 2) pinch = null;
+      return;
+    }
     if (!drag || e.pointerId !== drag.pointer) return;
     const d = drag;
     drag = null;
     if (d.mode === "pan") {
       viewport.classList.remove("tl-panning");
-      if (!d.moved && d.click) onSelect("-1");
+      if (!d.moved && d.click) clickEmpty(e);
       return;
     }
     if (d.mode === "create") {
       endDragFx(d);
       const x1 = snap(bodyPoint(e).x);
-      if (d.moved && Math.abs(x1 - d.x0) >= snapStep()) onCommand(`create:${d.x0.toFixed(1)}:${x1.toFixed(1)}:${d.y.toFixed(1)}`);
-      else onSelect("-1");
+      if (d.moved && Math.abs(x1 - d.x0) >= snapStep()) {
+        onCommand(`create:${d.x0.toFixed(1)}:${x1.toFixed(1)}:${d.y.toFixed(1)}`);
+        refreshHandle();
+      } else clickEmpty(e);
+      return;
+    }
+    if (d.mode === "band") {
+      endDragFx(d);
+      const p = bodyPoint(e);
+      if (d.moved) onCommand(`band:${d.x0.toFixed(1)}:${d.y0.toFixed(1)}:${p.x.toFixed(1)}:${p.y.toFixed(1)}:${d.add ? "a" : "r"}`);
+      else clickEmpty(e);
+      refreshHandle();
+      return;
+    }
+    if (d.mode === "link") {
+      const to = d.ok ? d.over.dataset.id : null;
+      endDragFx(d);
+      if (to != null) onCommand(`link:${d.id}:${to}`);
+      refreshHandle();
+      return;
+    }
+    if (d.mode === "progress") {
+      const value = d.value;
+      reset(d);
+      if (d.moved && value != null) onCommand(`progress:${d.id}:${value}`);
+      refreshHandle();
       return;
     }
     if (!d.moved) {
       onSelect(d.id);
+      refreshHandle();
       // Two clicks on one bar in quick succession: a double-click (counted here, because selecting
       // re-renders the bar, and the browser's own dblclick does not survive the element changing).
       const now = performance.now();
@@ -248,11 +399,14 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     onDrop(`${d.id},${d.mode},${d.dx},${d.dy}`);
     const t1 = performance.now();
     reset(d);
+    refreshHandle();
     requestAnimationFrame(() => perf.drops.push({ handler: t1 - t0, toNextFrame: performance.now() - t0 }));
   };
 
-  const onCancel = () => {
+  const onCancel = (e) => {
     clearTimeout(longPress);
+    if (e?.pointerId !== undefined) touches.delete(e.pointerId);
+    if (touches.size < 2) pinch = null;
     if (!drag) return;
     if (drag.mode === "pan") viewport.classList.remove("tl-panning");
     else reset(drag);
@@ -273,9 +427,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   const onMouseDown = (e) => { if (e.button === 1 && body.contains(e.target)) e.preventDefault(); };
 
   // ---- the keyboard ---------------------------------------------------------------------------
-  // Undo and redo work wherever focus is (but not in a text field); the editing keys only while the
-  // timeline has focus, so they never take the page's arrow keys.
-  const editingKeys = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-", "[", "]", "Enter", "Escape", "F2", "Delete", "Backspace"]);
+  // Undo and redo work wherever focus is (but not in a text field); the editing keys, and select all,
+  // copy, cut and paste, only while the timeline has focus, so they never take the page's keys.
+  const editingKeys = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-", ",", ".", "[", "]", "l", "L", "Enter", "Escape", "F2", "Delete", "Backspace"]);
   const onKey = (e) => {
     if (e.key === "Escape" && drag) {
       onCancel();
@@ -287,7 +441,16 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       if (key === "z" || key === "y") {
         e.preventDefault();
         onCommand(key === "y" || e.shiftKey ? "redo" : "undo");
+        refreshHandle();
+        return;
       }
+      if (!viewport.contains(document.activeElement)) return;
+      const clip = { a: "selectall", c: "copy", x: "cut", v: "paste" }[key];
+      if (!clip) return;
+      e.preventDefault();
+      hideCard();
+      onCommand(clip === "paste" ? (pointerAt ? `paste:${pointerAt.x.toFixed(1)}:${pointerAt.y.toFixed(1)}` : "paste:none:none") : clip);
+      refreshHandle();
       return;
     }
     if (typing || drag || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -302,7 +465,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
       if (!hasMenu()) return;
       e.preventDefault();
-      const bar = body.querySelector(".bar.selected");
+      const bar = body.querySelector(".bar.primary");
       const r = (bar ?? viewport).getBoundingClientRect();
       menu(bar?.dataset.id, bar ? r.left + Math.min(16, r.width / 2) : r.left + r.width / 2, bar ? r.bottom : r.top + r.height / 2, true);
       return;
@@ -311,6 +474,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     e.preventDefault();
     hideCard();
     onCommand(`key:${e.key}:${e.shiftKey ? "s" : ""}`);
+    refreshHandle();
   };
   const onKeyUp = (e) => {
     if (e.key !== " ") return;
@@ -322,6 +486,26 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     viewport.classList.remove("tl-grab");
   };
 
+  // ---- the link handle, the progress grip, the selection box ----------------------------------
+  const startLink = (e) => {
+    const id = fx.handle.dataset.id;
+    linkInfo = null;
+    onCommand(`linkstart:${id}`); // C# answers at once with linkTargets()
+    const p = bodyPoint(e);
+    drag = { mode: "link", id, x0: p.x, y0: p.y, x: e.clientX, y: e.clientY, pointer: e.pointerId, moved: false, over: null, ok: false };
+    body.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const startProgress = (e, bar, grip) => {
+    if (!bar) return;
+    const rect = bar.getBoundingClientRect();
+    drag = { mode: "progress", bar, grip, gripLeft: grip.style.left, id: bar.dataset.id, rect, value: null, x: e.clientX, y: e.clientY, pointer: e.pointerId, moved: false };
+    bar.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    e.stopPropagation();
+  };
   // ---- Ctrl+wheel and pinch zoom, about the pointer -------------------------------------------
   let wheel = 0, wheelQuiet = 0;
   const onWheel = (e) => {
@@ -348,7 +532,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   });
   if (selectedPath) lines.observe(selectedPath, { attributes: true, attributeFilter: ["d"] });
 
-  const leave = () => { hideCard(); hoverLines(null); };
+  const leave = () => { hideCard(); hoverLines(null); pointerAt = null; refreshHandle(); };
   body.addEventListener("pointerdown", onDown);
   body.addEventListener("pointermove", onMove);
   body.addEventListener("pointerup", onUp);
@@ -389,6 +573,8 @@ export function detach() {
   currentBody = null;
   command = null;
   hoverSent = null;
+  pointerAt = null;
+  linkInfo = null;
   overview = null;
   fx = null;
   snapshot = null;
@@ -418,9 +604,20 @@ export function fxAttach(layer, origin) {
   card.setAttribute("role", "tooltip");
   const pill = document.createElement("div");
   pill.className = "tl-pill";
-  layer.replaceChildren(card, pill);
+  // One link handle for the whole timeline, moved to the bar under the pointer (or the selected one).
+  const handle = document.createElement("div");
+  handle.className = "tl-link-handle";
+  handle.title = "Drag to another event to make it wait for this one";
+  // The line drawn from the handle to the pointer while a link is being made.
+  const guide = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  guide.setAttribute("class", "tl-link-guide");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  guide.append(line);
+  const box = document.createElement("div");
+  box.className = "tl-band";
+  layer.replaceChildren(card, pill, handle, guide, box);
   const [y, m, d] = origin.split("-").map(Number);
-  fx = { layer, card, pill, ghost: null, origin: Date.UTC(y, m - 1, d), hovered: null };
+  fx = { layer, card, pill, handle, guide, line, box, ghost: null, origin: Date.UTC(y, m - 1, d), hovered: null };
 }
 
 /** Where every bar on screen is, before an edit (body pixels, so a scroll in between does not matter). */
@@ -486,6 +683,7 @@ export function flipAfter(kind, focus) {
       if (el?.classList.contains("conflict")) shakeBar(el, 440);
     }
     perf.lastFlip = { kind, moved, appeared, ms: performance.now() - t0 };
+    placeHandle();
   });
 }
 
@@ -592,10 +790,27 @@ export function scrollTo(left, top, smooth) {
   current?.scrollTo({ left, top, behavior: smooth && !still() ? "smooth" : "instant" });
 }
 
+/**
+ * The drawn length of one of C#'s line paths (M, L and Q commands with whole-pixel, axis-aligned legs),
+ * counted from its numbers: getTotalLength() on a long chain costs a frame, this costs nothing. Each
+ * rounded corner counts as its two legs, a little long, which only starts the stroke a little later.
+ */
+function pathLength(d) {
+  let length = 0, x = 0, y = 0;
+  const re = /([MLQ])(-?[\d.]+),(-?[\d.]+)(?: (-?[\d.]+),(-?[\d.]+))?/g;
+  for (let m; (m = re.exec(d)); ) {
+    const q = m[1] === "Q";
+    const nx = Number(q ? m[4] : m[2]), ny = Number(q ? m[5] : m[3]);
+    if (m[1] !== "M") length += Math.abs(nx - x) + Math.abs(ny - y);
+    x = nx;
+    y = ny;
+  }
+  return length;
+}
+
 /** Strokes a path from its start, as if drawn: the selected event's dependency lines. */
 function drawIn(path) {
-  let length = 0;
-  try { length = path.getTotalLength(); } catch { return; }
+  const length = pathLength(path.getAttribute("d") ?? "");
   if (!length) return;
   path.animate(
     [{ strokeDasharray: `${length}`, strokeDashoffset: `${length}` }, { strokeDasharray: `${length}`, strokeDashoffset: "0" }],
@@ -618,10 +833,12 @@ function hoverLines(bar) {
 
 function hover(e) {
   if (!fx) return;
+  if (e.target === fx.handle) return; // moving onto the handle keeps the bar it belongs to
   const bar = e.target.closest?.(".bar");
   if (bar === fx.hovered) return;
   fx.hovered = bar;
   hoverLines(bar);
+  placeHandle();
   clearTimeout(cardTimer);
   if (!bar) {
     hideCard();
@@ -728,11 +945,127 @@ function dragTime(d, e) {
 
 function endDragFx(d) {
   d.target?.classList.remove("drop-target");
+  d.over?.classList.remove("link-ok", "link-bad");
+  if (d.mode === "link") linkInfo = null;
   if (!fx) return;
-  fx.pill.classList.remove("open");
+  fx.pill.classList.remove("open", "warn");
+  fx.guide.classList.remove("open");
+  fx.box.classList.remove("open");
   fx.ghost?.remove();
   fx.ghost = null;
   d.ghost?.remove();
+}
+
+// ---- the link handle, linking, progress, the selection box ------------------------------------------
+
+/** Where the link handle may show: a bar on screen, editable, at Days or Hours zoom. */
+function handleBar() {
+  const body = currentBody;
+  if (!fx || !body || body.dataset.readonly === "true" || Number(body.dataset.pxPerHour) < 6) return null;
+  const hovered = fx.hovered?.isConnected && body.contains(fx.hovered) ? fx.hovered : null;
+  return hovered ?? body.querySelector(".bar.primary");
+}
+
+/** The link handle beside the right end of the hovered (else the selected) bar, or hidden. */
+function placeHandle() {
+  if (!fx) return;
+  const bar = handleBar();
+  const h = fx.handle;
+  if (!bar || bar.classList.contains("dragging")) {
+    hideHandle();
+    return;
+  }
+  const row = bar.offsetParent;
+  const x = Math.round(bar.offsetLeft + bar.offsetWidth + 7);
+  const y = Math.round((row?.offsetTop ?? 0) + bar.offsetTop + bar.offsetHeight / 2);
+  h.style.transform = `translate(${x}px, ${y}px)`;
+  h.dataset.id = bar.dataset.id;
+  h.classList.add("open");
+}
+
+function hideHandle() {
+  if (!fx) return;
+  fx.handle.classList.remove("open");
+  delete fx.handle.dataset.id;
+}
+
+/** After C# may have re-rendered the selected bar: put the handle back beside it, next frame. */
+function refreshHandle() {
+  requestAnimationFrame(placeHandle);
+}
+
+/** From C#, when a link is picked up: the events it may not reach (it would loop) and those already linked. */
+export function linkTargets(text) {
+  const [loop = "", linked = ""] = text.split("|");
+  const ids = (s) => new Set(s.split(",").filter(Boolean));
+  linkInfo = { loop: ids(loop), linked: ids(linked) };
+}
+
+/** "x,y" in client pixels of a point in body pixels. */
+export function clientPoint(x, y) {
+  const b = currentBody?.getBoundingClientRect();
+  return b ? `${(b.left + x).toFixed(1)},${(b.top + y).toFixed(1)}` : "0,0";
+}
+
+/** A link being drawn: a straight line to the pointer, and the bar under it outlined as a target or a refusal. */
+function linkMove(d, e, p) {
+  if (!fx) return;
+  hideHandle();
+  const line = fx.line;
+  line.setAttribute("x1", Math.round(d.x0));
+  line.setAttribute("y1", Math.round(d.y0));
+  line.setAttribute("x2", Math.round(p.x));
+  line.setAttribute("y2", Math.round(p.y));
+  fx.guide.classList.add("open");
+  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".bar");
+  const bar = under && currentBody.contains(under) && under.dataset.id !== d.id ? under : null;
+  if (bar !== d.over) {
+    d.over?.classList.remove("link-ok", "link-bad");
+    d.over = bar;
+    const id = bar?.dataset.id;
+    const loops = !!id && !!linkInfo?.loop.has(id);
+    const linked = !!id && !!linkInfo?.linked.has(id);
+    d.ok = !!bar && !loops && !linked;
+    d.why = loops ? "Would loop" : linked ? "Already linked" : "";
+    bar?.classList.add(d.ok ? "link-ok" : "link-bad");
+  }
+  const pill = fx.pill;
+  if (d.over && !d.ok) {
+    pill.textContent = d.why;
+    pill.classList.add("open", "warn");
+  } else {
+    pill.textContent = d.over ? `Link to ${d.over.getAttribute("aria-label")}` : "Drop on an event to link";
+    pill.classList.add("open");
+    pill.classList.remove("warn");
+  }
+  pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - pill.offsetWidth - 8))}px`;
+  pill.style.top = `${Math.round(e.clientY + 18)}px`;
+}
+
+/** The progress grip dragged: the done part follows in 5% steps; C# hears the value on release. */
+function progressMove(d, e) {
+  if (!fx) return;
+  const value = Math.max(0, Math.min(1, Math.round(((e.clientX - d.rect.left) / Math.max(1, d.rect.width)) * 20) / 20));
+  d.value = value;
+  const pct = `${Math.round(value * 100)}%`;
+  d.bar.classList.add("progressing");
+  d.bar.style.setProperty("--tl-drag-done", pct);
+  if (d.grip?.isConnected) d.grip.style.left = pct;
+  fx.pill.textContent = `${pct} done`;
+  fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
+  fx.pill.style.top = `${Math.round(e.clientY + 18)}px`;
+  fx.pill.classList.add("open");
+}
+
+/** Shift+drag on empty space: the selection box. */
+function band(d, p) {
+  if (!fx) return;
+  const box = fx.box;
+  box.style.left = `${Math.round(Math.min(d.x0, p.x))}px`;
+  box.style.top = `${Math.round(Math.min(d.y0, p.y))}px`;
+  box.style.width = `${Math.round(Math.abs(p.x - d.x0))}px`;
+  box.style.height = `${Math.round(Math.abs(p.y - d.y0))}px`;
+  box.classList.add("open");
 }
 
 // ---- the Weeks-zoom canvas -----------------------------------------------------------------------

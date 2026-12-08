@@ -696,6 +696,66 @@ public sealed class Schedule
         }
     }
 
+    /// <summary>
+    /// Sets the inputs of many events, then reschedules them and what follows them in one propagation
+    /// (a group of bars dragged together), rather than one propagation each.
+    /// </summary>
+    internal IReadOnlyCollection<int> UpdateMany(IReadOnlyList<(int EventId, DateTime? NotBefore, int ResourceId, TimeSpan Work)> updates)
+    {
+        foreach (var (id, _, resourceId, work) in updates)
+        {
+            CheckLive(id);
+            CheckResource(resourceId);
+            if (work < TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(updates), "Work cannot be negative.");
+            }
+        }
+
+        BeginChanges();
+        try
+        {
+            var changed = new HashSet<int>();
+            var resources = new HashSet<int>();
+            var roots = new List<int>(updates.Count);
+            var lateSeeds = new List<int>();
+            foreach (var (id, notBefore, resourceId, work) in updates)
+            {
+                var e = _events[id];
+                TouchEvent(id);
+                changed.Add(id);
+                resources.Add(e.ResourceId);
+                resources.Add(resourceId);
+                if (CalendarOf(e) != (_resources[resourceId].Calendar ?? Calendar) || e.Work != work)
+                {
+                    lateSeeds.Add(id);
+                }
+
+                if (e.ResourceId != resourceId)
+                {
+                    _byResource[e.ResourceId].Remove(e);
+                    _byResource[resourceId].Add(e);
+                    e.ResourceId = resourceId;
+                }
+
+                e.NotBefore = notBefore;
+                e.Work = work;
+                roots.Add(id);
+            }
+
+            if (roots.Count > 0)
+            {
+                Propagate(roots, changed, resources, lateSeeds.Count > 0 ? lateSeeds : null);
+            }
+
+            return changed;
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
     private IReadOnlyCollection<int> UpdateCore(int eventId, DateTime? notBefore, int resourceId, TimeSpan work)
     {
         var e = _events[eventId];

@@ -16,12 +16,14 @@ public sealed class App : Component
 {
     protected override Node Build()
     {
-        var (resources, perResource) = ReadSize(AppJs.Search());
+        var search = AppJs.Search();
+        var (resources, perResource) = ReadSize(search);
         var sw = Stopwatch.StartNew();
         // The project starts this week, so that "now" and Today have something to show.
         var today = DateTime.Today;
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).AddHours(8);
         var schedule = DemoProject.Create(resources, perResource, shifts: true, start: monday);
+        AddMilestonesAndProgress(schedule);
         var createMs = sw.Elapsed.TotalMilliseconds;
         AppJs.Mark("sched:data");
         AppJs.Report(string.Create(CultureInfo.InvariantCulture,
@@ -29,29 +31,53 @@ public sealed class App : Component
 
         var menu = new Signal<ContextMenuArgs?>(null);
         var editor = new Signal<EditRequestArgs?>(null);
+        var linkEditor = new Signal<DependencyRequestArgs?>(null);
+        // ?content=1 shows the BarContent hook: a badge with how much is done, the resource on a second line.
+        var content = Flag(search, "content") > 0;
         // "Protect QA": the CanEdit hook refuses every edit to an event on a QA crew.
         var protect = new Signal<bool>(false);
 
         var m = new TimelineModel(schedule, new TimelineOptions
         {
-            // The demo's jobs are four steps, created in order: colour each bar by its step.
-            ColourOf = e => e.Id % 4,
+            // The demo's jobs are four steps, created in order: colour each bar by its step (milestones amber).
+            ColourOf = e => e.IsMilestone ? 6 : e.Id % 4,
             Now = () => DateTime.Now,
             OnContextMenu = args =>
             {
                 editor.Value = null;
+                linkEditor.Value = null;
                 menu.Value = args;
             },
             OnEditRequest = args =>
             {
                 menu.Value = null;
+                linkEditor.Value = null;
                 editor.Value = args;
             },
+            OnDependencyRequest = args =>
+            {
+                menu.Value = null;
+                editor.Value = null;
+                linkEditor.Value = args;
+            },
+            BarContent = content
+                ? e => new BarContent(e.Name, schedule.Resources[e.ResourceId].Name, e.PercentDone > 0 ? Percent(e.PercentDone) : null)
+                : null,
             CanEdit = request => !protect.Peek() || !(IsQa(schedule, request.ResourceId)
                 || (request.EventId is int id && IsQa(schedule, schedule.Events[id].ResourceId))),
         });
         var critical = new Signal<string>("");
         var query = "";
+        m.SetRanges(DemoRanges(schedule, monday, Flag(search, "ranges")));
+        if (Flag(search, "select") is int select and > 0)
+        {
+            // For the benchmark: a large selection, on the rows and days on screen at the start.
+            m.SelectMany(schedule.Events
+                .Where(e => !e.IsRemoved && e.Start < monday.AddDays(14))
+                .OrderBy(e => e.ResourceId).ThenBy(e => e.Start)
+                .Take(select)
+                .Select(e => e.Id));
+        }
 
         return Div(
             Class("app"),
@@ -104,8 +130,16 @@ public sealed class App : Component
                             : "";
                     }),
                     "Critical path"),
+                Button(
+                    Type("button"),
+                    Id("toggle-ranges"),
+                    Class(() => m.ShowRanges.Value ? "btn active" : "btn"),
+                    Attr("aria-pressed", () => m.ShowRanges.Value ? "true" : "false"),
+                    Attr("title", "Time ranges: maintenance, a deadline, crews in training"),
+                    OnClick(() => m.ShowRanges.Value = !m.ShowRanges.Peek()),
+                    "Ranges"),
                 ViewMenu(m, protect),
-                Span(Class("hint"), "Drag on empty space to add an event · F2 or double-click renames · right-click for more"),
+                Span(Class("hint"), "Drag on empty space to add an event, Alt+click for a milestone · drag the dot at a bar's end to link · F2 renames · right-click for more"),
                 Div(
                     Class("stats"),
                     Span(Text(() => Stats(m, createMs)))),
@@ -136,7 +170,139 @@ public sealed class App : Component
                 Each(() => m.Selected.Value is int id ? [id] : Array.Empty<int>(), id => id, id => SelectedDetails(m, id)),
                 Credit()),
             Each(() => menu.Value is { } a ? [a] : Array.Empty<ContextMenuArgs>(), a => a, a => ContextMenu(m, a, menu, editor)),
-            Each(() => editor.Value is { } a ? [a] : Array.Empty<EditRequestArgs>(), a => a, a => Editor(m, a, editor)));
+            Each(() => editor.Value is { } a ? [a] : Array.Empty<EditRequestArgs>(), a => a, a => Editor(m, a, editor)),
+            Each(() => linkEditor.Value is { } a ? [a] : Array.Empty<DependencyRequestArgs>(), a => a, a => LinkEditor(m, a, linkEditor)));
+    }
+
+    private static string Percent(double done) => (done * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
+
+    /// <summary>
+    /// A milestone after every fiftieth job or so ("Job 1 · Ship", waiting for its inspection), and progress
+    /// on what has started or starts within the next few days. Cheap: one pass, and a placement per milestone.
+    /// </summary>
+    private static void AddMilestonesAndProgress(Schedule schedule)
+    {
+        var now = DateTime.Now.AddDays(4);
+        foreach (var e in schedule.Events)
+        {
+            if (e.Start < now)
+            {
+                var done = Math.Clamp((now - e.Start).TotalHours / Math.Max(1, (e.End - e.Start).TotalHours), 0, 1);
+                schedule.SetPercentDone(e.Id, Math.Round(done * 20) / 20);
+            }
+        }
+
+        var jobs = schedule.Events.Count / 4;
+        var step = Math.Max(1, jobs / 50);
+        for (var j = 0; j < jobs; j += step)
+        {
+            var inspect = schedule.Events[j * 4 + 3];
+            var ship = schedule.AddEvent($"Job {j + 1} · Ship", inspect.ResourceId, TimeSpan.Zero);
+            schedule.AddDependency(inspect.Id, ship.Id);
+            schedule.Reschedule(ship.Id);
+        }
+    }
+
+    /// <summary>
+    /// The demo's time ranges: maintenance across every crew, a "Ship by" deadline, two crews away for a
+    /// while; and <paramref name="extra"/> more (?ranges=200, for the benchmark).
+    /// </summary>
+    private static List<TimeRange> DemoRanges(Schedule schedule, DateTime monday, int extra)
+    {
+        var day = monday.Date;
+        var count = schedule.Resources.Count;
+        var ranges = new List<TimeRange>
+        {
+            new("maintenance", "Maintenance", day.AddDays(16), day.AddDays(18), null, RangeTone.Warning),
+            new("ship-by", "Ship by", day.AddDays(60).AddHours(17), day.AddDays(60).AddHours(17), null, RangeTone.Danger),
+            new("training", "Training", day.AddDays(2).AddHours(8), day.AddDays(4).AddHours(17), 0, RangeTone.Accent),
+        };
+        if (count > 6)
+        {
+            ranges.Add(new("service", "Machine service", day.AddDays(8), day.AddDays(10), 6, RangeTone.Neutral));
+        }
+
+        for (var i = 0; i < extra; i++)
+        {
+            var start = day.AddDays(i * 3 % 70).AddHours(8);
+            ranges.Add(i % 4 == 0
+                ? new($"extra-{i}", $"Window {i}", start, start.AddDays(1), null, RangeTone.Accent)
+                : new($"extra-{i}", $"Away {i}", start, start.AddDays(1 + i % 2), i * 37 % count, (RangeTone)(i % 4)));
+        }
+
+        return ranges;
+    }
+
+    /// <summary>The demo's own editor for a link (the OnDependencyRequest hook): its lag, or remove it.</summary>
+    private static Node LinkEditor(TimelineModel m, DependencyRequestArgs a, Signal<DependencyRequestArgs?> open)
+    {
+        var s = m.Schedule;
+        var hours = (s.LagOf(a.From, a.To) ?? TimeSpan.Zero).TotalHours.ToString("0.##", CultureInfo.InvariantCulture);
+        void Close()
+        {
+            open.Value = null;
+            AppJs.FocusSoon(".tl-viewport");
+        }
+
+        void Save()
+        {
+            if (double.TryParse(hours, NumberStyles.Float, CultureInfo.InvariantCulture, out var h))
+            {
+                m.SetLag(a.From, a.To, TimeSpan.FromMinutes(Math.Round(h * 4) * 15));
+            }
+
+            Close();
+        }
+
+        AppJs.FocusSoon(".link-editor input");
+        Element? layer = null;
+        return layer = Div(
+            Class("menu-layer"),
+            OnClick(ev =>
+            {
+                if (ev.IsTarget(layer!))
+                {
+                    Close();
+                }
+            }),
+            Form(
+                Class("editor link-editor"),
+                Attr("role", "dialog"),
+                Attr("aria-label", $"Link from {s.Events[a.From].Name} to {s.Events[a.To].Name}"),
+                Style(Place(a.ClientX, a.ClientY + 10)),
+                OnSubmit(_ => Save()),
+                OnKeyDown(ev =>
+                {
+                    if (ev.Key == "Escape")
+                    {
+                        Close();
+                    }
+                }),
+                Div(Class("menu-title"), $"{s.Events[a.To].Name} waits for {s.Events[a.From].Name}"),
+                El("label", Span("Lag (working hours)"), Input(Type("number"), Id("link-lag"), Attr("step", "0.25"), Value(() => hours), OnInput(ev => hours = ev.Value ?? ""))),
+                Div(Class("editor-actions"),
+                    Button(Type("button"), Id("link-remove"), Class("btn"), OnClick(() =>
+                    {
+                        m.Unlink(a.From, a.To);
+                        Close();
+                    }), "Remove link"),
+                    Button(Type("button"), Class("btn"), OnClick(Close), "Cancel"),
+                    Button(Type("submit"), Id("link-save"), Class("btn active"), "Save"))));
+    }
+
+    /// <summary>A number from the query string (?ranges=200), or 0.</summary>
+    private static int Flag(string search, string name)
+    {
+        foreach (var pair in search.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = pair.Split('=');
+            if (kv.Length == 2 && kv[0] == name && int.TryParse(kv[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
+            {
+                return Math.Clamp(v, 0, 5000);
+            }
+        }
+
+        return 0;
     }
 
     private static bool IsQa(Schedule s, int resourceId) => s.Resources[resourceId].Name.StartsWith("QA", StringComparison.Ordinal);
@@ -226,12 +392,16 @@ public sealed class App : Component
                 .. items]));
     }
 
-    /// <summary>The editor the timeline asks for (Enter twice, Shift+Enter, "Edit…"): a name and the work, beside the bar.</summary>
+    /// <summary>
+    /// The editor the timeline asks for (Enter twice, Shift+Enter, "Edit…"): the name, the work and how much
+    /// is done, beside the bar, saved with TimelineModel.Edit as one undo step.
+    /// </summary>
     private static Node Editor(TimelineModel m, EditRequestArgs a, Signal<EditRequestArgs?> editor)
     {
         var e = m.Schedule.Events[a.EventId];
         var name = e.Name;
         var hours = e.Work.TotalHours.ToString("0.##", CultureInfo.InvariantCulture);
+        var done = (e.PercentDone * 100).ToString("0", CultureInfo.InvariantCulture);
         void Close()
         {
             editor.Value = null;
@@ -241,12 +411,11 @@ public sealed class App : Component
         void Save()
         {
             editor.Value = null;
-            m.Rename(a.EventId, name);
-            if (double.TryParse(hours, NumberStyles.Float, CultureInfo.InvariantCulture, out var h) && h > 0 && TimeSpan.FromHours(h) != e.Work)
-            {
-                m.SetWork(a.EventId, TimeSpan.FromMinutes(Math.Max(15, Math.Round(h * 4) * 15)));
-            }
-
+            TimeSpan? work = double.TryParse(hours, NumberStyles.Float, CultureInfo.InvariantCulture, out var h) && h >= 0
+                ? TimeSpan.FromMinutes(Math.Round(h * 4) * 15)
+                : null;
+            double? percent = double.TryParse(done, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d / 100 : null;
+            m.Edit(a.EventId, name: name, work: work, percentDone: percent);
             AppJs.FocusSoon(".tl-viewport");
         }
 
@@ -275,10 +444,11 @@ public sealed class App : Component
                     }
                 }),
                 El("label", Span("Name"), Input(Type("text"), Id("editor-name"), Value(() => name), OnInput(ev => name = ev.Value ?? ""))),
-                El("label", Span("Work (hours)"), Input(Type("number"), Id("editor-work"), Attr("min", "0.25"), Attr("step", "0.25"), Value(() => hours), OnInput(ev => hours = ev.Value ?? ""))),
+                El("label", Span("Work (hours, 0 for a milestone)"), Input(Type("number"), Id("editor-work"), Attr("min", "0"), Attr("step", "0.25"), Value(() => hours), OnInput(ev => hours = ev.Value ?? ""))),
+                El("label", Span("Done (%)"), Input(Type("number"), Id("editor-done"), Attr("min", "0"), Attr("max", "100"), Attr("step", "5"), Value(() => done), OnInput(ev => done = ev.Value ?? ""))),
                 Div(Class("editor-actions"),
                     Button(Type("button"), Class("btn"), OnClick(Close), "Cancel"),
-                    Button(Type("submit"), Class("btn active"), "Save"))));
+                    Button(Type("submit"), Id("editor-save"), Class("btn active"), "Save"))));
     }
 
     /// <summary>Fixed at a client point, kept inside the window.</summary>
@@ -400,9 +570,10 @@ public sealed class App : Component
 
                 var preds = s.PredecessorsOf(id).Select(d => s.Events[d.From].Name);
                 var succs = s.SuccessorsOf(id).Select(d => s.Events[d.To].Name);
+                var count = m.Selection.Value.Count;
                 return string.Create(CultureInfo.InvariantCulture,
-                    $"Selected: {e.Name} on {s.Resources[e.ResourceId].Name}, {e.Start:ddd d MMM HH:mm} – {e.End:ddd d MMM HH:mm}" +
-                    $"{(e.Conflict ? ", overlaps" : "")}. After: {Join(preds)}. Before: {Join(succs)}.");
+                    $"{(count > 1 ? $"{count} selected; primary: " : "Selected: ")}{e.Name} on {s.Resources[e.ResourceId].Name}, {e.Start:ddd d MMM HH:mm} – {e.End:ddd d MMM HH:mm}" +
+                    $"{(e.IsMilestone ? " (milestone)" : e.PercentDone > 0 ? $", {e.PercentDone * 100:0}% done" : "")}{(e.Conflict ? ", overlaps" : "")}. After: {Join(preds)}. Before: {Join(succs)}.");
             }));
     }
 

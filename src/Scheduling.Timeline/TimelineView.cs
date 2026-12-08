@@ -40,6 +40,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             Style(() => $"width:{TimelineModel.Fmt(m.Width)}px;" + BodyStyle(m)),
             // First, so the rows' backgrounds are under them and every bar over them.
             Div(Class("tl-today"), Attr("aria-hidden", "true"), Style(() => m.TodayColumn is { } c ? $"transform:translateX({c.X}px);width:{c.Width}px" : "display:none")),
+            // Time ranges across every row: over the rows' shading, under every bar.
+            Each(m.GlobalRanges, b => b.Key, RenderBand),
             Div(Class("tl-marker end"), Attr("aria-hidden", "true"), Style(() => $"transform:translateX({m.ProjectEndX}px)")),
             Div(Class("tl-marker now"), Attr("aria-hidden", "true"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none")),
             Each(() => rows.Value, r => r.Index, RenderRowBody),
@@ -54,7 +56,14 @@ public sealed class TimelineView(TimelineModel model) : Component
                 Class("tl-deps"),
                 Attr("aria-hidden", "true"),
                 SvgEl("path", Class("tl-dep"), Attr("d", m.DependencyPath)),
-                SvgEl("path", Class("tl-dep selected"), Attr("d", m.SelectedDependencyPath))));
+                SvgEl("path", Class("tl-dep selected"), Attr("d", m.SelectedDependencyPath)),
+                SvgEl("path", Class("tl-dep picked"), Attr("d", m.PickedDependencyPath))),
+            // The selected line's lag, at its middle.
+            Div(
+                Class(() => m.DependencyChip is { } c ? (c.Text.Length == 0 ? "tl-dep-chip dot" : "tl-dep-chip") : "tl-dep-chip"),
+                Attr("aria-hidden", "true"),
+                Style(() => m.DependencyChip is { } c ? $"transform:translate({c.X}px,{c.Y}px)" : "display:none"),
+                Text(() => m.DependencyChip?.Text ?? "")));
 
         var viewport = Div(
             Class(() => ViewportClasses(m)),
@@ -65,8 +74,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("aria-roledescription", "resource timeline"),
             Attr("aria-label", () => m.ReadOnly.Value
                 ? "Resource timeline, read-only. Click an event to select it; [ and ] go to its neighbours, Enter brings it into view."
-                : "Resource timeline. Click an event, then arrow keys move it, Shift moves it further, + and - change its work, [ and ] go to its neighbours, F2 renames it, Delete deletes it. Drag on empty space to add an event."),
-            Attr("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown + - [ ] Enter Shift+Enter F2 Delete Escape Control+Z Control+Shift+Z Shift+F10"),
+                : "Resource timeline. Click an event, then arrow keys move it, Shift moves it further, + and - change its work, comma and period how much is done, [ and ] go to its neighbours, L then Enter links it to another, F2 renames it, Delete deletes it. Ctrl+click or Shift+drag selects several; Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste. Drag on empty space to add an event, Alt+click for a milestone."),
+            Attr("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown + - , . [ ] L Enter Shift+Enter F2 Delete Escape Control+A Control+C Control+X Control+V Control+Z Control+Shift+Z Shift+F10"),
             Attr("aria-activedescendant", () => m.Selected.Value is int id ? BarId(id) : null),
             Attr("data-menu", m.Options.OnContextMenu is null ? "false" : "true"),
             Div(
@@ -82,6 +91,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                         Class("tl-header"),
                         Style(() => $"width:{TimelineModel.Fmt(m.Width)}px"),
                         Each(m.VisibleTicks, t => t.Key, RenderTick),
+                        Each(m.RangeLabels, b => b.Key, RenderRangeLabel),
                         Span(Class("tl-flag end"), Style(() => $"transform:translateX({m.ProjectEndX}px)"), Text(() => m.ProjectEndLabel)),
                         Span(Class("tl-flag now"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none"), "Now"))),
                 Div(
@@ -131,7 +141,10 @@ public sealed class TimelineView(TimelineModel model) : Component
     private Node RenderBar(Bar bar)
     {
         var e = model.Schedule.Events[bar.Id];
-        return Div(
+        var content = bar.Content;
+        var label = content is { Label: { } l } ? l : e.Name;
+        var parts = new List<Content>
+        {
             Class(bar.Classes),
             Attr("id", BarId(bar.Id)),
             Attr("role", "button"),
@@ -139,9 +152,61 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("data-id", bar.Id.ToString(CultureInfo.InvariantCulture)),
             Attr("data-tip", Tip(e)),
             Attr("aria-label", e.Name),
-            Style($"left:{TimelineModel.Fmt(bar.X)}px;top:{TimelineModel.Fmt(bar.Y)}px;width:{TimelineModel.Fmt(bar.Width)}px"),
-            Span(Class("bar-label"), e.Name));
+        };
+        if (bar.IsMilestone)
+        {
+            // A diamond at its instant, the label beside it up to the next bar.
+            parts.Add(Style($"left:{TimelineModel.Fmt(bar.X)}px;top:{TimelineModel.Fmt(bar.Y)}px"));
+            parts.Add(Span(Class("tl-diamond")));
+            parts.Add(Span(Class("bar-label"), Style($"max-width:{bar.LabelRoom}px"), label));
+            return Div([.. parts]);
+        }
+
+        parts.Add(Style($"left:{TimelineModel.Fmt(bar.X)}px;top:{TimelineModel.Fmt(bar.Y)}px;width:{TimelineModel.Fmt(bar.Width)}px"));
+        if (bar.Done > 0)
+        {
+            parts.Add(Span(Class("bar-done"), Style($"width:{bar.Done}%")));
+        }
+
+        if (bar.Classes.Contains(" primary", StringComparison.Ordinal))
+        {
+            // The progress grip, on the selected bar only (hidden while read-only).
+            parts.Add(Span(Class("bar-grip"), Attr("title", "Drag to set how much is done"), Style($"left:{bar.Done}%")));
+        }
+
+        parts.Add(content is { Detail: { Length: > 0 } detail }
+            ? Span(Class("bar-text"), Span(Class("bar-label"), label), Span(Class("bar-detail"), detail))
+            : Span(Class("bar-label"), label));
+        if (content is { Badge: { Length: > 0 } badge } && bar.Width >= 90)
+        {
+            parts.Add(Span(Class("bar-badge"), badge));
+        }
+
+        return Div([.. parts]);
     }
+
+    /// <summary>A range across every row: a faint band (or a deadline's line) behind the bars.</summary>
+    private static Node RenderBand(RangeBand b) => Div(
+        Class(b.Classes),
+        Attr("aria-hidden", "true"),
+        Style($"left:{b.X}px;width:{b.Width}px"));
+
+    /// <summary>A range's name on a pill hanging from the header, kept readable while the range is on screen.</summary>
+    private static Node RenderRangeLabel(RangeBand b) => Div(
+        Class(b.Classes),
+        Style($"left:{b.X}px;width:{b.Width}px"),
+        Span(Attr("title", RangeTitle(b.Range)), b.Range.Name));
+
+    /// <summary>A range of one resource, inside its row: hatched, its name at its top-left.</summary>
+    private static Node RenderRowRange(RangeBand b) => Div(
+        Class(b.Classes),
+        Attr("title", RangeTitle(b.Range)),
+        Style($"left:{b.X}px;width:{b.Width}px"),
+        Span(Class("tl-row-range-label"), b.Range.Name));
+
+    private static string RangeTitle(TimeRange r) => r.IsDeadline
+        ? $"{r.Name}: {r.Start.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)}"
+        : $"{r.Name}: {r.Start.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)} – {r.End.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)}";
 
     /// <summary>
     /// The hover card's lines (timeline.mjs lays them out): the name, the resource, the times, the
@@ -155,7 +220,12 @@ public sealed class TimelineView(TimelineModel model) : Component
             .Append(s.Resources[e.ResourceId].Name).Append('\n')
             .Append(e.Start.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)).Append(" – ")
             .Append(e.End.ToString(e.End.Date == e.Start.Date ? "HH:mm" : "ddd d MMM HH:mm", CultureInfo.InvariantCulture)).Append('\n')
-            .Append(e.Work.TotalHours.ToString("0.##", CultureInfo.InvariantCulture)).Append(" h of work");
+            .Append(e.IsMilestone ? "Milestone" : e.Work.TotalHours.ToString("0.##", CultureInfo.InvariantCulture) + " h of work");
+        if (e.PercentDone > 0 && !e.IsMilestone)
+        {
+            tip.Append(" · ").Append((e.PercentDone * 100).ToString("0", CultureInfo.InvariantCulture)).Append("% done");
+        }
+
         var waitsFor = s.PredecessorsOf(e.Id).Count;
         var waiting = s.SuccessorsOf(e.Id).Count;
         if (waitsFor + waiting > 0)
@@ -228,6 +298,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("data-row", row.Index.ToString(CultureInfo.InvariantCulture)),
             Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"
                 + (calendar is null ? "" : ";" + CalendarBackground(model, calendar))),
+            Each(() => model.RangesIn(row), b => b.Key, RenderRowRange),
             Each(() => model.BarsIn(row), b => b.Key, RenderBar));
     }
 

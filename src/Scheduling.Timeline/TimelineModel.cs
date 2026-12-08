@@ -17,7 +17,20 @@ public readonly record struct RenderWindow(int RowStart, int RowEnd, double X0, 
 /// One bar on screen, positioned inside its row. The key is everything visible about it, so it changes
 /// exactly when the bar must; where the row itself is does not count, so a row that moves keeps its bars.
 /// </summary>
-public sealed record Bar(string Key, int Id, double X, double Y, double Width, string Classes);
+public sealed record Bar(string Key, int Id, double X, double Y, double Width, string Classes)
+{
+    /// <summary>How much of it is done, in whole percent (0-100): the filled part of the bar.</summary>
+    public int Done { get; init; }
+
+    /// <summary>What <see cref="TimelineOptions.BarContent"/> gave for it, or null without the hook.</summary>
+    public BarContent? Content { get; init; }
+
+    /// <summary>For a milestone, the room its label has to the right of the diamond (to the next bar, at most 160 px).</summary>
+    public int LabelRoom { get; init; }
+
+    /// <summary>A milestone: a diamond at its instant, its label beside it.</summary>
+    public bool IsMilestone { get; init; }
+}
 
 /// <summary>
 /// One resource row on screen. The same instance for as long as the row stays in the rendered window,
@@ -37,6 +50,8 @@ public sealed class Row(int index, int top, int height, int lanes)
     public Signal<int> Conflicts { get; } = new(0);
 
     internal Dictionary<string, Bar> Bars = new(), NextBars = new();
+
+    internal Dictionary<string, RangeBand> Ranges = new(), NextRanges = new();
 }
 
 /// <summary>
@@ -104,13 +119,32 @@ public enum EditKind
 
     /// <summary>A new name typed over the bar.</summary>
     Rename,
+
+    /// <summary>
+    /// A dependency drawn with the link handle, or L then Enter: <see cref="EditRequest.EventId"/> is the event
+    /// that would wait, <see cref="EditRequest.DependencyFrom"/> the one it would wait for.
+    /// </summary>
+    Link,
+
+    /// <summary>A selected dependency line deleted (Delete or Backspace): <see cref="EditRequest.EventId"/> waits for <see cref="EditRequest.DependencyFrom"/> now.</summary>
+    Unlink,
+
+    /// <summary>How much is done, by the progress grip or the , and . keys.</summary>
+    Progress,
 }
 
 /// <summary>
 /// An edit a user is about to make, as it would be: the event (null for <see cref="EditKind.Create"/>),
 /// the resource it would be on, its "not before" (or, for a resize, its current start), its work and its name.
 /// </summary>
-public sealed record EditRequest(EditKind Kind, int? EventId, int ResourceId, DateTime Start, TimeSpan Work, string Name);
+public sealed record EditRequest(EditKind Kind, int? EventId, int ResourceId, DateTime Start, TimeSpan Work, string Name)
+{
+    /// <summary>For <see cref="EditKind.Link"/> and <see cref="EditKind.Unlink"/>: the event that <see cref="EditRequest.EventId"/> would wait for (or waits for now).</summary>
+    public int? DependencyFrom { get; init; }
+
+    /// <summary>For <see cref="EditKind.Progress"/>: how much would be done, 0 to 1.</summary>
+    public double? PercentDone { get; init; }
+}
 
 /// <summary>
 /// A right-click, a long press, or the Menu key (Shift+F10) on the timeline: the event under it (null on
@@ -191,13 +225,28 @@ public sealed class TimelineOptions
 
     /// <summary>Which dependency lines are drawn; Focus by default (start value of <see cref="TimelineModel.DependencyMode"/>).</summary>
     public DependencyMode DependencyMode { get; init; } = DependencyMode.Focus;
+
+    /// <summary>
+    /// Called on a double-click on a dependency line, or Enter while one is selected, for the host to open
+    /// its own editor for the link (its lag through <see cref="TimelineModel.SetLag"/>, or
+    /// <see cref="TimelineModel.Unlink"/>). Not called while read-only.
+    /// </summary>
+    public Action<DependencyRequestArgs>? OnDependencyRequest { get; init; }
+
+    /// <summary>
+    /// What each bar shows (its label, a second line at Comfortable density, a badge at its right end, extra
+    /// classes); null (the default) shows the event's name. Called for the bars in the rendered window
+    /// whenever they are recomputed: keep it cheap. Results are compared by value, so a bar whose content
+    /// is unchanged keeps its element.
+    /// </summary>
+    public Func<ScheduledEvent, BarContent>? BarContent { get; init; }
 }
 
 /// <summary>
 /// What the timeline shows, in C#: zoom, the rendered window, the selection, and the geometry that
 /// turns events into bars. The view renders from it; timeline.mjs feeds it scroll positions and drops.
 /// </summary>
-public sealed class TimelineModel
+public sealed partial class TimelineModel
 {
     /// <summary>A row with one lane at the Default density; each further lane adds <see cref="LaneHeight"/>. The current values are in <see cref="Metrics"/>.</summary>
     public const int RowHeight = 36;
@@ -253,6 +302,7 @@ public sealed class TimelineModel
         Zebra = new Signal<bool>(Options.Zebra);
         DependencyMode = new Signal<DependencyMode>(Options.DependencyMode);
         _metrics = MetricsOf(Options.Density);
+        Selection = new Computed<IReadOnlyCollection<int>>(EffectiveSelection);
         EnsureLayout();
     }
 
@@ -281,6 +331,11 @@ public sealed class TimelineModel
     /// <summary>Touched when row heights change (a resource gained or lost a lane, or the density changed).</summary>
     public Signal<int> Layout { get; } = new(0);
 
+    /// <summary>
+    /// The selected event, or with several selected the primary one (the last clicked): what the keyboard,
+    /// the editor and the menu act on. Setting it selects that event alone. Every selected event is in
+    /// <see cref="Selection"/>.
+    /// </summary>
     public Signal<int?> Selected { get; } = new(null);
 
     /// <summary>The event under the pointer, while <see cref="DependencyMode"/> is Focus (its chain is drawn).</summary>
@@ -561,6 +616,8 @@ public sealed class TimelineModel
         var pph = PxPerHour;
         var critical = ShowCritical.Value;
         var selected = Selected.Value;
+        _ = Selection.Value;
+        var linkFrom = LinkingFrom.Value;
         var linked = LinkedTo(selected);
         // Bars that overlap the selected one get a full red outline; elsewhere a conflict is a corner notch.
         var sel = selected is int sid && !Schedule.Events[sid].IsRemoved && Schedule.Events[sid].ResourceId == row.Index && Schedule.Events[sid].Conflict
@@ -569,25 +626,38 @@ public sealed class TimelineModel
         var from = Origin + TimeSpan.FromHours(w.X0 / pph);
         var to = Origin + TimeSpan.FromHours(w.X1 / pph);
         var m = _metrics;
+        var contentOf = Options.BarContent;
 
         var bars = new List<Bar>();
         _hits.Clear();
         Schedule.EventsInWindow(row.Index, from, to, _hits);
-        foreach (var e in _hits)
+        for (var i = 0; i < _hits.Count; i++)
         {
-            var x = X(e.Start);
-            var width = Math.Max(3, (e.End - e.Start).TotalHours * pph);
+            var e = _hits[i];
+            var milestone = e.IsMilestone;
+            var x = milestone ? F(X(e.Start)) - MilestoneHalf : X(e.Start);
+            var width = milestone ? 2 * MilestoneHalf : Math.Max(3, (e.End - e.Start).TotalHours * pph);
             var y = m.Padding + e.Lane * m.Lane;
-            var classes = "bar step-" + Colour(e)
+            BarContent? content = contentOf is null ? null : contentOf(e);
+            var inSelection = IsSelected(e.Id);
+            var classes = (milestone ? "bar milestone step-" : "bar step-") + Colour(e)
                 + (e.Conflict ? " conflict" : "")
                 + (sel is not null && e.Id != sel.Id && e.Start < sel.End && sel.Start < e.End ? " overlap" : "")
                 + (critical ? (e.Critical ? " critical" : " noncritical") : "")
-                + (selected == e.Id ? " selected" : linked is not null && linked.Contains(e.Id) ? " linked" : "");
-            // The name is in the key so that a rename rebuilds the bar.
-            var key = string.Concat(e.Id.ToString(CultureInfo.InvariantCulture), "|", Fmt(x), "|", Fmt(y), "|", Fmt(width), "|", classes, "|", zoom.ToString(CultureInfo.InvariantCulture), "|", e.Name);
+                + (inSelection ? (selected == e.Id ? " selected primary" : " selected") : linked is not null && linked.Contains(e.Id) ? " linked" : "")
+                + (linkFrom == e.Id ? " link-from" : "")
+                + (content is { CssClass: { Length: > 0 } css } ? " " + css : "");
+            var done = milestone ? 0 : (int)Math.Round(e.PercentDone * 100);
+            var room = milestone ? MilestoneLabelRoom(i, e) : 0;
+            // Everything visible is in the key, so that a change rebuilds the bar and nothing else does.
+            var key = string.Concat(
+                string.Concat(e.Id.ToString(CultureInfo.InvariantCulture), "|", Fmt(x), "|", Fmt(y), "|", Fmt(width), "|", classes, "|", zoom.ToString(CultureInfo.InvariantCulture), "|", e.Name),
+                done == 0 ? "" : "|d" + done.ToString(CultureInfo.InvariantCulture),
+                room == 0 ? "" : "|r" + room.ToString(CultureInfo.InvariantCulture),
+                content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge) : "");
             if (!row.Bars.TryGetValue(key, out var bar))
             {
-                bar = new Bar(key, e.Id, x, y, width, classes);
+                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone };
             }
 
             row.NextBars[key] = bar;
@@ -601,6 +671,26 @@ public sealed class TimelineModel
         _barsMs += sw.Elapsed.TotalMilliseconds;
         TimelineJs.Report($"{{\"barsCalls\":{_windowCalls},\"barsMsTotal\":{Fmt(_barsMs)}}}");
         return bars;
+    }
+
+    /// <summary>Half a milestone's diamond, in pixels: it is 14 px across, centred on its instant.</summary>
+    public const int MilestoneHalf = 7;
+
+    /// <summary>The room a milestone's label has: up to the next bar in its lane, at most 160 px.</summary>
+    private int MilestoneLabelRoom(int index, ScheduledEvent e)
+    {
+        var room = 160;
+        for (var j = index + 1; j < _hits.Count; j++)
+        {
+            var next = _hits[j];
+            if (next.Lane == e.Lane && next.Start >= e.Start)
+            {
+                room = Math.Min(room, F(X(next.Start) - X(e.Start)) - MilestoneHalf - 6);
+                break;
+            }
+        }
+
+        return Math.Max(0, room);
     }
 
     private int _windowCalls;
@@ -809,6 +899,7 @@ public sealed class TimelineModel
         // only the later one draws the lines once per edit instead of twice.
         var w = Rendered.Value;
         _ = Revision.Value;
+        _drawnMain.Clear();
         if (!DependenciesDrawn || w.RowEnd <= w.RowStart)
         {
             return "";
@@ -817,7 +908,7 @@ public sealed class TimelineModel
         if (DependencyMode.Value == Timeline.DependencyMode.Focus)
         {
             // Hovered is read only in this mode, so in All mode the pointer costs nothing.
-            return Hovered.Value is int hovered && hovered != Selected.Value ? ChainPath(hovered) : "";
+            return Hovered.Value is int hovered && hovered != Selected.Value ? ChainPath(hovered, _drawnMain) : "";
         }
 
         var from = Origin + TimeSpan.FromHours(w.X0 / PxPerHour);
@@ -838,14 +929,14 @@ public sealed class TimelineModel
         {
             foreach (var d in Schedule.SuccessorsOf(id))
             {
-                AppendLink(_path, d.From, d.To);
+                AppendLink(_path, d.From, d.To, _drawnMain);
             }
 
             foreach (var d in Schedule.PredecessorsOf(id))
             {
                 if (!_visible.Contains(d.From))
                 {
-                    AppendLink(_path, d.From, d.To);
+                    AppendLink(_path, d.From, d.To, _drawnMain);
                 }
             }
         }
@@ -857,12 +948,13 @@ public sealed class TimelineModel
     public string SelectedDependencyPath()
     {
         _ = Revision.Value;
+        _drawnSelected.Clear();
         if (Selected.Value is not int id || !DependenciesDrawn)
         {
             return "";
         }
 
-        return ChainPath(id);
+        return ChainPath(id, _drawnSelected);
     }
 
     private const int ChainLimit = 400;
@@ -871,7 +963,7 @@ public sealed class TimelineModel
     /// The lines of an event's chain: upstream through its predecessors and downstream through its
     /// successors (not sideways into its predecessors' other successors), at most <see cref="ChainLimit"/> links.
     /// </summary>
-    private string ChainPath(int id)
+    private string ChainPath(int id, List<(int From, int To)> drawn)
     {
         if ((uint)id >= (uint)Schedule.Events.Count || Schedule.Events[id].IsRemoved)
         {
@@ -890,7 +982,7 @@ public sealed class TimelineModel
                 var at = queue.Dequeue();
                 foreach (var d in upstream ? Schedule.PredecessorsOf(at) : Schedule.SuccessorsOf(at))
                 {
-                    AppendLink(path, d.From, d.To);
+                    AppendLink(path, d.From, d.To, drawn);
                     links++;
                     var next = upstream ? d.From : d.To;
                     if (seen.Add(next))
@@ -915,15 +1007,19 @@ public sealed class TimelineModel
 
     private readonly (int X, int Y)[] _corners = new (int, int)[6];
 
-    private void AppendLink(StringBuilder path, int fromId, int toId)
+    /// <summary>
+    /// The corners of the line from <paramref name="fromId"/>'s end to <paramref name="toId"/>'s start, in
+    /// whole body pixels, into <see cref="_corners"/>; returns how many. A milestone's line leaves or reaches
+    /// the tip of its diamond.
+    /// </summary>
+    private int LinkCorners(int fromId, int toId)
     {
         var a = Schedule.Events[fromId];
         var b = Schedule.Events[toId];
-        var (x1, y1) = (F(X(a.End)), MiddleY(a));
-        var (x2, y2) = (F(X(b.Start)), MiddleY(b));
+        var (x1, y1) = (F(X(a.End)) + (a.IsMilestone ? MilestoneHalf : 0), MiddleY(a));
+        var (x2, y2) = (F(X(b.Start)) - (b.IsMilestone ? MilestoneHalf : 0), MiddleY(b));
         const int stub = 8;
         var c = _corners;
-        int n;
         if (x2 - x1 >= 2 * stub)
         {
             // Out of the end, down (or up) beside it, along to the start.
@@ -931,23 +1027,27 @@ public sealed class TimelineModel
             c[1] = (x1 + stub, y1);
             c[2] = (x1 + stub, y2);
             c[3] = (x2, y2);
-            n = 4;
-        }
-        else
-        {
-            // The successor starts too soon after (or before) the end to turn in between: go round, through
-            // the gap between the two bars' lanes.
-            var between = y2 >= y1 ? y1 + _metrics.Lane / 2 : y1 - _metrics.Lane / 2;
-            c[0] = (x1, y1);
-            c[1] = (x1 + stub, y1);
-            c[2] = (x1 + stub, between);
-            c[3] = (x2 - stub, between);
-            c[4] = (x2 - stub, y2);
-            c[5] = (x2, y2);
-            n = 6;
+            return 4;
         }
 
-        AppendRounded(path, c, n);
+        // The successor starts too soon after (or before) the end to turn in between: go round, through
+        // the gap between the two bars' lanes.
+        var between = y2 >= y1 ? y1 + _metrics.Lane / 2 : y1 - _metrics.Lane / 2;
+        c[0] = (x1, y1);
+        c[1] = (x1 + stub, y1);
+        c[2] = (x1 + stub, between);
+        c[3] = (x2 - stub, between);
+        c[4] = (x2 - stub, y2);
+        c[5] = (x2, y2);
+        return 6;
+    }
+
+    private void AppendLink(StringBuilder path, int fromId, int toId, List<(int From, int To)>? drawn = null)
+    {
+        var n = LinkCorners(fromId, toId);
+        drawn?.Add((fromId, toId));
+        AppendRounded(path, _corners, n);
+        var (x2, y2) = _corners[n - 1];
         path.Append('M').Append(x2 - 5).Append(',').Append(y2 - 4)
             .Append('L').Append(x2).Append(',').Append(y2)
             .Append('L').Append(x2 - 5).Append(',').Append(y2 + 4);
@@ -1029,6 +1129,9 @@ public sealed class TimelineModel
             EditKind.ResizeStart => $"moving the start of “{name}”",
             EditKind.Create => $"adding an event on {Schedule.Resources[r.ResourceId].Name}",
             EditKind.Delete => $"deleting “{name}”",
+            EditKind.Link => $"making “{name}” wait for “{(r.DependencyFrom is int f ? Schedule.Events[f].Name : "")}”",
+            EditKind.Unlink => $"removing the link from “{(r.DependencyFrom is int f2 ? Schedule.Events[f2].Name : "")}” to “{name}”",
+            EditKind.Progress => $"changing how much of “{name}” is done",
             _ => $"renaming “{name}”",
         };
     }
@@ -1061,7 +1164,16 @@ public sealed class TimelineModel
                 break;
             default:
                 // The row under the middle of the bar where it was let go.
-                MoveCore(id, e.Start + shift, RowAt(MiddleY(e) + dy), fromUi: true, "drop");
+                var row = RowAt(MiddleY(e) + dy);
+                if (IsSelected(id) && SelectionCount > 1)
+                {
+                    MoveSelection(shift, row - e.ResourceId, "drop", id);
+                }
+                else
+                {
+                    MoveCore(id, e.Start + shift, row, fromUi: true, "drop");
+                }
+
                 break;
         }
     }
@@ -1075,10 +1187,16 @@ public sealed class TimelineModel
     /// </summary>
     public void Move(int eventId, DateTime notBefore, int resourceId) => MoveCore(eventId, notBefore, resourceId, fromUi: false, "edit");
 
-    private bool MoveCore(int eventId, DateTime notBefore, int resourceId, bool fromUi, string kind)
+    /// <summary>
+    /// Moves an event from code onto <paramref name="resourceId"/>, not before <paramref name="notBefore"/>;
+    /// null takes the constraint away (as soon as its predecessors allow). Undoable and animated.
+    /// </summary>
+    public void Move(int eventId, DateTime? notBefore, int resourceId) => MoveCore(eventId, notBefore, resourceId, fromUi: false, "edit");
+
+    private bool MoveCore(int eventId, DateTime? notBefore, int resourceId, bool fromUi, string kind)
     {
         var e = Schedule.Events[eventId];
-        if (!Live(eventId) || !Allowed(new EditRequest(EditKind.Move, eventId, resourceId, notBefore, e.Work, e.Name), fromUi))
+        if (!Live(eventId) || !Allowed(new EditRequest(EditKind.Move, eventId, resourceId, notBefore ?? e.Start, e.Work, e.Name), fromUi))
         {
             return false;
         }
@@ -1160,8 +1278,10 @@ public sealed class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var e = History.AddEvent(name, resourceId, work, start);
-        AfterEdit(new[] { e.Id }, string.Create(CultureInfo.InvariantCulture, $"Added “{name}” on {Schedule.Resources[resourceId].Name}, {e.Start:ddd d MMM HH:mm}, {work.TotalHours:0.##} h (F2 renames it)"), sw, "edit", e.Id);
-        Selected.Value = e.Id;
+        AfterEdit(new[] { e.Id }, work == TimeSpan.Zero
+            ? string.Create(CultureInfo.InvariantCulture, $"Added the milestone “{name}” on {Schedule.Resources[resourceId].Name}, {e.Start:ddd d MMM HH:mm} (F2 renames it)")
+            : string.Create(CultureInfo.InvariantCulture, $"Added “{name}” on {Schedule.Resources[resourceId].Name}, {e.Start:ddd d MMM HH:mm}, {work.TotalHours:0.##} h (F2 renames it)"), sw, "edit", e.Id);
+        SelectOnly(e.Id);
         return e.Id;
     }
 
@@ -1188,15 +1308,7 @@ public sealed class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.RemoveEvent(eventId);
-        if (Selected.Peek() == eventId)
-        {
-            Selected.Value = null;
-        }
-
-        if (Hovered.Peek() == eventId)
-        {
-            Hovered.Value = null;
-        }
+        ForgetRemoved();
 
         AfterEdit(changed, $"Deleted “{e.Name}” (Ctrl+Z brings it back)", sw, "edit");
         return true;
@@ -1250,7 +1362,7 @@ public sealed class TimelineModel
             ZoomTo(1);
         }
 
-        Selected.Value = eventId;
+        SelectOnly(eventId);
         ScrollIntoView(e, centre: false);
         TimelineJs.RenameStart(eventId, e.Name);
         LastAction.Value = $"Renaming “{e.Name}”: Enter keeps the new name, Escape lets it be.";
@@ -1278,7 +1390,7 @@ public sealed class TimelineModel
             return;
         }
 
-        Selected.Value = eventId;
+        SelectOnly(eventId);
         ScrollIntoView(Schedule.Events[eventId], centre: true);
         TimelineJs.Pulse(eventId);
     }
@@ -1351,15 +1463,7 @@ public sealed class TimelineModel
         var sw = Stopwatch.StartNew();
         var changed = undo ? History.Undo() : History.Redo();
         // An undone add (or a redone delete) takes away what may be selected.
-        if (Selected.Peek() is int id && Schedule.Events[id].IsRemoved)
-        {
-            Selected.Value = null;
-        }
-
-        if (Hovered.Peek() is int h && Schedule.Events[h].IsRemoved)
-        {
-            Hovered.Value = null;
-        }
+        ForgetRemoved();
 
         AfterEdit(changed, (undo ? "Undid “" : "Redid “") + label + "”", sw, label.StartsWith("Level", StringComparison.Ordinal) ? "level" : "undo");
     }
@@ -1367,8 +1471,11 @@ public sealed class TimelineModel
     /// <summary>
     /// A command from timeline.mjs: "undo", "redo", "key:&lt;key&gt;:&lt;s if Shift&gt;" while the timeline has
     /// focus, "zoom:&lt;+1|-1&gt;:&lt;body x&gt;" for Ctrl+wheel and pinch, "create:&lt;x0&gt;:&lt;x1&gt;:&lt;y&gt;" for a
-    /// drag on empty space, "menu:&lt;id|-1&gt;:&lt;body x&gt;:&lt;body y&gt;:&lt;client x&gt;:&lt;client y&gt;", "dblclick:&lt;id&gt;",
-    /// "rename:&lt;id&gt;:&lt;name&gt;" and "hover:&lt;id|-1&gt;".
+    /// drag on empty space, "milestone:&lt;x&gt;:&lt;y&gt;" for Alt+click there, "menu:&lt;id|-1&gt;:&lt;body x&gt;:&lt;body y&gt;:&lt;client x&gt;:&lt;client y&gt;",
+    /// "dblclick:&lt;id&gt;", "rename:&lt;id&gt;:&lt;name&gt;", "hover:&lt;id|-1&gt;", "click:&lt;body x&gt;:&lt;body y&gt;:&lt;client x&gt;:&lt;client y&gt;:&lt;clicks&gt;"
+    /// on empty space (a dependency line there is selected), "band:&lt;x0&gt;:&lt;y0&gt;:&lt;x1&gt;:&lt;y1&gt;:&lt;a if adding&gt;" for a
+    /// Shift+drag, "linkstart:&lt;id&gt;" and "link:&lt;from&gt;:&lt;to&gt;" for the link handle, "progress:&lt;id&gt;:&lt;0..1&gt;" for the
+    /// progress grip, and "selectall", "copy", "cut", "paste:&lt;body x|none&gt;:&lt;body y&gt;".
     /// </summary>
     public void Command(string command)
     {
@@ -1407,6 +1514,9 @@ public sealed class TimelineModel
             case "create" when p.Length == 4:
                 CreateByDrag(Num(p[1]), Num(p[2]), Num(p[3]));
                 break;
+            case "milestone" when p.Length == 3:
+                CreateMilestoneAt(Num(p[1]), Num(p[2]));
+                break;
             case "menu" when p.Length == 6:
                 ContextMenu(int.Parse(p[1], CultureInfo.InvariantCulture), Num(p[2]), Num(p[3]), Num(p[4]), Num(p[5]));
                 break;
@@ -1426,6 +1536,33 @@ public sealed class TimelineModel
                     Hovered.Value = value;
                 }
 
+                break;
+            case "click" when p.Length == 6:
+                ClickEmpty(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5] == "2");
+                break;
+            case "band" when p.Length == 6:
+                SelectBand(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5] == "a");
+                break;
+            case "linkstart" when p.Length == 2:
+                LinkStart(int.Parse(p[1], CultureInfo.InvariantCulture));
+                break;
+            case "link" when p.Length == 3:
+                LinkCore(int.Parse(p[1], CultureInfo.InvariantCulture), int.Parse(p[2], CultureInfo.InvariantCulture), TimeSpan.Zero, fromUi: true);
+                break;
+            case "progress" when p.Length == 3:
+                SetPercentDoneCore(int.Parse(p[1], CultureInfo.InvariantCulture), Num(p[2]), fromUi: true);
+                break;
+            case "selectall":
+                SelectAllOnResource();
+                break;
+            case "copy":
+                Copy();
+                break;
+            case "cut":
+                Cut();
+                break;
+            case "paste" when p.Length == 3:
+                PasteAtPointer(p[1] == "none" ? null : Num(p[1]), p[1] == "none" ? null : Num(p[2]));
                 break;
         }
     }
@@ -1457,7 +1594,15 @@ public sealed class TimelineModel
         var resource = eventId is int e ? Schedule.Events[e].ResourceId : RowAt(bodyY);
         if (eventId is int selected && Selected.Peek() != selected)
         {
-            Selected.Value = selected;
+            // Inside a selection of several it becomes the primary one, and the rest stay selected.
+            if (IsSelected(selected))
+            {
+                Selected.Value = selected;
+            }
+            else
+            {
+                SelectOnly(selected);
+            }
         }
 
         hook(new ContextMenuArgs(eventId, resource, TimeAt(bodyX), clientX, clientY));
@@ -1476,7 +1621,21 @@ public sealed class TimelineModel
     {
         if (key == "Escape")
         {
-            Selected.Value = null;
+            if (LinkingFrom.Peek() is not null)
+            {
+                LinkingFrom.Value = null;
+                LastAction.Value = "No link made.";
+                return;
+            }
+
+            SelectedDependency.Value = null;
+            ClearSelection();
+            return;
+        }
+
+        // A selected dependency line takes Delete, Enter and Escape (above) before any event does.
+        if (SelectedDependency.Peek() is (int from, int to) && KeyOnDependency(key, from, to))
+        {
             return;
         }
 
@@ -1484,7 +1643,7 @@ public sealed class TimelineModel
         {
             if (FirstOnScreen() is { } first)
             {
-                Selected.Value = first.Id;
+                SelectOnly(first.Id);
                 LastAction.Value = $"Selected “{first.Name}”. Arrow keys move it, + and - change its work, [ and ] go to its neighbours, F2 renames it.";
             }
 
@@ -1492,6 +1651,11 @@ public sealed class TimelineModel
         }
 
         var e = Schedule.Events[id];
+        if (LinkingFrom.Peek() is int linkFrom && KeyWhileLinking(key, linkFrom, e))
+        {
+            return;
+        }
+
         var (fine, coarse) = ZoomIndex.Peek() switch
         {
             0 => (TimeSpan.FromMinutes(SnapMinutes), TimeSpan.FromHours(1)),
@@ -1500,8 +1664,24 @@ public sealed class TimelineModel
         };
         var step = shift ? coarse : fine;
         var workStep = ZoomIndex.Peek() == 0 ? TimeSpan.FromMinutes(SnapMinutes) : TimeSpan.FromHours(1);
+        var group = SelectionCount > 1;
         switch (key)
         {
+            case "ArrowRight" when group:
+                MoveSelection(step, 0, "edit", id);
+                break;
+            case "ArrowLeft" when group:
+                MoveSelection(-step, 0, "edit", id);
+                break;
+            case "ArrowUp" when group:
+                MoveSelection(TimeSpan.Zero, -1, "edit", id);
+                break;
+            case "ArrowDown" when group:
+                MoveSelection(TimeSpan.Zero, 1, "edit", id);
+                break;
+            case "Delete" or "Backspace" when group:
+                DeleteSelectionCore(fromUi: true);
+                break;
             case "ArrowRight":
                 KeyMove(e, e.Start + step, e.ResourceId);
                 break;
@@ -1514,7 +1694,7 @@ public sealed class TimelineModel
             case "ArrowDown" when e.ResourceId < Schedule.Resources.Count - 1:
                 KeyMove(e, e.Start, e.ResourceId + 1);
                 break;
-            case "+" or "=":
+            case "+" or "=" when !e.IsMilestone:
                 if (SetWorkCore(id, e.Work + workStep, fromUi: true, "edit", "Set “" + e.Name + "” to"))
                 {
                     ScrollIntoView(e, centre: false);
@@ -1528,10 +1708,16 @@ public sealed class TimelineModel
                 }
 
                 break;
+            case "," or "." when !e.IsMilestone:
+                SetPercentDoneCore(id, Math.Round(e.PercentDone * 20 + (key == "." ? 1 : -1)) / 20, fromUi: true);
+                break;
+            case "l" or "L":
+                StartLinking(e);
+                break;
             case "[" or "]":
                 if (Neighbour(e, key == "]") is { } next)
                 {
-                    Selected.Value = next.Id;
+                    SelectOnly(next.Id);
                     ScrollIntoView(next, centre: false);
                     LastAction.Value = $"Selected “{next.Name}”.";
                 }
@@ -1695,12 +1881,40 @@ public sealed class TimelineModel
         }
     }
 
-    /// <summary>A click from timeline.mjs: an event id, or -1 for empty space (nothing selected).</summary>
+    /// <summary>
+    /// A click from timeline.mjs: an event id, or -1 for empty space (nothing selected). "id:c" (Ctrl or
+    /// Cmd held) adds the event to the selection or takes it out; "id:s" (Shift) selects the events between
+    /// the primary one and it on the same resource.
+    /// </summary>
     public void Select(string id)
     {
-        var value = int.Parse(id, CultureInfo.InvariantCulture);
+        var colon = id.IndexOf(':');
+        var value = int.Parse(colon < 0 ? id : id[..colon], CultureInfo.InvariantCulture);
+        var modifier = colon < 0 ? "" : id[(colon + 1)..];
         _enterArmed = -1;
-        Selected.Value = value < 0 || !Live(value) ? null : value;
+        if (SelectedDependency.Peek() is not null)
+        {
+            SelectedDependency.Value = null;
+        }
+
+        if (value < 0 || !Live(value))
+        {
+            ClearSelection();
+            return;
+        }
+
+        switch (modifier)
+        {
+            case "c":
+                ToggleSelected(value);
+                break;
+            case "s":
+                SelectRangeTo(value);
+                break;
+            default:
+                SelectOnly(value);
+                break;
+        }
     }
 
     /// <summary>

@@ -333,6 +333,40 @@ public class EditingTests
         Assert.DoesNotContain(levelled, id => tracked.Events[id].IsMilestone);
     }
 
+    [Fact]
+    public void MoveMany_is_one_propagation_one_undo_and_matches_moving_one_at_a_time()
+    {
+        var many = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 41, shifts: true);
+        var single = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 41, shifts: true);
+        many.TrackCriticalPath = true;
+        single.TrackCriticalPath = true;
+        var original = Snapshot(many);
+        var history = new EditHistory(many);
+        var rng = new Random(12);
+        var ids = Enumerable.Range(0, 60).Select(_ => rng.Next(many.Events.Count)).Distinct().ToList();
+        var moves = ids.Select(i => (i, (DateTime?)many.Events[i].Start.AddHours(13), Math.Min(many.Events[i].ResourceId + 1, many.Resources.Count - 1))).ToList();
+        var sets = new List<ChangeSet>();
+        many.Changed += sets.Add;
+
+        var changed = history.MoveMany(moves);
+        foreach (var (id, notBefore, resource) in moves)
+        {
+            single.Move(id, notBefore, resource);
+        }
+
+        Assert.Single(sets);
+        Assert.Equal(Snapshot(single), Snapshot(many));
+        Assert.Superset(new HashSet<int>(changed.Where(id => ids.Contains(id))), new HashSet<int>(sets[0].EventsUpdated));
+        many.ComputeCriticalPath();
+        single.ComputeCriticalPath();
+        Assert.Equal(single.Events.Select(e => e.Critical), many.Events.Select(e => e.Critical));
+
+        history.Undo();
+        Assert.Equal(original, Snapshot(many));
+        Assert.False(history.CanUndo);
+        Assert.Throws<ArgumentException>(() => history.MoveMany(new[] { (ids[0], (DateTime?)null, 0), (ids[0], (DateTime?)null, 1) }));
+    }
+
     // ---- undo of everything, and the change log ---------------------------------------------------------
 
     /// <summary>One random edit through the history: any kind, a batch of several, an undo or a redo.</summary>
@@ -388,6 +422,16 @@ public class EditingTests
                 }
 
                 break;
+            case 11:
+            {
+                // A group drag: several distinct events, each shifted and maybe onto another row.
+                var shift = TimeSpan.FromHours(rng.Next(-6, 30));
+                var rows = rng.Next(-1, 2);
+                var ids = Enumerable.Range(0, 2 + rng.Next(6)).Select(_ => LiveEvent(s, rng)).Distinct().ToList();
+                history.MoveMany(ids.Select(i => (i, (DateTime?)(s.Events[i].Start + shift), Math.Clamp(s.Events[i].ResourceId + rows, 0, s.Resources.Count - 1))));
+                break;
+            }
+
             case 13 when history.CanUndo:
                 history.Undo();
                 break;
