@@ -5,8 +5,10 @@ namespace Scheduling;
 
 /// <summary>
 /// A set of resources, events and finish-to-start dependencies on one <see cref="WorkCalendar"/>.
-/// <see cref="ScheduleAll"/> computes every event's start and end; <see cref="Move"/> and
-/// <see cref="SetWork"/> change one event and recompute only what depends on it.
+/// <see cref="ScheduleAll"/> computes every event's start and end; <see cref="Move"/>,
+/// <see cref="SetWork"/>, <see cref="Update"/>, <see cref="Reschedule"/> (after an
+/// <see cref="AddEvent"/>) and <see cref="RemoveEvent"/> change one event and recompute only what
+/// depends on it.
 /// </summary>
 /// <remarks>
 /// <para>Scheduling is "as soon as possible": an event starts at the latest of its
@@ -28,6 +30,7 @@ public sealed class Schedule
     private int[]? _topoOrder;
     private int[]? _topoIndex;
     private int _dependencyCount;
+    private int _removedCount;
     private bool _trackCritical;
 
     public Schedule(WorkCalendar calendar, DateTime projectStart)
@@ -43,7 +46,15 @@ public sealed class Schedule
 
     public IReadOnlyList<Resource> Resources => _resources;
 
+    /// <summary>
+    /// Every event slot by id, <c>Events[id]</c>, <b>including removed ones</b>
+    /// (<see cref="ScheduledEvent.IsRemoved"/>): removing an event keeps its slot so that ids stay stable.
+    /// Skip removed events when you iterate; <see cref="EventCount"/> counts the live ones.
+    /// </summary>
     public IReadOnlyList<ScheduledEvent> Events => _events;
+
+    /// <summary>How many events there are, not counting removed ones (<c>Events.Count</c> counts every slot).</summary>
+    public int EventCount => _events.Count - _removedCount;
 
     public int DependencyCount => _dependencyCount;
 
@@ -71,7 +82,10 @@ public sealed class Schedule
         return r;
     }
 
-    /// <summary>Adds an event. It has no start or end until the next <see cref="ScheduleAll"/>.</summary>
+    /// <summary>
+    /// Adds an event. It has no start or end until the next <see cref="ScheduleAll"/>, or until
+    /// <see cref="Reschedule"/> places it (and only it) in a schedule that is already scheduled.
+    /// </summary>
     public ScheduledEvent AddEvent(string name, int resourceId, TimeSpan work, DateTime? notBefore = null)
     {
         CheckResource(resourceId);
@@ -80,13 +94,157 @@ public sealed class Schedule
             throw new ArgumentOutOfRangeException(nameof(work), "Work cannot be negative.");
         }
 
-        var e = new ScheduledEvent(_events.Count, name, resourceId, work, notBefore);
+        var e = new ScheduledEvent(_events.Count, name ?? throw new ArgumentNullException(nameof(name)), resourceId, work, notBefore);
         _events.Add(e);
         _successors.Add(new List<Dependency>());
         _predecessors.Add(new List<Dependency>());
         _byResource[resourceId].Add(e);
-        _topoOrder = null;
+        if (_topoOrder is { } order && _topoIndex is { } index)
+        {
+            // A new event has no dependencies yet: it can go last in the order, and the order stays valid.
+            Array.Resize(ref order, order.Length + 1);
+            Array.Resize(ref index, index.Length + 1);
+            order[order.Length - 1] = e.Id;
+            index[e.Id] = order.Length - 1;
+            (_topoOrder, _topoIndex) = (order, index);
+        }
+
         return e;
+    }
+
+    /// <summary>
+    /// Takes an event out of the schedule, with every dependency to and from it, and reschedules what
+    /// waited for it (it may now start earlier). Its id is not reused and no other id changes: the slot
+    /// stays in <see cref="Events"/>, marked <see cref="ScheduledEvent.IsRemoved"/>, and counts in nothing
+    /// (<see cref="EventsOn"/>, <see cref="EventsInWindow"/>, lanes, conflicts, the project end, the
+    /// critical path, <see cref="Level"/>, <see cref="EventCount"/>). Use <see cref="EditHistory.RemoveEvent"/>
+    /// for a removal that an undo can take back.
+    /// </summary>
+    /// <returns>Ids of the events whose start, end, lane or conflict flag changed (the removed one
+    /// included; and, while <see cref="TrackCriticalPath"/> is on, those whose critical flag changed).</returns>
+    public IReadOnlyCollection<int> RemoveEvent(int eventId)
+    {
+        CheckLive(eventId);
+        var e = _events[eventId];
+        var successors = new List<int>();
+        var predecessors = new List<int>();
+        foreach (var d in _successors[eventId])
+        {
+            _predecessors[d.To].RemoveAll(p => p.From == eventId);
+            successors.Add(d.To);
+        }
+
+        foreach (var d in _predecessors[eventId])
+        {
+            _successors[d.From].RemoveAll(x => x.To == eventId);
+            predecessors.Add(d.From);
+        }
+
+        _dependencyCount -= _successors[eventId].Count + _predecessors[eventId].Count;
+        _successors[eventId].Clear();
+        _predecessors[eventId].Clear();
+        // Fewer edges: the order stays valid, so it is kept.
+
+        _byResource[e.ResourceId].Remove(e);
+        if (e.Conflict)
+        {
+            e.Conflict = false;
+            ConflictCount--;
+        }
+
+        e.IsRemoved = true;
+        e.Critical = false;
+        e.Lane = 0;
+        _removedCount++;
+
+        var changed = new HashSet<int> { eventId };
+        var resources = new HashSet<int> { e.ResourceId };
+        // What waited for it may start earlier; what it waited for has one successor fewer, so its late
+        // start may be later.
+        Propagate(successors, changed, resources, predecessors);
+        return changed;
+    }
+
+    /// <summary>
+    /// Puts back an event that <see cref="RemoveEvent"/> took out, with the dependencies it had, and
+    /// reschedules it and what waits for it. Its inputs (resource, work, not before) are as they were.
+    /// </summary>
+    internal IReadOnlyCollection<int> RestoreEvent(int eventId, IReadOnlyList<Dependency> dependencies)
+    {
+        CheckEvent(eventId);
+        var e = _events[eventId];
+        if (!e.IsRemoved)
+        {
+            throw new InvalidOperationException("Event " + eventId + " is not removed.");
+        }
+
+        e.IsRemoved = false;
+        _removedCount--;
+        _byResource[e.ResourceId].Add(e);
+        foreach (var d in dependencies)
+        {
+            _successors[d.From].Add(d);
+            _predecessors[d.To].Add(d);
+            _dependencyCount++;
+        }
+
+        if (dependencies.Count > 0)
+        {
+            _topoOrder = null;
+        }
+
+        var changed = new HashSet<int> { eventId };
+        var resources = new HashSet<int> { e.ResourceId };
+        Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
+        return changed;
+    }
+
+    /// <summary>Changes an event's name (nothing is rescheduled).</summary>
+    public void Rename(int eventId, string name)
+    {
+        CheckLive(eventId);
+        _events[eventId].Name = name ?? throw new ArgumentNullException(nameof(name));
+    }
+
+    /// <summary>
+    /// Schedules one event that was added (<see cref="AddEvent"/>) or given dependencies
+    /// (<see cref="AddDependency"/>) after the schedule was scheduled, and everything after it, without a
+    /// full <see cref="ScheduleAll"/>.
+    /// </summary>
+    /// <returns>Ids of the events whose start, end, lane or conflict flag changed (and, while
+    /// <see cref="TrackCriticalPath"/> is on, whose critical flag changed).</returns>
+    public IReadOnlyCollection<int> Reschedule(int eventId)
+    {
+        CheckLive(eventId);
+        var e = _events[eventId];
+        var changed = new HashSet<int> { eventId };
+        var resources = new HashSet<int> { e.ResourceId };
+        // Its own late start is new, and so may be its predecessors'.
+        Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
+        return changed;
+    }
+
+    /// <summary>
+    /// Takes away the dependency of <paramref name="to"/> on <paramref name="from"/> (every one, if there
+    /// were several) and reschedules <paramref name="to"/> and what follows it.
+    /// </summary>
+    /// <returns>Ids of the events that changed, as for <see cref="Move"/>; empty if there was no such dependency.</returns>
+    public IReadOnlyCollection<int> RemoveDependency(int from, int to)
+    {
+        CheckLive(from);
+        CheckLive(to);
+        var removed = _successors[from].RemoveAll(d => d.To == to);
+        if (removed == 0)
+        {
+            return Array.Empty<int>();
+        }
+
+        _predecessors[to].RemoveAll(d => d.From == from);
+        _dependencyCount -= removed;
+        var changed = new HashSet<int> { to };
+        var resources = new HashSet<int> { _events[to].ResourceId };
+        Propagate(new List<int> { to }, changed, resources, new List<int> { from });
+        return changed;
     }
 
     /// <summary>
@@ -96,8 +254,8 @@ public sealed class Schedule
     /// </summary>
     public void AddDependency(int from, int to, TimeSpan lag = default)
     {
-        CheckEvent(from);
-        CheckEvent(to);
+        CheckLive(from);
+        CheckLive(to);
         if (from == to)
         {
             throw new ArgumentException("An event cannot depend on itself.");
@@ -125,7 +283,10 @@ public sealed class Schedule
         var order = EnsureTopology();
         foreach (var id in order)
         {
-            Forward(_events[id]);
+            if (!_events[id].IsRemoved)
+            {
+                Forward(_events[id]);
+            }
         }
 
         // The recount adds and removes as flags change, so it starts from none, flags included.
@@ -157,12 +318,31 @@ public sealed class Schedule
     /// <see cref="TrackCriticalPath"/> is on, whose critical flag changed).</returns>
     public IReadOnlyCollection<int> Move(int eventId, DateTime? notBefore, int resourceId)
     {
-        CheckEvent(eventId);
+        CheckLive(eventId);
+        return Update(eventId, notBefore, resourceId, _events[eventId].Work);
+    }
+
+    /// <summary>
+    /// Sets all three inputs of an event at once - its "not before", its resource and its work - and
+    /// reschedules it and everything after it, as one change. What moving the start of a bar while
+    /// keeping its end means: a new "not before" and the work between it and the old end.
+    /// </summary>
+    /// <returns>Ids of the events whose start, end, resource, lane or conflict flag changed (and, while
+    /// <see cref="TrackCriticalPath"/> is on, whose critical flag changed).</returns>
+    public IReadOnlyCollection<int> Update(int eventId, DateTime? notBefore, int resourceId, TimeSpan work)
+    {
+        CheckLive(eventId);
         CheckResource(resourceId);
+        if (work < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(work), "Work cannot be negative.");
+        }
+
         var e = _events[eventId];
         var changed = new HashSet<int> { eventId };
         var resources = new HashSet<int> { e.ResourceId, resourceId };
         var calendarChanged = CalendarOf(e) != (_resources[resourceId].Calendar ?? Calendar);
+        var workChanged = e.Work != work;
         if (e.ResourceId != resourceId)
         {
             _byResource[e.ResourceId].Remove(e);
@@ -171,8 +351,9 @@ public sealed class Schedule
         }
 
         e.NotBefore = notBefore;
+        e.Work = work;
         // On another calendar the same work takes other hours, so late starts change as for a resize.
-        Propagate(eventId, changed, resources, workChanged: calendarChanged ? eventId : -1);
+        Propagate(new List<int> { eventId }, changed, resources, calendarChanged || workChanged ? new List<int> { eventId } : null);
         return changed;
     }
 
@@ -181,7 +362,7 @@ public sealed class Schedule
     /// <see cref="TrackCriticalPath"/> is on, whose critical flag changed).</returns>
     public IReadOnlyCollection<int> SetWork(int eventId, TimeSpan work)
     {
-        CheckEvent(eventId);
+        CheckLive(eventId);
         if (work < TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(work), "Work cannot be negative.");
@@ -191,7 +372,7 @@ public sealed class Schedule
         e.Work = work;
         var changed = new HashSet<int> { eventId };
         var resources = new HashSet<int> { e.ResourceId };
-        Propagate(eventId, changed, resources, workChanged: eventId);
+        Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
         return changed;
     }
 
@@ -207,6 +388,11 @@ public sealed class Schedule
         for (var i = order.Length - 1; i >= 0; i--)
         {
             var e = _events[order[i]];
+            if (e.IsRemoved)
+            {
+                continue;
+            }
+
             e.LateStart = LateStartOf(e);
             SetSlack(e);
         }
@@ -275,6 +461,11 @@ public sealed class Schedule
         var ready = new SortedSet<(DateTime Earliest, TimeSpan Slack, int Id)>();
         foreach (var e in _events)
         {
+            if (e.IsRemoved)
+            {
+                continue;
+            }
+
             waiting[e.Id] = _predecessors[e.Id].Count;
             earliest[e.Id] = e.NotBefore ?? ProjectStart;
             if (waiting[e.Id] == 0)
@@ -432,15 +623,21 @@ public sealed class Schedule
         e.End = calendar.AddWork(e.Start, e.Work);
     }
 
-    private void Propagate(int eventId, HashSet<int> changed, HashSet<int> resources, int workChanged)
+    /// <summary>
+    /// Reschedules <paramref name="roots"/> and everything downstream of them, then the lanes and conflicts
+    /// of every resource touched, the project end and (while tracked) the critical path.
+    /// <paramref name="lateSeeds"/> are events whose late start may have changed for a reason other than
+    /// a move (their work, their calendar or their successors changed): the late-start walk starts there.
+    /// </summary>
+    private void Propagate(List<int> roots, HashSet<int> changed, HashSet<int> resources, List<int>? lateSeeds)
     {
         var moved = new List<int>();
         EnsureTopology();
         var index = _topoIndex!;
 
-        // The event and everything downstream of it, in dependency order.
-        var affected = new List<int> { eventId };
-        var seen = new HashSet<int> { eventId };
+        // The events and everything downstream of them, in dependency order.
+        var seen = new HashSet<int>(roots);
+        var affected = new List<int>(seen);
         for (var i = 0; i < affected.Count; i++)
         {
             foreach (var d in _successors[affected[i]])
@@ -475,11 +672,11 @@ public sealed class Schedule
         RecomputeProjectEnd();
         if (_trackCritical)
         {
-            UpdateCriticalPath(moved, workChanged, changed);
+            UpdateCriticalPath(moved, lateSeeds, changed);
         }
     }
 
-    private void UpdateCriticalPath(List<int> moved, int workChanged, HashSet<int> changed)
+    private void UpdateCriticalPath(List<int> moved, List<int>? lateSeeds, HashSet<int> changed)
     {
         if (ProjectEnd != _criticalEnd)
         {
@@ -504,17 +701,19 @@ public sealed class Schedule
         // Late starts: from the resized event upstream, latest in dependency order first, so every
         // successor is final before its predecessors read it. A late start that comes out unchanged
         // stops the walk on that branch.
-        if (workChanged >= 0)
+        if (lateSeeds is { Count: > 0 })
         {
             var index = _topoIndex!;
-            var pending = new SortedSet<int>(Comparer<int>.Create((a, b) => index[b].CompareTo(index[a]))) { workChanged };
+            var pending = new SortedSet<int>(Comparer<int>.Create((a, b) => index[b].CompareTo(index[a])));
+            var seeds = new HashSet<int>(lateSeeds);
+            pending.UnionWith(lateSeeds);
             while (pending.Count > 0)
             {
                 var id = pending.Min;
                 pending.Remove(id);
                 var e = _events[id];
                 var late = LateStartOf(e);
-                if (late == e.LateStart && id != workChanged)
+                if (late == e.LateStart && !seeds.Contains(id))
                 {
                     continue;
                 }
@@ -666,6 +865,7 @@ public sealed class Schedule
     private void RecomputeConflicts(int r, HashSet<int>? changed)
     {
         var list = _byResource[r];
+        var conflicts = 0;
         var was = new bool[list.Count];
         var wasLane = new int[list.Count];
         for (var i = 0; i < list.Count; i++)
@@ -725,6 +925,11 @@ public sealed class Schedule
                 changed?.Add(list[i].Id);
             }
 
+            if (list[i].Conflict)
+            {
+                conflicts++;
+            }
+
             if (was[i] == list[i].Conflict)
             {
                 continue;
@@ -733,6 +938,8 @@ public sealed class Schedule
             ConflictCount += list[i].Conflict ? 1 : -1;
             changed?.Add(list[i].Id);
         }
+
+        _resources[r].ConflictCount = conflicts;
     }
 
     private readonly List<DateTime> _laneEnds = new();
@@ -742,7 +949,7 @@ public sealed class Schedule
         var end = ProjectStart;
         foreach (var e in _events)
         {
-            if (e.End > end)
+            if (e.End > end && !e.IsRemoved)
             {
                 end = e.End;
             }
@@ -756,6 +963,16 @@ public sealed class Schedule
         if ((uint)id >= (uint)_events.Count)
         {
             throw new ArgumentOutOfRangeException(nameof(id), "No event " + id + ".");
+        }
+    }
+
+    /// <summary>An event that exists and is not removed: the ones that can be edited.</summary>
+    private void CheckLive(int id)
+    {
+        CheckEvent(id);
+        if (_events[id].IsRemoved)
+        {
+            throw new InvalidOperationException("Event " + id + " has been removed.");
         }
     }
 
