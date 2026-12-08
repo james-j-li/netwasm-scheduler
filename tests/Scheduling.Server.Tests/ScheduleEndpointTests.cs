@@ -66,4 +66,36 @@ public sealed class ScheduleEndpointTests(WebApplicationFactory<Program> factory
         var problem = (await response.Content.ReadFromJsonAsync<Problem>())!;
         Assert.Equal([0, 1], problem.EventIds);
     }
+
+    [Fact]
+    public async Task Progress_and_a_milestone_come_back()
+    {
+        var request = new ProjectRequest(
+            Monday,
+            null,
+            [new("Crew", null)],
+            [new("Build", 0, 9, null, PercentDone: 0.6), new("Ship", 0, 0, null), new("Tidy", 0, 2, null)],
+            [new(0, 1), new(1, 2)]);
+
+        var result = (await (await factory.CreateClient().PostAsJsonAsync("/schedule", request)).Content.ReadFromJsonAsync<ScheduleResponse>())!;
+
+        var (build, ship, tidy) = (result.Events[0], result.Events[1], result.Events[2]);
+        Assert.Equal(0.6, build.PercentDone);
+        Assert.True(ship.Milestone && !build.Milestone);
+        Assert.Equal((Monday.AddHours(9), Monday.AddHours(9)), (ship.Start, ship.End)); // Mon 17:00, as Build ends
+        Assert.Equal(Monday.AddDays(1), tidy.Start);
+        Assert.True(ship.Critical);
+        Assert.Equal(0, result.Conflicts);
+    }
+
+    [Fact]
+    public async Task Negative_work_or_progress_outside_zero_to_one_is_a_bad_request()
+    {
+        foreach (var e in new EventDto[] { new("A", 0, -1, null), new("B", 0, 1, null, PercentDone: 1.5) })
+        {
+            var request = new ProjectRequest(Monday, null, [new("Crew", null)], [e], null);
+            var response = await factory.CreateClient().PostAsJsonAsync("/schedule", request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+    }
 }

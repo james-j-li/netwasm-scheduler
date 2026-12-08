@@ -67,6 +67,17 @@ internal static partial class TimelineJs
     [JSImport("barRect", Module)]
     public static partial string BarRect(int id);
 
+    /// <summary>
+    /// For a link being drawn from the handle: "loop ids|linked ids" (comma-separated), the events a link
+    /// may not reach because it would close a loop, and those already linked.
+    /// </summary>
+    [JSImport("linkTargets", Module)]
+    public static partial void LinkTargets(string targets);
+
+    /// <summary>"x,y" in client pixels of a point in body pixels.</summary>
+    [JSImport("clientPoint", Module)]
+    public static partial string ClientPoint(double x, double y);
+
     [JSImport("scrollTo", Module)]
     public static partial void ScrollTo(double left, double top, bool smooth);
 

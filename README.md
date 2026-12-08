@@ -18,7 +18,27 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 - **Create, delete and rename.** Drag across empty space to create an event there. Delete or
   Backspace removes the selected event and its dependencies; F2 or a double-click renames it in
   place. All of it is undoable, and an undone delete comes back with the same id.
-- **Pan and jump:** drag with the middle button, hold Space and drag, or drag with a finger.
+- **Link by dragging.** Hover or select a bar and a small dot appears just past its right end: drag
+  it onto another bar to make that one wait for it (finish to start). A target that would close a
+  loop is outlined dashed with "Would loop" by the pointer, and the drop is refused. From the
+  keyboard: L, go to the other event, Enter. Click a drawn line to select it (a chip shows its lag);
+  Delete removes it, Enter or a double-click calls the host's `OnDependencyRequest` (the demo asks
+  for the lag). Every link edit is one undo.
+- **Time ranges:** named stretches of time behind the bars. Across every row they are a faint band
+  with a pill under the header (a range with no length is a deadline: a line with a flag); on one
+  resource they are a hatched band inside its row. Four tones, each a set of `--tl-range-*` tokens.
+- **Progress:** the done part of a bar is filled with a mid tone of its colour. On the selected bar a
+  grip at the edge of the done part drags it in 5% steps; `,` and `.` change it by 5%.
+- **Milestones:** zero-work events, drawn as a diamond at their instant with the name beside it.
+  Alt+click on empty space makes one; they move like bars, and lines attach to them.
+- **Bar content** from the host (`BarContent`): a label, a second line at Comfortable density, a
+  badge at the bar's right end and extra classes.
+- **Several at once.** Ctrl/Cmd+click adds or removes a bar, Shift+click selects a run on one
+  resource, Shift+drag on empty space draws a band, Ctrl+A selects the resource's events. Dragging
+  one moves them all, the arrow keys move them all, Delete deletes them all: each is one undo.
+  Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste them (with the links among them) at the pointer.
+- **Pan and jump:** drag with the middle button, hold Space and drag, or drag with a finger; pinch
+  with two fingers to zoom.
   `GoToToday()` and `GoTo(date)` scroll there; today's column is tinted.
 - **Read-only and vetoes:** `ReadOnly` refuses every edit (dragging empty space then pans);
   `CanEdit` is asked before each edit the user makes, and a refused bar shakes.
@@ -72,8 +92,8 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
 | `src/Scheduling.Web` | The demo: a generated project, plus a toolbar and a status bar around the component. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
-| `tests/` | 33 engine tests and 3 server tests (see [Tests](#tests)). |
-| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 30 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks and density. |
+| `tests/` | 43 engine tests and 5 server tests (see [Tests](#tests)). |
+| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 47 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`. `bench/screenshots.mjs` retakes the pictures in `docs/`. |
 
 ### How the timeline divides the work
 
@@ -92,18 +112,20 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 
 ## Results
 
-Measured in headless Chromium on a 4-core 2.1–2.3 GHz Xeon container (no GPU), Release build (the 2026-12-08 runs; 0.3.0 changed the 20,000-event numbers only as noted). The raw
+Measured in headless Chromium on a 4-core 2.1–2.3 GHz Xeon container (no GPU), Release build (the 2026-12-08 runs; 0.3.0 and 0.4.0 changed the 20,000-event numbers only as noted). The raw
 output is in [`bench/results/`](bench/results). A laptop with a GPU will do better; compare runs on
 one machine.
 
 | | 20,000 events, 1,000 resources | 100,000 events, 5,000 resources |
 |---|---|---|
-| WebAssembly download | 777 KB (652 KB in 0.2) | 652 KB (0.2) |
+| WebAssembly download | 1,006 KB (777 KB in 0.3, 652 KB in 0.2) | 652 KB (0.2) |
 | Generate and schedule the project, in the browser | 43 ms | 122 ms |
 | First bars on screen (from navigation) | 259 ms | 291 ms |
-| Scroll at any zoom: frames over 33 ms | 0 of 239 (0.3.0) | 0 of 239 |
-| Dragging: frames over 33 ms | 0 | 0 to 1 |
-| A drop: engine + re-render | 0.3 + 2.0 ms | 1.4 + 2.1 ms |
+| Scroll at any zoom: frames over 33 ms | 0 of 239 (0.4.0) | 0 of 239 |
+| Dragging: frames over 33 ms | 0 (0.4.0) | 0 to 1 |
+| With 200 time ranges, a 500-event selection and `BarContent`: scroll and drag, frames over 33 ms | 0 (0.4.0) | - |
+| Dragging the whole 500-event selection: frames over 33 ms; the drop (one undo) | 0 to 2 of about 160 (the drop's frame); 15 ms | - |
+| A drop: engine + re-render | 0.5 + 1.4 ms (0.4.0) | 1.4 + 2.1 ms |
 | A drop, until the next frame is painted (bars start gliding in that frame) | 13 ms | 14 ms |
 | A drop with the critical path shown, until the next frame | 14 ms (was 27) | 14 ms (was 164) |
 | Critical path, first computation | 21 ms | 112 ms |
@@ -161,6 +183,7 @@ schedule.ScheduleAll();
 
 var menu = new Signal<ContextMenuArgs?>(null);
 var editing = new Signal<EditRequestArgs?>(null);
+var link = new Signal<DependencyRequestArgs?>(null);
 var timeline = new TimelineModel(schedule, new TimelineOptions
 {
     ColourOf = e => e.ResourceId % 8,          // eight colours, --tl-step-0..7
@@ -170,6 +193,8 @@ var timeline = new TimelineModel(schedule, new TimelineOptions
     CanEdit = r => r.Kind != EditKind.Delete,  // asked before each edit the user makes
     OnContextMenu = a => menu.Value = a,       // draw your own menu at a.ClientX, a.ClientY
     OnEditRequest = a => editing.Value = a,    // and your own editor beside the bar
+    OnDependencyRequest = a => link.Value = a, // a line double-clicked, or Enter on a selected line
+    BarContent = e => new BarContent(e.Name, Detail: "Crew A", Badge: e.PercentDone > 0 ? $"{e.PercentDone:P0}" : null),
 });
 // In a component: new TimelineView(timeline).Render(). For a toolbar: timeline.ZoomTo(0),
 // timeline.GoToToday(), timeline.Undo(), timeline.Level(), timeline.DependencyMode.Value,
@@ -185,6 +210,20 @@ timeline.Delete(id!.Value);       // undo brings it back with the same id
 timeline.GoTo(projectStart.AddDays(7));
 timeline.FindNext("Paint");      // scroll to, select and pulse the next match
 timeline.Reveal(cut.Id);         // the same for an id
+
+// 0.4: links, progress, milestones, ranges, several at once (each edit one undo).
+timeline.Link(cut.Id, paint.Id, lag: TimeSpan.FromHours(2));   // false, and LastAction says why, on a loop
+timeline.SetLag(cut.Id, paint.Id, TimeSpan.Zero);
+timeline.Unlink(cut.Id, paint.Id);
+timeline.SetPercentDone(cut.Id, 0.6);
+timeline.Create(early.Id, projectStart.AddDays(5), TimeSpan.Zero, "Handover");   // a milestone
+timeline.Edit(paint.Id, name: "Paint", work: TimeSpan.FromHours(6), percentDone: 0.25);   // one undo for all
+timeline.Edit(paint.Id, asSoonAsPossible: true);              // clears its "not before"
+timeline.AddRange(new TimeRange("stop", "Maintenance", projectStart.AddDays(7), projectStart.AddDays(8), Tone: RangeTone.Warning));
+timeline.AddRange(new TimeRange("ship", "Ship by", projectStart.AddDays(30), projectStart.AddDays(30), Tone: RangeTone.Danger));
+timeline.AddRange(new TimeRange("away", "Training", projectStart.AddDays(2), projectStart.AddDays(4), ResourceId: crew.Id));
+timeline.SelectMany([cut.Id, paint.Id]); timeline.Copy(); timeline.Paste(crew.Id, projectStart.AddDays(10));
+timeline.DeleteSelection();
 ```
 
 The view fills its container: give it a parent with a height, as the demo's `.app` does.
@@ -201,6 +240,8 @@ curl -s localhost:5000/schedule -H 'content-type: application/json' -d '{
   "level": true }'
 ```
 
+Events may also carry `"percentDone"` (0 to 1, returned as given) and `"workHours": 0` for a milestone
+(returned with `"milestone": true`, its start equal to its end).
 The response gives each event's start, end, lane, overlap, slack and critical flag; the project end;
 and which events levelling delayed. A dependency cycle is answered 422, naming its events.
 
@@ -215,8 +256,12 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
 3. **More dependency types** (start-to-start, finish-to-finish), and **constraints** other than
    "not before" (must finish by).
 4. **Levelling options:** priorities, and levelling only a selection or a date range.
-5. **Editing dependencies** in the timeline (drawing and removing links). The engine has
-   `RemoveDependency`; it needs undo and a gesture.
+5. **Ranges from the user:** drawing, moving and resizing time ranges in the timeline (they are set
+   from code now), and ranges the engine schedules around.
+6. **The Weeks canvas** draws milestones as thin bars, and shows no progress: diamonds and fills
+   there.
+7. **Size and the biggest drops.** The WebAssembly grew by 229 KB in 0.4 (new generic types,
+   selection and clipboard); dropping a 500-event selection occasionally takes one frame over 33 ms.
 
 ## Build with AI
 
@@ -273,6 +318,11 @@ The engine tests cover:
 - the tracked critical path, against a full pass after each of 300 random edits on mixed calendars;
 - undo and redo of 150 random edits (moves, resizes, adds, removes, renames), back to the exact original;
 - levelling: no overlap left, no dependency broken, one undo;
+- batches (one undo, nested ones joined), links and lags with undo, `TryAddDependency` against the
+  cycle exception on random graphs, progress, milestones against a full pass, group moves (`MoveMany`)
+  against moving one at a time;
+- undo of random edits with links, lags, progress, milestones and batches, back to the exact original;
+- replaying the change log (`Schedule.Changed`) on a copy, to identical starts and ends;
 - a 20,000-event run.
 
 ## Special thanks

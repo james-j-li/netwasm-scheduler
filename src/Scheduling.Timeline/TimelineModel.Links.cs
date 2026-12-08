@@ -1,0 +1,412 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using NetWasm.UI.Reactive;
+
+namespace Scheduling.Timeline;
+
+// Editing dependencies: the link handle and the keyboard route (L, then Enter), selecting a drawn line,
+// deleting it, and the host's hook for its lag.
+public sealed partial class TimelineModel
+{
+    // The links drawn by the last render of each path, for hit-testing a click on a line.
+    private readonly List<(int From, int To)> _drawnMain = new();
+    private readonly List<(int From, int To)> _drawnSelected = new();
+
+    /// <summary>
+    /// The selected dependency line (From waits ... To waits for From), or null: a click near a drawn line
+    /// selects it, Delete or Backspace removes it, Enter (or a double-click) asks the host's
+    /// <see cref="TimelineOptions.OnDependencyRequest"/>, Escape lets go.
+    /// </summary>
+    public Signal<(int From, int To)?> SelectedDependency { get; } = new(null);
+
+    /// <summary>While the keyboard draws a link (L on a selected event): the event it starts from.</summary>
+    public Signal<int?> LinkingFrom { get; } = new(null);
+
+    /// <summary>
+    /// Makes <paramref name="to"/> wait for <paramref name="from"/> (finish to start, plus
+    /// <paramref name="lag"/> of working time), rescheduled and animated, one undo. A link that would close a
+    /// loop, or that is already there, is refused: false, and <see cref="LastAction"/> says why.
+    /// </summary>
+    public bool Link(int from, int to, TimeSpan lag = default) => LinkCore(from, to, lag, fromUi: false);
+
+    private bool LinkCore(int from, int to, TimeSpan lag, bool fromUi)
+    {
+        if (!Live(from) || !Live(to))
+        {
+            return false;
+        }
+
+        var a = Schedule.Events[from];
+        var b = Schedule.Events[to];
+        if (from == to)
+        {
+            LastAction.Value = $"“{a.Name}” cannot wait for itself.";
+            return false;
+        }
+
+        if (Schedule.LagOf(from, to) is not null)
+        {
+            LastAction.Value = $"“{b.Name}” already waits for “{a.Name}”.";
+            return false;
+        }
+
+        var cycle = Schedule.CycleIfLinked(from, to);
+        if (cycle.Length > 0)
+        {
+            LastAction.Value = $"Not linked: “{b.Name}” waiting for “{a.Name}” would make a loop ({string.Join(" → ", cycle.Append(from).Select(id => Schedule.Events[id].Name))}).";
+            TimelineJs.Shake(to);
+            return false;
+        }
+
+        if (!Allowed(new EditRequest(EditKind.Link, to, b.ResourceId, b.Start, b.Work, b.Name) { DependencyFrom = from }, fromUi))
+        {
+            return false;
+        }
+
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        var changed = History.AddDependency(from, to, lag);
+        LinkingFrom.Value = null;
+        AfterEdit(changed, $"Linked: “{b.Name}” waits for “{a.Name}”{(lag == TimeSpan.Zero ? "" : " " + Lag(lag))}", sw, "edit", to);
+        return true;
+    }
+
+    /// <summary>Takes away the dependency of <paramref name="to"/> on <paramref name="from"/>; one undo. Returns whether there was one.</summary>
+    public bool Unlink(int from, int to) => UnlinkCore(from, to, fromUi: false);
+
+    private bool UnlinkCore(int from, int to, bool fromUi)
+    {
+        if (!Live(from) || !Live(to) || Schedule.LagOf(from, to) is null)
+        {
+            return false;
+        }
+
+        var b = Schedule.Events[to];
+        if (!Allowed(new EditRequest(EditKind.Unlink, to, b.ResourceId, b.Start, b.Work, b.Name) { DependencyFrom = from }, fromUi))
+        {
+            return false;
+        }
+
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        var changed = History.RemoveDependency(from, to);
+        if (SelectedDependency.Peek() == (from, to))
+        {
+            SelectedDependency.Value = null;
+        }
+
+        AfterEdit(changed, $"Unlinked: “{b.Name}” no longer waits for “{Schedule.Events[from].Name}” (Ctrl+Z puts the link back)", sw, "edit", to);
+        return true;
+    }
+
+    /// <summary>
+    /// Changes the lag of the dependency of <paramref name="to"/> on <paramref name="from"/> (working time
+    /// between the one's end and the other's start; negative overlaps them). One undo. Returns whether there
+    /// was such a dependency.
+    /// </summary>
+    public bool SetLag(int from, int to, TimeSpan lag)
+    {
+        if (!Live(from) || !Live(to) || Schedule.LagOf(from, to) is not { } before)
+        {
+            return false;
+        }
+
+        if (ReadOnly.Peek())
+        {
+            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            return false;
+        }
+
+        if (before == lag)
+        {
+            return true;
+        }
+
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        var changed = History.SetLag(from, to, lag);
+        AfterEdit(changed, $"“{Schedule.Events[to].Name}” waits for “{Schedule.Events[from].Name}” {(lag == TimeSpan.Zero ? "with no lag" : Lag(lag))}", sw, "edit", to);
+        return true;
+    }
+
+    /// <summary>"+2 h", "+30 min", "−1 h"; "0 h" for none.</summary>
+    public static string Lag(TimeSpan lag)
+    {
+        var sign = lag < TimeSpan.Zero ? "−" : "+";
+        var abs = lag.Duration();
+        if (abs == TimeSpan.Zero)
+        {
+            return "0 h";
+        }
+
+        return abs.TotalHours >= 1 || abs.TotalMinutes % 60 == 0
+            ? sign + abs.TotalHours.ToString("0.##", CultureInfo.InvariantCulture) + " h"
+            : sign + abs.TotalMinutes.ToString("0", CultureInfo.InvariantCulture) + " min";
+    }
+
+    // ---- the keyboard route -------------------------------------------------------------------------------
+
+    private void StartLinking(ScheduledEvent e)
+    {
+        if (ReadOnly.Peek())
+        {
+            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            return;
+        }
+
+        SelectOnly(e.Id);
+        LinkingFrom.Value = e.Id;
+        LastAction.Value = $"Linking from “{e.Name}”: go to the event that should wait for it ([ ] or the arrow keys), then Enter. Escape cancels.";
+    }
+
+    /// <summary>While linking: the arrow keys and [ ] walk to another event, Enter links. Every other key is ignored.</summary>
+    private bool KeyWhileLinking(string key, int from, ScheduledEvent at)
+    {
+        ScheduledEvent? next = key switch
+        {
+            "[" or "ArrowLeft" => Neighbour(at, after: false),
+            "]" or "ArrowRight" => Neighbour(at, after: true),
+            "ArrowUp" => NearestOnAnotherRow(at, -1),
+            "ArrowDown" => NearestOnAnotherRow(at, +1),
+            _ => null,
+        };
+        if (next is not null)
+        {
+            Selected.Value = next.Id;
+            ScrollIntoView(next, centre: false);
+            LastAction.Value = next.Id == from
+                ? $"Linking from “{next.Name}”: go to the event that should wait for it, then Enter."
+                : $"Enter makes “{next.Name}” wait for “{Schedule.Events[from].Name}”; Escape cancels.";
+            return true;
+        }
+
+        if (key == "Enter")
+        {
+            if (at.Id == from)
+            {
+                LastAction.Value = $"Go to another event first: “{at.Name}” cannot wait for itself.";
+            }
+            else
+            {
+                LinkCore(from, at.Id, TimeSpan.Zero, fromUi: true);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The event nearest in time to <paramref name="e"/> on the next resource up or down that has any (within 50 rows).</summary>
+    private ScheduledEvent? NearestOnAnotherRow(ScheduledEvent e, int direction)
+    {
+        for (int r = e.ResourceId + direction, tries = 0; r >= 0 && r < Schedule.Resources.Count && tries < 50; r += direction, tries++)
+        {
+            var list = Schedule.EventsOn(r);
+            if (list.Count > 0)
+            {
+                return list.MinBy(x => Math.Abs((x.Start - e.Start).Ticks));
+            }
+        }
+
+        return null;
+    }
+
+    private bool KeyOnDependency(string key, int from, int to)
+    {
+        switch (key)
+        {
+            case "Delete" or "Backspace":
+                UnlinkCore(from, to, fromUi: true);
+                return true;
+            case "Enter":
+                var chip = DependencyChip;
+                var client = chip is { } c ? TimelineJs.ClientPoint(c.X, c.Y).Split(',') : Array.Empty<string>();
+                RequestDependencyEdit(from, to, client.Length == 2 ? Num(client[0]) : 0, client.Length == 2 ? Num(client[1]) : 0);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Asks the host's <see cref="TimelineOptions.OnDependencyRequest"/> about a link. Returns whether one was asked.</summary>
+    public bool RequestDependencyEdit(int from, int to, double clientX = 0, double clientY = 0)
+    {
+        if (Options.OnDependencyRequest is not { } hook || ReadOnly.Peek() || !Live(from) || !Live(to) || Schedule.LagOf(from, to) is null)
+        {
+            return false;
+        }
+
+        hook(new DependencyRequestArgs(from, to, clientX, clientY));
+        return true;
+    }
+
+    // ---- the link handle ---------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The link handle was picked up on <paramref name="from"/>: hands timeline.mjs the events a link from it
+    /// may not reach - those it would loop through (everything upstream of it, and itself), and those that
+    /// already wait for it - so the drag can say so under the pointer without asking again.
+    /// </summary>
+    private void LinkStart(int from)
+    {
+        if (!Live(from))
+        {
+            TimelineJs.LinkTargets("");
+            return;
+        }
+
+        var loop = new HashSet<int> { from };
+        var queue = new Queue<int>();
+        queue.Enqueue(from);
+        while (queue.Count > 0 && loop.Count < 100_000)
+        {
+            foreach (var d in Schedule.PredecessorsOf(queue.Dequeue()))
+            {
+                if (loop.Add(d.From))
+                {
+                    queue.Enqueue(d.From);
+                }
+            }
+        }
+
+        var text = new StringBuilder();
+        foreach (var id in loop)
+        {
+            text.Append(id).Append(',');
+        }
+
+        text.Append('|');
+        foreach (var d in Schedule.SuccessorsOf(from))
+        {
+            text.Append(d.To).Append(',');
+        }
+
+        TimelineJs.LinkTargets(text.ToString());
+    }
+
+    // ---- selecting a line ------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A click on empty space (body pixels): a dependency line within 5 px of it (among those drawn) is
+    /// selected, and a double-click on one asks the host about it; anywhere else lets go of everything.
+    /// </summary>
+    private void ClickEmpty(double x, double y, double clientX, double clientY, bool twice)
+    {
+        _enterArmed = -1;
+        if (HitDependency(x, y) is (int from, int to))
+        {
+            ClearSelection();
+            SelectedDependency.Value = (from, to);
+            var lag = Schedule.LagOf(from, to) ?? TimeSpan.Zero;
+            LastAction.Value = $"Selected the link: “{Schedule.Events[to].Name}” waits for “{Schedule.Events[from].Name}”"
+                + (lag == TimeSpan.Zero ? "" : " " + Lag(lag))
+                + (ReadOnly.Peek() ? "." : ". Delete removes it" + (Options.OnDependencyRequest is null ? "." : ", Enter edits it."));
+            if (twice)
+            {
+                RequestDependencyEdit(from, to, clientX, clientY);
+            }
+
+            return;
+        }
+
+        SelectedDependency.Value = null;
+        ClearSelection();
+    }
+
+    /// <summary>The drawn link nearest to (x, y) within 5 px, or null.</summary>
+    private (int From, int To)? HitDependency(double x, double y)
+    {
+        if (!DependenciesDrawn)
+        {
+            return null;
+        }
+
+        (int, int)? best = null;
+        var bestDistance = 5.0;
+        void Test(List<(int From, int To)> links)
+        {
+            foreach (var (from, to) in links)
+            {
+                if (!Live(from) || !Live(to))
+                {
+                    continue;
+                }
+
+                var n = LinkCorners(from, to);
+                for (var i = 0; i < n - 1; i++)
+                {
+                    var d = DistanceToSegment(x, y, _corners[i], _corners[i + 1]);
+                    if (d <= bestDistance)
+                    {
+                        bestDistance = d;
+                        best = (from, to);
+                    }
+                }
+            }
+        }
+
+        if (SelectedDependency.Peek() is (int pf, int pt))
+        {
+            Test(new List<(int, int)> { (pf, pt) });
+        }
+
+        Test(_drawnSelected);
+        Test(_drawnMain);
+        return best;
+    }
+
+    private static double DistanceToSegment(double x, double y, (int X, int Y) a, (int X, int Y) b)
+    {
+        // Axis-aligned segments: clamp the point onto the segment's box.
+        var cx = Math.Clamp(x, Math.Min(a.X, b.X), Math.Max(a.X, b.X));
+        var cy = Math.Clamp(y, Math.Min(a.Y, b.Y), Math.Max(a.Y, b.Y));
+        return Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+    }
+
+    /// <summary>The selected dependency line, drawn 2 px in the accent colour over the others.</summary>
+    public string PickedDependencyPath()
+    {
+        _ = Revision.Value;
+        _ = Rendered.Value;
+        if (SelectedDependency.Value is not (int from, int to) || !DependenciesDrawn || !Live(from) || !Live(to) || Schedule.LagOf(from, to) is null)
+        {
+            return "";
+        }
+
+        var path = new StringBuilder();
+        AppendLink(path, from, to);
+        return path.ToString();
+    }
+
+    /// <summary>
+    /// The selected line's lag, at the middle of its longest stretch (body pixels): "+2 h", or an empty text
+    /// (drawn as a small dot) for none. Null when no line is selected or lines are not drawn.
+    /// </summary>
+    public (int X, int Y, string Text)? DependencyChip
+    {
+        get
+        {
+            _ = Revision.Value;
+            _ = ZoomIndex.Value;
+            _ = Layout.Value;
+            if (SelectedDependency.Value is not (int from, int to) || !DependenciesDrawn || !Live(from) || !Live(to) || Schedule.LagOf(from, to) is not { } lag)
+            {
+                return null;
+            }
+
+            var n = LinkCorners(from, to);
+            var (best, length) = (0, -1);
+            for (var i = 0; i < n - 1; i++)
+            {
+                var l = Math.Abs(_corners[i + 1].X - _corners[i].X) + Math.Abs(_corners[i + 1].Y - _corners[i].Y);
+                if (l > length)
+                {
+                    (best, length) = (i, l);
+                }
+            }
+
+            var (a, b) = (_corners[best], _corners[best + 1]);
+            return ((a.X + b.X) / 2, (a.Y + b.Y) / 2, lag == TimeSpan.Zero ? "" : Lag(lag));
+        }
+    }
+}

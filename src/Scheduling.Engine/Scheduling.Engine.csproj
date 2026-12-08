@@ -10,4 +10,8 @@
     <Description>A resource scheduling engine: working-time calendars per resource, finish-to-start dependencies with lag, incremental rescheduling, overlap lanes, critical path, levelling and undo. No UI and no dependencies; the same assembly runs in the browser (WebAssembly) and on a server.</Description>
     <PackageTags>scheduler;scheduling;gantt;critical-path;resource-levelling;calendar</PackageTags>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The change-log replay test brings removed events back as an undo does. -->
+    <InternalsVisibleTo Include="Scheduling.Engine.Tests" />
+  </ItemGroup>
 </Project>

@@ -1,6 +1,6 @@
 ---
 name: scheduler-timeline
-description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (zoom, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu and editor hooks, density, colours, theming and dark mode, selection, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
+description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (zoom, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
 ---
 
 # The timeline component
@@ -10,7 +10,11 @@ for NetWasm.UI over a `Schedule` from the engine (see the `scheduler-engine` ski
 bars in time and between resources, resize by either edge (the left edge moves the start and keeps
 the end), drag on empty space to create an event, rename with F2 or a double-click, delete with
 Delete, pan with the middle button, Space+drag or a touch, undo/redo with Ctrl+Z / Ctrl+Shift+Z /
-Ctrl+Y, and see lanes, conflicts, dependency lines and the critical path.
+Ctrl+Y, and see lanes, conflicts, dependency lines and the critical path. Since 0.4 they also link
+events by dragging a handle (or L, then Enter), select and delete lines, drag progress, make
+milestones (Alt+click), select several bars (Ctrl/Shift+click, Shift+drag, Ctrl+A) and move, delete,
+copy, cut and paste them, and pinch to zoom; the host can draw time ranges and deadlines behind the
+bars and choose what each bar shows.
 
 The component depends on no UI library but NetWasm.UI. Menus and edit forms are the host's: the
 timeline calls hooks (`OnContextMenu`, `OnEditRequest`) and the host draws them with whatever it uses.
@@ -72,15 +76,31 @@ Everything a toolbar needs is on the model:
 | Read-only | `m.ReadOnly.Value = true` (every edit route refused, empty-space drag pans) |
 | Critical path | `m.ToggleCritical()` (returns the ms the first computation took); state: `m.ShowCritical.Value` |
 | Status line | `Text(() => m.LastAction.Value)` describes the last edit |
-| Selection | `m.Selected.Value` is the selected event id or null: `schedule.Events[id]` |
+| Selection | `m.Selected.Value` is the primary selected event id or null: `schedule.Events[id]`; `m.Selection.Value` all selected ids (a `Computed`), `m.SelectionCount`; `m.SelectMany(ids)` (returns how many), `m.ClearSelection()` |
+| Selected line | `m.SelectedDependency.Value` is `(From, To)` or null; `m.LinkingFrom.Value` while L-linking from the keyboard |
+| Time ranges | `m.ShowRanges.Value = false` hides them all; `m.SetToneVisible(RangeTone.Warning, false)`, `m.IsToneVisible(tone)` |
+| Clipboard | `m.Copy()`, `m.Cut()` (return how many), `m.Paste(resourceId, start)` (the new ids), `m.CanPaste`, `m.DeleteSelection()` |
 | Find | `m.FindNext(text)`: the next event whose name contains it, scrolled to, selected and pulsed (wire it to Enter in a search box) |
 | Version | `TimelineModel.Version` (the package version) |
 
 The user also has, with nothing to wire: the keyboard (once the timeline has focus: arrows move the
-selected event, Shift further, + and - its work, [ and ] its neighbours, F2 rename, Delete or
-Backspace delete, Enter twice or Shift+Enter asks the host's editor, the Menu key or Shift+F10 the
-host's menu, Escape), Ctrl+wheel zoom about the pointer, panning, a hover card, the time beside a
-dragged bar, a today column and a project-end marker.
+selected event (or every selected one), Shift further, + and - its work, `,` and `.` its progress by
+5%, [ and ] its neighbours, L then (arrows or [ ]) Enter links it to another event, F2 rename, Delete
+or Backspace delete (the selected line, if one is), Enter twice or Shift+Enter asks the host's
+editor (Enter on a selected line asks `OnDependencyRequest`), the Menu key or Shift+F10 the host's
+menu, Ctrl+A selects every event on the primary's resource, Ctrl+C / Ctrl+X / Ctrl+V copy, cut and
+paste (at the pointer's time and row), Escape cancels linking, lets go of a line, then of the
+selection), Ctrl+wheel or a two-finger pinch zoom about the pointer, panning, a hover card (with
+"60% done"), the time beside a dragged bar, a today column and a project-end marker.
+
+The pointer: Ctrl/Cmd+click toggles a bar in the selection, Shift+click selects the run between the
+primary and the clicked bar on one resource, Shift+drag on empty space draws a selection band (a
+plain drag still creates), dragging one selected bar moves them all (one undo; nothing moves if
+`CanEdit` refuses any), Alt+click on empty space makes a milestone, the dot just past a hovered or
+selected bar's right end drags a link onto another bar (a loop is refused, "Would loop"), a click
+within 5 px of a drawn line selects it (Focus or All mode), a double-click on one asks
+`OnDependencyRequest`, and the grip at the edge of the selected bar's done part drags progress in 5%
+steps. Coarse pointers get 24 px hit targets for the grips and the link dot.
 
 ## Editing hooks
 
@@ -101,12 +121,17 @@ var m = new TimelineModel(schedule, new TimelineOptions
 ```
 
 - `EditRequest(EditKind Kind, int? EventId, int ResourceId, DateTime Start, TimeSpan Work, string Name)`;
-  `EditKind` is `Move`, `Resize`, `ResizeStart`, `Create`, `Delete`, `Rename`. `EventId` is null for
-  `Create`. The values are what the edit would make.
+  `EditKind` is `Move`, `Resize`, `ResizeStart`, `Create`, `Delete`, `Rename`, `Link`, `Unlink`,
+  `Progress`. `EventId` is null for `Create`; for `Link` and `Unlink` it is the event that waits and
+  `DependencyFrom` the one it waits for. The values are what the edit would make. A group move asks
+  once per selected event.
 - `ContextMenuArgs(int? EventId, int ResourceId, DateTime Time, double ClientX, double ClientY)`:
   client coordinates for a fixed-position menu; `Time` is the snapped time under the pointer.
 - `EditRequestArgs(int EventId, double Left, double Top, double Width, double Height)`: the bar's
   client rectangle, for placing a popover.
+- `OnDependencyRequest`: `DependencyRequestArgs(int From, int To, double ClientX, double ClientY)`, on
+  a double-click of a line or Enter while one is selected. Show a lag editor and call
+  `m.SetLag(from, to, lag)` or `m.Unlink(from, to)`.
 
 `CanEdit` guards the user's routes only; calls from code (below) skip it, so check your own rules
 there. `ReadOnly` refuses both. The hooks run inside the timeline's event handler: set signals in
@@ -117,9 +142,19 @@ them, and render the menu or editor elsewhere in your page.
 `TimelineOptions`: `ColourOf` (above); `Now` (a `Func<DateTime>` for the now line and the today
 column, none by default); `Animate` (true by default: bars glide after edits, Level ripples, zoom
 eases in; a reader's reduced-motion setting turns it off regardless); `ReadOnly`; `CanEdit`,
-`OnContextMenu`, `OnEditRequest`, `EditOnDoubleClick` (above); `Density` (`Default`); `BarStyle`
+`OnContextMenu`, `OnEditRequest`, `EditOnDoubleClick`, `OnDependencyRequest` (above); `BarContent`
+(below); `Density` (`Default`); `BarStyle`
 (`Soft`: a tinted fill with a coloured edge, or `Solid`); `Zebra` (false); `DependencyMode`
 (`Focus`). The last five set the starting value of the model's signals of the same names.
+
+### Bar content
+
+`BarContent = e => new BarContent(Label, Detail, Badge, CssClass)` (a `readonly record struct`;
+only `Label` is required) chooses what a bar shows instead of its name: `Detail` is a second line,
+shown only at Comfortable density; `Badge` a short pill at the bar's right end when the bar is at
+least 90 px wide; `CssClass` is added to the bar's classes (style it in your own CSS, plain colours
+only). It is called for every bar on screen on every render, so keep it cheap; equal content keeps
+the bar's element.
 
 Reading `m.Revision.Value` inside a lambda makes it update after every edit, for example a status
 line that shows `schedule.ProjectEnd` or `schedule.ConflictCount`. Read the `History` properties in
@@ -147,12 +182,25 @@ has them:
 | `--tl-conflict`, `--tl-conflict-chip`, `--tl-conflict-chip-text` | `--destructive`; the row-label conflict count |
 | `--tl-critical` | amber |
 | `--tl-step-0..7` | `--chart-1`, `--chart-4`, `--chart-5`, `--chart-3`, `--chart-2`, then plain colours |
-| `--tl-soft-0..7` | the soft bars' tinted fills, plain colours (set them if your `--chart-*` differ) |
-| `--tl-bar-text`, `--tl-card`, `--tl-shadow`, `--tl-now` | bar labels, hover card, now line |
+| `--tl-step-0-soft` .. `--tl-step-7-soft` | the Soft bars' tinted fills, plain colours (set them if your `--chart-*` differ) |
+| `--tl-step-0-done` .. `--tl-step-7-done` | the done part of a Soft bar: a mid tone of its colour (the label keeps 4.5:1 or more over it) |
+| `--tl-solid-done` | the done part of a Solid bar: a darker stripe along its bottom, under the label |
+| `--tl-range-<tone>`, `--tl-range-<tone>-text`, `--tl-range-<tone>-hatch` | time ranges, for each tone `neutral`, `accent`, `warning`, `danger`: the band's tint, its label, and its edges and the hatch of a resource's range |
+| `--tl-bar-text` | Solid bars' labels |
+| `--tl-card`, `--tl-card-text` | the hover card and the time beside a dragged bar |
+| `--tl-shadow` | a colour (an `rgba()` value, not a `box-shadow`) for the shadows of a hovered or dragged bar, the hover card and the drag pill |
+| `--tl-now` | the now line |
 | `--tl-night`, `--tl-weekend`, `--tl-hover`, `--tl-zebra`, `--tl-today` | row and column shading |
 | `--tl-line`, `--tl-line-focus` | dependency lines, idle and focused |
 | `--tl-bar-radius` | `calc(var(--radius, 0.625rem) * 0.5)` |
 | `--tl-row-height`, `--tl-bar-height` | set by the component from the density: read them, do not set them |
+
+CSS classes you can style (plain values only): `.bar.milestone` with its `.tl-diamond`, `.bar-done`,
+`.bar-grip`, `.bar-detail`, `.bar-badge`, `.bar.selected` (every selected bar) and `.bar.primary`,
+`.bar.link-ok` / `.bar.link-bad` (link targets while dragging), `.tl-link-handle`, `.tl-link-guide`,
+`.tl-dep.picked` and `.tl-dep-chip` (the selected line and its lag), `.tl-band` (the selection band),
+`.tl-range`, `.tl-deadline`, `.tl-range-label`, `.tl-row-range`, `.tl-row-range-label` and the tone
+classes `.tone-neutral`, `.tone-accent`, `.tone-warning`, `.tone-danger`.
 
 **Dark mode** is in the stylesheet and switched by a class: `.dark` or `[data-theme="dark"]` on any
 ancestor, or `tl-dark` on the viewport. To follow the operating system instead, put
@@ -185,6 +233,25 @@ again and animate. They do nothing while read-only (the `bool` ones return false
 | Delete | `bool m.Delete(eventId)` (its dependencies go too; undo brings all back, same id) |
 | Rename | `bool m.Rename(eventId, name)`; `m.StartRename(eventId)` opens the inline box |
 | Ask the host's editor | `bool m.RequestEdit(eventId)` (calls `OnEditRequest`) |
+| Several fields, one undo (a host editor's Save) | `bool m.Edit(eventId, name: null, notBefore: null, resourceId: null, work: null, percentDone: null, asSoonAsPossible: false)`: null leaves a field; `asSoonAsPossible: true` clears "not before" |
+| Link | `bool m.Link(from, to, lag = default)`: `to` waits for `from`; false on a loop or a duplicate, and `LastAction` says why |
+| Unlink, change the lag | `bool m.Unlink(from, to)`, `bool m.SetLag(from, to, lag)`; `TimelineModel.Lag(lag)` formats "+2 h" |
+| Ask the host about a link | `bool m.RequestDependencyEdit(from, to, clientX, clientY)` |
+| Progress | `bool m.SetPercentDone(eventId, 0.6)` (0 to 1; not for milestones) |
+| A milestone | `m.Create(resourceId, at, TimeSpan.Zero, name)` (a diamond; zero work) |
+| Several at once | `m.SelectMany(ids)`, `m.Copy()`, `m.Cut()`, `m.Paste(resourceId, start)` (earliest copy at `start`, rows kept, links among them kept, one undo, pasted events selected), `m.DeleteSelection()` |
+
+Time ranges are shown, not scheduled, and not undoable:
+
+```csharp
+m.AddRange(new TimeRange("stop", "Maintenance", from, to, Tone: RangeTone.Warning));   // every row
+m.AddRange(new TimeRange("ship", "Ship by", due, due, Tone: RangeTone.Danger));         // no length: a deadline
+m.AddRange(new TimeRange("away", "Training", from, to, ResourceId: crew.Id, Tone: RangeTone.Accent)); // one row
+m.RemoveRange("stop");
+m.SetRanges(list);            // replace all; m.Ranges.Value is the list
+```
+`AddRange` replaces a range with the same `Id`. Global ranges are a band behind the bars with a pill
+under the header (also at Weeks zoom); a resource's range is a hatched band inside its row.
 
 `m.Reveal(id)` scrolls to an event and selects it. Deleted events stay in `Schedule.Events` with
 `IsRemoved` set: skip them, and count with `Schedule.EventCount`. Do not change the `Schedule` directly under a live timeline,
@@ -214,4 +281,6 @@ What the component does, and what to keep doing if you extend it:
   the result, `flipAfter()` animates each bar from its old place with transforms (width only for a
   resized bar). Never delay or stage the C# render for an animation, and skip everything when
   `still()` (reduced motion or `Animate = false`).
+- Ranges, progress and bar content are drawn with the rows and kept by key like the bars; the bench
+  scrolls and drags with 200 ranges, a 500-event selection and `BarContent` at 0 frames over 33 ms.
 - Measure with `bench/timeline.mjs` (Playwright; it also checks correctness) before and after.

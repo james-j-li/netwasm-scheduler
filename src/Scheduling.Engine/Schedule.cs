@@ -70,6 +70,104 @@ public sealed class Schedule
     /// <summary>The latest end of any event (after scheduling).</summary>
     public DateTime ProjectEnd { get; private set; }
 
+    // ---- the change log ----------------------------------------------------------------------------
+
+    private ChangeTracker? _tracker;
+    private int _changeDepth;
+
+    /// <summary>
+    /// Raised after every edit with what it changed (<see cref="ChangeSet"/>): one set per call, per
+    /// <see cref="EditHistory"/> edit, undo or redo, and per <see cref="EditHistory.Batch(string)"/>. Costs
+    /// nothing while nobody listens. Raised inside the edit's call: do not edit the schedule from the handler.
+    /// </summary>
+    public event Action<ChangeSet>? Changed;
+
+    /// <summary>Goes up with every edit (every <see cref="Changed"/> set carries it); never goes down, also on undo.</summary>
+    public long Revision { get; private set; }
+
+    /// <summary>Opens a change: edits until the matching <see cref="EndChanges"/> raise one set. Nests.</summary>
+    internal void BeginChanges()
+    {
+        if (_changeDepth++ == 0 && Changed is not null)
+        {
+            _tracker = new ChangeTracker();
+        }
+    }
+
+    internal void EndChanges()
+    {
+        if (--_changeDepth > 0)
+        {
+            return;
+        }
+
+        Revision++;
+        var tracker = _tracker;
+        _tracker = null;
+        if (tracker is not null && Changed is { } handler)
+        {
+            var set = tracker.Build(this, Revision);
+            if (!set.IsEmpty)
+            {
+                handler(set);
+            }
+        }
+    }
+
+    /// <summary>Before an event changes: notes whether it was live (only while someone listens).</summary>
+    private void TouchEvent(int id) => _tracker?.Event(id, !_events[id].IsRemoved);
+
+    /// <summary>Before a dependency changes: notes its lag, or that there was none.</summary>
+    private void TouchDependency(int from, int to) => _tracker?.Dependency(from, to, LagOf(from, to));
+
+    private void TouchDependenciesOf(int id)
+    {
+        if (_tracker is not { } tracker)
+        {
+            return;
+        }
+
+        foreach (var d in _successors[id])
+        {
+            tracker.Dependency(d.From, d.To, d.Lag);
+        }
+
+        foreach (var d in _predecessors[id])
+        {
+            tracker.Dependency(d.From, d.To, d.Lag);
+        }
+    }
+
+    /// <summary>What a full pass computes, per event: to tell afterwards which ones it changed.</summary>
+    private (DateTime Start, DateTime End, int Lane, bool Conflict, bool Critical)[] Results()
+    {
+        var results = new (DateTime, DateTime, int, bool, bool)[_events.Count];
+        for (var i = 0; i < results.Length; i++)
+        {
+            var e = _events[i];
+            results[i] = (e.Start, e.End, e.Lane, e.Conflict, e.Critical);
+        }
+
+        return results;
+    }
+
+    private void TouchChangedResults((DateTime Start, DateTime End, int Lane, bool Conflict, bool Critical)[]? before)
+    {
+        if (before is null || _tracker is not { } tracker)
+        {
+            return;
+        }
+
+        for (var i = 0; i < before.Length; i++)
+        {
+            var e = _events[i];
+            if (!e.IsRemoved && before[i] != (e.Start, e.End, e.Lane, e.Conflict, e.Critical))
+            {
+                tracker.Event(i, wasLive: true);
+            }
+        }
+    }
+
     // ---- building ---------------------------------------------------------------------------------
 
     /// <param name="calendar">When it works; null for the schedule's <see cref="Calendar"/>.</param>
@@ -95,7 +193,9 @@ public sealed class Schedule
         }
 
         var e = new ScheduledEvent(_events.Count, name ?? throw new ArgumentNullException(nameof(name)), resourceId, work, notBefore);
+        BeginChanges();
         _events.Add(e);
+        _tracker?.Event(e.Id, wasLive: false);
         _successors.Add(new List<Dependency>());
         _predecessors.Add(new List<Dependency>());
         _byResource[resourceId].Add(e);
@@ -109,6 +209,7 @@ public sealed class Schedule
             (_topoOrder, _topoIndex) = (order, index);
         }
 
+        EndChanges();
         return e;
     }
 
@@ -125,7 +226,22 @@ public sealed class Schedule
     public IReadOnlyCollection<int> RemoveEvent(int eventId)
     {
         CheckLive(eventId);
+        BeginChanges();
+        try
+        {
+            return RemoveEventCore(eventId);
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
+    private IReadOnlyCollection<int> RemoveEventCore(int eventId)
+    {
         var e = _events[eventId];
+        TouchEvent(eventId);
+        TouchDependenciesOf(eventId);
         var successors = new List<int>();
         var predecessors = new List<int>();
         foreach (var d in _successors[eventId])
@@ -178,6 +294,26 @@ public sealed class Schedule
             throw new InvalidOperationException("Event " + eventId + " is not removed.");
         }
 
+        BeginChanges();
+        try
+        {
+            return RestoreEventCore(e, dependencies);
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
+    private IReadOnlyCollection<int> RestoreEventCore(ScheduledEvent e, IReadOnlyList<Dependency> dependencies)
+    {
+        var eventId = e.Id;
+        TouchEvent(eventId);
+        foreach (var d in dependencies)
+        {
+            TouchDependency(d.From, d.To);
+        }
+
         e.IsRemoved = false;
         _removedCount--;
         _byResource[e.ResourceId].Add(e);
@@ -203,7 +339,28 @@ public sealed class Schedule
     public void Rename(int eventId, string name)
     {
         CheckLive(eventId);
-        _events[eventId].Name = name ?? throw new ArgumentNullException(nameof(name));
+        if (name is null)
+        {
+            throw new ArgumentNullException(nameof(name));
+        }
+
+        BeginChanges();
+        TouchEvent(eventId);
+        _events[eventId].Name = name;
+        EndChanges();
+    }
+
+    /// <summary>
+    /// How much of an event is done, from 0 to 1 (clamped; NaN is 0). It is shown, not scheduled: nothing
+    /// moves. Use <see cref="EditHistory.SetPercentDone"/> for a change that an undo can take back.
+    /// </summary>
+    public void SetPercentDone(int eventId, double percentDone)
+    {
+        CheckLive(eventId);
+        BeginChanges();
+        TouchEvent(eventId);
+        _events[eventId].PercentDone = ScheduledEvent.ClampPercent(percentDone);
+        EndChanges();
     }
 
     /// <summary>
@@ -219,9 +376,18 @@ public sealed class Schedule
         var e = _events[eventId];
         var changed = new HashSet<int> { eventId };
         var resources = new HashSet<int> { e.ResourceId };
-        // Its own late start is new, and so may be its predecessors'.
-        Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
-        return changed;
+        BeginChanges();
+        try
+        {
+            TouchEvent(eventId);
+            // Its own late start is new, and so may be its predecessors'.
+            Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
+            return changed;
+        }
+        finally
+        {
+            EndChanges();
+        }
     }
 
     /// <summary>
@@ -233,24 +399,35 @@ public sealed class Schedule
     {
         CheckLive(from);
         CheckLive(to);
-        var removed = _successors[from].RemoveAll(d => d.To == to);
-        if (removed == 0)
+        if (LagOf(from, to) is null)
         {
             return Array.Empty<int>();
         }
 
-        _predecessors[to].RemoveAll(d => d.From == from);
-        _dependencyCount -= removed;
-        var changed = new HashSet<int> { to };
-        var resources = new HashSet<int> { _events[to].ResourceId };
-        Propagate(new List<int> { to }, changed, resources, new List<int> { from });
-        return changed;
+        BeginChanges();
+        try
+        {
+            TouchDependency(from, to);
+            var removed = _successors[from].RemoveAll(d => d.To == to);
+            _predecessors[to].RemoveAll(d => d.From == from);
+            _dependencyCount -= removed;
+            var changed = new HashSet<int> { to };
+            var resources = new HashSet<int> { _events[to].ResourceId };
+            Propagate(new List<int> { to }, changed, resources, new List<int> { from });
+            return changed;
+        }
+        finally
+        {
+            EndChanges();
+        }
     }
 
     /// <summary>
     /// <paramref name="to"/> starts after <paramref name="from"/> ends, plus <paramref name="lag"/> of
     /// working time. A dependency that closes a cycle is found by the next scheduling call, which throws
-    /// <see cref="DependencyCycleException"/>.
+    /// <see cref="DependencyCycleException"/>; <see cref="TryAddDependency"/> refuses one instead. Nothing is
+    /// rescheduled: in a schedule that is already scheduled, call <see cref="Reschedule"/> on
+    /// <paramref name="to"/> (or use <see cref="EditHistory.AddDependency"/>, which does both).
     /// </summary>
     public void AddDependency(int from, int to, TimeSpan lag = default)
     {
@@ -261,11 +438,166 @@ public sealed class Schedule
             throw new ArgumentException("An event cannot depend on itself.");
         }
 
+        AddDependencyCore(from, to, lag);
+    }
+
+    /// <summary>
+    /// Adds the dependency of <paramref name="to"/> on <paramref name="from"/> unless it would close a loop:
+    /// then it adds nothing, returns false, and <paramref name="cycle"/> holds the events on the loop
+    /// (<paramref name="from"/>, <paramref name="to"/>, and the chain from <paramref name="to"/> back to
+    /// <paramref name="from"/>). A search of what follows <paramref name="to"/>, not a reschedule; like
+    /// <see cref="AddDependency"/>, it reschedules nothing.
+    /// </summary>
+    public bool TryAddDependency(int from, int to, TimeSpan lag, out int[] cycle)
+    {
+        CheckLive(from);
+        CheckLive(to);
+        cycle = CycleIfLinked(from, to);
+        if (cycle.Length > 0)
+        {
+            return false;
+        }
+
+        AddDependencyCore(from, to, lag);
+        return true;
+    }
+
+    /// <summary>
+    /// The loop that a dependency of <paramref name="to"/> on <paramref name="from"/> would close (from, to,
+    /// then the chain back to from), or an empty array when it would close none.
+    /// </summary>
+    public int[] CycleIfLinked(int from, int to)
+    {
+        CheckEvent(from);
+        CheckEvent(to);
+        if (from == to)
+        {
+            return new[] { from };
+        }
+
+        // In a valid order, what comes after from cannot lead back to it.
+        if (_topoOrder is not null && _topoIndex is { } index && index[from] < index[to])
+        {
+            return Array.Empty<int>();
+        }
+
+        // Breadth first from to along successors, looking for from.
+        var parent = new Dictionary<int, int> { [to] = -1 };
+        var queue = new Queue<int>();
+        queue.Enqueue(to);
+        while (queue.Count > 0)
+        {
+            var at = queue.Dequeue();
+            foreach (var d in _successors[at])
+            {
+                if (parent.ContainsKey(d.To))
+                {
+                    continue;
+                }
+
+                parent[d.To] = at;
+                if (d.To == from)
+                {
+                    var path = new List<int>();
+                    for (var p = at; p != -1; p = parent[p])
+                    {
+                        path.Add(p);
+                    }
+
+                    path.Add(from);
+                    path.Reverse(); // from, to, ..., the last before from
+                    return path.ToArray();
+                }
+
+                queue.Enqueue(d.To);
+            }
+        }
+
+        return Array.Empty<int>();
+    }
+
+    private void AddDependencyCore(int from, int to, TimeSpan lag)
+    {
+        BeginChanges();
+        TouchDependency(from, to);
         var d = new Dependency(from, to, lag);
         _successors[from].Add(d);
         _predecessors[to].Add(d);
         _dependencyCount++;
-        _topoOrder = null;
+        // An edge forward in the current order keeps it valid; one backward needs a new order.
+        if (_topoOrder is null || _topoIndex is not { } index || index[from] > index[to])
+        {
+            _topoOrder = null;
+            _topoIndex = null;
+        }
+
+        EndChanges();
+    }
+
+    /// <summary>
+    /// Changes the lag of the dependency of <paramref name="to"/> on <paramref name="from"/> (every one, if
+    /// there are several) and reschedules <paramref name="to"/> and what follows it.
+    /// </summary>
+    /// <returns>Ids of the events that changed, as for <see cref="Move"/>; empty if there is no such dependency.</returns>
+    public IReadOnlyCollection<int> SetLag(int from, int to, TimeSpan lag)
+    {
+        CheckLive(from);
+        CheckLive(to);
+        if (LagOf(from, to) is null)
+        {
+            return Array.Empty<int>();
+        }
+
+        BeginChanges();
+        try
+        {
+            TouchDependency(from, to);
+            var successors = _successors[from];
+            for (var i = 0; i < successors.Count; i++)
+            {
+                if (successors[i].To == to)
+                {
+                    successors[i] = new Dependency(from, to, lag);
+                }
+            }
+
+            var predecessors = _predecessors[to];
+            for (var i = 0; i < predecessors.Count; i++)
+            {
+                if (predecessors[i].From == from)
+                {
+                    predecessors[i] = new Dependency(from, to, lag);
+                }
+            }
+
+            var changed = new HashSet<int> { to };
+            var resources = new HashSet<int> { _events[to].ResourceId };
+            Propagate(new List<int> { to }, changed, resources, new List<int> { to, from });
+            return changed;
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
+    /// <summary>The lag of the dependency of <paramref name="to"/> on <paramref name="from"/>, or null if there is none.</summary>
+    public TimeSpan? LagOf(int from, int to)
+    {
+        if ((uint)from >= (uint)_successors.Count)
+        {
+            return null;
+        }
+
+        foreach (var d in _successors[from])
+        {
+            if (d.To == to)
+            {
+                return d.Lag;
+            }
+        }
+
+        return null;
     }
 
     public IReadOnlyList<Dependency> SuccessorsOf(int eventId) => _successors[eventId];
@@ -279,6 +611,21 @@ public sealed class Schedule
 
     /// <summary>Computes every event's start and end, and every resource's conflicts.</summary>
     public void ScheduleAll()
+    {
+        BeginChanges();
+        try
+        {
+            var before = _tracker is null ? null : Results();
+            ScheduleAllCore();
+            TouchChangedResults(before);
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
+    private void ScheduleAllCore()
     {
         var order = EnsureTopology();
         foreach (var id in order)
@@ -338,7 +685,81 @@ public sealed class Schedule
             throw new ArgumentOutOfRangeException(nameof(work), "Work cannot be negative.");
         }
 
+        BeginChanges();
+        try
+        {
+            return UpdateCore(eventId, notBefore, resourceId, work);
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
+    /// <summary>
+    /// Sets the inputs of many events, then reschedules them and what follows them in one propagation
+    /// (a group of bars dragged together), rather than one propagation each.
+    /// </summary>
+    internal IReadOnlyCollection<int> UpdateMany(IReadOnlyList<(int EventId, DateTime? NotBefore, int ResourceId, TimeSpan Work)> updates)
+    {
+        foreach (var (id, _, resourceId, work) in updates)
+        {
+            CheckLive(id);
+            CheckResource(resourceId);
+            if (work < TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(updates), "Work cannot be negative.");
+            }
+        }
+
+        BeginChanges();
+        try
+        {
+            var changed = new HashSet<int>();
+            var resources = new HashSet<int>();
+            var roots = new List<int>(updates.Count);
+            var lateSeeds = new List<int>();
+            foreach (var (id, notBefore, resourceId, work) in updates)
+            {
+                var e = _events[id];
+                TouchEvent(id);
+                changed.Add(id);
+                resources.Add(e.ResourceId);
+                resources.Add(resourceId);
+                if (CalendarOf(e) != (_resources[resourceId].Calendar ?? Calendar) || e.Work != work)
+                {
+                    lateSeeds.Add(id);
+                }
+
+                if (e.ResourceId != resourceId)
+                {
+                    _byResource[e.ResourceId].Remove(e);
+                    _byResource[resourceId].Add(e);
+                    e.ResourceId = resourceId;
+                }
+
+                e.NotBefore = notBefore;
+                e.Work = work;
+                roots.Add(id);
+            }
+
+            if (roots.Count > 0)
+            {
+                Propagate(roots, changed, resources, lateSeeds.Count > 0 ? lateSeeds : null);
+            }
+
+            return changed;
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
+    private IReadOnlyCollection<int> UpdateCore(int eventId, DateTime? notBefore, int resourceId, TimeSpan work)
+    {
         var e = _events[eventId];
+        TouchEvent(eventId);
         var changed = new HashSet<int> { eventId };
         var resources = new HashSet<int> { e.ResourceId, resourceId };
         var calendarChanged = CalendarOf(e) != (_resources[resourceId].Calendar ?? Calendar);
@@ -369,11 +790,20 @@ public sealed class Schedule
         }
 
         var e = _events[eventId];
-        e.Work = work;
-        var changed = new HashSet<int> { eventId };
-        var resources = new HashSet<int> { e.ResourceId };
-        Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
-        return changed;
+        BeginChanges();
+        try
+        {
+            TouchEvent(eventId);
+            e.Work = work;
+            var changed = new HashSet<int> { eventId };
+            var resources = new HashSet<int> { e.ResourceId };
+            Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
+            return changed;
+        }
+        finally
+        {
+            EndChanges();
+        }
     }
 
     /// <summary>
@@ -445,7 +875,28 @@ public sealed class Schedule
     /// <returns>Ids of the events it delayed.</returns>
     public IReadOnlyList<int> Level()
     {
-        var order = EnsureTopology();
+        BeginChanges();
+        try
+        {
+            var before = _tracker is null ? null : Results();
+            var delayed = LevelCore();
+            foreach (var id in delayed)
+            {
+                TouchEvent(id);
+            }
+
+            TouchChangedResults(before);
+            return delayed;
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
+    private IReadOnlyList<int> LevelCore()
+    {
+        EnsureTopology();
         ComputeCriticalPath(); // slack for the tie-break
         var n = _events.Count;
         var placedStart = new DateTime[n];
@@ -481,7 +932,7 @@ public sealed class Schedule
             ready.Remove(next);
             var e = _events[next.Id];
             var calendar = CalendarOf(e);
-            var start = calendar.NextWorkingInstant(next.Earliest);
+            var start = e.IsMilestone ? MilestoneTime(calendar, next.Earliest) : calendar.NextWorkingInstant(next.Earliest);
             var end = calendar.AddWork(start, e.Work);
             var slots = booked[e.ResourceId];
             if (end > start)
@@ -501,7 +952,7 @@ public sealed class Schedule
 
             placedStart[e.Id] = start;
             placedEnd[e.Id] = end;
-            if (start > calendar.NextWorkingInstant(next.Earliest))
+            if (!e.IsMilestone && start > calendar.NextWorkingInstant(next.Earliest))
             {
                 delayed.Add(e.Id);
             }
@@ -509,7 +960,7 @@ public sealed class Schedule
             foreach (var d in _successors[e.Id])
             {
                 var successor = _events[d.To];
-                var t = CalendarOf(successor).AddWork(end, d.Lag);
+                var t = d.Lag == TimeSpan.Zero ? end : CalendarOf(successor).AddWork(end, d.Lag);
                 if (t > earliest[d.To])
                 {
                     earliest[d.To] = t;
@@ -527,7 +978,7 @@ public sealed class Schedule
             _events[id].NotBefore = placedStart[id];
         }
 
-        ScheduleAll();
+        ScheduleAllCore();
         return delayed;
     }
 
@@ -555,6 +1006,7 @@ public sealed class Schedule
     internal void SetInputs(int eventId, int resourceId, TimeSpan work, DateTime? notBefore)
     {
         var e = _events[eventId];
+        TouchEvent(eventId);
         if (e.ResourceId != resourceId)
         {
             _byResource[e.ResourceId].Remove(e);
@@ -596,7 +1048,8 @@ public sealed class Schedule
 
         for (var i = lo; i < list.Count && list[i].Start < to; i++)
         {
-            if (list[i].End > from)
+            // A milestone is an instant: it is in the window if it is at or after the window's start.
+            if (list[i].End > from || (list[i].End == list[i].Start && list[i].Start >= from))
             {
                 into.Add(list[i]);
             }
@@ -611,17 +1064,33 @@ public sealed class Schedule
         var earliest = e.NotBefore ?? ProjectStart;
         foreach (var d in _predecessors[e.Id])
         {
-            // Lag is waiting on the successor's side, so it counts in the successor's calendar.
-            var t = calendar.AddWork(_events[d.From].End, d.Lag);
+            // Lag is waiting on the successor's side, so it counts in the successor's calendar. Without
+            // lag the predecessor's end itself (a milestone can be there; anything else moves on to
+            // the next working instant below either way).
+            var t = d.Lag == TimeSpan.Zero ? _events[d.From].End : calendar.AddWork(_events[d.From].End, d.Lag);
             if (t > earliest)
             {
                 earliest = t;
             }
         }
 
+        if (e.IsMilestone)
+        {
+            e.Start = e.End = MilestoneTime(calendar, earliest);
+            return;
+        }
+
         e.Start = calendar.NextWorkingInstant(earliest);
         e.End = calendar.AddWork(e.Start, e.Work);
     }
+
+    /// <summary>
+    /// Where a milestone (no work) goes: at <paramref name="t"/> itself if work can end or start then (so
+    /// one that waits for an event ending at 17:00 is at 17:00, not the next morning), else at the next
+    /// working instant.
+    /// </summary>
+    private static DateTime MilestoneTime(WorkCalendar calendar, DateTime t) =>
+        calendar.PreviousWorkingInstant(t) == t ? t : calendar.NextWorkingInstant(t);
 
     /// <summary>
     /// Reschedules <paramref name="roots"/> and everything downstream of them, then the lanes and conflicts
@@ -673,6 +1142,14 @@ public sealed class Schedule
         if (_trackCritical)
         {
             UpdateCriticalPath(moved, lateSeeds, changed);
+        }
+
+        if (_tracker is { } tracker)
+        {
+            foreach (var id in changed)
+            {
+                tracker.Event(id, wasLive: true);
+            }
         }
     }
 
@@ -881,6 +1358,20 @@ public sealed class Schedule
         for (var i = 0; i < list.Count; i++)
         {
             var e = list[i];
+            if (e.IsMilestone)
+            {
+                // An instant: it overlaps nothing and keeps no lane busy. It goes in the lowest lane free
+                // at its time (lane 0 if none is), drawn over whatever is there.
+                var free = 0;
+                while (free < _laneEnds.Count && _laneEnds[free] > e.Start)
+                {
+                    free++;
+                }
+
+                e.Lane = free < _laneEnds.Count ? free : 0;
+                continue;
+            }
+
             if (e.Start < furthestEnd)
             {
                 e.Conflict = true;

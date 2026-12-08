@@ -14,8 +14,11 @@ public sealed record CalendarDto(TimeSpan? DayStart, TimeSpan? DayEnd, IReadOnly
 
 public sealed record ResourceDto(string Name, CalendarDto? Calendar);
 
-/// <summary>An event on resource <paramref name="Resource"/> (its index), with hours of work.</summary>
-public sealed record EventDto(string Name, int Resource, double WorkHours, DateTime? NotBefore);
+/// <summary>
+/// An event on resource <paramref name="Resource"/> (its index), with hours of work (0 for a milestone) and how
+/// much of it is done (0 to 1; shown, not scheduled).
+/// </summary>
+public sealed record EventDto(string Name, int Resource, double WorkHours, DateTime? NotBefore, double PercentDone = 0);
 
 /// <summary><paramref name="To"/> starts after <paramref name="From"/> ends (indexes into events), plus working hours of lag.</summary>
 public sealed record DependencyDto(int From, int To, double LagHours = 0);
@@ -35,6 +38,8 @@ public sealed record ScheduledEventDto(
     int Lane,
     bool Conflict,
     bool Critical,
-    double SlackHours);
+    double SlackHours,
+    double PercentDone = 0,
+    bool Milestone = false);
 
 public sealed record Problem(string Error, IReadOnlyList<int>? EventIds = null);

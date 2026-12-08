@@ -18,7 +18,18 @@ public static class ProjectScheduler
                 throw new ArgumentException($"Event \"{e.Name}\" names resource {e.Resource}; there are {request.Resources.Count}.");
             }
 
-            schedule.AddEvent(e.Name, e.Resource, TimeSpan.FromHours(e.WorkHours), e.NotBefore);
+            if (e.WorkHours < 0 || double.IsNaN(e.WorkHours))
+            {
+                throw new ArgumentException($"Event \"{e.Name}\" has {e.WorkHours} hours of work; it needs 0 (a milestone) or more.");
+            }
+
+            if (e.PercentDone is < 0 or > 1 || double.IsNaN(e.PercentDone))
+            {
+                throw new ArgumentException($"Event \"{e.Name}\" is {e.PercentDone} done; percentDone runs from 0 to 1.");
+            }
+
+            var added = schedule.AddEvent(e.Name, e.Resource, TimeSpan.FromHours(e.WorkHours), e.NotBefore);
+            schedule.SetPercentDone(added.Id, e.PercentDone);
         }
 
         foreach (var d in request.Dependencies ?? [])
@@ -35,7 +46,7 @@ public static class ProjectScheduler
             schedule.ConflictCount,
             delayed,
             schedule.Events.Select(e => new ScheduledEventDto(
-                e.Id, e.Name, e.ResourceId, e.Start, e.End, e.Lane, e.Conflict, e.Critical, e.Slack.TotalHours)).ToList());
+                e.Id, e.Name, e.ResourceId, e.Start, e.End, e.Lane, e.Conflict, e.Critical, e.Slack.TotalHours, e.PercentDone, e.IsMilestone)).ToList());
     }
 
     private static WorkCalendar CalendarFrom(CalendarDto? dto)
