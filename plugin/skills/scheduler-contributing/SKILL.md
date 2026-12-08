@@ -1,6 +1,6 @@
 ---
 name: scheduler-contributing
-description: Change the netwasm-scheduler repository itself - the engine, the timeline component, the demo or the server sample - with the tests, benchmark and performance rules it depends on. Use when working inside netwasm-scheduler rather than in an app that uses it.
+description: Change the netwasm-scheduler repository itself - the engine, the timeline component, the feature demos, the site or the server sample - with the tests, benchmark and performance rules it depends on. Use when working inside netwasm-scheduler rather than in an app that uses it.
 ---
 
 # Contributing to netwasm-scheduler
@@ -11,10 +11,12 @@ description: Change the netwasm-scheduler repository itself - the engine, the ti
 |---|---|
 | `src/Scheduling.Engine` | The engine: `Schedule`, `WorkCalendar`, `EditHistory` (with `Batch`), `ChangeSet` (the change log raised by `Schedule.Changed`), `Model.cs`, `DemoProject` (deterministic generated projects). netstandard2.1, no dependencies: keep it that way, it also runs on servers. |
 | `src/Scheduling.Timeline` | `TimelineModel` (C#: window, geometry, edits) split in partial files: `TimelineModel.cs`, `.Links.cs` (link handle, keyboard linking, line hit-testing), `.Ranges.cs` (time ranges), `.Selection.cs` (multi-select, group moves, clipboard, progress, milestones, `Edit`), `.Rows.cs` (the row view), `.Grid.cs`, `.Zoom.cs` (the continuous scale, presets, header units, snap), `.Minimap.cs` (density, the strip), `.Summary.cs` (the summary row, histograms); `TimeText.cs` (every number and date the timeline writes or reads: use it, never format strings or `double.Parse`); `TimelineTypes.cs` (`TimeRange`, `RangeTone`, `RangeBand`, `BarContent`, `DependencyRequestArgs`); `TimelineView` (rendering), `timeline.mjs` (per-frame JS: drags, the link guide, the selection band, the progress grip, pinch), `wwwroot/scheduler-timeline.css`. |
-| `src/Scheduling.Web` | The live demo around the component (`?resources=` and `?events=` size it). |
+| `src/Scheduling.Demos` | The feature demos: `DemoCatalog` (`All`, `Groups`, `Find`), `FeatureDemo`, `DemoStep`, `DemoContext`, `DemoInstance`, the host-neutral controls (`DemoControls.cs`), `DemoProbe` (counts what the user did, for the steps), and `Demos/*.cs`, one file per group. `DemoSnippets.targets` cuts each demo's code from its `// <snippet id>` block at build time. No page and no styles: the site and BlaizioNw each draw them. |
+| `src/Scheduling.Web` | The site: the performance demo at `/` (`?resources=` and `?events=` size it) and the feature demo gallery at `?demo=` (`Gallery.cs`, styles at the end of `wwwroot/app.css`). |
 | `samples/Scheduling.Server` | Minimal API: `POST /schedule`. |
-| `tests/Scheduling.Engine.Tests`, `tests/Scheduling.Server.Tests` | xunit. |
-| `bench/timeline.mjs` | Playwright benchmark with 84 correctness checks (navigation since 0.5: header units at ten scales, presets, Fit, snap, a drag between presets, a zoom sweep with 0 frames over 33 ms, the minimap frame (drag, edge, click, keys), the summary row against a count of bars, histogram toggle/H/over-capacity, the Load sort, the pane edge half way down, the download budget (915 KB); drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion, Focus and All dependency lines, create by drag, F2 rename, Delete and undo to the same id, left-edge resize, read-only, the `CanEdit` veto, the context-menu hook, the editor hook, density; link by dragging the handle, the loop refusal, line select + Delete + undo, the progress grip and `.`, milestone create and move, the rubber band, group move = one undo, copy/paste keeping links, `Edit` = one undo, ranges and their toggle, pinch, `SelectMany`, `BarContent`), and a "rich" run (`?ranges=200&select=500&content=1`) that scrolls and drags with 200 time ranges, a 500-event selection and `BarContent`, and drags the whole selection. It waits for animations to finish before reading positions (`settle()`), and for Find's smooth scroll to end (`arm()` before Enter, `scrolled()` after). Save each release's run in `bench/results/`. |
+| `tests/Scheduling.Engine.Tests`, `tests/Scheduling.Server.Tests`, `tests/Scheduling.Demos.Tests` | xunit. The demo tests compile the timeline and demo sources for plain net10.0 with a `TimelineJs` stub, and build every demo. |
+| `bench/timeline.mjs` | Playwright benchmark with 84 correctness checks (navigation since 0.5: header units at ten scales, presets, Fit, snap, a drag between presets, a zoom sweep with 0 frames over 33 ms, the minimap frame (drag, edge, click, keys), the summary row against a count of bars, histogram toggle/H/over-capacity, the Load sort, the pane edge half way down, the download budget (1271 KB); drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion, Focus and All dependency lines, create by drag, F2 rename, Delete and undo to the same id, left-edge resize, read-only, the `CanEdit` veto, the context-menu hook, the editor hook, density; link by dragging the handle, the loop refusal, line select + Delete + undo, the progress grip and `.`, milestone create and move, the rubber band, group move = one undo, copy/paste keeping links, `Edit` = one undo, ranges and their toggle, pinch, `SelectMany`, `BarContent`), and a "rich" run (`?ranges=200&select=500&content=1`) that scrolls and drags with 200 time ranges, a 500-event selection and `BarContent`, and drags the whole selection. It waits for animations to finish before reading positions (`settle()`), and for Find's smooth scroll to end (`arm()` before Enter, `scrolled()` after). Save each release's run in `bench/results/`. |
+| `bench/demos.mjs` | The feature demo check (Playwright, not timed, runs in CI): a card and a rail entry per demo, each page without errors and with its bars, controls and code, one step per group played until it ticks, Reset, Next/rail/Back without a reload. `node bench/demos.mjs artifacts/web [screenshot-dir]`. |
 | `bench/screenshots.mjs` | Retakes `docs/*.png` (1440x860, deviceScaleFactor 2): `OUT=docs node bench/screenshots.mjs artifacts/web`. |
 | `plugin/` | This Claude Code plugin. |
 
@@ -24,12 +26,41 @@ description: Change the netwasm-scheduler repository itself - the engine, the ti
 dotnet build NetWasmScheduler.slnx
 dotnet test tests/Scheduling.Engine.Tests
 dotnet test tests/Scheduling.Server.Tests
+dotnet test tests/Scheduling.Demos.Tests
 dotnet publish src/Scheduling.Web -c Release -o artifacts/web
 node bench/timeline.mjs artifacts/web 1000 20     # needs playwright; run before and after UI changes
+node bench/demos.mjs artifacts/web /tmp/shots      # every feature demo; look at the screenshots
 ```
-CI runs the build, both test projects and the publish on every push. It does not run the
-benchmark (frame times on a shared runner measure the runner), so run it locally for any change
+CI runs the build, the three test projects, the publish and `bench/demos.mjs` on every push. It
+does not run the benchmark (frame times on a shared runner measure the runner), so run it locally for any change
 to the timeline and paste the before/after numbers in the PR. Compare runs on one machine only.
+
+## A feature is not done until it has a demo
+
+A feature is not done until it has a demo in `Scheduling.Demos`, a card in the gallery and a line in
+`bench/demos.mjs`. To add one:
+
+1. In the group's file in `src/Scheduling.Demos/Demos/` (or a new group: a constant and a file in
+   `DemoCatalog`), add `new("my-feature", DemoCatalog.Group, "Title", "One-sentence summary.", Build,
+   new DemoStep("Do this", (m, p) => ...), ...)`: a kebab-case id, at most three steps. A step reads
+   the model (`m`) or the probe (`p`: `EventsAdded`, `LinksAdded`, `Moved`, `Undos`, `Refused`,
+   `Tried(kind)`, `Mark(name)`/`Count(name)` for a control of your own...) and must be false when
+   the demo starts.
+2. `Build(DemoContext ctx)` makes a small schedule with realistic names (one to eight rows, bars of
+   ten working hours or more so their names show at 6 px an hour), starts at `ctx.Now` (next Monday
+   08:00), and makes the model with `ctx.Model(schedule, options)` (never `new TimelineModel`: the
+   host's options and the probe go in there). Return a `DemoInstance` with `Controls`
+   (`DemoToggle`, `DemoChoice`, `DemoAction`, `DemoText`, `DemoSlider`, `DemoLink`), `Notes`, and
+   if needed `Log`, `Popup` or `Css` (selectors start with `[data-demo-box]`).
+3. Put the code a reader should copy between `// <snippet my-feature>` and `// </snippet>`; end a
+   line with `// snippet-hide` to leave it out, or write `// snippet-show: code` to show code that
+   does not run. `ctx.Now` reads as `start`, `ctx.Model(` as `new TimelineModel(`.
+4. Run `dotnet test tests/Scheduling.Demos.Tests` (it builds every demo and checks its snippet,
+   its steps and that its rows fit), add a line to `bench/demos.mjs` when the feature has a gesture
+   or a control worth playing, add it to the README's demo table, publish, and look at its
+   screenshot from `bench/demos.mjs`, in light and dark.
+
+Only a Timeline or Engine API that a demo proves necessary should be added for it, and small.
 
 ## Engine rules
 
@@ -106,8 +137,9 @@ to the timeline and paste the before/after numbers in the PR. Compare runs on on
 Time zones at the view edge; publishing packages (the owner's decision); SS/FF dependencies and
 "must finish by" constraints; levelling priorities and ranges; ranges drawn by the user and ranges
 the engine schedules around; group roll-ups (a summary bar and a histogram per group); the critical
-path and the selection on the minimap; size (889 KB in 0.5.0; delegates behind lambdas are about
-60 KB and generic collections about 40 KB; the bench fails above 915 KB).
+path and the selection on the minimap; size (889 KB in 0.5.0, 1245 KB with the feature demos in the same
+download; delegates behind lambdas are about 60 KB and generic collections about 40 KB; the bench
+fails above 1271 KB).
 
 Rows are a view (0.5): every y <-> resource mapping goes through the row list in
 `TimelineModel.Rows.cs` (`RowOf`, `ResourceAt`, `ResourceSteps`, `PositionOf`). A new feature that
