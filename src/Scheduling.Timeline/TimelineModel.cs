@@ -355,6 +355,12 @@ public sealed class TimelineOptions
     /// a frame to drag (start value of <see cref="TimelineModel.ShowMinimap"/>). Off by default.
     /// </summary>
     public bool Minimap { get; init; }
+
+    /// <summary>
+    /// A row pinned at the foot of the timeline (above the minimap) with a count per header tick across the
+    /// screen: events running, or working hours booked (start value of <see cref="TimelineModel.SummaryMode"/>). Off by default.
+    /// </summary>
+    public SummaryMode Summary { get; init; }
 }
 
 /// <summary>
@@ -410,6 +416,7 @@ public sealed partial class TimelineModel
         Zebra = new Signal<bool>(Options.Zebra);
         DependencyMode = new Signal<DependencyMode>(Options.DependencyMode);
         ShowMinimap = new Signal<bool>(Options.Minimap);
+        SummaryMode = new Signal<SummaryMode>(Options.Summary);
         _metrics = MetricsOf(Options.Density);
         GroupBy = new Signal<Func<Resource, string>?>(Options.GroupBy);
         ParentOf = new Signal<Func<Resource, int?>?>(Options.ParentOf);
@@ -1729,6 +1736,17 @@ public sealed partial class TimelineModel
                 break;
             case "minimap":
                 SendMinimap(p.Length == 2 ? (int)Num(p[1]) : 0);
+                break;
+            case "aux":
+                SendAux();
+                break;
+            case "hist" when p.Length == 2:
+                // H on a focused grid row, or its toggle: the row key is the resource id.
+                if (int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var histRow) && histRow >= 0)
+                {
+                    ToggleHistogram(histRow);
+                }
+
                 break;
             case "create" when p.Length == 4:
                 CreateByDrag(Num(p[1]), Num(p[2]), Num(p[3]));

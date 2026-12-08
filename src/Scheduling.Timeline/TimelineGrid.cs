@@ -115,7 +115,10 @@ public sealed class TimelineColumn
     /// <summary>For <see cref="ColumnKind.Avatar"/>: the circle's colour, 0-7 (values outside wrap); by default from the name.</summary>
     public Func<Resource, int>? Colour { get; init; }
 
-    /// <summary>Clicking the header sorts by it (ascending, descending, off). Load columns are not sortable.</summary>
+    /// <summary>
+    /// Clicking the header sorts by it (ascending, descending, off). A Load column sorts by booked over available
+    /// time on screen when the sort is made (rows do not move as you scroll).
+    /// </summary>
     public bool Sortable { get; init; } = true;
 
     /// <summary>The order to sort in; by default the cell text (numbers as numbers), ignoring case.</summary>
@@ -130,7 +133,7 @@ public sealed class TimelineColumn
 
     internal ColumnAlign EffectiveAlign => Align ?? (Kind is ColumnKind.Number or ColumnKind.Load ? ColumnAlign.End : ColumnAlign.Start);
 
-    internal bool CanSort => Sortable && (Kind != ColumnKind.Load || Compare is not null);
+    internal bool CanSort => Sortable;
 
     /// <summary>A short description (for logs).</summary>
     public override string ToString() => Id;

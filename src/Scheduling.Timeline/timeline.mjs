@@ -57,6 +57,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     lastTop = viewport.scrollTop;
     drawOverview();
     minimapPlace();
+    drawAux();
     hideCard();
     onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight}`);
   };
@@ -675,6 +676,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       case "ArrowLeft": if (expanded === "true") onCommand(`fold:${row.dataset.key}`); break;
       case "ArrowRight": if (expanded === "false") onCommand(`fold:${row.dataset.key}`); break;
       case "Enter": case " ": if (expanded) onCommand(`fold:${row.dataset.key}`); break;
+      case "h": case "H": if (row.classList.contains("tl-row-label")) onCommand(`hist:${row.dataset.key}`); break;
       default: handled = false;
     }
     if (handled) {
@@ -750,6 +752,7 @@ export function detach() {
   linkInfo = null;
   overview = null;
   mini = null;
+  aux = null;
   zoomByHook = null;
   fx = null;
   snapshot = null;
@@ -1752,4 +1755,170 @@ function minimapDraw() {
   }
   perf.minimapDrawMs = performance.now() - t0;
   perf.minimapMax = max;
+}
+
+// ---- the summary row and the histograms -----------------------------------------------------------------
+//
+// C# works out the numbers once per change of the window or the schedule (after the frame); this draws
+// them on two canvases kept over what is visible, again on each scroll: the summary row (one cell per
+// header tick: the number, or a small bar where a cell is under 28 px) and the histograms (per row with
+// one, per bucket: booked time against capacity, a hairline at capacity, the part above it in the
+// conflict colour). A few hundred rectangles a frame.
+
+let aux = null;
+
+function auxColours(host) {
+  const css = getComputedStyle(host);
+  const colour = (name) => css.getPropertyValue(name).trim();
+  return { fill: colour("--tl-load-fill"), over: colour("--tl-conflict"), text: colour("--tl-text"), muted: colour("--tl-muted"), grid: colour("--tl-grid"), track: colour("--tl-load-track") };
+}
+
+function auxCanvas(host) {
+  const canvas = document.createElement("canvas");
+  host.replaceChildren(canvas);
+  return { host, canvas, ctx: canvas.getContext("2d") };
+}
+
+export function auxAttach(summaryHost, histHost) {
+  aux = { summary: auxCanvas(summaryHost), hist: auxCanvas(histHost), cells: aux?.cells ?? [], hours: 0, strips: aux?.strips ?? [], colours: null };
+  drawAux();
+}
+
+export function summarySet(cells, hours) {
+  if (!aux) return;
+  aux.cells = cells;
+  aux.hours = hours;
+  perf.summaryCells = cells;
+  aux.colours = null;
+  drawAux();
+}
+
+export function histogramSet(strips) {
+  if (!aux) return;
+  aux.strips = strips;
+  aux.colours = null;
+  drawAux();
+}
+
+/** Sizes a canvas to w x h CSS pixels (device pixels inside); returns the context with the scale set. */
+function fit(c, w, h) {
+  const dpr = devicePixelRatio || 1;
+  if (c.canvas.width !== Math.round(w * dpr) || c.canvas.height !== Math.round(h * dpr)) {
+    c.canvas.width = Math.round(w * dpr);
+    c.canvas.height = Math.round(h * dpr);
+    c.canvas.style.width = `${w}px`;
+    c.canvas.style.height = `${h}px`;
+  }
+  c.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.ctx.clearRect(0, 0, w, h);
+  return c.ctx;
+}
+
+function drawAux() {
+  const a = aux, vp = current;
+  if (!a || !vp) return;
+  const t0 = performance.now();
+  const grid = parseFloat(vp.style.getPropertyValue("--tl-grid-width")) || 220;
+  const w = Math.max(0, Math.floor(vp.clientWidth - grid));
+  const left = vp.scrollLeft, top = vp.scrollTop;
+  if (!a.colours && (a.cells.length || a.strips.length)) a.colours = auxColours(a.summary.host);
+  const c = a.colours;
+
+  // The summary row: cells in body pixels, drawn shifted by the scroll.
+  const s = a.summary;
+  if (a.cells.length && s.host.offsetParent !== null) {
+    const h = s.host.clientHeight || 30;
+    s.host.style.width = `${w}px`;
+    const ctx = fit(s, w, h);
+    let max = 0;
+    for (let i = 0; i < a.cells.length; i += 3) {
+      const x = a.cells[i] - left, cw = a.cells[i + 1];
+      if (x + cw >= 0 && x <= w && a.cells[i + 2] > max) max = a.cells[i + 2];
+    }
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    let shown = 0;
+    for (let i = 0; i < a.cells.length; i += 3) {
+      const x = a.cells[i] - left, cw = a.cells[i + 1], v = a.cells[i + 2];
+      if (x + cw < 0 || x > w) continue;
+      shown++;
+      ctx.fillStyle = c.grid;
+      ctx.fillRect(Math.round(x), 0, 1, h);
+      if (!v) continue;
+      if (cw >= 28) {
+        ctx.fillStyle = c.text;
+        const text = a.hours ? (v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10)) : String(Math.round(v));
+        ctx.fillText(text, Math.round(x + cw / 2), h / 2 + 0.5, cw - 4);
+      } else if (max > 0) {
+        const bh = Math.max(1, Math.round((v / max) * (h - 8)));
+        ctx.fillStyle = c.fill;
+        ctx.fillRect(Math.round(x) + 1, h - 4 - bh, Math.max(1, Math.round(cw) - 2), bh);
+      }
+    }
+    perf.summaryCellsShown = shown;
+  }
+
+  // The histograms: one canvas over the visible body (it moves with the scroll, like the Weeks canvas).
+  const hc = a.hist;
+  if (!a.strips.length) {
+    hc.host.style.display = "none";
+  } else {
+    const head = 52;
+    const h = Math.max(0, vp.clientHeight - head);
+    hc.host.style.display = "block";
+    hc.host.style.transform = `translate(${left}px, ${top}px)`;
+    hc.host.style.width = `${w}px`;
+    hc.host.style.height = `${h}px`;
+    const ctx = fit(hc, w, h);
+    ctx.translate(-left, -top);
+    const r = a.strips;
+    let strips = 0, over = 0;
+    for (let i = 0; i < r.length; ) {
+      const y = r[i], sh = r[i + 1], n = r[i + 2];
+      const first = i + 3;
+      i = first + 4 * n;
+      if (y > top + h || y + sh < top) continue;
+      strips++;
+      // The scale: the larger of the busiest bucket and a third more than the largest capacity on screen.
+      let scale = 0;
+      for (let j = first; j < i; j += 4) {
+        if (r[j] + r[j + 1] < left || r[j] > left + w) continue;
+        scale = Math.max(scale, r[j + 2], r[j + 3] * 1.33);
+      }
+      if (scale <= 0) continue;
+      const room = sh - 6, base = y + sh - 3;
+      ctx.fillStyle = c.track;
+      ctx.globalAlpha = 0.6;
+      ctx.fillRect(left, y + 2, w, sh - 4);
+      ctx.globalAlpha = 1;
+      for (let j = first; j < i; j += 4) {
+        const x = r[j], bw = r[j + 1], booked = r[j + 2], cap = r[j + 3];
+        if (x + bw < left || x > left + w) continue;
+        const pad = bw >= 6 ? 1 : 0;
+        const within = Math.min(booked, cap), above = Math.max(0, booked - cap);
+        const hb = Math.round((within / scale) * room), ho = Math.round((above / scale) * room);
+        if (hb > 0) {
+          ctx.fillStyle = c.fill;
+          ctx.globalAlpha = 0.75;
+          ctx.fillRect(x + pad, base - hb, Math.max(1, bw - 2 * pad), hb);
+        }
+        if (ho > 0) {
+          ctx.fillStyle = c.over;
+          ctx.globalAlpha = 0.9;
+          ctx.fillRect(x + pad, base - hb - ho, Math.max(1, bw - 2 * pad), ho);
+          over++;
+        }
+        if (cap > 0) {
+          ctx.globalAlpha = 0.7;
+          ctx.fillStyle = c.text;
+          ctx.fillRect(x, base - Math.round((cap / scale) * room), bw, 1);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    perf.histStripsDrawn = strips;
+    perf.histOverDrawn = over;
+  }
+  perf.auxDrawMs = performance.now() - t0;
 }

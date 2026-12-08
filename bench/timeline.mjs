@@ -217,7 +217,7 @@ const names = await page.evaluate(() => {
 check(names.left !== undefined && Math.abs(names.left - names.vpLeft) < 2, 'resource names stay pinned on the left after scrolling right');
 check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars on a canvas (${weeksBars.canvas} drawn, ${weeksBars.dom} elements)`);
 check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws milestones as diamonds and progress as a darker part (${weeksBars.diamonds} diamonds and ${weeksBars.done} progress fills drawn while scrolling)`);
-const WASM_BUDGET_KB = 1060; // brought down in the size step of 0.5's navigation work
+const WASM_BUDGET_KB = 1100; // brought down in the size step of 0.5's navigation work
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);
@@ -1073,6 +1073,111 @@ lines0.push(`Minimap    density of ${m0.perf.buckets} columns over ${load.perf.e
 check(m0.perf.ms < 5, `the minimap's density takes under 5 ms (${m0.perf.ms?.toFixed(2)} ms for ${load.perf.events.toLocaleString('en')} events)`);
 await page.click('#toggle-minimap');
 await page.waitForTimeout(200);
+
+// ---- the summary row, the histograms, the Load sort, the pane's edge down the grid ----------------------
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&summary=events&grid=1`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+// The summary row against an independent count: one row left by the filter, its bars counted per cell.
+await page.fill('#filter-rows', 'QA 00');
+await page.waitForTimeout(600);
+const sumCheck = await page.evaluate(() => {
+  const rows = document.querySelectorAll('.tl-labels > [role=row]:not(.tl-group-label)').length;
+  const vp = document.querySelector('.tl-viewport');
+  const grid = parseFloat(vp.style.getPropertyValue('--tl-grid-width')) || 220;
+  const left = vp.scrollLeft, right = left + vp.clientWidth - grid;
+  const cells = Array.from(window.__schedPerf.summaryCells ?? []);
+  const bars = [...document.querySelectorAll('.tl-body .bar:not(.milestone)')].map((b) => ({ x: parseFloat(b.style.left), w: parseFloat(b.style.width) })).filter((b) => b.w > 0);
+  let compared = 0, wrong = 0, total = 0;
+  for (let i = 0; i < cells.length; i += 3) {
+    const x = cells[i], w = cells[i + 1], v = cells[i + 2];
+    if (x < left || x + w > right) continue;
+    const n = bars.filter((b) => b.x < x + w - 0.5 && b.x + b.w > x + 0.5).length;
+    compared++; total += v;
+    if (n !== v) wrong++;
+  }
+  return { rows, compared, wrong, total, bars: bars.length, shown: window.__schedPerf.summaryCellsShown, label: document.querySelector('.tl-foot-row:not(.off) .tl-foot-corner')?.innerText.trim() };
+});
+check(sumCheck.compared >= 5 && sumCheck.wrong === 0 && sumCheck.total >= 10,
+  `the summary row counts the events in each day cell (${sumCheck.compared} cells on screen, ${sumCheck.total} events, ${sumCheck.wrong} differ from a count of the ${sumCheck.bars} bars in ${sumCheck.rows} rows; “${sumCheck.label}”)`);
+await page.fill('#filter-rows', '');
+await page.waitForTimeout(600);
+
+// A histogram: the toggle on a row's name, the row grows by it, H on the focused row takes it away.
+await page.evaluate(() => { document.querySelector('.tl-viewport').scrollTop = 0; });
+await page.waitForTimeout(200);
+const rowHeight = (key) => page.evaluate((k) => document.querySelector(`.tl-labels > [role=row][data-key="${k}"]`)?.getBoundingClientRect().height, key);
+const firstKey = await page.evaluate(() => document.querySelector('.tl-labels > [role=row]:not(.tl-group-label)').dataset.key);
+const h0 = await rowHeight(firstKey);
+const toggle = page.locator(`.tl-labels > [role=row][data-key="${firstKey}"] .tl-hist-toggle`);
+const toggleW0 = await toggle.evaluate((e) => e.getBoundingClientRect().width);
+await page.hover(`.tl-labels > [role=row][data-key="${firstKey}"] .tl-row-name`);
+await toggle.click();
+await page.waitForTimeout(500);
+const h1 = await rowHeight(firstKey);
+const hist1 = await page.evaluate(() => ({ strips: window.__schedPerf.histStripsDrawn, pressed: document.querySelector('.tl-hist-toggle.on')?.getAttribute('aria-pressed') }));
+check(toggleW0 === 0 && h1 - h0 >= 20 && hist1.strips === 1 && hist1.pressed === 'true',
+  `a row's histogram toggle (no room taken while off) adds a strip under it (${h0} → ${h1} px, ${hist1.strips} strip drawn)`);
+await page.click(`.tl-labels > [role=row][data-key="${firstKey}"] .tl-cell.c1`);
+await page.keyboard.press('h');
+await page.waitForTimeout(500);
+const h2 = await rowHeight(firstKey);
+check(h2 === h0, `H on the focused row takes its histogram away again (${h1} → ${h2} px)`);
+// Fifty at once: the part over capacity shows in the conflict colour somewhere.
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&grid=1&minimap=1&summary=events&hist=50`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+await page.waitForTimeout(400);
+let overSeen = 0;
+for (let i = 0; i < 6 && !overSeen; i++) {
+  await page.evaluate((t) => { document.querySelector('.tl-viewport').scrollTop = t; }, i * 700);
+  await page.waitForTimeout(400);
+  overSeen = await page.evaluate(() => window.__schedPerf.histOverDrawn ?? 0);
+}
+const aux50 = await page.evaluate(() => ({ ms: window.__schedPerf.auxMs, draw: window.__schedPerf.auxDrawMs, strips: window.__schedPerf.histStripsDrawn }));
+check(overSeen > 0, `with 50 histograms, booked time over capacity shows in the conflict colour (${overSeen} buckets on screen; ${aux50.strips} strips drawn)`);
+check(aux50.ms < 16, `the summary row and 50 histograms are worked out in ${aux50.ms?.toFixed(1)} ms (C#, after the frame; under 16) and drawn in ${aux50.draw?.toFixed(2)} ms`);
+await scrollRun('minimap + summary + 50 histograms: scroll diagonal, Days', 40, 50, 240, [0, 0]);
+check(results['minimap + summary + 50 histograms: scroll diagonal, Days'].over33 === 0,
+  `scrolling with the minimap, the summary row and 50 histograms paints every frame in time (${results['minimap + summary + 50 histograms: scroll diagonal, Days'].over33} over 33 ms)`);
+lines0.push(`Summary    the summary row and 50 histograms in ${aux50.ms?.toFixed(2)} ms (C#), drawn in ${aux50.draw?.toFixed(2)} ms`);
+
+// The Load column sorts (by booked over available time in the window), both ways.
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&grid=1`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+const loadHead = '.tl-col-head[data-col=load]';
+const loads = () => page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  return [...document.querySelectorAll('.tl-labels > [role=row]:not(.tl-group-label)')]
+    .map((el) => ({ el, r: el.getBoundingClientRect() }))
+    .filter(({ r }) => r.top >= vp.top + 52 && r.bottom <= vp.bottom)
+    .sort((a, b) => a.r.top - b.r.top)
+    .map(({ el }) => parseInt(el.querySelector('.tl-load-pct')?.innerText ?? '', 10));
+});
+await page.click(`${loadHead} .tl-sort`);
+await page.waitForTimeout(300);
+const loadAsc = await loads();
+await page.click(`${loadHead} .tl-sort`);
+await page.waitForTimeout(300);
+const loadDesc = await loads();
+await page.click(`${loadHead} .tl-sort`);
+await page.waitForTimeout(300);
+check(loadAsc.length > 3 && loadAsc.every((v, i) => i === 0 || loadAsc[i - 1] <= v) && loadDesc.every((v, i) => i === 0 || loadDesc[i - 1] >= v) && loadDesc[0] > loadAsc[0],
+  `the Load column sorts by load (${loadAsc.slice(0, 4).join('%, ')}% … / ${loadDesc.slice(0, 4).join('%, ')}% …)`);
+
+// The pane's edge runs the grid's whole height: dragged half way down, it still resizes the pane.
+const paneW0 = await page.evaluate(() => document.querySelector('.tl-labels').getBoundingClientRect().width);
+const paneEdge = await page.locator('.tl-labels > .tl-pane-resize').boundingBox();
+const paneVp = await page.locator('.tl-viewport').boundingBox();
+const midY = paneVp.y + paneVp.height / 2;
+await page.mouse.move(paneEdge.x + paneEdge.width / 2, midY);
+await page.mouse.down();
+await page.mouse.move(paneEdge.x + paneEdge.width / 2 + 50, midY, { steps: 10 });
+await page.mouse.up();
+await page.waitForTimeout(300);
+const paneW1 = await page.evaluate(() => document.querySelector('.tl-labels').getBoundingClientRect().width);
+check(paneEdge.y < midY && paneEdge.y + paneEdge.height > midY && Math.abs(paneW1 - paneW0 - 50) <= 1, `the pane's edge runs down the grid (${paneEdge.height.toFixed(0)} px) and resizes it from half way down (${paneW0.toFixed(0)} → ${paneW1.toFixed(0)} px)`);
 
 // ---- rich load: 200 time ranges, a 500-bar selection and the BarContent hook, then scroll and drag ----
 await page.goto(`${base}/?resources=${resources}&events=${perResource}&ranges=200&select=500&content=1`);

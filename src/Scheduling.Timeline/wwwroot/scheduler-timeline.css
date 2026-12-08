@@ -410,7 +410,7 @@
 .tl-today { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; background: var(--tl-today); }
 .tl-cal { font-size: 0.68rem; color: var(--tl-muted); padding: 0 0.3rem; border: 1px solid var(--tl-border); border-radius: 999px; line-height: 1.5; }
 
-.tl-body { position: relative; flex: none; height: 100%; overflow: hidden; touch-action: none; }
+.tl-body { position: relative; flex: none; height: 100%; overflow: hidden; touch-action: none; min-width: calc(100% - var(--tl-grid-width, 220px)); }
 /* Space held, or the middle button: the timeline pans. */
 .tl-grab .tl-body, .tl-grab .bar { cursor: grab; }
 .tl-panning .tl-body, .tl-panning .bar { cursor: grabbing; }
@@ -717,3 +717,26 @@
 .tl-minimap-edge { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
 .tl-minimap-edge.left { left: -4px; }
 .tl-minimap-edge.right { right: -4px; }
+.tl-foot-row.off { display: none; }
+
+/* ---- the summary row: one canvas across the visible body ---------------------------------------- */
+.tl-summary-row { height: 30px; }
+.tl-summary { position: sticky; left: var(--tl-grid-width, 220px); flex: none; height: 100%; overflow: hidden; }
+.tl-summary canvas { display: block; }
+
+/* ---- histograms: one canvas over the visible body, under nothing a pointer needs ---------------- */
+.tl-hist { position: absolute; left: 0; top: 0; z-index: 1; display: none; pointer-events: none; }
+.tl-hist canvas { display: block; }
+/* The row's toggle: a tiny bars glyph, seen while the row is hovered or focused, and while on. */
+.tl-hist-toggle {
+  flex: none; width: 0; height: 18px; margin-left: 0; padding: 0; border: 0; border-radius: 4px; cursor: pointer; overflow: hidden;
+  display: inline-flex; align-items: flex-end; justify-content: center; background: transparent; color: var(--tl-muted); opacity: 0;
+}
+/* Off, it takes no room (the name keeps its width) until the row is hovered or focused. */
+.tl-row-label:hover .tl-hist-toggle, .tl-row-label.hover .tl-hist-toggle, .tl-row-label.focused .tl-hist-toggle, .tl-hist-toggle:focus-visible, .tl-hist-toggle.on { opacity: 1; width: 18px; margin-left: 2px; }
+.tl-hist-toggle.on { color: var(--tl-accent); }
+.tl-hist-toggle:hover { background: var(--tl-hover); }
+.tl-hist-glyph { width: 10px; height: 10px; margin-bottom: 4px; background: linear-gradient(currentColor, currentColor) 0 100% / 2px 40% no-repeat, linear-gradient(currentColor, currentColor) 4px 100% / 2px 100% no-repeat, linear-gradient(currentColor, currentColor) 8px 100% / 2px 65% no-repeat; }
+
+/* The pane's edge also runs the whole height of the grid. */
+.tl-labels > .tl-pane-resize { right: 0; z-index: 3; }

@@ -137,5 +137,5 @@ public sealed partial class TimelineModel
     }
 
     /// <summary>The pixels at the foot of the timeline that its strips (the summary row, the minimap) cover.</summary>
-    private int FootHeight => ShowMinimap.Peek() ? MinimapHeight : 0;
+    private int FootHeight => (ShowMinimap.Peek() ? MinimapHeight : 0) + (SummaryMode.Peek() == Timeline.SummaryMode.Off ? 0 : SummaryHeight);
 }

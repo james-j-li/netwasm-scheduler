@@ -30,6 +30,9 @@ public sealed class TimelineView(TimelineModel model) : Component
         var fxLayer = Div(Class("tl-fx"), Attr("aria-hidden", "true"));
         // The minimap's strip: timeline.mjs owns its canvas and its frame.
         var minimapHost = Div(Class("tl-minimap"));
+        // The summary row's strip and the histograms' layer over the body: timeline.mjs draws in both.
+        var summaryHost = Div(Class("tl-summary"));
+        var histHost = Div(Class("tl-hist"), Attr("aria-hidden", "true"));
         var body = Div(
             Class("tl-body"),
             Attr("data-snap-minutes", () => TimeText.Int(m.SnapStepMinutes)),
@@ -51,6 +54,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             // The Weeks-zoom canvas lives in here; timeline.mjs creates it, so this element has no children
             // of NetWasm's for it to disturb.
             overviewHost,
+            histHost,
             fxLayer,
             // After the rows, so a row with its own (opaque) calendar background does not hide them;
             // under the bars, which sit above them by z-index.
@@ -108,13 +112,19 @@ public sealed class TimelineView(TimelineModel model) : Component
                         Attr("aria-label", "Resources"),
                         Attr("tabindex", "0"),
                         Attr("aria-rowcount", () => { _ = m.RowList.Value; return m.RowCount.ToString(CultureInfo.InvariantCulture); }),
+                        // The pane's edge, the whole height of the grid (the header has its own piece).
+                        Span(Class("tl-pane-resize"), Attr("aria-hidden", "true"), Attr("title", "Drag to resize the grid")),
                         Each(() => rows.Value, r => r.Key, RenderRow)),
                     body),
-                // The foot, pinned to the bottom: the minimap (and its label under the grid).
+                // The foot, pinned to the bottom: the summary row and the minimap, each with its label under the grid.
                 Div(
-                    Class(() => m.ShowMinimap.Value ? "tl-foot" : "tl-foot off"),
+                    Class(() => m.ShowMinimap.Value || m.SummaryMode.Value != SummaryMode.Off ? "tl-foot" : "tl-foot off"),
                     Div(
-                        Class("tl-foot-row tl-minimap-row"),
+                        Class(() => m.SummaryMode.Value == SummaryMode.Off ? "tl-foot-row tl-summary-row off" : "tl-foot-row tl-summary-row"),
+                        Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), Text(() => m.SummaryMode.Value == SummaryMode.Hours ? "Booked hours" : "Events")),
+                        summaryHost),
+                    Div(
+                        Class(() => m.ShowMinimap.Value ? "tl-foot-row tl-minimap-row" : "tl-foot-row tl-minimap-row off"),
                         Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), "Overview"),
                         minimapHost))));
 
@@ -129,6 +139,10 @@ public sealed class TimelineView(TimelineModel model) : Component
             TimelineJs.OverviewAttach(host, m.GridWidth.Peek(), TimelineModel.HeaderHeight);
             using var mini = BrowserDom.GetHandle(minimapHost);
             TimelineJs.MinimapAttach(mini);
+            using var summary = BrowserDom.GetHandle(summaryHost);
+            using var hist = BrowserDom.GetHandle(histHost);
+            TimelineJs.AuxAttach(summary, hist);
+            m.QueueAfterMount();
             TimelineJs.Mark("sched:mounted");
         });
         // The canvas gets the window's bars whenever they change (in Weeks zoom; otherwise none, which
@@ -144,6 +158,26 @@ public sealed class TimelineView(TimelineModel model) : Component
             if (m.ShowMinimap.Value)
             {
                 m.QueueMinimap();
+            }
+        });
+        // The summary row and the histograms follow the window, the schedule, the rows and the filters.
+        _ = new Effect(() =>
+        {
+            _ = m.Rendered.Value;
+            _ = m.Revision.Value;
+            _ = m.RowList.Value;
+            _ = m.Layout.Value;
+            _ = m.Histograms.Value;
+            _ = m.EventFilter.Value;
+            _ = m.FilterMode.Value;
+            if (m.SummaryMode.Value != SummaryMode.Off || m.HistogramCount > 0)
+            {
+                m.QueueAux();
+            }
+            else
+            {
+                TimelineJs.SummarySet([], 0);
+                TimelineJs.HistogramSet([]);
             }
         });
         OnCleanup(TimelineJs.Detach);
@@ -400,6 +434,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                     Chevron(row),
                     Span(Class("tl-row-name"), column.Value is null ? resource.Name : Text(() => Value(m, column, resource))),
                     CalendarTag(resource.Calendar),
+                    HistogramToggle(resource.Id),
                     Span(
                         Class(() => row.Conflicts.Value > 0 ? "tl-conflicts" : "tl-conflicts none"),
                         Attr("title", () => row.Conflicts.Value > 0 ? $"{row.Conflicts.Value} of its events overlap another" : null),
@@ -430,7 +465,8 @@ public sealed class TimelineView(TimelineModel model) : Component
                     Span(
                         Class("tl-avatar-text"),
                         Span(Class("tl-row-name"), Text(() => Value(m, column, resource))),
-                        column.Detail is { } detail ? Span(Class("tl-avatar-detail"), Text(() => { _ = m.GridRevision.Value; return detail(resource) ?? ""; })) : Text("")));
+                        column.Detail is { } detail ? Span(Class("tl-avatar-detail"), Text(() => { _ = m.GridRevision.Value; return detail(resource) ?? ""; })) : Text("")),
+                    HistogramToggle(resource.Id));
             case ColumnKind.Load:
                 return Div(
                     Class(cls + " tl-cell-load"),
@@ -493,6 +529,17 @@ public sealed class TimelineView(TimelineModel model) : Component
 
         return h & 7;
     }
+
+    /// <summary>The small bars button that shows the row's histogram (H on the focused row does the same): seen on hover, focus, and while on.</summary>
+    private Node HistogramToggle(int resourceId) => Button(
+        Type("button"),
+        Class(() => { _ = model.Histograms.Value; return model.HasHistogram(resourceId) ? "tl-hist-toggle on" : "tl-hist-toggle"; }),
+        Attr("tabindex", "-1"),
+        Attr("aria-pressed", () => { _ = model.Histograms.Value; return model.HasHistogram(resourceId) ? "true" : "false"; }),
+        Attr("aria-label", "Histogram (H)"),
+        Attr("title", "Booked time against capacity under this row (H)"),
+        OnClick(() => model.ToggleHistogram(resourceId)),
+        Span(Class("tl-hist-glyph"), Attr("aria-hidden", "true")));
 
     /// <summary>A tree row's fold button (nothing on a leaf).</summary>
     private Content Chevron(Row row)

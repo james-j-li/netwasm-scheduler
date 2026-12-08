@@ -110,6 +110,18 @@ internal static partial class TimelineJs
         double endHours,
         [JSMarshalAs<JSType.Array<JSType.Number>>] double[] ranges);
 
+    /// <summary>Gives timeline.mjs the summary row's strip and the histograms' layer (over the body): it builds a canvas in each.</summary>
+    [JSImport("auxAttach", Module)]
+    public static partial void AuxAttach(JSObject summary, JSObject histograms);
+
+    /// <summary>The summary row's cells: x, width (body pixels) and value each; <paramref name="hours"/> 1 when the values are hours.</summary>
+    [JSImport("summarySet", Module)]
+    public static partial void SummarySet([JSMarshalAs<JSType.Array<JSType.Number>>] double[] cells, int hours);
+
+    /// <summary>The histograms on screen: per row top, height, bucket count, then x, width, booked and available hours per bucket.</summary>
+    [JSImport("histogramSet", Module)]
+    public static partial void HistogramSet([JSMarshalAs<JSType.Array<JSType.Number>>] double[] strips);
+
     [JSImport("scrollTo", Module)]
     public static partial void ScrollTo(double left, double top, bool smooth);
 

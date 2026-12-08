@@ -77,9 +77,25 @@ public sealed class App : Component
             GroupBy = Word(search, "group") == "1" ? Department : null,
             ParentOf = Word(search, "tree") == "1" ? r => r.Id >= DemoDepartments ? r.Id % DemoDepartments : null : null,
             Layout = Word(search, "layout") switch { "pack" => EventLayout.Pack, "overlap" => EventLayout.Overlap, _ => EventLayout.Stack },
-            // ?minimap=1 starts with the minimap shown.
+            // ?minimap=1 starts with the minimap shown; ?summary=events or hours with the summary row.
             Minimap = Word(search, "minimap") == "1",
+            Summary = Word(search, "summary") switch { "events" => SummaryMode.Events, "hours" => SummaryMode.Hours, _ => SummaryMode.Off },
         });
+        // ?hist=50: the first fifty crews show their histograms (for the benchmark).
+        for (var r = 0; r < Math.Min(schedule.Resources.Count, Flag(search, "hist")); r++)
+        {
+            m.ShowHistogram(r, true);
+        }
+
+        // ?scale=0.165 starts at that scale (px an hour); ?zoom=Months at a preset.
+        if (double.TryParse(Word(search, "scale"), NumberStyles.Float, CultureInfo.InvariantCulture, out var startScale))
+        {
+            m.SetScale(startScale);
+        }
+        else if (Word(search, "zoom") is { Length: > 0 } preset)
+        {
+            m.ZoomToPreset(preset);
+        }
         if (Word(search, "filter") is { Length: > 0 } filterText)
         {
             m.FilterResources(filterText.Replace("%20", " "));
@@ -165,6 +181,8 @@ public sealed class App : Component
                     Attr("title", "The whole project in a strip under the timeline; drag its frame to move, its edges to zoom"),
                     OnClick(() => m.SetMinimap(!m.ShowMinimap.Peek())),
                     "Minimap"),
+                Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Summary row"),
+                    SummaryButton(m, SummaryMode.Off, "No summary"), SummaryButton(m, SummaryMode.Events, "Events"), SummaryButton(m, SummaryMode.Hours, "Hours")),
                 Button(Type("button"), Id("today"), Class("btn"), Attr("title", "Scroll to now"), OnClick(m.GoToToday), "Today"),
                 Div(
                     Class("segmented"),
@@ -545,6 +563,8 @@ public sealed class App : Component
                 Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Finished events"),
                     FinishedButton(m, null, "Show"), FinishedButton(m, FilterMode.Dim, "Dim"), FinishedButton(m, FilterMode.Hide, "Hide"))),
             Toggle("toggle-zebra", "Zebra rows", m.Zebra, "Shade every other row"),
+            El("label", Class("view-row check"), Attr("title", "Booked time against capacity under every row (H on a row toggles its own)"),
+                Input(Type("checkbox"), Id("toggle-histograms"), OnClick(() => m.ShowAllHistograms(m.HistogramCount < m.Schedule.Resources.Count))), Span("All histograms")),
             Toggle("toggle-readonly", "Read-only", m.ReadOnly, "Nothing can be changed; selecting, find and hover still work"),
             Toggle("toggle-protect", "Protect QA crews", protect, "The CanEdit hook refuses every edit to an event on a QA crew")));
 
@@ -593,7 +613,7 @@ public sealed class App : Component
         TimelineColumn.Name("Crew", 190),
         new() { Id = "role", Header = "Role", Width = 104, MinWidth = 64, Kind = ColumnKind.Text, Value = r => ((CrewInfo)r.Tag!).Role },
         new() { Id = "status", Header = "Status", Width = 100, MinWidth = 72, Kind = ColumnKind.Badge, Value = r => ((CrewInfo)r.Tag!).Status, Tone = r => ((CrewInfo)r.Tag!).Tone },
-        new() { Id = "load", Header = "Load", Width = 116, MinWidth = 80, Kind = ColumnKind.Load, Sortable = false },
+        new() { Id = "load", Header = "Load", Width = 116, MinWidth = 80, Kind = ColumnKind.Load },
     ];
 
     /// <summary>A word from the query string (?layout=pack), or "".</summary>
@@ -701,6 +721,21 @@ public sealed class App : Component
         Attr("aria-pressed", () => m.Preset.Value == zoom ? "true" : "false"),
         OnClick(() => m.ZoomToPreset(zoom.Name)),
         zoom.Name);
+
+    /// <summary>The summary row: off, events running per tick, or hours booked per tick.</summary>
+    private static Node SummaryButton(TimelineModel m, SummaryMode mode, string name) => Button(
+        Type("button"),
+        Attr("data-summary", mode.ToString()),
+        Class(() => m.SummaryMode.Value == mode ? "btn active" : "btn"),
+        Attr("aria-pressed", () => m.SummaryMode.Value == mode ? "true" : "false"),
+        Attr("title", mode switch
+        {
+            SummaryMode.Events => "A row at the foot: how many events run in each column",
+            SummaryMode.Hours => "A row at the foot: how many working hours are booked in each column",
+            _ => "No summary row",
+        }),
+        OnClick(() => m.SetSummary(mode)),
+        name);
 
     private static Node DependencyButton(TimelineModel m, DependencyMode mode) => Button(
         Type("button"),

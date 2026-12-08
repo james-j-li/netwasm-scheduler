@@ -56,3 +56,173 @@ public class LoadTests
         Assert.Equal(0, load.Ratio);
     }
 }
+
+/// <summary><see cref="Schedule.LoadSeries(int, DateTime, TimeSpan, int, TimeSpan[], TimeSpan[])"/> against <see cref="Schedule.LoadOf"/> per bucket, and against counting.</summary>
+public class LoadSeriesTests
+{
+    [Theory]
+    [InlineData(false, 1.0, 60)]
+    [InlineData(false, 24.0, 30)]
+    [InlineData(true, 6.0, 40)]
+    [InlineData(true, 168.0, 6)]
+    [InlineData(true, 0.25, 200)]
+    public void Each_bucket_matches_LoadOf(bool shifts, double bucketHours, int count)
+    {
+        var s = DemoProject.Create(resources: 10, eventsPerResource: 12, weeks: 4, seed: 11, shifts: shifts);
+        s.ScheduleAll();
+        // Overlaps and a milestone on purpose.
+        s.Move(5, s.ProjectStart.AddDays(3), 1);
+        s.Move(17, s.ProjectStart.AddDays(3), 1);
+        s.AddEvent("Gate", 1, TimeSpan.Zero, s.ProjectStart.AddDays(3).AddHours(2));
+        var bucket = TimeSpan.FromHours(bucketHours);
+        var from = s.ProjectStart.AddHours(-7.5);
+        var booked = new TimeSpan[count];
+        var available = new TimeSpan[count];
+        for (var r = 0; r < s.Resources.Count; r++)
+        {
+            s.LoadSeries(r, from, bucket, count, booked, available);
+            for (var i = 0; i < count; i++)
+            {
+                var load = s.LoadOf(r, from + TimeSpan.FromTicks(bucket.Ticks * i), from + TimeSpan.FromTicks(bucket.Ticks * (i + 1)));
+                Assert.Equal(load.Booked, booked[i]);
+                Assert.Equal(load.Available, available[i]);
+            }
+        }
+    }
+
+    [Fact]
+    public void Matches_a_minute_by_minute_count_in_buckets_of_any_length()
+    {
+        var s = DemoProject.Create(resources: 4, eventsPerResource: 6, weeks: 2, seed: 3, shifts: true);
+        s.ScheduleAll();
+        s.Move(2, s.ProjectStart.AddDays(1), 0);
+        var start = s.ProjectStart.Date;
+        // Uneven buckets: half a day, a day, two days, five hours...
+        var edges = new[] { start, start.AddHours(12), start.AddDays(1), start.AddDays(3), start.AddDays(3).AddHours(5), start.AddDays(6), start.AddDays(9) };
+        var count = edges.Length - 1;
+        var booked = new TimeSpan[count];
+        var available = new TimeSpan[count];
+        for (var r = 0; r < s.Resources.Count; r++)
+        {
+            s.LoadSeries(r, edges, count, booked, available);
+            var calendar = s.Resources[r].Calendar ?? s.Calendar;
+            for (var i = 0; i < count; i++)
+            {
+                long b = 0, a = 0;
+                for (var t = edges[i]; t < edges[i + 1]; t = t.AddMinutes(1))
+                {
+                    if (calendar.WorkBetween(t, t.AddMinutes(1)) != TimeSpan.FromMinutes(1))
+                    {
+                        continue;
+                    }
+
+                    a++;
+                    foreach (var e in s.Events)
+                    {
+                        if (!e.IsRemoved && e.ResourceId == r && e.Start <= t && t < e.End)
+                        {
+                            b++;
+                        }
+                    }
+                }
+
+                Assert.Equal(TimeSpan.FromMinutes(a), available[i]);
+                Assert.Equal(TimeSpan.FromMinutes(b), booked[i]);
+            }
+        }
+    }
+
+    [Fact]
+    public void The_group_overload_adds_up_the_resources_it_includes()
+    {
+        var s = DemoProject.Create(resources: 9, eventsPerResource: 8, weeks: 3, seed: 5, shifts: true);
+        s.ScheduleAll();
+        var from = s.ProjectStart.Date;
+        var bucket = TimeSpan.FromDays(1);
+        const int count = 21;
+        var booked = new TimeSpan[count];
+        var available = new TimeSpan[count];
+        s.LoadSeries(r => r.Id % 3 == 1, from, bucket, count, booked, available);
+        var one = new TimeSpan[count];
+        var oneAvailable = new TimeSpan[count];
+        var sumBooked = new TimeSpan[count];
+        var sumAvailable = new TimeSpan[count];
+        foreach (var r in s.Resources)
+        {
+            if (r.Id % 3 != 1)
+            {
+                continue;
+            }
+
+            s.LoadSeries(r.Id, from, bucket, count, one, oneAvailable);
+            for (var i = 0; i < count; i++)
+            {
+                sumBooked[i] += one[i];
+                sumAvailable[i] += oneAvailable[i];
+            }
+        }
+
+        Assert.Equal(sumBooked, booked);
+        Assert.Equal(sumAvailable, available);
+        Assert.Contains(booked, b => b > TimeSpan.Zero);
+
+        // All resources: null includes every one.
+        s.LoadSeries((Func<Resource, bool>?)null, from, bucket, count, booked);
+        var total = TimeSpan.Zero;
+        foreach (var b in booked)
+        {
+            total += b;
+        }
+
+        var expected = TimeSpan.Zero;
+        foreach (var r in s.Resources)
+        {
+            expected += s.LoadOf(r.Id, from, from + TimeSpan.FromDays(count)).Booked;
+        }
+
+        Assert.Equal(expected, total);
+    }
+
+    [Fact]
+    public void A_series_after_random_edits_still_matches_LoadOf()
+    {
+        var s = DemoProject.Create(resources: 6, eventsPerResource: 10, weeks: 3, seed: 21, shifts: true);
+        s.ScheduleAll();
+        var history = new EditHistory(s);
+        var random = new Random(4);
+        for (var step = 0; step < 40; step++)
+        {
+            var id = random.Next(s.Events.Count);
+            if (s.Events[id].IsRemoved)
+            {
+                continue;
+            }
+
+            switch (random.Next(3))
+            {
+                case 0:
+                    history.Move(id, s.ProjectStart.AddHours(random.Next(0, 24 * 14)), random.Next(s.Resources.Count));
+                    break;
+                case 1:
+                    history.SetWork(id, TimeSpan.FromMinutes(15 * random.Next(1, 40)));
+                    break;
+                default:
+                    history.AddEvent("Extra", random.Next(s.Resources.Count), TimeSpan.FromHours(random.Next(1, 9)), s.ProjectStart.AddHours(random.Next(0, 24 * 10)));
+                    break;
+            }
+        }
+
+        var from = s.ProjectStart.Date;
+        const int count = 60;
+        var bucket = TimeSpan.FromHours(8);
+        var booked = new TimeSpan[count];
+        for (var r = 0; r < s.Resources.Count; r++)
+        {
+            s.LoadSeries(r, from, bucket, count, booked);
+            for (var i = 0; i < count; i++)
+            {
+                Assert.Equal(s.LoadOf(r, from + TimeSpan.FromTicks(bucket.Ticks * i), from + TimeSpan.FromTicks(bucket.Ticks * (i + 1))).Booked, booked[i]);
+            }
+        }
+    }
+}
