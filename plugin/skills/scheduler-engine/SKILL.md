@@ -1,6 +1,6 @@
 ---
 name: scheduler-engine
-description: Schedule resources and events with the NetWasm Scheduler engine (namespace Scheduling) - working-time calendars, finish-to-start dependencies with lag, conflicts and lanes, levelling, critical path, undo/redo, and the JSON server API. Use for any scheduling logic in C#, in the browser or on a server.
+description: Schedule resources and events with the NetWasm Scheduler engine (namespace Scheduling) - working-time calendars, finish-to-start dependencies with lag (adding, removing, changing lag, refusing loops), milestones, progress, conflicts and lanes, levelling, critical path, undo/redo with batches, a change log, and the JSON server API. Use for any scheduling logic in C#, in the browser or on a server.
 ---
 
 # The scheduling engine
@@ -46,6 +46,15 @@ dependencies and counts in nothing (lanes, conflicts, `ProjectEnd`, the critical
 **`Events` includes removed slots**: skip `IsRemoved` when you iterate, and use `EventCount` for
 the number of live events (`Events.Count` counts every slot). Resources cannot be removed.
 
+## Milestones and progress
+
+- An event with zero work is a **milestone** (`ScheduledEvent.IsMilestone`): `Start == End`, at its
+  predecessors' end (or its NotBefore). It takes no lane time, never conflicts, is left alone by
+  `Level()`, and is a zero-length node on the critical path. Create it with `AddEvent(name, resource,
+  TimeSpan.Zero)`; zero work is allowed everywhere (`SetWork`, `Update`).
+- `ScheduledEvent.PercentDone` (0 to 1) is how much is done: shown, never scheduled. Set it with
+  `Schedule.SetPercentDone(id, 0.6)` or, undoable, `EditHistory.SetPercentDone`.
+
 ## Calendars
 
 - `WorkCalendar.Standard()`: 08:00-17:00, Monday to Friday.
@@ -68,7 +77,11 @@ the number of live events (`Events.Count` counts every slot). Resources cannot b
 | Add an event to a scheduled schedule | `AddEvent(...)` then `Reschedule(id)` (places it, and only it) | ids that changed |
 | Delete an event and its dependencies | `RemoveEvent(id)`; what waited for it is rescheduled | ids that changed |
 | Rename | `Rename(id, name)` (nothing is rescheduled) | - |
-| Drop one dependency | `RemoveDependency(from, to)` (no undo yet) | ids that changed |
+| Add a dependency | `AddDependency(from, to, lag)` (throws on a loop only at the next `ScheduleAll`); `bool TryAddDependency(from, to, lag, out int[] cycle)` refuses a loop at once (false, nothing changed, `cycle` names it; a cheap search of what follows `to`). Neither reschedules: call `Reschedule(to)`, or use `EditHistory.AddDependency`, which does | - |
+| Would a link loop? | `int[] CycleIfLinked(from, to)` (empty: no) | the loop |
+| Change a lag | `SetLag(from, to, lag)`; `TimeSpan? LagOf(from, to)` reads it (null: no such dependency) | ids that changed |
+| Drop one dependency | `RemoveDependency(from, to)` | ids that changed |
+| Progress | `SetPercentDone(id, 0..1)` (nothing is rescheduled) | - |
 | Remove every overlap | `Level()` | ids it delayed |
 
 Edits reschedule incrementally: only the event and what depends on it. Predecessors still hold,
@@ -86,18 +99,40 @@ var added = history.AddEvent("Inspect", crew.Id, TimeSpan.FromHours(2));   // sc
 history.RemoveEvent(cut.Id);                // undo restores it, its dependencies and the exact schedule
 history.Rename(coat.Id, "Coat");
 history.Update(coat.Id, notBefore, paint.Id, work);   // several inputs, one undo
+history.AddDependency(cut.Id, coat.Id, TimeSpan.FromHours(1));   // rescheduled; throws DependencyCycleException on a loop (check CycleIfLinked first)
+history.SetLag(cut.Id, coat.Id, TimeSpan.Zero);
+history.RemoveDependency(cut.Id, coat.Id);
+history.SetPercentDone(cut.Id, 0.5);
+history.MoveMany(new[] { (cut.Id, (DateTime?)t1, crew.Id), (coat.Id, (DateTime?)t2, paint.Id) });   // one propagation, one undo
+using (history.Batch("Plan the week"))      // every edit inside is ONE undo step; nested batches join it
+{
+    history.Move(cut.Id, t1, crew.Id);
+    history.Rename(cut.Id, "Cut, first pass");
+}
+history.Batch("Tidy", () => history.SetPercentDone(coat.Id, 1));   // the same, as a lambda
 if (history.CanUndo) history.Undo();        // NextUndo / NextRedo give the labels
 ```
+`CanUndo` and `CanRedo` are false while a batch is open (`IsBatching`).
 It records inputs, not results, so undo costs the same as the edit. Undo of an add removes the
 event; redo brings the same id back. Ids never change. `TimelineModel.History` is one
 of these; use it when a timeline shows the schedule.
+
+## The change log
+
+`schedule.Changed += set => ...` raises one `ChangeSet` per edit, per `EditHistory` edit, undo or
+redo, and per batch: `Revision` (always rising, also on undo), `EventsAdded`, `EventsRemoved`,
+`EventsUpdated` (including every event an edit rescheduled), `DependenciesAdded`,
+`DependenciesRemoved`, `DependenciesUpdated` (lag changes) as `(From, To)` pairs, and `IsEmpty`. Use
+it to sync a store or a server; replaying the sets onto a copy gives identical starts and ends. It
+costs nothing while nobody listens. Do not edit the schedule from the handler. `Schedule.Revision`
+is the current number.
 
 ## Critical path
 
 - `ComputeCriticalPath()`: one backward pass; fills `LateStart`, `Slack`, `Critical` on every event.
   Resource conflicts are not taken into account.
 - `TrackCriticalPath = true`: computes once, then keeps it current through every edit (`Move`,
-  `SetWork`, `Update`, `Reschedule`, `RemoveEvent`, `RemoveDependency`) at the
+  `SetWork`, `Update`, `Reschedule`, `RemoveEvent`, `RemoveDependency`, `SetLag`) at the
   cost of what they touched, and reports events whose `Critical` flag changed in their result.
   Turn it on while the critical path is shown.
 
@@ -122,14 +157,14 @@ partial levelling yet.
 `samples/Scheduling.Server` is a minimal API around the engine: `POST /schedule` with a project as
 JSON, answered with each event's start, end, lane, conflict, slack and critical flag, the project
 end, and which events levelling delayed (`"level": true`). A dependency cycle is 422 naming its
-events; bad input is 400. Copy `Contracts.cs` and `ProjectScheduler.cs` for your own endpoint. The
+events; bad input is 400. Events may carry `"percentDone"` (0 to 1) and `"workHours": 0` for a
+milestone; the answer returns `percentDone` and `milestone`. Copy `Contracts.cs` and `ProjectScheduler.cs` for your own endpoint. The
 request format is in the repository README, section "On a server".
 
 ## Not supported yet (say so rather than work around it silently)
 
 Time zones; start-to-start, finish-to-finish and start-to-finish dependencies; "must finish by"
-constraints; levelling priorities or a levelling range; deleting resources; undo for dependency
-edits (`RemoveDependency` exists, without history); thread safety (one schedule per request or per UI).
+constraints; levelling priorities or a levelling range; deleting resources; thread safety (one schedule per request or per UI).
 
 ## Performance notes
 

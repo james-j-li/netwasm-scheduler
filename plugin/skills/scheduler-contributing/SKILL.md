@@ -9,12 +9,13 @@ description: Change the netwasm-scheduler repository itself - the engine, the ti
 
 | Path | What |
 |---|---|
-| `src/Scheduling.Engine` | The engine: `Schedule`, `WorkCalendar`, `EditHistory`, `Model.cs`, `DemoProject` (deterministic generated projects). netstandard2.1, no dependencies: keep it that way, it also runs on servers. |
-| `src/Scheduling.Timeline` | `TimelineModel` (C#: window, geometry, edits), `TimelineView` (rendering), `timeline.mjs` (per-frame JS), `wwwroot/scheduler-timeline.css`. |
+| `src/Scheduling.Engine` | The engine: `Schedule`, `WorkCalendar`, `EditHistory` (with `Batch`), `ChangeSet` (the change log raised by `Schedule.Changed`), `Model.cs`, `DemoProject` (deterministic generated projects). netstandard2.1, no dependencies: keep it that way, it also runs on servers. |
+| `src/Scheduling.Timeline` | `TimelineModel` (C#: window, geometry, edits) split in partial files: `TimelineModel.cs`, `.Links.cs` (link handle, keyboard linking, line hit-testing), `.Ranges.cs` (time ranges), `.Selection.cs` (multi-select, group moves, clipboard, progress, milestones, `Edit`); `TimelineTypes.cs` (`TimeRange`, `RangeTone`, `RangeBand`, `BarContent`, `DependencyRequestArgs`); `TimelineView` (rendering), `timeline.mjs` (per-frame JS: drags, the link guide, the selection band, the progress grip, pinch), `wwwroot/scheduler-timeline.css`. |
 | `src/Scheduling.Web` | The live demo around the component (`?resources=` and `?events=` size it). |
 | `samples/Scheduling.Server` | Minimal API: `POST /schedule`. |
 | `tests/Scheduling.Engine.Tests`, `tests/Scheduling.Server.Tests` | xunit. |
-| `bench/timeline.mjs` | Playwright benchmark with 30 correctness checks (drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion, Focus and All dependency lines, create by drag, F2 rename, Delete and undo to the same id, left-edge resize, read-only, the `CanEdit` veto, the context-menu hook, the editor hook, density). It waits for animations to finish before reading positions (`settle()`). |
+| `bench/timeline.mjs` | Playwright benchmark with 47 correctness checks (drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion, Focus and All dependency lines, create by drag, F2 rename, Delete and undo to the same id, left-edge resize, read-only, the `CanEdit` veto, the context-menu hook, the editor hook, density; link by dragging the handle, the loop refusal, line select + Delete + undo, the progress grip and `.`, milestone create and move, the rubber band, group move = one undo, copy/paste keeping links, `Edit` = one undo, ranges and their toggle, pinch, `SelectMany`, `BarContent`), and a "rich" run (`?ranges=200&select=500&content=1`) that scrolls and drags with 200 time ranges, a 500-event selection and `BarContent`, and drags the whole selection. It waits for animations to finish before reading positions (`settle()`), and for Find's smooth scroll to end (`arm()` before Enter, `scrolled()` after). Save each release's run in `bench/results/`. |
+| `bench/screenshots.mjs` | Retakes `docs/*.png` (1440x860, deviceScaleFactor 2): `OUT=docs node bench/screenshots.mjs artifacts/web`. |
 | `plugin/` | This Claude Code plugin. |
 
 ## Verify
@@ -36,7 +37,13 @@ to the timeline and paste the before/after numbers in the PR. Compare runs on on
   keep `ConflictCount`, lanes, `LayoutVersion` and (while `TrackCriticalPath` is on) the critical
   flags current, and return the ids it changed.
 - Every edit a user can make goes through `EditHistory` too, which records **inputs** (resource,
-  work, NotBefore, name, the dependencies of a removed event), not results.
+  work, NotBefore, name, progress, lags, the dependencies of a removed event), not results. Several
+  edits that are one user action go in `history.Batch(label)` (one undo step, one `ChangeSet`).
+- Every edit opens and closes a change (`BeginChanges`/`EndChanges`) and reports what it touched to
+  the `ChangeTracker` (`TouchEvent`, dependencies), so `Schedule.Changed` stays exact; the replay
+  test checks it. Keep it free while nobody listens.
+- Milestones (zero work) take no lane time, never conflict and are skipped by levelling: a new pass
+  over events must keep that.
 - Ids are slot indexes and never change: a removed event keeps its slot with `IsRemoved` set, and
   every pass over `Events` (scheduling, lanes, conflicts, levelling, the critical path, project end)
   skips removed slots. Removing a predecessor must seed the critical path's late-start walk
@@ -51,7 +58,9 @@ to the timeline and paste the before/after numbers in the PR. Compare runs on on
 - The timeline depends on NetWasm.UI and nothing else. Menus, forms and dialogs belong to the
   host, reached through hooks (`OnContextMenu`, `OnEditRequest`, `CanEdit`). The demo may have its
   own small plain menu and editor.
-- Every user edit route goes through `Allowed(request, fromUi: true)` (read-only, then `CanEdit`).
+- Every user edit route goes through `Allowed(request, fromUi: true)` (read-only, then `CanEdit`),
+  with its `EditKind` (`Link`, `Unlink`, `Progress` too). A group edit asks for each event and does
+  nothing if any is refused.
 - The visual design is the project's own: do not copy any commercial scheduler's look.
 
 - Return the **same instance** for an unchanged bar, tick or row: `Each` rebuilds an item whose
@@ -64,17 +73,25 @@ to the timeline and paste the before/after numbers in the PR. Compare runs on on
   Have expensive readers read only the signal written last (`Revision`).
 - No `color-mix()`, filters or large shadows on per-row or per-bar elements; new colours are plain
   values in tokens, with a dark value in the dark block. Integers in SVG path strings.
-- Per-frame work (pointer moves, scrolling, the canvas, the hover card) stays in `timeline.mjs`; C#
-  hears about a gesture once, on drop.
+- Per-frame work (pointer moves, scrolling, the canvas, the hover card, the link guide, the selection
+  band, the progress grip, pinch) stays in `timeline.mjs`; C# hears about a gesture once, on drop (a
+  link drag asks C# once at its start for the events it may not reach).
+- Bars are found again by id in their row (`Row.Bars`) and reused while x, y, width, classes, name,
+  progress, label room and `BarContent` are equal; build the key only for a changed bar. Anything new
+  a bar shows must be compared there and be in its key.
+- Animations that replay when an element is rebuilt (`.bar.selected.primary`) must not apply to
+  groups of hundreds.
+- The viewport has `overflow-anchor: none`: the timeline sets its own scroll.
 - Motion never delays the result: C# renders it, then `timeline.mjs` animates from the old places
   (FLIP), with transforms and opacity. An edit made in C# calls `BeginEdit()` before the engine and
   goes through `AfterEdit` after it, which is what animates it. Honour `still()`.
 
 ## Known next steps (README "Next")
 
-Time zones at the view edge; publishing packages (needs a licence first, the owner's decision);
-SS/FF dependencies and "must finish by" constraints; levelling priorities and ranges; editing
-dependencies in the timeline (the engine has `RemoveDependency`, without undo yet).
+Time zones at the view edge; publishing packages (the owner's decision); SS/FF dependencies and
+"must finish by" constraints; levelling priorities and ranges; ranges drawn by the user and ranges
+the engine schedules around; milestone diamonds and progress on the Weeks canvas; the WebAssembly
+size (1,006 KB in 0.4.0, up from 777 KB) and the 500-event group drop's occasional long frame.
 
 ## Using it from blaizio-netwasm
 
