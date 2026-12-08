@@ -205,9 +205,11 @@ public sealed partial class TimelineModel
     /// <summary>The event nearest in time to <paramref name="e"/> on the next resource up or down that has any (within 50 rows).</summary>
     private ScheduledEvent? NearestOnAnotherRow(ScheduledEvent e, int direction)
     {
-        for (int r = e.ResourceId + direction, tries = 0; r >= 0 && r < Schedule.Resources.Count && tries < 50; r += direction, tries++)
+        // Through the rows as shown (sorted, grouped, filtered); a hidden event is not a target.
+        var at = PositionOf(e.ResourceId);
+        for (int p = at + direction, tries = 0; at >= 0 && p >= 0 && p < _resOrder.Length && tries < 50; p += direction, tries++)
         {
-            var list = Schedule.EventsOn(r);
+            var list = Schedule.EventsOn(_resOrder[p]);
             if (list.Count > 0)
             {
                 var best = list[0];
@@ -410,6 +412,11 @@ public sealed partial class TimelineModel
             }
 
             var n = LinkCorners(from, to);
+            if (n == 0)
+            {
+                return null;
+            }
+
             var (best, length) = (0, -1);
             for (var i = 0; i < n - 1; i++)
             {

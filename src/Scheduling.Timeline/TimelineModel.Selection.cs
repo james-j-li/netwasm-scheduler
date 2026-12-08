@@ -247,16 +247,31 @@ public sealed partial class TimelineModel
         var from = TimeAt(left - MilestoneHalf);
         var to = TimeAt(right + MilestoneHalf);
         var m = _metrics;
-        for (var r = RowAt(top); r <= RowAt(bottom) && r < Schedule.Resources.Count; r++)
+        var layout = _eventLayout;
+        for (var v = RowAt(top); v <= RowAt(bottom) && v < _viewRes.Length; v++)
         {
+            var r = _viewRes[v];
+            if (r < 0)
+            {
+                continue;
+            }
+
+            var lanes = Schedule.Resources[r].LaneCount;
             _hits.Clear();
             Schedule.EventsInWindow(r, from, to, _hits);
             foreach (var e in _hits)
             {
-                var barTop = _rowTop[r] + m.Padding + e.Lane * m.Lane;
+                // Events the filter hides or dims are not picked.
+                if (!PassesEventFilter(e))
+                {
+                    continue;
+                }
+
+                var (y, height) = BarY(e.Lane, lanes, layout);
+                var barTop = _rowTop[v] + y;
                 var x = X(e.Start);
                 var (l, rr) = e.IsMilestone ? (x - MilestoneHalf, x + MilestoneHalf) : (x, Math.Max(x + 3, X(e.End)));
-                if (barTop < bottom && barTop + m.Bar > top && l < right && rr > left && set.Add(e.Id))
+                if (barTop < bottom && barTop + (height == 0 ? m.Bar : height) > top && l < right && rr > left && set.Add(e.Id))
                 {
                     last = e.Id;
                 }
@@ -326,19 +341,25 @@ public sealed partial class TimelineModel
             return false;
         }
 
+        // Rows are counted among the resource rows on screen, in their view order (headers skipped);
+        // an event whose row is hidden stays on its resource.
         int minRow = int.MaxValue, maxRow = 0;
         foreach (var id in ids)
         {
-            minRow = Math.Min(minRow, Schedule.Events[id].ResourceId);
-            maxRow = Math.Max(maxRow, Schedule.Events[id].ResourceId);
+            var pos = PositionOf(Schedule.Events[id].ResourceId);
+            if (pos >= 0)
+            {
+                minRow = Math.Min(minRow, pos);
+                maxRow = Math.Max(maxRow, pos);
+            }
         }
 
-        rows = Math.Clamp(rows, -minRow, Schedule.Resources.Count - 1 - maxRow);
+        rows = minRow == int.MaxValue ? 0 : Math.Clamp(rows, -minRow, _resOrder.Length - 1 - maxRow);
         var moves = new List<(int Id, DateTime? NotBefore, int Resource)>(ids.Count);
         foreach (var id in ids)
         {
             var e = Schedule.Events[id];
-            moves.Add((id, e.Start + shift, e.ResourceId + rows));
+            moves.Add((id, e.Start + shift, ResourceSteps(e.ResourceId, rows)));
         }
 
         foreach (var (id, notBefore, resource) in moves)
@@ -465,7 +486,10 @@ public sealed partial class TimelineModel
         foreach (var id in ids)
         {
             var e = Schedule.Events[id];
-            events.Add(new ClipEvent(id, e.Name, e.ResourceId - primary.ResourceId, e.Start - earliest, e.Work, e.PercentDone));
+            var rowOffset = PositionOf(e.ResourceId) >= 0 && PositionOf(primary.ResourceId) >= 0
+                ? PositionOf(e.ResourceId) - PositionOf(primary.ResourceId)
+                : e.ResourceId - primary.ResourceId;
+            events.Add(new ClipEvent(id, e.Name, rowOffset, e.Start - earliest, e.Work, e.PercentDone));
             foreach (var d in Schedule.SuccessorsOf(id))
             {
                 if (inside.Contains(d.To))
@@ -520,7 +544,18 @@ public sealed partial class TimelineModel
 
         if (x is double bx && y is double by && !OverviewMode)
         {
-            PasteCore(RowAt(by), SnapTime(bx), fromUi: true);
+            // Over a group header: onto the first resource below it.
+            var v = RowAt(by);
+            while (v < _viewRes.Length && _viewRes[v] < 0)
+            {
+                v++;
+            }
+
+            if (v < _viewRes.Length)
+            {
+                PasteCore(_viewRes[v], SnapTime(bx), fromUi: true);
+            }
+
             return;
         }
 
@@ -550,7 +585,8 @@ public sealed partial class TimelineModel
         var placed = clip.Events;
         foreach (var c in placed)
         {
-            c.Resource = Math.Clamp(resourceId + c.RowOffset, 0, last);
+            // Rows apart as they were on screen (among the rows shown), else by resource order.
+            c.Resource = PositionOf(resourceId) >= 0 ? ResourceSteps(resourceId, c.RowOffset) : Math.Clamp(resourceId + c.RowOffset, 0, last);
             c.NotBefore = start + c.Offset;
             if (!Allowed(new EditRequest(EditKind.Create, null, c.Resource, c.NotBefore, c.Work, c.Name), fromUi))
             {
@@ -632,7 +668,10 @@ public sealed partial class TimelineModel
             return;
         }
 
-        CreateCore(RowAt(y), SnapTime(x), TimeSpan.Zero, "Milestone", fromUi: true);
+        if (ResourceAt(y) is int resource)
+        {
+            CreateCore(resource, SnapTime(x), TimeSpan.Zero, "Milestone", fromUi: true);
+        }
     }
 
     /// <summary>

@@ -1065,6 +1065,49 @@ public sealed class Schedule
         }
     }
 
+    /// <summary>
+    /// How much work is booked on <paramref name="resourceId"/> between <paramref name="from"/> and
+    /// <paramref name="to"/>, against how much working time its calendar has there. Each event counts the
+    /// working time of its part inside the range, so overlapping events count once each (two at once book
+    /// twice the time): booked above available is over-booked. Milestones book nothing.
+    /// </summary>
+    public ResourceLoad LoadOf(int resourceId, DateTime from, DateTime to)
+    {
+        if (to <= from)
+        {
+            return default;
+        }
+
+        var calendar = _resources[resourceId].Calendar ?? Calendar;
+        var booked = TimeSpan.Zero;
+        var list = _byResource[resourceId];
+        var earliest = from - _longestOnResource[resourceId];
+        int lo = 0, hi = list.Count;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) >> 1;
+            if (list[mid].Start < earliest)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        for (var i = lo; i < list.Count && list[i].Start < to; i++)
+        {
+            var e = list[i];
+            if (e.End > from && e.End > e.Start)
+            {
+                booked += calendar.WorkBetween(e.Start > from ? e.Start : from, e.End < to ? e.End : to);
+            }
+        }
+
+        return new ResourceLoad(booked, calendar.WorkBetween(from, to));
+    }
+
     // ---- internals --------------------------------------------------------------------------------
 
     private void Forward(ScheduledEvent e)

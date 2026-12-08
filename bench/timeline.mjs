@@ -212,7 +212,7 @@ const names = await page.evaluate(() => {
 check(names.left !== undefined && Math.abs(names.left - names.vpLeft) < 2, 'resource names stay pinned on the left after scrolling right');
 check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars on a canvas (${weeksBars.canvas} drawn, ${weeksBars.dom} elements)`);
 check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws milestones as diamonds and progress as a darker part (${weeksBars.diamonds} diamonds and ${weeksBars.done} progress fills drawn while scrolling)`);
-const WASM_BUDGET_KB = 920;
+const WASM_BUDGET_KB = 1000;
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);

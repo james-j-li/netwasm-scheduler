@@ -533,6 +533,70 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   if (selectedPath) lines.observe(selectedPath, { attributes: true, attributeFilter: ["d"] });
 
   const leave = () => { hideCard(); hoverLines(null); pointerAt = null; refreshHandle(); };
+
+  // ---- the resource grid ----------------------------------------------------------------------
+  // A row's hover covers both panes: the grid's cells and the row across the body. Dragging a column
+  // header's right edge resizes the column, the pane's edge the pane: per frame through CSS variables,
+  // and C# hears once, on release.
+  let hoverKey = null;
+  const rowOver = (e) => {
+    const el = e.target.closest?.(".tl-row-label, .tl-row:not(.tl-group-row)");
+    const key = el?.dataset.key ?? null;
+    if (key === hoverKey) return;
+    for (const old of viewport.querySelectorAll(".hover[data-key]")) old.classList.remove("hover");
+    hoverKey = key;
+    if (key !== null) for (const twin of viewport.querySelectorAll(`[data-key="${key}"]:not(.tl-group-label):not(.tl-group-row)`)) twin.classList.add("hover");
+  };
+  const rowOut = (e) => { if (!viewport.contains(e.relatedTarget)) rowOver({ target: viewport }); };
+  const gridDown = (e) => {
+    const grip = e.target.closest?.(".tl-col-resize, .tl-pane-resize");
+    if (!grip || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const head = grip.closest(".tl-col-head");
+    const style = viewport.style;
+    const px = (name, fallback) => parseFloat(style.getPropertyValue(name)) || fallback;
+    const g = {
+      x: e.clientX,
+      grid: px("--tl-grid-width", 220),
+      col: head ? px(`--tl-col-${head.dataset.index}`, head.offsetWidth) : 0,
+      min: head ? Number(head.dataset.min) || 48 : 120,
+      max: Math.max(120, Math.floor(viewport.clientWidth * 0.6)),
+      frame: 0, w: 0, gw: 0,
+    };
+    viewport.classList.add("tl-resizing");
+    grip.setPointerCapture(e.pointerId);
+    const move = (m) => {
+      const dx = m.clientX - g.x;
+      cancelAnimationFrame(g.frame);
+      g.frame = requestAnimationFrame(() => {
+        if (head) {
+          g.w = Math.round(Math.max(g.min, g.col + dx));
+          g.gw = Math.round(Math.min(g.max, Math.max(120, g.grid + g.w - g.col)));
+          style.setProperty(`--tl-col-${head.dataset.index}`, `${g.w}px`);
+        } else {
+          g.gw = Math.round(Math.min(g.max, Math.max(120, g.grid + dx)));
+        }
+        style.setProperty("--tl-grid-width", `${g.gw}px`);
+        perf.gridResizeFrames = (perf.gridResizeFrames ?? 0) + 1;
+      });
+    };
+    const up = () => {
+      cancelAnimationFrame(g.frame);
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+      viewport.classList.remove("tl-resizing");
+      if (head && g.w) onCommand(`colwidth:${head.dataset.col}:${g.w}`);
+      else if (!head && g.gw) onCommand(`gridwidth:${g.gw}`);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  };
+  viewport.addEventListener("pointerover", rowOver);
+  viewport.addEventListener("pointerout", rowOut);
+  viewport.addEventListener("pointerdown", gridDown);
   body.addEventListener("pointerdown", onDown);
   body.addEventListener("pointermove", onMove);
   body.addEventListener("pointerup", onUp);
@@ -547,6 +611,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 
   detachers.push(() => {
     viewport.removeEventListener("scroll", send);
+    viewport.removeEventListener("pointerover", rowOver);
+    viewport.removeEventListener("pointerout", rowOut);
+    viewport.removeEventListener("pointerdown", gridDown);
     resize.disconnect();
     lines.disconnect();
     body.removeEventListener("pointerdown", onDown);
@@ -618,6 +685,51 @@ export function fxAttach(layer, origin) {
   layer.replaceChildren(card, pill, handle, guide, box);
   const [y, m, d] = origin.split("-").map(Number);
   fx = { layer, card, pill, handle, guide, line, box, ghost: null, origin: Date.UTC(y, m - 1, d), hovered: null };
+}
+
+/**
+ * Rows moving to new places (a sort, a fold, a filter): before, note where each row on screen is by its
+ * key; after (C# has rendered), each row still there glides from its old place, rows new to the screen
+ * fade in. Transforms only, so the compositor animates them.
+ */
+let rowSnapshot = null;
+export function flipRows(before) {
+  if (before) {
+    rowSnapshot = null;
+    if (!current || still()) return;
+    const v = current.getBoundingClientRect();
+    rowSnapshot = new Map();
+    for (const el of current.querySelectorAll(".tl-row[data-key], .tl-row-label, .tl-group-label")) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom < v.top || r.top > v.bottom) continue;
+      rowSnapshot.set(`${el.classList.contains("tl-row") ? "b" : "l"}${el.dataset.key}`, r.top);
+    }
+    return;
+  }
+  const old = rowSnapshot;
+  rowSnapshot = null;
+  if (!old || !current) return;
+  const vp = current;
+  requestAnimationFrame(() => {
+    if (!vp.isConnected) return;
+    const t0 = performance.now();
+    const v = vp.getBoundingClientRect();
+    let moved = 0, appeared = 0;
+    for (const el of vp.querySelectorAll(".tl-row[data-key], .tl-row-label, .tl-group-label")) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom < v.top || r.top > v.bottom) continue;
+      const was = old.get(`${el.classList.contains("tl-row") ? "b" : "l"}${el.dataset.key}`);
+      if (was === undefined) {
+        if (++appeared <= MAX_ANIMATED) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out", fill: "backwards" });
+        continue;
+      }
+      const dy = was - r.top;
+      if (Math.abs(dy) < 0.5) continue;
+      if (++moved > MAX_ANIMATED) break;
+      el.animate([{ transform: `translateY(${Math.round(dy)}px)` }, { transform: "none" }], { duration: 260, easing: GLIDE });
+    }
+    perf.lastRowFlip = { moved, appeared, ms: performance.now() - t0 };
+  });
 }
 
 /** Where every bar on screen is, before an edit (body pixels, so a scroll in between does not matter). */
@@ -1139,6 +1251,8 @@ function drawOverview() {
   }
   const t0 = performance.now();
   const left = vp.scrollLeft, top = vp.scrollTop;
+  // The grid pane can be resized: its width is the viewport's --tl-grid-width.
+  o.labelWidth = parseFloat(vp.style.getPropertyValue("--tl-grid-width")) || o.labelWidth;
   const w = Math.max(0, vp.clientWidth - o.labelWidth);
   const h = Math.max(0, vp.clientHeight - o.headerHeight);
   const dpr = devicePixelRatio || 1;

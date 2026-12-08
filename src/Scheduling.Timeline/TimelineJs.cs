@@ -36,6 +36,10 @@ internal static partial class TimelineJs
     [JSImport("fxAttach", Module)]
     public static partial void FxAttach(JSObject layer, string origin);
 
+    /// <summary>Rows glide to new places (a sort, a fold): before (true) notes where each row on screen is, after (false) moves them from there.</summary>
+    [JSImport("flipRows", Module)]
+    public static partial void FlipRows(bool before);
+
     /// <summary>Notes where the bars on screen are, before an edit.</summary>
     [JSImport("flipBefore", Module)]
     public static partial void FlipBefore();

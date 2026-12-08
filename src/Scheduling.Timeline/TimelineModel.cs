@@ -46,15 +46,48 @@ public sealed record Bar(string Key, int Id, double X, double Y, double Width, s
     internal string? Name { get; init; }
 
     internal int Zoom { get; init; }
+
+    /// <summary>Its height in pixels when a Pack or Overlap layout sets one; 0 takes the density's bar height.</summary>
+    public int Height { get; init; }
 }
 
 /// <summary>
-/// One resource row on screen. The same instance for as long as the row stays in the rendered window,
-/// so its bars are not rebuilt when a row above it grows: only its position, a signal, changes.
+/// One row on screen: a resource, or a group's header (<see cref="Kind"/>). The same instance for as long as
+/// the row stays in the rendered window, so its bars are not rebuilt when a row above it grows, or the rows
+/// are sorted or folded: only its position, a signal, changes.
 /// </summary>
 public sealed class Row(int index, int top, int height, int lanes)
 {
+    /// <summary>The resource id; -1 on a group header.</summary>
     public int Index { get; } = index;
+
+    /// <summary>A resource row or a group header.</summary>
+    public RowKind Kind { get; init; } = RowKind.Resource;
+
+    /// <summary>Unique among the rows: the resource id, or below zero for a group header.</summary>
+    public int Key { get; init; } = index;
+
+    /// <summary>A group header's name (null on a resource row).</summary>
+    public string? Group { get; init; }
+
+    internal int GroupId { get; init; } = -1;
+
+    /// <summary>The depth in a tree (0 at the top; 1 under a group header).</summary>
+    public int Level { get; init; }
+
+    /// <summary>A group header, or a resource with children in the tree: it has a chevron.</summary>
+    public bool HasChildren { get; init; }
+
+    /// <summary>1 while its children show, 0 while they are folded away.</summary>
+    public Signal<int> Expanded { get; } = new(1);
+
+    /// <summary>A group header's resource count.</summary>
+    public Signal<int> Count { get; } = new(0);
+
+    /// <summary>Its place in the row list (zebra stripes and aria-rowindex follow it).</summary>
+    public Signal<int> Position { get; } = new(0);
+
+    internal int ViewHint;
 
     public Signal<int> Top { get; } = new(top);
 
@@ -283,6 +316,21 @@ public sealed class TimelineOptions
     /// is unchanged keeps its element.
     /// </summary>
     public Func<ScheduledEvent, BarContent>? BarContent { get; init; }
+
+    /// <summary>
+    /// The resource grid's columns, left to right; null (the default) has the one Name column of 0.4
+    /// ("Resource", 220 px). See <see cref="TimelineColumn"/>.
+    /// </summary>
+    public IReadOnlyList<TimelineColumn>? Columns { get; init; }
+
+    /// <summary>Groups the rows under headers by this name (start value of <see cref="TimelineModel.GroupBy"/>).</summary>
+    public Func<Resource, string>? GroupBy { get; init; }
+
+    /// <summary>The resource each sits under in a tree (start value of <see cref="TimelineModel.ParentOf"/>); wins over <see cref="GroupBy"/>.</summary>
+    public Func<Resource, int?>? ParentOf { get; init; }
+
+    /// <summary>How rows place overlapping events (start value of <see cref="TimelineModel.EventLayout"/>): Stack by default.</summary>
+    public EventLayout Layout { get; init; } = EventLayout.Stack;
 }
 
 /// <summary>
@@ -345,8 +393,12 @@ public sealed partial class TimelineModel
         Zebra = new Signal<bool>(Options.Zebra);
         DependencyMode = new Signal<DependencyMode>(Options.DependencyMode);
         _metrics = MetricsOf(Options.Density);
+        GroupBy = new Signal<Func<Resource, string>?>(Options.GroupBy);
+        ParentOf = new Signal<Func<Resource, int?>?>(Options.ParentOf);
+        InitGrid();
         Selection = new Computed<IReadOnlyCollection<int>>(EffectiveSelection);
         EnsureLayout();
+        WatchRowInputs();
     }
 
     public Schedule Schedule { get; }
@@ -435,12 +487,13 @@ public sealed partial class TimelineModel
         _ => new RowMetrics(RowHeight, LaneHeight, 24, 6),
     };
 
-    public int RowTop(int row) => _rowTop[row];
+    /// <summary>The top of a resource's row in body pixels, or -1 when it has no row (filtered out or folded away).</summary>
+    public int RowTop(int resourceId) => RowOf(resourceId) is var v and >= 0 ? _rowTop[v] : -1;
 
-    /// <summary>The row at body y (clamped to the first and last row).</summary>
+    /// <summary>The view row at body y (clamped to the first and last row): see <see cref="ResourceOfRow"/> and <see cref="ResourceAt"/>.</summary>
     public int RowAt(double y)
     {
-        int lo = 0, hi = Schedule.Resources.Count - 1;
+        int lo = 0, hi = _viewRes.Length - 1;
         while (lo < hi)
         {
             var mid = (lo + hi + 1) >> 1;
@@ -460,27 +513,23 @@ public sealed partial class TimelineModel
     /// <summary>Rebuilds row positions if a lane count (or the density) changed. Returns whether it did.</summary>
     private bool EnsureLayout()
     {
-        if (Schedule.LayoutVersion == _layoutVersion)
+        var resourcesChanged = _rowsBuiltFor != Schedule.Resources.Count;
+        if (Schedule.LayoutVersion == _layoutVersion && !resourcesChanged)
         {
             return false;
         }
 
-        var resources = Schedule.Resources;
-        var tops = new int[resources.Count + 1];
-        for (var r = 0; r < resources.Count; r++)
+        if (resourcesChanged)
         {
-            tops[r + 1] = tops[r] + _metrics.Row + (resources[r].LaneCount - 1) * _metrics.Lane;
+            BuildRows();
+            if (_rowsBuiltFor >= 0)
+            {
+                RowList.Value = RowList.Peek() + 1;
+            }
         }
 
-        _rowTop = tops;
+        LayoutRows();
         _layoutVersion = Schedule.LayoutVersion;
-        foreach (var row in _rows.Values)
-        {
-            SetIfChanged(row.Top, tops[row.Index]);
-            SetIfChanged(row.Height, tops[row.Index + 1] - tops[row.Index]);
-            SetIfChanged(row.Lanes, resources[row.Index].LaneCount);
-        }
-
         return true;
     }
 
@@ -532,7 +581,7 @@ public sealed partial class TimelineModel
         // Both edges come from the same chunk index, so they move together: one re-render per chunk
         // crossed, not one for each edge.
         // Rows have their own heights, so the last visible row is looked up rather than counted.
-        var rows = Schedule.Resources.Count;
+        var rows = _viewRes.Length;
         var rowChunk = RowAt(top) / RowChunk;
         var lastChunk = Math.Max(rowChunk, RowAt(top + Math.Max(0, height - HeaderHeight)) / RowChunk);
         var rowStart = Math.Max(0, (rowChunk - 1) * RowChunk);
@@ -540,7 +589,7 @@ public sealed partial class TimelineModel
 
         // The body starts after the sticky label column, so its visible x range is [left, left + width - labels).
         var xChunk = Math.Floor(left / XChunk);
-        var visibleX = Math.Max(0, width - LabelWidth);
+        var visibleX = Math.Max(0, width - GridWidth.Peek());
         var x0 = Math.Max(0, (xChunk - 1) * XChunk);
         var x1 = (xChunk + 2 + Math.Floor(visibleX / XChunk)) * XChunk;
 
@@ -580,7 +629,8 @@ public sealed partial class TimelineModel
     public double SetZoom(int index, double? anchorX = null)
     {
         var (left, top, width, height) = _viewport;
-        var onScreen = anchorX is double a ? Math.Clamp(a - left, 0, Math.Max(0, width - LabelWidth)) : (width - LabelWidth) / 2;
+        var grid = GridWidth.Peek();
+        var onScreen = anchorX is double a ? Math.Clamp(a - left, 0, Math.Max(0, width - grid)) : (width - grid) / 2;
         var anchor = Origin + TimeSpan.FromHours((left + onScreen) / Zooms[ZoomIndex.Peek()].PxPerHour);
         var newLeft = Math.Max(0, (anchor - Origin).TotalHours * Zooms[index].PxPerHour - onScreen);
 
@@ -595,7 +645,7 @@ public sealed partial class TimelineModel
     /// <summary>Scrolls the time axis so that <paramref name="time"/> is a third of the way across the screen.</summary>
     public void GoTo(DateTime time)
     {
-        var bodyWidth = Math.Max(0, _viewport.Width - LabelWidth);
+        var bodyWidth = Math.Max(0, _viewport.Width - GridWidth.Peek());
         var left = Math.Max(0, X(time) - bodyWidth / 3);
         TimelineJs.ScrollTo(left, _viewport.Top, true);
     }
@@ -617,17 +667,13 @@ public sealed partial class TimelineModel
     public IReadOnlyList<Row> VisibleRows()
     {
         var w = Rendered.Value;
-        var rows = new List<Row>(Math.Max(0, w.RowEnd - w.RowStart));
-        for (var r = w.RowStart; r < w.RowEnd; r++)
+        _ = RowList.Value;
+        var end = Math.Min(w.RowEnd, _viewRes.Length);
+        var rows = new List<Row>(Math.Max(0, end - w.RowStart));
+        for (var v = w.RowStart; v < end; v++)
         {
-            if (!_rows.TryGetValue(r, out var row))
-            {
-                var resource = Schedule.Resources[r];
-                row = new Row(r, _rowTop[r], _rowTop[r + 1] - _rowTop[r], resource.LaneCount);
-                row.Conflicts.Value = resource.ConflictCount;
-            }
-
-            _nextRows[r] = row;
+            var row = RowFor(v);
+            _nextRows[row.Key] = row;
             rows.Add(row);
         }
 
@@ -650,7 +696,7 @@ public sealed partial class TimelineModel
         var w = Rendered.Value;
         _ = Revision.Value;
         var zoom = ZoomIndex.Value;
-        if (OverviewMode)
+        if (OverviewMode || row.Kind != RowKind.Resource)
         {
             row.Bars.Clear();
             return Array.Empty<Bar>();
@@ -680,8 +726,11 @@ public sealed partial class TimelineModel
             : null;
         var from = Origin + TimeSpan.FromHours(w.X0 / pph);
         var to = Origin + TimeSpan.FromHours(w.X1 / pph);
-        var m = _metrics;
         var contentOf = Options.BarContent;
+        var eventFilter = EventFilter.Value;
+        var dim = FilterMode.Value == Timeline.FilterMode.Dim;
+        var layout = EventLayout.Value;
+        var lanes = row.Lanes.Peek();
 
         var bars = new List<Bar>();
         _hits.Clear();
@@ -689,10 +738,16 @@ public sealed partial class TimelineModel
         for (var i = 0; i < _hits.Count; i++)
         {
             var e = _hits[i];
+            var filtered = eventFilter is not null && !eventFilter(e);
+            if (filtered && !dim)
+            {
+                continue;
+            }
+
             var milestone = e.IsMilestone;
             var x = milestone ? F(X(e.Start)) - MilestoneHalf : X(e.Start);
             var width = milestone ? 2 * MilestoneHalf : Math.Max(3, (e.End - e.Start).TotalHours * pph);
-            var y = m.Padding + e.Lane * m.Lane;
+            var (y, height) = BarY(e.Lane, lanes, layout);
             BarContent? content = contentOf is null ? null : contentOf(e);
             var inSelection = IsSelected(e.Id);
             var classes = (milestone ? "bar milestone step-" : "bar step-") + Colour(e)
@@ -701,6 +756,8 @@ public sealed partial class TimelineModel
                 + (critical ? (e.Critical ? " critical" : " noncritical") : "")
                 + (inSelection ? (selected == e.Id ? " selected primary" : " selected") : linked is not null && linked.Contains(e.Id) ? " linked" : "")
                 + (linkFrom == e.Id ? " link-from" : "")
+                + (filtered ? " filtered" : "")
+                + (layout == Timeline.EventLayout.Stack ? "" : LayoutClass(e.Lane, lanes, layout, height))
                 + (content is { CssClass: { Length: > 0 } css } ? " " + css : "");
             if (deferring && (x + width < visLeft || x > visRight))
             {
@@ -726,7 +783,7 @@ public sealed partial class TimelineModel
             // Everything visible is in the key, so that a change rebuilds the bar and nothing else does. The
             // bar this row drew last time is reused when nothing about it changed, without building a key.
             if (!row.Bars.TryGetValue(e.Id, out var bar)
-                || bar.X != x || bar.Y != y || bar.Width != width || bar.Done != done || bar.LabelRoom != room || bar.Zoom != zoom
+                || bar.X != x || bar.Y != y || bar.Height != height || bar.Width != width || bar.Done != done || bar.LabelRoom != room || bar.Zoom != zoom
                 || !string.Equals(bar.Classes, classes, StringComparison.Ordinal)
                 || !string.Equals(bar.Name, e.Name, StringComparison.Ordinal)
                 || !Nullable.Equals(bar.Content, content))
@@ -735,8 +792,9 @@ public sealed partial class TimelineModel
                     string.Concat(e.Id.ToString(CultureInfo.InvariantCulture), "|", Fmt(x), "|", Fmt(y), "|", Fmt(width), "|", classes, "|", zoom.ToString(CultureInfo.InvariantCulture), "|", e.Name),
                     done == 0 ? "" : "|d" + done.ToString(CultureInfo.InvariantCulture),
                     room == 0 ? "" : "|r" + room.ToString(CultureInfo.InvariantCulture),
-                    content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge) : "");
-                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Zoom = zoom };
+                    content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge) : "",
+                    height == 0 ? "" : "|h" + height.ToString(CultureInfo.InvariantCulture));
+                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Zoom = zoom, Height = height };
             }
 
             row.NextBars[e.Id] = bar;
@@ -922,19 +980,37 @@ public sealed partial class TimelineModel
         var from = Origin + TimeSpan.FromHours(w.X0 / pph);
         var to = Origin + TimeSpan.FromHours(w.X1 / pph);
         var rects = new List<double>(5 * 1024);
-        for (var r = w.RowStart; r < w.RowEnd; r++)
+        _ = RowList.Value;
+        var eventFilter = EventFilter.Value;
+        var dim = FilterMode.Value == Timeline.FilterMode.Dim;
+        var layout = EventLayout.Value;
+        var end = Math.Min(w.RowEnd, _viewRes.Length);
+        for (var v = w.RowStart; v < end; v++)
         {
+            var r = _viewRes[v];
+            if (r < 0)
+            {
+                continue;
+            }
+
+            var lanes = Schedule.Resources[r].LaneCount;
             _hits.Clear();
             Schedule.EventsInWindow(r, from, to, _hits);
             foreach (var e in _hits)
             {
+                var filtered = eventFilter is not null && !eventFilter(e);
+                if (filtered && !dim)
+                {
+                    continue;
+                }
+
                 var flags = Colour(e)
                     | (e.Conflict ? FlagConflict : 0)
-                    | (critical ? (e.Critical ? FlagCritical : FlagDimmed) : 0)
+                    | (critical ? (e.Critical ? FlagCritical : FlagDimmed) : filtered ? FlagDimmed : 0)
                     | (selected == e.Id ? FlagSelected : 0)
                     | (e.IsMilestone ? FlagMilestone : (int)Math.Round(e.PercentDone * 100) << DoneShift);
                 rects.Add(Math.Round(X(e.Start)));
-                rects.Add(_rowTop[r] + _metrics.Padding + e.Lane * _metrics.Lane);
+                rects.Add(_rowTop[v] + BarY(e.Lane, lanes, layout).Y);
                 rects.Add(e.IsMilestone ? 0 : Math.Max(2, Math.Round((e.End - e.Start).TotalHours * pph)));
                 rects.Add(flags);
                 rects.Add(e.Id);
@@ -1038,10 +1114,19 @@ public sealed partial class TimelineModel
         var from = Origin + TimeSpan.FromHours(w.X0 / PxPerHour);
         var to = Origin + TimeSpan.FromHours(w.X1 / PxPerHour);
         _visible.Clear();
-        for (var r = w.RowStart; r < w.RowEnd; r++)
+        _ = RowList.Value;
+        _ = EventFilter.Value;
+        _ = FilterMode.Value;
+        var end = Math.Min(w.RowEnd, _viewRes.Length);
+        for (var v = w.RowStart; v < end; v++)
         {
+            if (_viewRes[v] < 0)
+            {
+                continue;
+            }
+
             _hits.Clear();
-            Schedule.EventsInWindow(r, from, to, _hits);
+            Schedule.EventsInWindow(_viewRes[v], from, to, _hits);
             foreach (var e in _hits)
             {
                 _visible.Add(e.Id);
@@ -1072,6 +1157,7 @@ public sealed partial class TimelineModel
     public string SelectedDependencyPath()
     {
         _ = Revision.Value;
+        _ = RowList.Value;
         _drawnSelected.Clear();
         if (Selected.Value is not int id || !DependenciesDrawn)
         {
@@ -1127,7 +1213,48 @@ public sealed partial class TimelineModel
     /// </summary>
     public bool DependenciesDrawn => ShowDependencies.Value && DependencyMode.Value != Timeline.DependencyMode.Off && Zoom.PxPerHour >= 6;
 
-    private int MiddleY(ScheduledEvent e) => _rowTop[e.ResourceId] + _metrics.Padding + e.Lane * _metrics.Lane + _metrics.Bar / 2;
+    /// <summary>The middle of an event's bar in body pixels; -1 when its row is not shown.</summary>
+    private int MiddleY(ScheduledEvent e)
+    {
+        var v = RowOf(e.ResourceId);
+        if (v < 0)
+        {
+            return -1;
+        }
+
+        var (y, height) = BarY(e.Lane, Schedule.Resources[e.ResourceId].LaneCount, _eventLayout);
+        return _rowTop[v] + y + (height == 0 ? _metrics.Bar : height) / 2;
+    }
+
+    /// <summary>
+    /// A bar's top inside its row and its height (0: the density's bar height) in a layout. Stack gives each
+    /// lane its own place; Pack thins the lanes to fit one row (at least 10 px; lanes past what fits overlap
+    /// the last); Overlap draws them over each other, 4 px apart (at most 8).
+    /// </summary>
+    private (int Y, int Height) BarY(int lane, int lanes, EventLayout layout)
+    {
+        var m = _metrics;
+        switch (layout)
+        {
+            case Timeline.EventLayout.Pack when lanes > 1:
+                var room = m.Row - 2 * m.Padding + 2;
+                var pitch = Math.Max(12, room / lanes);
+                var fit = Math.Max(1, room / pitch);
+                return (m.Padding + Math.Min(lane, fit - 1) * pitch, pitch - 2);
+            case Timeline.EventLayout.Overlap when lanes > 1:
+                return (m.Padding - 2 + Math.Min(lane, 2) * 4, m.Bar - 4);
+            default:
+                return (m.Padding + (layout == Timeline.EventLayout.Stack ? lane * m.Lane : 0), 0);
+        }
+    }
+
+    /// <summary>The classes a Pack or Overlap layout adds: a thin bar hides its label; a later lane is drawn over the first, a little lighter.</summary>
+    private static string LayoutClass(int lane, int lanes, EventLayout layout, int height) => layout switch
+    {
+        _ when lanes <= 1 => "",
+        Timeline.EventLayout.Pack => height < 14 ? " packed thin" : " packed",
+        _ => lane == 0 ? " layered" : lane == 1 ? " layered l1" : " layered l2",
+    };
 
     private readonly (int X, int Y)[] _corners = new (int, int)[6];
 
@@ -1140,6 +1267,11 @@ public sealed partial class TimelineModel
     {
         var a = Schedule.Events[fromId];
         var b = Schedule.Events[toId];
+        if (!IsShown(a) || !IsShown(b))
+        {
+            return 0;
+        }
+
         var (x1, y1) = (F(X(a.End)) + (a.IsMilestone ? MilestoneHalf : 0), MiddleY(a));
         var (x2, y2) = (F(X(b.Start)) - (b.IsMilestone ? MilestoneHalf : 0), MiddleY(b));
         const int stub = 8;
@@ -1169,6 +1301,13 @@ public sealed partial class TimelineModel
     private void AppendLink(StringBuilder path, int fromId, int toId, List<(int From, int To)>? drawn = null)
     {
         var n = LinkCorners(fromId, toId);
+        if (n == 0)
+        {
+            // An end has no bar (its row is filtered out or folded away, or the event filter hides it):
+            // the line is left out. Cheaper than a stub to the row's edge, and nothing points nowhere.
+            return;
+        }
+
         drawn?.Add((fromId, toId));
         AppendRounded(path, _corners, n);
         var (x2, y2) = _corners[n - 1];
@@ -1287,11 +1426,12 @@ public sealed partial class TimelineModel
                 SetStartCore(id, e.Start + shift, fromUi: true, "drop");
                 break;
             default:
-                // The row under the middle of the bar where it was let go.
-                var row = RowAt(MiddleY(e) + dy);
+                // The resource row under the middle of the bar where it was let go; over a group header (not
+                // a drop target) it stays on its own.
+                var row = MiddleY(e) is var middle and >= 0 ? ResourceAt(middle + dy) ?? e.ResourceId : e.ResourceId;
                 if (IsSelected(id) && SelectionCount > 1)
                 {
-                    MoveSelection(shift, row - e.ResourceId, "drop", id);
+                    MoveSelection(shift, PositionOf(row) - PositionOf(e.ResourceId), "drop", id);
                 }
                 else
                 {
@@ -1514,6 +1654,8 @@ public sealed partial class TimelineModel
             return;
         }
 
+        // A folded group or tree opens to show it.
+        EnsureShown(Schedule.Events[eventId].ResourceId);
         SelectOnly(eventId);
         ScrollIntoView(Schedule.Events[eventId], centre: true);
         TimelineJs.Pulse(eventId);
@@ -1536,7 +1678,9 @@ public sealed partial class TimelineModel
         for (var i = 0; i < events.Count; i++)
         {
             var e = events[(start + i) % events.Count];
-            if (!e.IsRemoved && e.Name.Contains(text, StringComparison.OrdinalIgnoreCase))
+            // Events the filters hide are not found (a folded one is: its row opens).
+            if (!e.IsRemoved && e.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
+                && (uint)e.ResourceId < (uint)_resPass.Length && _resPass[e.ResourceId] && PassesEventFilter(e))
             {
                 Reveal(e.Id);
                 LastAction.Value = $"Found “{e.Name}” on {Schedule.Resources[e.ResourceId].Name}. Arrow keys move it, + and - change its work.";
@@ -1689,6 +1833,15 @@ public sealed partial class TimelineModel
             case "cut":
                 Cut();
                 break;
+            case "colwidth" when p.Length == 3:
+                SetColumnWidth(p[1], (int)Num(p[2]));
+                break;
+            case "gridwidth" when p.Length == 2:
+                SetGridWidth((int)Num(p[1]));
+                break;
+            case "fold" when p.Length == 2:
+                ToggleRowByKey(int.Parse(p[1], CultureInfo.InvariantCulture));
+                break;
             case "paste" when p.Length == 3:
                 PasteAtPointer(p[1] == "none" ? null : Num(p[1]), p[1] == "none" ? null : Num(p[2]));
                 break;
@@ -1705,7 +1858,11 @@ public sealed partial class TimelineModel
 
         var snap = (Func<double, DateTime>)(x => Origin + TimeSpan.FromMinutes(Math.Round(x / PxPerHour * 60 / SnapMinutes) * SnapMinutes));
         var (a, b) = (snap(Math.Min(x0, x1)), snap(Math.Max(x0, x1)));
-        var resource = RowAt(y);
+        if (ResourceAt(y) is not int resource)
+        {
+            return;
+        }
+
         var calendar = Schedule.Resources[resource].Calendar ?? Schedule.Calendar;
         var work = SnapWork(calendar.WorkBetween(calendar.NextWorkingInstant(a), b));
         CreateCore(resource, a, work, "New event", fromUi: true);
@@ -1719,7 +1876,12 @@ public sealed partial class TimelineModel
         }
 
         int? eventId = id >= 0 && Live(id) ? id : null;
-        var resource = eventId is int e ? Schedule.Events[e].ResourceId : RowAt(bodyY);
+        // Not on a group header: it is no resource.
+        if ((eventId is int e ? Schedule.Events[e].ResourceId : ResourceAt(bodyY)) is not int resource)
+        {
+            return;
+        }
+
         if (eventId is int selected && Selected.Peek() != selected)
         {
             // Inside a selection of several it becomes the primary one, and the rest stay selected.
@@ -1816,11 +1978,11 @@ public sealed partial class TimelineModel
             case "ArrowLeft":
                 KeyMove(e, e.Start - step, e.ResourceId);
                 break;
-            case "ArrowUp" when e.ResourceId > 0:
-                KeyMove(e, e.Start, e.ResourceId - 1);
+            case "ArrowUp" when ResourceSteps(e.ResourceId, -1) != e.ResourceId:
+                KeyMove(e, e.Start, ResourceSteps(e.ResourceId, -1));
                 break;
-            case "ArrowDown" when e.ResourceId < Schedule.Resources.Count - 1:
-                KeyMove(e, e.Start, e.ResourceId + 1);
+            case "ArrowDown" when ResourceSteps(e.ResourceId, 1) != e.ResourceId:
+                KeyMove(e, e.Start, ResourceSteps(e.ResourceId, 1));
                 break;
             case "+" or "=" when !e.IsMilestone:
                 if (SetWorkCore(id, e.Work + workStep, fromUi: true, "edit", "Set “" + e.Name + "” to"))
@@ -1903,13 +2065,21 @@ public sealed partial class TimelineModel
     private ScheduledEvent? Neighbour(ScheduledEvent e, bool after)
     {
         // Ordered by start (then end, then id), so the neighbours are next to it.
+        // Events the filters hide (or dim) are passed over.
         var list = Schedule.EventsOn(e.ResourceId);
         for (var i = 0; i < list.Count; i++)
         {
             if (list[i].Id == e.Id)
             {
-                var j = after ? i + 1 : i - 1;
-                return j >= 0 && j < list.Count ? list[j] : null;
+                for (var j = after ? i + 1 : i - 1; j >= 0 && j < list.Count; j += after ? 1 : -1)
+                {
+                    if (PassesEventFilter(list[j]))
+                    {
+                        return list[j];
+                    }
+                }
+
+                return null;
             }
         }
 
@@ -1921,20 +2091,28 @@ public sealed partial class TimelineModel
     {
         var (left, top, width, height) = _viewport;
         var from = Origin + TimeSpan.FromHours(left / PxPerHour);
-        var to = Origin + TimeSpan.FromHours((left + Math.Max(0, width - LabelWidth)) / PxPerHour);
+        var to = Origin + TimeSpan.FromHours((left + Math.Max(0, width - GridWidth.Peek())) / PxPerHour);
         var last = RowAt(top + Math.Max(0, height - HeaderHeight));
-        for (var r = RowAt(top); r <= last; r++)
+        for (var v = RowAt(top); v <= last && v < _viewRes.Length; v++)
         {
-            _hits.Clear();
-            Schedule.EventsInWindow(r, from, to, _hits);
-            if (_hits.Count > 0)
+            if (_viewRes[v] < 0)
             {
-                var first = _hits[0];
-                foreach (var h in _hits)
-                {
-                    first = h.Start < first.Start ? h : first;
-                }
+                continue;
+            }
 
+            _hits.Clear();
+            Schedule.EventsInWindow(_viewRes[v], from, to, _hits);
+            ScheduledEvent? first = null;
+            foreach (var h in _hits)
+            {
+                if (PassesEventFilter(h) && (first is null || h.Start < first.Start))
+                {
+                    first = h;
+                }
+            }
+
+            if (first is not null)
+            {
                 return first;
             }
         }
@@ -1946,12 +2124,18 @@ public sealed partial class TimelineModel
     private void ScrollIntoView(ScheduledEvent e, bool centre)
     {
         var (left, top, width, height) = _viewport;
-        var bodyWidth = Math.Max(0, width - LabelWidth);
+        var bodyWidth = Math.Max(0, width - GridWidth.Peek());
         var bodyHeight = Math.Max(0, height - HeaderHeight);
         var x = X(e.Start);
         var barWidth = Math.Min(Math.Max(3, X(e.End) - x), bodyWidth * 0.6);
-        var y = _rowTop[e.ResourceId];
-        var rowHeight = _rowTop[e.ResourceId + 1] - y;
+        var v = RowOf(e.ResourceId);
+        if (v < 0)
+        {
+            return;
+        }
+
+        var y = _rowTop[v];
+        var rowHeight = _rowTop[v + 1] - y;
         double newLeft = left, newTop = top;
         if (centre || x < left || x + barWidth > left + bodyWidth)
         {
@@ -2007,7 +2191,10 @@ public sealed partial class TimelineModel
         // The conflict count beside each resource's name on screen.
         foreach (var row in _rows.Values)
         {
-            SetIfChanged(row.Conflicts, Schedule.Resources[row.Index].ConflictCount);
+            if (row.Kind == RowKind.Resource)
+            {
+                SetIfChanged(row.Conflicts, Schedule.Resources[row.Index].ConflictCount);
+            }
         }
 
         // A big edit (a group drop, Level) rebuilds the bars on screen now and the rest of the rendered
