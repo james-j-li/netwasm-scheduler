@@ -197,4 +197,33 @@ public sealed class ScheduleEndpointTests(WebApplicationFactory<Program> factory
         var dateless = new ProjectRequest(Monday, null, [new("Crew", null)], [new("A", 0, 1, null, Constraint: ConstraintType.MustFinishOn)], null);
         Assert.Equal(HttpStatusCode.BadRequest, (await factory.CreateClient().PostAsJsonAsync("/schedule", dateless, Json)).StatusCode);
     }
+
+    [Fact]
+    public async Task Calendars_with_breaks_and_exceptions_and_an_event_calendar_round_trip()
+    {
+        var lunch = new CalendarDto(null, null, null, null,
+            Hours: [new(TimeSpan.FromHours(8), TimeSpan.FromHours(12)), new(TimeSpan.FromHours(13), TimeSpan.FromHours(17))],
+            Exceptions: [new("Shutdown", Monday.AddDays(1), Monday.AddDays(2)), new("Saturday", Monday.AddDays(5), Monday.AddDays(5), Working: true, Hours: [new(TimeSpan.FromHours(9), TimeSpan.FromHours(13))])]);
+        var nights = new CalendarDto(TimeSpan.FromHours(20), TimeSpan.FromHours(24), null, null);
+        var request = new ProjectRequest(
+            Monday,
+            null,
+            [new("Crew", lunch)],
+            [new("Long", 0, 14, null), new("Night", 0, 3, null, Calendar: nights)],
+            null);
+
+        var result = await Post(request);
+        var (longJob, night) = (result.Events[0], result.Events[1]);
+
+        // Monday 08-12 and 13-17 (8 h), Tuesday and Wednesday shut, Thursday 08-12 and 13-15.
+        Assert.Equal(Monday.AddDays(3).AddHours(7), longJob.End);
+        Assert.Equal((Monday.AddHours(12), Monday.AddHours(15)), (night.Start, night.End));   // its own nights: 20-23
+        Assert.NotNull(night.Calendar);
+        Assert.Equal(TimeSpan.FromHours(20), night.Calendar!.Hours![0].Start);
+        Assert.Null(longJob.Calendar);
+
+        var saturday = new ProjectRequest(Monday.AddDays(4).AddHours(8), null, [new("Crew", lunch)], [new("Sat", 0, 3, null)], null);
+        var sat = (await Post(saturday)).Events[0];
+        Assert.Equal((Monday.AddDays(4).AddHours(8), Monday.AddDays(5).AddHours(3)), (sat.Start, sat.End));   // 1 h Friday, 2 h on the worked Saturday
+    }
 }

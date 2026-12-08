@@ -16,6 +16,8 @@ internal static class EngineDemos
             new DemoStep("Hover each bar: the card shows 16 h of work and a different end", (m, p) => m.Hovered.Value is not null),
             new DemoStep("Drag one bar onto another crew's row: it takes that crew's hours", (m, p) => p.Reassigned > 0)),
 
+        .. CalendarDemos.All(),
+
         new("levelling", DemoCatalog.Engine, "Levelling",
             "Level delays events until nothing overlaps on any resource, keeping every dependency and calendar; it is one undo, and the list below says what moved.",
             Levelling,

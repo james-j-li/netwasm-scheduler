@@ -242,6 +242,13 @@ public sealed class EditHistory
         return Record(new Single("Pin " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).With(resourceId ?? e.ResourceId, e.Work).WithPin(start ?? e.Start)));
     }
 
+    /// <summary><see cref="Schedule.SetCalendar"/>, remembered.</summary>
+    public IReadOnlyCollection<int> SetCalendar(int eventId, WorkCalendar? calendar)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Calendar of " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).WithCalendar(calendar)));
+    }
+
     /// <summary><see cref="Schedule.Unpin"/>, remembered.</summary>
     public IReadOnlyCollection<int> Unpin(int eventId)
     {

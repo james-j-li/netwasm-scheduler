@@ -149,6 +149,12 @@ public sealed class ScheduledEvent
     /// <summary>Pinned: its start is fixed (<see cref="PinnedStart"/>).</summary>
     public bool IsPinned => PinnedStart is not null;
 
+    /// <summary>
+    /// Its own working calendar (<see cref="Schedule.SetCalendar"/>), or null to work on its resource's (and that, if
+    /// none, on the schedule's): a job that runs nights on a day crew's row. Its work and the lag before it count in it.
+    /// </summary>
+    public WorkCalendar? Calendar { get; internal set; }
+
     // ---- computed by the engine -------------------------------------------------------------------
 
     public DateTime Start { get; internal set; }
@@ -293,7 +299,7 @@ public sealed class DependencyCycleException : InvalidOperationException
     public int[] EventIds { get; }
 }
 
-/// <summary>Everything about an event that the engine schedules from: what an undo puts back.</summary>
+/// <summary>Everything about an event that the engine schedules from: what an undo puts back. Never changed once made: each With copies.</summary>
 internal sealed class EventInputs
 {
     public EventInputs(int resourceId, TimeSpan work, ConstraintType constraint, DateTime? constraintDate, DateTime? deadline, DateTime? pinnedStart)
@@ -306,25 +312,62 @@ internal sealed class EventInputs
         PinnedStart = pinnedStart;
     }
 
-    public int ResourceId { get; }
+    public int ResourceId { get; private set; }
 
-    public TimeSpan Work { get; }
+    public TimeSpan Work { get; private set; }
 
-    public ConstraintType Constraint { get; }
+    public ConstraintType Constraint { get; private set; }
 
-    public DateTime? ConstraintDate { get; }
+    public DateTime? ConstraintDate { get; private set; }
 
-    public DateTime? Deadline { get; }
+    public DateTime? Deadline { get; private set; }
 
-    public DateTime? PinnedStart { get; }
+    public DateTime? PinnedStart { get; private set; }
 
-    public static EventInputs Of(ScheduledEvent e) => new(e.ResourceId, e.Work, e.Constraint, e.ConstraintDate, e.Deadline, e.PinnedStart);
+    /// <summary>Its own calendar (null: its resource's).</summary>
+    public WorkCalendar? Calendar { get; private set; }
 
-    public EventInputs With(int resourceId, TimeSpan work) => new(resourceId, work, Constraint, ConstraintDate, Deadline, PinnedStart);
+    public static EventInputs Of(ScheduledEvent e) => new(e.ResourceId, e.Work, e.Constraint, e.ConstraintDate, e.Deadline, e.PinnedStart)
+    {
+        Calendar = e.Calendar,
+    };
 
-    public EventInputs WithConstraint(ConstraintType constraint, DateTime? date) => new(ResourceId, Work, constraint, date, Deadline, PinnedStart);
+    private EventInputs Copy() => (EventInputs)MemberwiseClone();
 
-    public EventInputs WithDeadline(DateTime? deadline) => new(ResourceId, Work, Constraint, ConstraintDate, deadline, PinnedStart);
+    public EventInputs With(int resourceId, TimeSpan work)
+    {
+        var c = Copy();
+        c.ResourceId = resourceId;
+        c.Work = work;
+        return c;
+    }
 
-    public EventInputs WithPin(DateTime? pinnedStart) => new(ResourceId, Work, Constraint, ConstraintDate, Deadline, pinnedStart);
+    public EventInputs WithConstraint(ConstraintType constraint, DateTime? date)
+    {
+        var c = Copy();
+        c.Constraint = constraint;
+        c.ConstraintDate = constraint is ConstraintType.AsSoonAsPossible or ConstraintType.AsLateAsPossible ? null : date;
+        return c;
+    }
+
+    public EventInputs WithDeadline(DateTime? deadline)
+    {
+        var c = Copy();
+        c.Deadline = deadline;
+        return c;
+    }
+
+    public EventInputs WithPin(DateTime? pinnedStart)
+    {
+        var c = Copy();
+        c.PinnedStart = pinnedStart;
+        return c;
+    }
+
+    public EventInputs WithCalendar(WorkCalendar? calendar)
+    {
+        var c = Copy();
+        c.Calendar = calendar;
+        return c;
+    }
 }

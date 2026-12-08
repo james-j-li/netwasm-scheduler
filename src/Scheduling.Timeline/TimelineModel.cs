@@ -1672,6 +1672,23 @@ public sealed partial class TimelineModel
         return true;
     }
 
+    /// <summary>
+    /// Gives an event its own working calendar (null: back to its resource's), rescheduled and animated, one undo: a
+    /// night job on a day crew's row. Returns false for an event that is not there.
+    /// </summary>
+    public bool SetCalendar(int eventId, WorkCalendar? calendar)
+    {
+        if (!Live(eventId) || !Allowed(EditOf(EditKind.Move, eventId), fromUi: false))
+        {
+            return false;
+        }
+
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        AfterEdit(History.SetCalendar(eventId, calendar), $"“{Schedule.Events[eventId].Name}”: {(calendar is null ? "its resource's calendar" : "its own calendar")}", sw, "edit", eventId);
+        return true;
+    }
+
     /// <summary>Sets or clears (null) an event's deadline: a flag on its bar, and its end past it in the conflict colour. One undo.</summary>
     public bool SetDeadline(int eventId, DateTime? deadline)
     {

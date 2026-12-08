@@ -40,6 +40,11 @@ public static class ProjectScheduler
             {
                 schedule.Pin(added.Id, pin);
             }
+
+            if (e.Calendar is { } own)
+            {
+                schedule.SetCalendar(added.Id, CalendarFrom(own));
+            }
         }
 
         foreach (var d in request.Dependencies ?? [])
@@ -72,7 +77,8 @@ public static class ProjectScheduler
             delayed,
             schedule.Events.Select(e => new ScheduledEventDto(
                 e.Id, e.Name, e.ResourceId, e.Start, e.End, e.Lane, e.Conflict, e.Critical, e.Slack.TotalHours, e.PercentDone, e.IsMilestone,
-                e.Constraint, e.ConstraintDate, e.ConstraintViolated, e.Deadline, e.MissesDeadline, e.IsPinned)).ToList(),
+                e.Constraint, e.ConstraintDate, e.ConstraintViolated, e.Deadline, e.MissesDeadline, e.IsPinned,
+                e.Calendar is null ? null : CalendarTo(e.Calendar))).ToList(),
             schedule.FirstStart,
             schedule.Direction,
             links);
@@ -88,12 +94,64 @@ public static class ProjectScheduler
         var days = dto.Days is { Count: > 0 } d
             ? d.ToArray()
             : [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday];
-        var calendar = new WorkCalendar(dto.DayStart ?? TimeSpan.FromHours(8), dto.DayEnd ?? TimeSpan.FromHours(17), days);
+        var calendar = dto.Hours is { Count: > 0 } hours
+            ? new WorkCalendar(Intervals(hours), days)
+            : new WorkCalendar(dto.DayStart ?? TimeSpan.FromHours(8), dto.DayEnd ?? TimeSpan.FromHours(17), days);
         foreach (var h in dto.Holidays ?? [])
         {
             calendar.AddHoliday(h);
         }
 
+        foreach (var x in dto.Exceptions ?? [])
+        {
+            calendar.AddException(new CalendarException(x.Name, x.First, x.Last, x.Working, x.Hours is null ? null : Intervals(x.Hours)));
+        }
+
         return calendar;
+    }
+
+    // Loops rather than LINQ: this file is also compiled into the feature demo gallery, where each LINQ operator
+    // over a new type is code in the WebAssembly download.
+    private static WorkInterval[] Intervals(IReadOnlyList<HoursDto> hours)
+    {
+        var list = new WorkInterval[hours.Count];
+        for (var i = 0; i < list.Length; i++)
+        {
+            list[i] = new WorkInterval(hours[i].Start, hours[i].End);
+        }
+
+        return list;
+    }
+
+    private static List<HoursDto> HoursOf(IReadOnlyList<WorkInterval> hours)
+    {
+        var list = new List<HoursDto>(hours.Count);
+        foreach (var h in hours)
+        {
+            list.Add(new HoursDto(h.Start, h.End));
+        }
+
+        return list;
+    }
+
+    /// <summary>A calendar as the contract writes it: its stretches, days and exceptions (holidays among them).</summary>
+    private static CalendarDto CalendarTo(WorkCalendar calendar)
+    {
+        var days = new List<DayOfWeek>();
+        for (var d = DayOfWeek.Sunday; d <= DayOfWeek.Saturday; d++)
+        {
+            if (calendar.IsWorkingDayOfWeek(d))
+            {
+                days.Add(d);
+            }
+        }
+
+        var exceptions = new List<ExceptionDto>();
+        foreach (var x in calendar.Exceptions)
+        {
+            exceptions.Add(new ExceptionDto(x.Name, x.First, x.Last, x.IsWorking, x.Hours is null ? null : HoursOf(x.Hours)));
+        }
+
+        return new CalendarDto(calendar.DayStart, calendar.DayEnd, days, null, HoursOf(calendar.Hours), exceptions);
     }
 }

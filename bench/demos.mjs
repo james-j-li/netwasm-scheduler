@@ -292,6 +292,21 @@ await open('alap');
 await page.click('[data-control="order-signs"] [data-option="As soon as possible"]');
 check(await tick(2), 'Rules (alap): switching Order signs to as soon as possible ticks its step');
 
+// ---- 0.6 part 2 -------------------------------------------------------------------------------------
+// Engine (work-hours): Weld frames made two hours longer; its end skips the lunch hour.
+await open('work-hours');
+check(await dragBar('Weld frames', (await dayPx()) / 12, { edge: true }) && await tick(1), 'Engine (work-hours): resizing Weld frames ticks its step');
+await page.click('[data-control="cure-on-nights"]');
+check(await tick(2), 'Engine (work-hours): Cure on nights ticks its step');
+
+// Engine (holidays): the holiday is hatched across the rows, the shutdown inside Plant's; switching it off ticks.
+await open('holidays');
+const hatched = await page.evaluate(() => [document.querySelectorAll('[data-demo-box] .tl-holiday').length, document.querySelectorAll('[data-demo-box] .tl-row-holiday').length]);
+await page.click('[data-control="shutdown"]');
+check(hatched[0] > 0 && hatched[1] > 0 && await tick(1), `Engine (holidays): a holiday across the rows and a shutdown in Plant's row are hatched (${hatched.join(', ')}), and switching the shutdown off ticks its step`);
+await page.click('[data-control="work-saturday"]');
+check(await tick(2) && !!(await page.$('[data-demo-box] .tl-row-worked')), 'Engine (holidays): working the Saturday ticks its step and draws the worked day');
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
@@ -318,8 +333,9 @@ check(back.same && afterNext.search === '?demo=rename' && afterNext.bars > 0 && 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------
 const wasm = (await readdir(join(root, 'browser'))).find((f) => f.endsWith('.wasm'));
 const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
-// 0.6.0: 1,247 KB (43 demos, the 0.6 rules in the engine and the timeline), plus 2%.
-const GALLERY_BUDGET_KB = 1272;
+// 0.6.0: 1,247 KB (43 demos, the 0.6 rules in the engine and the timeline), plus 2%; 0.6.0 part 2: 1,292 KB at its
+// first step (45 demos, richer calendars, the server contract's calendars), plus 2%.
+const GALLERY_BUDGET_KB = 1318;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

@@ -699,8 +699,11 @@ public sealed class Schedule
 
     public IReadOnlyList<Dependency> SuccessorsOf(int eventId) => _successors[eventId];
 
-    /// <summary>The calendar an event's work is counted in: its resource's, else the schedule's.</summary>
-    public WorkCalendar CalendarOf(ScheduledEvent e) => _resources[e.ResourceId].Calendar ?? Calendar;
+    /// <summary>The calendar an event's work is counted in: its own, else its resource's, else the schedule's.</summary>
+    public WorkCalendar CalendarOf(ScheduledEvent e) => e.Calendar ?? _resources[e.ResourceId].Calendar ?? Calendar;
+
+    /// <summary>The calendar an event with these inputs would work on.</summary>
+    private WorkCalendar CalendarOf(EventInputs inputs) => inputs.Calendar ?? _resources[inputs.ResourceId].Calendar ?? Calendar;
 
     public IReadOnlyList<Dependency> PredecessorsOf(int eventId) => _predecessors[eventId];
 
@@ -894,6 +897,17 @@ public sealed class Schedule
         return ApplyInputs(eventId, EventInputs.Of(e).WithPin(start ?? (e.End == default ? ProjectStart : e.Start)));
     }
 
+    /// <summary>
+    /// Gives an event a calendar of its own (null: back to its resource's): its work and the lag before it are counted
+    /// in it, so a night job on a day crew's row runs at night. Reschedules it and what depends on it.
+    /// </summary>
+    /// <returns>Ids of the events that changed, as for <see cref="Move"/>.</returns>
+    public IReadOnlyCollection<int> SetCalendar(int eventId, WorkCalendar? calendar)
+    {
+        CheckLive(eventId);
+        return ApplyInputs(eventId, EventInputs.Of(_events[eventId]).WithCalendar(calendar));
+    }
+
     /// <summary>Lets a pinned event go: it is scheduled by its links and constraint again.</summary>
     public IReadOnlyCollection<int> Unpin(int eventId)
     {
@@ -985,7 +999,7 @@ public sealed class Schedule
 
     /// <summary>Whether new inputs change what the event's late start depends on (not only its place).</summary>
     private bool LateInputsDiffer(ScheduledEvent e, EventInputs inputs) =>
-        CalendarOf(e) != (_resources[inputs.ResourceId].Calendar ?? Calendar)
+        CalendarOf(e) != CalendarOf(inputs)
         || e.Work != inputs.Work
         || e.Constraint != inputs.Constraint
         || e.ConstraintDate != inputs.ConstraintDate
@@ -1008,6 +1022,7 @@ public sealed class Schedule
         e.ConstraintDate = inputs.ConstraintDate;
         e.Deadline = inputs.Deadline;
         e.PinnedStart = inputs.PinnedStart;
+        e.Calendar = inputs.Calendar;
     }
 
     /// <summary>Changes how much work an event takes (what resizing a bar means), and reschedules.</summary>
@@ -1365,7 +1380,7 @@ public sealed class Schedule
             var e = list[i];
             if (e.End > from && e.End > e.Start)
             {
-                booked += calendar.WorkBetween(e.Start > from ? e.Start : from, e.End < to ? e.End : to);
+                booked += CalendarOf(e).WorkBetween(e.Start > from ? e.Start : from, e.End < to ? e.End : to);
             }
         }
 
@@ -1518,7 +1533,7 @@ public sealed class Schedule
                 var t = e.End < edges[b + 1] ? e.End : edges[b + 1];
                 if (t > s)
                 {
-                    booked[b] += calendar.WorkBetween(s, t);
+                    booked[b] += CalendarOf(e).WorkBetween(s, t);
                 }
             }
         }

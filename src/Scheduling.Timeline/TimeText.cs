@@ -289,6 +289,9 @@ public static class TimeText
     /// <summary>"09:30".</summary>
     public static string Clock(DateTime t) => Two(t.Hour) + ":" + Two(t.Minute);
 
+    /// <summary>"09:30" for a time of day (24:00 for the end of one).</summary>
+    public static string Clock(TimeSpan t) => Two((int)t.TotalHours) + ":" + Two(t.Minutes);
+
     /// <summary>"Mon 14 Dec".</summary>
     public static string Date(DateTime t) => Day3(t) + " " + DayMonth(t);
 

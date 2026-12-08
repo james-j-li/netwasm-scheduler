@@ -376,6 +376,11 @@ public sealed class TimelineView(TimelineModel model) : Component
             }
         }
 
+        if (e.Calendar is { } own)
+        {
+            tip.Append("\nIts own calendar: ").Append(TimeText.Clock(own.DayStart)).Append('–').Append(TimeText.Clock(own.DayEnd));
+        }
+
         if (e.IsPinned)
         {
             tip.Append("\nPinned");
@@ -676,7 +681,8 @@ public sealed class TimelineView(TimelineModel model) : Component
 
         var standardWeek = weekdays == 5 && !calendar.IsWorkingDayOfWeek(DayOfWeek.Saturday) && !calendar.IsWorkingDayOfWeek(DayOfWeek.Sunday);
         var extra = standardWeek ? "" : " · " + TimeText.Int(weekdays) + "d";
-        return Span(Class("tl-cal"), Attr("title", "Its own calendar: " + Full(calendar.DayStart) + "–" + Full(calendar.DayEnd) + ", " + TimeText.Int(weekdays) + " days a week"), hours + extra);
+        var breaks = calendar.Hours.Count > 1 ? " · breaks" : "";
+        return Span(Class("tl-cal"), Attr("title", "Its own calendar: " + Full(calendar.DayStart) + "–" + Full(calendar.DayEnd) + breaks + ", " + TimeText.Int(weekdays) + " days a week"), hours + breaks + extra);
     }
 
     /// <summary>A row across the body: its line, and its bars. It moves when a row above it grows; its bars do not change.</summary>
@@ -748,10 +754,19 @@ public sealed class TimelineView(TimelineModel model) : Component
         var size = ";background-size:" + f(7 * day) + "px 1px";
         if (day >= 60)
         {
-            var open = calendar.DayStart.TotalHours * pph;
-            var close = calendar.DayEnd.TotalHours * pph;
-            image.Append(",linear-gradient(to right,var(--tl-night) 0 ").Append(f(open)).Append("px,transparent ")
-                .Append(f(open)).Append("px ").Append(f(close)).Append("px,var(--tl-night) ").Append(f(close)).Append("px ").Append(f(day)).Append("px)");
+            // Outside the working stretches: the night, and any break between two stretches (lunch).
+            image.Append(",linear-gradient(to right");
+            var at = 0d;
+            foreach (var h in calendar.Hours)
+            {
+                var open = h.Start.TotalHours * pph;
+                var close = h.End.TotalHours * pph;
+                image.Append(",var(--tl-night) ").Append(f(at)).Append("px ").Append(f(open)).Append("px,transparent ")
+                    .Append(f(open)).Append("px ").Append(f(close)).Append("px");
+                at = close;
+            }
+
+            image.Append(",var(--tl-night) ").Append(f(at)).Append("px ").Append(f(day)).Append("px)");
             size += "," + f(day) + "px 1px";
         }
 

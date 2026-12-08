@@ -253,12 +253,35 @@ public class RulesTests
         _ = a;
     }
 
+    // ---- 0.6 part 2: calendars ------------------------------------------------------------------------------
+
+    [Fact]
+    public void An_event_calendar_overrides_its_resource_and_an_undo_puts_it_back()
+    {
+        var s = NewSchedule(1);
+        var a = s.AddEvent("a", 0, H(4));
+        var b = s.AddEvent("b", 0, H(6));
+        s.AddDependency(a.Id, b.Id);
+        s.ScheduleAll();
+        Assert.Equal(D(4, 12), b.Start);
+        var nights = new WorkCalendar(TimeSpan.FromHours(20), TimeSpan.FromHours(24), DayOfWeek.Monday, DayOfWeek.Tuesday);
+        var h = new EditHistory(s);
+        h.SetCalendar(b.Id, nights);
+        Assert.Same(nights, b.Calendar);
+        Assert.Same(nights, s.CalendarOf(b));
+        Assert.Equal((D(4, 20), D(5, 22)), (b.Start, b.End));   // 20-24 Monday, 20-22 Tuesday
+        h.Undo();
+        Assert.Null(b.Calendar);
+        Assert.Equal((D(4, 12), D(5, 9)), (b.Start, b.End));
+    }
+
     // ---- randomized: incremental equals full, and undo returns the exact original ----------------------------
 
     public static TheoryData<string> Rules() => new()
     {
         "types", "StartNoEarlierThan", "StartNoLaterThan", "FinishNoEarlierThan", "FinishNoLaterThan",
         "MustStartOn", "MustFinishOn", "pinned", "backward", "alap",
+        "calendars",
     };
 
     [Theory]
@@ -335,7 +358,7 @@ public class RulesTests
     /// <summary>A small random project that uses the rule from the start.</summary>
     private static Schedule Project(string rule, Random rng)
     {
-        var s = NewSchedule(4);
+        var s = rule == "calendars" ? CalendarSchedule(rng) : NewSchedule(4);
         for (var i = 0; i < 24; i++)
         {
             s.AddEvent("e" + i, rng.Next(4), H(rng.Next(8) == 0 ? 0 : rng.Next(1, 14)), rng.Next(3) == 0 ? D(4 + rng.Next(8), 8 + rng.Next(9)) : null);
@@ -366,6 +389,36 @@ public class RulesTests
         return s;
     }
 
+    /// <summary>0.6 part 2: four resources on calendars with breaks, a shutdown, holidays and a worked Saturday.</summary>
+    private static Schedule CalendarSchedule(Random rng)
+    {
+        var s = new Schedule(Calendars[0], D(4, 8));
+        s.AddResource("R0");
+        s.AddResource("R1", Calendars[1]);
+        s.AddResource("R2", Calendars[2]);
+        s.AddResource("R3", Calendars[3]);
+        return s;
+    }
+
+    /// <summary>The calendars the "calendars" rule uses: on resources, and set on events by random edits.</summary>
+    internal static readonly WorkCalendar[] Calendars = MakeCalendars();
+
+    private static WorkCalendar[] MakeCalendars()
+    {
+        var weekdays = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday };
+        var lunch = new WorkCalendar(new[] { new WorkInterval(H(8), H(12)), new WorkInterval(H(13), H(17)) }, weekdays);
+        lunch.AddHoliday(D(6, 0));
+        lunch.AddException(new CalendarException("Stocktake", D(9, 0), D(9, 0), working: true, new[] { new WorkInterval(H(9), H(13)) }));
+        var shifts = new WorkCalendar(new[] { new WorkInterval(H(6), H(10)), new WorkInterval(H(10.5), H(14)), new WorkInterval(H(15), H(22)) }, weekdays);
+        shifts.AddException(new CalendarException("Shutdown", D(11, 0), D(15, 0)));
+        var nights = new WorkCalendar(new[] { new WorkInterval(H(0), H(4)), new WorkInterval(H(20), H(24)) }, DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday);
+        nights.AddException(new CalendarException("Holiday", D(13, 0), D(13, 0)));
+        var standard = WorkCalendar.Standard();
+        standard.AddException(new CalendarException("Overtime Saturday", D(16, 0), D(16, 0), working: true));
+        standard.AddHoliday(D(18, 0));
+        return new[] { standard, lunch, shifts, nights };
+    }
+
     private static TimeSpan Lag(string rule, Random rng) => H(rng.Next(3) == 0 ? rng.Next(-4, 5) : 0) * (rule == "types" || rng.Next(2) == 0 ? 1 : 0);
 
     private static DependencyType Type(string rule, Random rng) =>
@@ -388,6 +441,10 @@ public class RulesTests
                 var at = rng.Next(2) == 0 ? (DateTime?)null : Date(rng);
                 if (h is null) s.Pin(id, at); else h.Pin(id, at, rng.Next(3) == 0 ? rng.Next(4) : null);
                 return "pin " + id;
+            case "calendars":
+                var calendar = rng.Next(3) == 0 ? null : Calendars[rng.Next(Calendars.Length)];
+                if (h is null) s.SetCalendar(id, calendar); else h.SetCalendar(id, calendar);
+                return "calendar " + id;
             case "alap":
                 var type = rng.Next(3) == 0 ? ConstraintType.AsSoonAsPossible : ConstraintType.AsLateAsPossible;
                 if (h is null) s.SetConstraint(id, type); else h.SetConstraint(id, type);
@@ -551,7 +608,7 @@ public class RulesTests
 
     /// <summary>Every input and result of the live events, their dependencies, the resources and the project.</summary>
     private static string Snapshot(Schedule s) => string.Join(";", s.Events.Where(e => !e.IsRemoved).Select(e =>
-            $"{e.Id},{e.ResourceId},{e.Start:O},es{e.EarlyStart:O},{e.End:O},{e.Lane},{e.Conflict},{e.Constraint},{e.ConstraintDate:O},{e.Deadline:O},{e.PinnedStart:O},{e.Work}," +
+            $"{e.Id},{e.ResourceId},{e.Start:O},es{e.EarlyStart:O},{e.End:O},{e.Lane},{e.Conflict},{e.Constraint},{e.ConstraintDate:O},{e.Deadline:O},{e.PinnedStart:O},{e.Work},cal{Array.IndexOf(Calendars, e.Calendar)}," +
             $"v{e.ConstraintViolated},c{e.Critical},s{e.Slack},ls{e.LateStart:O}," +
             string.Join("/", s.PredecessorsOf(e.Id).Select(d => $"{d.From}+{d.Lag}{d.Type}").OrderBy(x => x, StringComparer.Ordinal))))
         + "|" + string.Join(",", s.Resources.Select(r => $"{r.LaneCount}:{r.ConflictCount}")) + "|" + s.ConflictCount + "|" + s.DependencyCount

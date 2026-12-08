@@ -122,9 +122,61 @@ public sealed partial class TimelineModel
         _ => " tone-neutral",
     };
 
-    // The global ranges on screen, while Bands sorts them (parallel arrays: no new generic types).
+    // The global ranges on screen, while Bands sorts them (parallel arrays: no new generic types). Kind: 0 a range,
+    // 1 a calendar's day off (a holiday, a shutdown), 2 a calendar's day worked out of the week.
     private TimeRange?[] _onScreen = new TimeRange?[8];
-    private int[] _onScreenX = new int[8], _onScreenWidth = new int[8];
+    private int[] _onScreenX = new int[8], _onScreenWidth = new int[8], _onScreenKind = new int[8];
+
+    /// <summary>
+    /// Touched by <see cref="RefreshCalendars"/>: the calendars' exceptions (holidays, shutdowns, worked days) are drawn
+    /// again.
+    /// </summary>
+    public Signal<int> CalendarRevision { get; } = new(0);
+
+    // A calendar exception as a range to draw, made once each (a few: a list, not a dictionary of a new type).
+    private readonly List<TimeRange> _exceptionRanges = new();
+    private readonly List<CalendarException> _exceptionsSeen = new();
+
+    private TimeRange ExceptionRange(CalendarException x)
+    {
+        var at = _exceptionsSeen.IndexOf(x);
+        if (at >= 0)
+        {
+            return _exceptionRanges[at];
+        }
+
+        var r = new TimeRange("cal" + TimeText.Int(_exceptionRanges.Count), x.Name, x.First, x.End);
+        _exceptionsSeen.Add(x);
+        _exceptionRanges.Add(r);
+        return r;
+    }
+
+    /// <summary>Whether a calendar's days off and worked days are drawn: while a day is 6 px or wider, as the weekend shading.</summary>
+    private bool ExceptionsDrawn => 24 * _pph >= 6;
+
+    private void Place(ref int count, TimeRange r, int x, int width, int kind, bool sort)
+    {
+        if (count == _onScreenX.Length)
+        {
+            Array.Resize(ref _onScreenX, count * 2);
+            Array.Resize(ref _onScreenWidth, count * 2);
+            Array.Resize(ref _onScreen, count * 2);
+            Array.Resize(ref _onScreenKind, count * 2);
+        }
+
+        // In x order (by hand: a generic sort over a new type costs download size), as they come.
+        var at = count++;
+        while (sort && at > 0 && _onScreenX[at - 1] > x)
+        {
+            _onScreenX[at] = _onScreenX[at - 1];
+            _onScreenWidth[at] = _onScreenWidth[at - 1];
+            _onScreen[at] = _onScreen[at - 1];
+            _onScreenKind[at] = _onScreenKind[at - 1];
+            at--;
+        }
+
+        (_onScreenX[at], _onScreenWidth[at], _onScreen[at], _onScreenKind[at]) = (x, width, r, kind);
+    }
 
     /// <summary>
     /// The ranges across every row that touch the rendered window, as bands in body pixels (a deadline: a
@@ -142,11 +194,12 @@ public sealed partial class TimelineModel
         var show = ShowRanges.Value;
         _ = _hiddenTones.Value;
         var (cache, next) = label ? (_labels, _nextLabels) : (_bands, _nextBands);
+        _ = CalendarRevision.Value;
         var result = new List<RangeBand>();
+        var count = 0;
         if (show)
         {
             IndexRanges(ranges);
-            var count = 0;
             foreach (var r in _globalRanges)
             {
                 if (!IsToneVisible(r.Tone))
@@ -161,32 +214,34 @@ public sealed partial class TimelineModel
                     continue;
                 }
 
-                if (count == _onScreenX.Length)
-                {
-                    Array.Resize(ref _onScreenX, count * 2);
-                    Array.Resize(ref _onScreenWidth, count * 2);
-                    Array.Resize(ref _onScreen, count * 2);
-                }
-
-                // In x order (by hand: a generic sort over a new type costs download size), as they come.
-                var at = count++;
-                while (label && at > 0 && _onScreenX[at - 1] > x)
-                {
-                    _onScreenX[at] = _onScreenX[at - 1];
-                    _onScreenWidth[at] = _onScreenWidth[at - 1];
-                    _onScreen[at] = _onScreen[at - 1];
-                    at--;
-                }
-
-                (_onScreenX[at], _onScreenWidth[at], _onScreen[at]) = (x, width, r);
+                Place(ref count, r, x, width, 0, label);
             }
+        }
 
+        // The schedule's calendar: its days off hatched finely across every row, its worked days cleared of the
+        // weekend's shading (a row on its own calendar covers both with its own).
+        if (ExceptionsDrawn)
+        {
+            foreach (var ex in Schedule.Calendar.Exceptions)
+            {
+                var x = F(X(ex.First));
+                var width = Math.Max(1, F(X(ex.End)) - x);
+                if (x + width < w.X0 - 200 || x > w.X1)
+                {
+                    continue;
+                }
+
+                Place(ref count, ExceptionRange(ex), x, width, ex.IsWorking ? 2 : 1, label);
+            }
+        }
+
+        {
             // The pills under the header must not cover each other: left to right, a pill that would start
             // before the one before it ends (with a little gap) becomes a dot, its name in its tooltip.
             var lastEnd = int.MinValue;
             for (var i = 0; i < count; i++)
             {
-                var (r, x, width) = (_onScreen[i]!, _onScreenX[i], _onScreenWidth[i]);
+                var (r, x, width, kind) = (_onScreen[i]!, _onScreenX[i], _onScreenWidth[i], _onScreenKind[i]);
                 _onScreen[i] = null;
                 var dot = false;
                 if (label)
@@ -196,7 +251,9 @@ public sealed partial class TimelineModel
                     lastEnd = Math.Max(lastEnd, x + pill);
                 }
 
-                var classes = (label ? (r.IsDeadline ? "tl-range-label deadline" : "tl-range-label") + (dot ? " dot" : "") : r.IsDeadline ? "tl-deadline" : "tl-range") + ToneClass(r.Tone);
+                var classes = kind != 0
+                    ? (label ? "tl-range-label" + (dot ? " dot" : "") + (kind == 1 ? " holiday" : " worked") : kind == 1 ? "tl-holiday" : "tl-worked") + ToneClass(kind == 1 ? RangeTone.Neutral : RangeTone.Accent)
+                    : (label ? (r.IsDeadline ? "tl-range-label deadline" : "tl-range-label") + (dot ? " dot" : "") : r.IsDeadline ? "tl-deadline" : "tl-range") + ToneClass(r.Tone);
                 var key = string.Concat(r.Id, "|", TimeText.Int(x), "|", TimeText.Int(width), "|", classes, "|", r.Name);
                 if (!cache.TryGetValue(key, out var band))
                 {
@@ -221,28 +278,49 @@ public sealed partial class TimelineModel
         return result;
     }
 
-    /// <summary>The ranges of one resource that touch the rendered window, x in body pixels, drawn inside its row.</summary>
+    /// <summary>
+    /// The ranges of one resource that touch the rendered window, x in body pixels, drawn inside its row; and, for a
+    /// resource on its own calendar, that calendar's days off (finely hatched) and worked days.
+    /// </summary>
     public IReadOnlyList<RangeBand> RangesIn(Row row)
     {
         var w = Rendered.Value;
         var ranges = Ranges.Value;
         var show = ShowRanges.Value;
         _ = _hiddenTones.Value;
-        if (!show || ranges.Count == 0)
+        _ = CalendarRevision.Value;
+        var calendar = row.Kind == RowKind.Resource ? Schedule.Resources[row.Index].Calendar : null;
+        var exceptions = calendar is { Exceptions.Count: > 0 } && ExceptionsDrawn ? calendar.Exceptions : null;
+        List<TimeRange>? own = null;
+        if (show && ranges.Count > 0)
+        {
+            IndexRanges(ranges);
+            _rangesByResource.TryGetValue(row.Index, out own);
+        }
+
+        if (own is null && exceptions is null)
         {
             row.Ranges.Clear();
             return Array.Empty<RangeBand>();
         }
 
-        IndexRanges(ranges);
-        if (!_rangesByResource.TryGetValue(row.Index, out var own))
+        var result = new List<RangeBand>();
+        if (exceptions is not null)
         {
-            row.Ranges.Clear();
-            return Array.Empty<RangeBand>();
+            foreach (var ex in exceptions)
+            {
+                var x = F(X(ex.First));
+                var width = Math.Max(2, F(X(ex.End)) - x);
+                if (x + width < w.X0 || x > w.X1)
+                {
+                    continue;
+                }
+
+                AddRowBand(row, result, ExceptionRange(ex), x, width, ex.IsWorking ? "tl-row-worked tone-accent" : "tl-row-holiday tone-neutral");
+            }
         }
 
-        var result = new List<RangeBand>(own.Count);
-        foreach (var r in own)
+        foreach (var r in own ?? (IEnumerable<TimeRange>)Array.Empty<TimeRange>())
         {
             if (!IsToneVisible(r.Tone))
             {
@@ -256,19 +334,46 @@ public sealed partial class TimelineModel
                 continue;
             }
 
-            var classes = "tl-row-range" + ToneClass(r.Tone);
-            var key = string.Concat(r.Id, "|", TimeText.Int(x), "|", TimeText.Int(width), "|", classes, "|", r.Name);
-            if (!row.Ranges.TryGetValue(key, out var band))
-            {
-                band = new RangeBand(key, r, x, width, classes);
-            }
-
-            row.NextRanges[key] = band;
-            result.Add(band);
+            AddRowBand(row, result, r, x, width, "tl-row-range" + ToneClass(r.Tone));
         }
 
         (row.Ranges, row.NextRanges) = (row.NextRanges, row.Ranges);
         row.NextRanges.Clear();
         return result;
+    }
+
+    private static void AddRowBand(Row row, List<RangeBand> result, TimeRange r, int x, int width, string classes)
+    {
+        var key = string.Concat(r.Id, "|", TimeText.Int(x), "|", TimeText.Int(width), "|", classes, "|", r.Name);
+        if (!row.Ranges.TryGetValue(key, out var band))
+        {
+            band = new RangeBand(key, r, x, width, classes);
+        }
+
+        row.NextRanges[key] = band;
+        result.Add(band);
+    }
+
+    /// <summary>
+    /// After a calendar's exceptions or hours changed (<see cref="WorkCalendar.AddException"/>,
+    /// <see cref="WorkCalendar.RemoveException"/>): reschedules everything and draws the days off and worked days again.
+    /// Not an undo step: calendars are the host's settings, like ranges.
+    /// </summary>
+    public void RefreshCalendars()
+    {
+        BeginEdit();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Schedule.ScheduleAll();
+        CalendarRevision.Value = CalendarRevision.Peek() + 1;
+        var all = new List<int>(Schedule.EventCount);
+        foreach (var e in Schedule.Events)
+        {
+            if (!e.IsRemoved)
+            {
+                all.Add(e.Id);
+            }
+        }
+
+        AfterEdit(all, "Calendars changed, rescheduled", sw, "level");
     }
 }
