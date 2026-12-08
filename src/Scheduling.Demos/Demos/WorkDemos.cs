@@ -25,7 +25,7 @@ internal static class WorkDemos
         new("split-events", DemoCatalog.Work, "Split events",
             "An event can pause and go on later: its parts are bars of their own joined by a dotted line, and the pause is free time another job can use.",
             SplitEvents,
-            new DemoStep("Drag the second part of Big order later: its pause grows", (m, p) => Is(m, "Big order", e => e.Splits.Count == 1 && e.Splits[0].Gap > TimeSpan.FromHours(3))),
+            new DemoStep("Drag the second part of Big order later: its pause grows", (m, p) => Is(m, "Big order", e => e.Splits.Count == 1 && e.Splits[0].Gap > TimeSpan.FromHours(4))),
             new DemoStep("Drag that part back onto the first: they join", (m, p) => Is(m, "Big order", e => e.Splits.Count == 0)),
             new DemoStep("Shift-drag Big order: the whole event moves", (m, p) => m.LastAction.Value.StartsWith("Moved “Big order”", StringComparison.Ordinal))),
 
@@ -147,13 +147,13 @@ internal static class WorkDemos
         var press = schedule.AddResource("Press");
         var finish = schedule.AddResource("Finishing");
         var order = schedule.AddEvent("Big order", press.Id, TimeSpan.FromHours(12));
-        var rush = schedule.AddEvent("Rush job", press.Id, TimeSpan.FromHours(3), ctx.Now.AddHours(5));
+        var rush = schedule.AddEvent("Rush", press.Id, TimeSpan.FromHours(4), ctx.Now.AddHours(5));
         var trim = schedule.AddEvent("Trim", finish.Id, TimeSpan.FromHours(6));
         schedule.AddDependency(order.Id, trim.Id);
         schedule.ScheduleAll();
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.Id + 4, DependencyMode = DependencyMode.All });
-        // Big order stops at 13:00 for 3 working hours (one undo); the rush job fits in the pause:
-        timeline.Split(order.Id, ctx.Now.AddHours(5), TimeSpan.FromHours(3));
+        // Big order stops at 13:00 for 4 working hours (one undo); the rush job fits in the pause:
+        timeline.Split(order.Id, ctx.Now.AddHours(5), TimeSpan.FromHours(4));
         // </snippet>
         timeline.SetScale(14);
         _ = rush;
@@ -180,9 +180,9 @@ internal static class WorkDemos
             },
             Controls =
             [
-                new DemoAction("Split at 13:00", () => timeline.Split(order.Id, schedule.Events[order.Id].Start.AddHours(5), TimeSpan.FromHours(3)))
+                new DemoAction("Split at 13:00", () => timeline.Split(order.Id, schedule.Events[order.Id].Start.AddHours(5), TimeSpan.FromHours(4)))
                 {
-                    Title = "timeline.Split(order.Id, at, TimeSpan.FromHours(3))",
+                    Title = "timeline.Split(order.Id, at, TimeSpan.FromHours(4))",
                     Enabled = () => { _ = timeline.Revision.Value; return schedule.Events[order.Id].Splits.Count == 0; },
                 },
                 new DemoAction("Join", () => timeline.Join(order.Id)) { Title = "timeline.Join(order.Id)" },

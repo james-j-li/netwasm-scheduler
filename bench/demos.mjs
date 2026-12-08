@@ -292,13 +292,13 @@ await open('alap');
 await page.click('[data-control="order-signs"] [data-option="As soon as possible"]');
 check(await tick(2), 'Rules (alap): switching Order signs to as soon as possible ticks its step');
 
-// The rule demos are drawn so that every bar's name fits (none cut short with an ellipsis).
+// The rule demos and the 0.6 part 2 ones are drawn so that every bar's name fits (none cut short with an ellipsis).
 const cut = [];
-for (const id of ['constraints', 'deadlines', 'pinned', 'backward', 'alap', 'conflict-prompts']) {
+for (const id of ['constraints', 'deadlines', 'pinned', 'backward', 'alap', 'conflict-prompts', 'work-hours', 'holidays', 'assignments', 'effort-driven', 'split-events', 'buffers', 'level-options']) {
   await open(id);
   cut.push(...(await page.$$eval('[data-demo-box] .bar:not(.milestone) .bar-label', (ls) => ls.filter((l) => l.scrollWidth > l.clientWidth + 1).map((l) => l.closest('.bar').getAttribute('aria-label')))).map((n) => `${id}: ${n}`));
 }
-check(cut.length === 0, `Rules: every bar name fits on its bar in the rule demos (cut: ${cut.join(', ') || 'none'})`);
+check(cut.length === 0, `Rules and 0.6 part 2: every bar name fits on its bar in the rule, work and calendar demos (cut: ${cut.join(', ') || 'none'})`);
 
 // ---- 0.6 part 2 -------------------------------------------------------------------------------------
 // Engine (work-hours): Weld frames made two hours longer; its end skips the lunch hour.
@@ -374,7 +374,7 @@ const dragAt = async (x, y, dx, shift = false) => {
   await settle();
 };
 const parts = await page.$$eval('[data-demo-box] .tl-seg', (s) => s.length);
-const lanes = await page.evaluate(() => new Set([...document.querySelectorAll('[data-demo-box] .bar')].filter((b) => /Big order|Rush job/.test(b.getAttribute('aria-label'))).map((b) => b.style.top)).size);
+const lanes = await page.evaluate(() => new Set([...document.querySelectorAll('[data-demo-box] .bar')].filter((b) => /Big order|Rush/.test(b.getAttribute('aria-label'))).map((b) => b.style.top)).size);
 let seg1 = await segRect(1);
 await dragAt(seg1.x + 12, seg1.y + seg1.height / 2, 3 * 14);
 check(parts === 2 && lanes === 1 && await tick(1), `Work (split-events): Big order is drawn in ${parts} parts, the rush job in its pause on the same lane (${lanes} lane), and dragging the second part later ticks its step`);
