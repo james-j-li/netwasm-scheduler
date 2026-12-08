@@ -8,7 +8,7 @@ internal static class RuleDemos
     public static IEnumerable<FeatureDemo> All() =>
     [
         new("constraints", DemoCatalog.Rules, "Constraints",
-            "Each event can have a date rule: start or finish no earlier than (an opening bracket at the date), no later than (a closing one), or must start or finish on (a filled pin). Links come first: a rule they break is drawn in the conflict colour.",
+            "Each event can have a date rule: finish no earlier than (an opening bracket at the date), start or finish no later than (a closing one), or must start or finish on (a filled pin); “start no earlier than”, which every drag sets, is not marked. Links come first: a rule they break is drawn in the conflict colour.",
             Constraints,
             new DemoStep("Drag Frame later: Inspect can no longer start by its date, and its bracket turns red", (m, p) => Is(m, "Inspect", e => e.ConstraintViolated)),
             new DemoStep("Hover Inspect: the card names its rule and says it is not met", (m, p) => m.Hovered.Value is int id && m.Schedule.Events[id].Name == "Inspect"),
@@ -59,7 +59,7 @@ internal static class RuleDemos
         schedule.AddDependency(frame.Id, inspect.Id);
         schedule.AddDependency(inspect.Id, wire.Id);
         schedule.SetConstraint(inspect.Id, ConstraintType.StartNoLaterThan, ctx.Now.AddDays(2));        // "]"
-        schedule.SetConstraint(wire.Id, ConstraintType.StartNoEarlierThan, ctx.Now.AddDays(3));         // "["
+        schedule.SetConstraint(wire.Id, ConstraintType.FinishNoEarlierThan, ctx.Now.AddDays(3).AddHours(9)); // "["
         schedule.SetConstraint(order.Id, ConstraintType.MustStartOn, ctx.Now.AddDays(1).AddHours(2));   // a pin
         schedule.SetConstraint(deliver.Id, ConstraintType.FinishNoLaterThan, ctx.Now.AddDays(4));
         schedule.ScheduleAll();
@@ -181,12 +181,12 @@ internal static class RuleDemos
         schedule.AddDependency(rehearse.Id, open.Id);
         schedule.AddDependency(set.Id, open.Id);
         schedule.AddDependency(tickets.Id, open.Id);
-        // Back from Friday of next week, 17:00: everything as late as the opening allows.
-        schedule.SetDirection(ScheduleDirection.Backward, ctx.Now.AddDays(11).AddHours(9));
+        // Back from Friday, 17:00: everything as late as the opening allows.
+        schedule.SetDirection(ScheduleDirection.Backward, ctx.Now.AddDays(4).AddHours(9));
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 4, DependencyMode = DependencyMode.All });
         // </snippet>
         var p = ctx.Probe;
-        var deadline = ctx.Now.AddDays(11).AddHours(9);
+        var deadline = ctx.Now.AddDays(4).AddHours(9);
         return new DemoInstance(schedule, timeline)
         {
             Notes = Kit.Status(timeline),

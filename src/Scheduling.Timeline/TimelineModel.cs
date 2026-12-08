@@ -776,7 +776,7 @@ public sealed partial class TimelineModel
                 + (inSelection ? (selected == e.Id ? " selected primary" : " selected") : linked is not null && linked.Contains(e.Id) ? " linked" : "")
                 + (linkFrom == e.Id ? " link-from" : "")
                 + (filtered ? " filtered" : "")
-                + (e.IsPinned || e.ConstraintDate is not null || e.Deadline is not null ? " marked" : "")
+                + (e.IsPinned || e.Deadline is not null || e.ConstraintDate is not null && e.Constraint != ConstraintType.StartNoEarlierThan ? " marked" : "")
                 + (layout == Timeline.EventLayout.Stack ? "" : LayoutClass(e.Lane, lanes, layout, height))
                 + (content is { CssClass: { Length: > 0 } css } ? " " + css : "");
             if (deferring && (x + width < visLeft || x > visRight))
@@ -847,7 +847,7 @@ public sealed partial class TimelineModel
     private string MarksOf(ScheduledEvent e)
     {
         var text = e.IsPinned ? "p" + TimeText.Int((long)WorstSlip(e).TotalMinutes) : "";
-        if (e.ConstraintDate is DateTime c)
+        if (e.ConstraintDate is DateTime c && e.Constraint != ConstraintType.StartNoEarlierThan)
         {
             text += "|c" + TimeText.Int((int)e.Constraint) + (e.ConstraintViolated ? "v" : "") + TimeText.Int(c.Ticks / TimeSpan.TicksPerMinute);
         }
@@ -1692,17 +1692,17 @@ public sealed partial class TimelineModel
         return new EditRequest(kind, eventId, e.ResourceId, e.Start, e.Work, e.Name);
     }
 
-    /// <summary>"start no earlier than", "must finish on", "as late as possible", ...</summary>
+    /// <summary>"Start no earlier than", "Must finish on", "As late as possible", ...</summary>
     public static string ConstraintName(ConstraintType type) => type switch
     {
-        ConstraintType.StartNoEarlierThan => "start no earlier than",
-        ConstraintType.StartNoLaterThan => "start no later than",
-        ConstraintType.FinishNoEarlierThan => "finish no earlier than",
-        ConstraintType.FinishNoLaterThan => "finish no later than",
-        ConstraintType.MustStartOn => "must start on",
-        ConstraintType.MustFinishOn => "must finish on",
-        ConstraintType.AsLateAsPossible => "as late as possible",
-        _ => "as soon as possible",
+        ConstraintType.StartNoEarlierThan => "Start no earlier than",
+        ConstraintType.StartNoLaterThan => "Start no later than",
+        ConstraintType.FinishNoEarlierThan => "Finish no earlier than",
+        ConstraintType.FinishNoLaterThan => "Finish no later than",
+        ConstraintType.MustStartOn => "Must start on",
+        ConstraintType.MustFinishOn => "Must finish on",
+        ConstraintType.AsLateAsPossible => "As late as possible",
+        _ => "As soon as possible",
     };
 
     /// <summary>Changes an event's work from code. Undoable, animated and shown like a resize.</summary>

@@ -251,6 +251,47 @@ await open('link-types');
 const ssPill = await dragDot('Pour', 's', 'Screed', 's');
 check(/^SS/.test(ssPill || '') && await tick(1), `Links (link-types): the start dot of Pour on Screed's left half says SS and ticks its step (${ssPill})`);
 
+// Rules (constraints): Frame dragged a day later; Inspect can no longer start by its date.
+const dragBar = async (name, dx, { edge = false, alt = false } = {}) => {
+  const b = await bar(name);
+  if (!b) return false;
+  const x = edge ? b.right - 2 : b.x;
+  await page.mouse.move(x, b.y);
+  if (alt) await page.keyboard.down('Alt');
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 2, b.y, { steps: 5 });
+  await page.mouse.move(x + dx, b.y, { steps: 5 });
+  await page.mouse.up();
+  if (alt) await page.keyboard.up('Alt');
+  await settle();
+  return true;
+};
+const dayPx = () => page.evaluate(() => Number(document.querySelector('[data-demo-box] .tl-body')?.dataset.pxPerHour ?? 6) * 24);
+await open('constraints');
+check(await dragBar('Frame', await dayPx()) && await tick(1) && !!(await page.$('[data-demo-box] .bar-cons.violated')), 'Rules (constraints): dragging Frame a day later breaks Inspect\'s date, ticks its step and marks it in the conflict colour');
+
+// Rules (deadlines): Paint made a day longer, past its flag.
+await open('deadlines');
+check(await dragBar('Paint', await dayPx(), { edge: true }) && await tick(1) && !!(await page.$('[data-demo-box] .bar-deadline.missed')), 'Rules (deadlines): resizing Paint past its flag ticks its step and turns the flag to the conflict colour');
+
+// Rules (pinned): Roof Alt-dragged a day earlier: pinned, the link to it broken and dashed.
+await open('pinned');
+check(await dragBar('Roof', -(await dayPx()), { alt: true }) && await tick(1) && !!(await page.$('[data-demo-box] .bar-pin')) && (await page.evaluate(() => document.querySelector('[data-demo-box] path.tl-dep.broken')?.getAttribute('d') ?? '')).length > 0,
+  'Rules (pinned): an Alt-drag of Roof pins it, ticks its step and draws the broken link dashed');
+
+// Rules (backward): forward, then backward again.
+await open('backward');
+const startFlag = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-flag.end')?.textContent ?? '');
+await page.click('[data-control="direction"] [data-option="Forward"]');
+await settle();
+await page.click('[data-control="direction"] [data-option="Backward"]');
+check(/^Starts/.test(startFlag) && await tick(2), `Rules (backward): the marker names the start (${startFlag}), and switching to forward and back ticks its step`);
+
+// Rules (alap): Order signs back to as soon as possible.
+await open('alap');
+await page.click('[data-control="order-signs"] [data-option="As soon as possible"]');
+check(await tick(2), 'Rules (alap): switching Order signs to as soon as possible ticks its step');
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
@@ -277,7 +318,8 @@ check(back.same && afterNext.search === '?demo=rename' && afterNext.bars > 0 && 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------
 const wasm = (await readdir(join(root, 'browser'))).find((f) => f.endsWith('.wasm'));
 const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
-const GALLERY_BUDGET_KB = 1144;
+// 0.6.0: 1,247 KB (43 demos, the 0.6 rules in the engine and the timeline), plus 2%.
+const GALLERY_BUDGET_KB = 1272;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

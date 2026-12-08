@@ -283,7 +283,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             parts.Add(Span(Class("bar-pin")));
         }
 
-        if (e.ConstraintDate is DateTime c)
+        // "Start no earlier than" is what every drag sets: not marked, or every moved bar would carry one.
+        if (e.ConstraintDate is DateTime c && e.Constraint != ConstraintType.StartNoEarlierThan)
         {
             parts.Add(Span(
                 Class("bar-cons " + TimelineModel.ConstraintMark(e.Constraint) + (e.ConstraintViolated ? " violated" : "")),
@@ -350,13 +351,11 @@ public sealed class TimelineView(TimelineModel model) : Component
             tip.Append(" · waits for ").Append(waitsFor).Append(", ").Append(waiting).Append(" wait for it");
         }
 
-        if (e.NotBefore is DateTime notBefore && notBefore > e.Start.AddMinutes(-1) && notBefore <= e.Start)
+        // A date rule ("start no earlier than", what a drag sets, only where it holds the event), a deadline, a pin.
+        var rule = e.Constraint;
+        if (rule != ConstraintType.AsSoonAsPossible && (rule != ConstraintType.StartNoEarlierThan || e.NotBefore is DateTime nb && nb > e.Start.AddMinutes(-1) && nb <= e.Start))
         {
-            tip.Append("\nNot before ").Append(TimeText.DateAndTime(notBefore));
-        }
-        else if (e.Constraint != ConstraintType.AsSoonAsPossible)
-        {
-            tip.Append(e.ConstraintViolated ? "\n!" : "\n").Append(char.ToUpperInvariant(TimelineModel.ConstraintName(e.Constraint)[0])).Append(TimelineModel.ConstraintName(e.Constraint), 1, TimelineModel.ConstraintName(e.Constraint).Length - 1);
+            tip.Append(e.ConstraintViolated ? "\n!" : "\n").Append(TimelineModel.ConstraintName(rule));
             if (e.ConstraintDate is DateTime date)
             {
                 tip.Append(' ').Append(TimeText.DateAndTime(date));
@@ -364,7 +363,7 @@ public sealed class TimelineView(TimelineModel model) : Component
 
             if (e.ConstraintViolated)
             {
-                tip.Append(": not met (its links come first)");
+                tip.Append(": not met");
             }
         }
 
@@ -379,20 +378,16 @@ public sealed class TimelineView(TimelineModel model) : Component
 
         if (e.IsPinned)
         {
-            tip.Append("\nPinned: the schedule does not move it");
-            foreach (var d in s.PredecessorsOf(e.Id))
+            tip.Append("\nPinned");
+            for (var pass = 0; pass < 2; pass++)
             {
-                if (s.LinkSlip(d.From, d.To) is var slip && slip > TimeSpan.Zero)
+                foreach (var d in pass == 0 ? s.PredecessorsOf(e.Id) : s.SuccessorsOf(e.Id))
                 {
-                    tip.Append("\n!Breaks the link from “").Append(s.Events[d.From].Name).Append("” by ").Append(Slack(slip));
-                }
-            }
-
-            foreach (var d in s.SuccessorsOf(e.Id))
-            {
-                if (s.LinkSlip(d.From, d.To) is var slip && slip > TimeSpan.Zero)
-                {
-                    tip.Append("\n!Breaks the link to “").Append(s.Events[d.To].Name).Append("” by ").Append(Slack(slip));
+                    var slip = s.LinkSlip(d.From, d.To);
+                    if (slip > TimeSpan.Zero)
+                    {
+                        tip.Append("\n!Breaks the link with “").Append(s.Events[pass == 0 ? d.From : d.To].Name).Append("” by ").Append(Slack(slip));
+                    }
                 }
             }
         }

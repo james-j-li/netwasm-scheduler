@@ -30,6 +30,27 @@ time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>`
   keyboard: L, go to the other event, Enter. Click a drawn line to select it (a chip shows its lag);
   Delete removes it, Enter or a double-click calls the host's `OnDependencyRequest` (the demo asks
   for the lag). Every link edit is one undo.
+- **Four link types** (0.6): finish to start, start to start, finish to finish and start to finish,
+  with lag or a lead (negative lag). A second dot sits before a bar's start; drop on the left half of
+  the other bar to tie its start, on the right half to tie its finish, and the pill names the type
+  (FS, SS, FF, SF). Lines leave and reach the sides their type names, and a lead's last stretch is
+  dashed. `Link(from, to, lag, type)`, `SetDependencyType`; `OnDependencyRequest` and the selected line
+  carry the type. The critical path, slack and the loop check follow every type.
+- **Constraints** (0.6, `Schedule.SetConstraint`, `TimelineModel.SetConstraint`): start or finish no
+  earlier than, no later than, or must start or finish on a date. On the bar: an opening bracket at a
+  "no earlier" date, a closing one at a "no later" date, a filled pin for a "must" date, in the
+  conflict colour (`ConstraintViolated`) when the links do not let the event meet it. "Start no earlier
+  than" is what a drag sets (`NotBefore` still reads and writes it) and is not marked.
+- **Deadlines** (0.6, `SetDeadline`): a flag on the bar, not a rule the engine schedules by. Past it,
+  the flag and the late part of the bar turn to the conflict colour (`MissesDeadline`), and the card
+  says by how much.
+- **Pinned events** (0.6, `Pin`, `Unpin`, `IsPinned`): never moved by the engine. Alt-drag a bar to pin
+  it where it lands (one undo). A link it breaks is drawn dashed in the conflict colour, and its card
+  gives the amount (`Schedule.LinkSlip`).
+- **Backward scheduling and "as late as possible"** (0.6): `Schedule.SetDirection(Backward, deadline)`
+  places every event as late as what waits for it allows; the end marker becomes a start marker. In a
+  forward project, `ConstraintType.AsLateAsPossible` places one event as late as its successors allow,
+  without delaying anything.
 - **Time ranges:** named stretches of time behind the bars. Across every row they are a faint band
   with a pill under the header (a range with no length is a deadline: a line with a flag); on one
   resource they are a hatched band inside its row. Four tones, each a set of `--tl-range-*` tokens.
@@ -125,7 +146,7 @@ time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>`
 
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 36 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 43 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them, the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -150,6 +171,11 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Select a link](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=link-select) | `link-select` |
 |  | [Loops are refused](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=loop-refusal) | `loop-refusal` |
 |  | [The critical path](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=critical-path) | `critical-path` |
+| Rules | [Constraints](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=constraints) | `constraints` |
+|  | [Deadlines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=deadlines) | `deadlines` |
+|  | [Pinned events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=pinned) | `pinned` |
+|  | [Backward scheduling](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=backward) | `backward` |
+|  | [As late as possible](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=alap) | `alap` |
 | Rich events | [Time ranges and deadlines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=time-ranges) | `time-ranges` |
 |  | [Progress](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=progress) | `progress` |
 |  | [Milestones](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=milestones) | `milestones` |
@@ -180,9 +206,9 @@ them in Chromium on each CI run (see [Run it](#run-it)).
 
 | | |
 |---|---|
-| `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays) and finish-to-start dependencies with lag. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
+| `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays); the four dependency types with lag or lead; date constraints, deadlines and pinned events; and forward or backward scheduling. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
-| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 36 small demos in seven groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 43 small demos in eight groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
 | `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
 | `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
@@ -414,14 +440,15 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
    the view converts.
 2. **A stable release.** The packages are published as prereleases (Actions > Publish > Run
    workflow, see [Releasing](#releasing)).
-3. **More dependency types** (start-to-start, finish-to-finish), and **constraints** other than
-   "not before" (must finish by).
+3. **More rules:** editing a constraint or a deadline by dragging its mark, and constraints and deadlines
+   on the Weeks canvas (they are drawn on bar elements, at Days and Hours zoom).
 4. **Levelling options:** priorities, and levelling only a selection or a date range.
 5. **Ranges from the user:** drawing, moving and resizing time ranges in the timeline (they are set
    from code now), and ranges the engine schedules around.
 6. **Roll-ups:** a group's bars summarised into one bar on its header row, and a histogram per group.
 7. **The minimap's detail:** the critical path and the selection marked on it.
-8. **Size.** 889 KB now. The biggest parts left are the delegates behind lambdas (about 60 KB) and
+8. **Size.** 931 KB in 0.6.0 (889 KB in 0.5.0; the 0.6 rules added about 21 KB to the engine and 13 KB
+   to the timeline; the gallery is its own app of 1,247 KB). The biggest parts left are the delegates behind lambdas (about 60 KB) and
    generic collections (about 40 KB); fewer closures in the view would take some of that.
 
 ## Build with AI
@@ -468,7 +495,8 @@ resource) size the generated project. The demo's grid: `?grid=0` for
 0.4's one column, `?group=1` (by department), `?tree=1`, `?filter=paint`, `?sort=role` (and `&desc=1`),
 `?layout=pack` or `overlap`, `?finished=dim` or `hide`. Navigation: `?zoom=Months` (a preset) or
 `?scale=2.5` (px an hour), `?minimap=1`, `?summary=events` or `hours`, `?hist=50` (histograms on the
-first 50 rows).
+first 50 rows). `?rules=1` puts every 0.6 rule in the generated project: all four link types, leads,
+constraints, deadlines, pins and "as late as possible".
 
 ### Tests
 
@@ -494,6 +522,10 @@ The engine tests cover:
 - the load of a resource over a range (`LoadOf`), against a minute-by-minute count, overlaps included;
 - load series (`LoadSeries`) per bucket against `LoadOf`, with uneven edges against a minute-by-minute
   count, for a group, and after random edits;
+- 0.6: each link type, each constraint, deadlines, pins, backward and "as late as possible" by example;
+  then for each rule (link types, the six dated constraints, pins, backward, ALAP) 300 random edits
+  against a full reschedule after every one, and 150 random edits undone back to the exact original
+  (`RULES_RUNS=200` soaks 200 projects per rule);
 - a 20,000-event run.
 
 The demo catalog tests (`tests/Scheduling.Demos.Tests`) build every demo outside a browser: ids are

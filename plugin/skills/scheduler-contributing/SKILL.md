@@ -16,7 +16,7 @@ description: Change the netwasm-scheduler repository itself - the engine, the ti
 | `src/Scheduling.Gallery` | The feature demo gallery, its own app, published at `/demos/` of the Pages site (`?demo=<id>`): `Gallery.cs`, `GalleryJs.cs`/`gallery.interop.mjs`, `wwwroot/app.css`. `<base href="./" />`, so it works from any folder. |
 | `samples/Scheduling.Server` | Minimal API: `POST /schedule`. |
 | `tests/Scheduling.Engine.Tests`, `tests/Scheduling.Server.Tests`, `tests/Scheduling.Demos.Tests` | xunit. The demo tests compile the timeline and demo sources for plain net10.0 with a `TimelineJs` stub, and build every demo. |
-| `bench/timeline.mjs` | Playwright benchmark with 84 correctness checks (navigation since 0.5: header units at ten scales, presets, Fit, snap, a drag between presets, a zoom sweep with 0 frames over 33 ms, the minimap frame (drag, edge, click, keys), the summary row against a count of bars, histogram toggle/H/over-capacity, the Load sort, the pane edge half way down, the download budget (915 KB); drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion, Focus and All dependency lines, create by drag, F2 rename, Delete and undo to the same id, left-edge resize, read-only, the `CanEdit` veto, the context-menu hook, the editor hook, density; link by dragging the handle, the loop refusal, line select + Delete + undo, the progress grip and `.`, milestone create and move, the rubber band, group move = one undo, copy/paste keeping links, `Edit` = one undo, ranges and their toggle, pinch, `SelectMany`, `BarContent`), and a "rich" run (`?ranges=200&select=500&content=1`) that scrolls and drags with 200 time ranges, a 500-event selection and `BarContent`, and drags the whole selection. It waits for animations to finish before reading positions (`settle()`), and for Find's smooth scroll to end (`arm()` before Enter, `scrolled()` after). Save each release's run in `bench/results/`. |
+| `bench/timeline.mjs` | Playwright benchmark with 84 correctness checks (navigation since 0.5: header units at ten scales, presets, Fit, snap, a drag between presets, a zoom sweep with 0 frames over 33 ms, the minimap frame (drag, edge, click, keys), the summary row against a count of bars, histogram toggle/H/over-capacity, the Load sort, the pane edge half way down, the download budget (940 KB); 0.6: a right-click straight after load, the canvases repainting on a theme change, `OnRowContextMenu`, links dragged to each half of a bar (SS, FS, FF, SF), an Alt-drag pin and its undo, a drop at 100,000 events with every rule in play (`?rules=1`) under 16 ms to the next frame; drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion, Focus and All dependency lines, create by drag, F2 rename, Delete and undo to the same id, left-edge resize, read-only, the `CanEdit` veto, the context-menu hook, the editor hook, density; link by dragging the handle, the loop refusal, line select + Delete + undo, the progress grip and `.`, milestone create and move, the rubber band, group move = one undo, copy/paste keeping links, `Edit` = one undo, ranges and their toggle, pinch, `SelectMany`, `BarContent`), and a "rich" run (`?ranges=200&select=500&content=1`) that scrolls and drags with 200 time ranges, a 500-event selection and `BarContent`, and drags the whole selection. It waits for animations to finish before reading positions (`settle()`), and for Find's smooth scroll to end (`arm()` before Enter, `scrolled()` after). Save each release's run in `bench/results/`. |
 | `bench/demos.mjs` | The feature demo check (Playwright, not timed, runs in CI) against the gallery app, served at `/demos/` beside the performance demo: a card and a rail entry per demo, each page without errors and with its bars, controls and code, one step per group (and one per newer demo) played until it ticks, Reset, Next/rail/Back without a reload, the gallery's size budget, the links between the two apps and the old `/?demo=` redirect. `node bench/demos.mjs artifacts/gallery [screenshot-dir] [artifacts/web]` (`DARK=1` for dark screenshots). |
 | `bench/screenshots.mjs` | Retakes `docs/*.png` (1440x860, deviceScaleFactor 2): `OUT=docs node bench/screenshots.mjs artifacts/web`. |
 | `plugin/` | This Claude Code plugin. |
@@ -120,12 +120,16 @@ Only a Timeline or Engine API that a demo proves necessary should be added for i
 - Work after a change that is not needed in the same frame (the minimap's density, the summary row,
   histograms) is queued with `TimelineJs.AfterPaint(cmd)` and done once; the canvases are drawn in
   `timeline.mjs`, again on each scroll.
+- Every engine rule keeps the incremental reschedule: `tests/Scheduling.Engine.Tests/RulesTests.cs`
+  replays 300 random edits per rule against a full reschedule and undoes 150 back to the exact
+  original (`RULES_RUNS=200` soaks 200 projects per rule). A new rule gets its own entry there.
 - Size: no format strings (`ToString("0.##")`, `{x:N0}`, `"yyyy-MM-dd"`), no `double.Parse`, no
   `DateTime.Now` (`TimelineModel.LocalNow`), no `Math.Clamp` on doubles: each brings tens of KB of
   BCL code into the download. Use `TimeText`. Check the size with
   `dotnet publish ... -p:NetWasmDebugInfo=true` and a look at the name section.
 - Bars are found again by id in their row (`Row.Bars`) and reused while x, y, width, classes, name,
-  progress, label room and `BarContent` are equal; build the key only for a changed bar. Anything new
+  progress, label room, `BarContent` and marks (`Bar.Marks`, 0.6: pin, constraint, deadline) are equal;
+  a mark's place is a percentage of the bar so that a zoom does not rebuild it; build the key only for a changed bar. Anything new
   a bar shows must be compared there and be in its key.
 - Animations that replay when an element is rebuilt (`.bar.selected.primary`) must not apply to
   groups of hundreds.
@@ -136,12 +140,12 @@ Only a Timeline or Engine API that a demo proves necessary should be added for i
 
 ## Known next steps (README "Next")
 
-Time zones at the view edge; publishing packages (the owner's decision); SS/FF dependencies and
-"must finish by" constraints; levelling priorities and ranges; ranges drawn by the user and ranges
+Time zones at the view edge; publishing packages (the owner's decision); dragging constraint and
+deadline marks, and drawing them on the Weeks canvas; levelling priorities and ranges; ranges drawn by the user and ranges
 the engine schedules around; group roll-ups (a summary bar and a histogram per group); the critical
-path and the selection on the minimap; size (889 KB in 0.5.0; the feature demos are a separate app,
-`src/Scheduling.Gallery`, with its own budget in `bench/demos.mjs`; delegates behind lambdas are about
-60 KB and generic collections about 40 KB; `bench/timeline.mjs` fails above 915 KB).
+path and the selection on the minimap; size (931 KB in 0.6.0, 889 KB in 0.5.0; the feature demos are a separate app,
+`src/Scheduling.Gallery`, 1,247 KB, with its own budget in `bench/demos.mjs` (1,272 KB); delegates behind
+lambdas are about 60 KB and generic collections about 40 KB; `bench/timeline.mjs` fails above 940 KB).
 
 Rows are a view (0.5): every y <-> resource mapping goes through the row list in
 `TimelineModel.Rows.cs` (`RowOf`, `ResourceAt`, `ResourceSteps`, `PositionOf`). A new feature that

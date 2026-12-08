@@ -252,9 +252,10 @@ check(themed.dark === themed.before + 1 && themed.light === themed.dark + 1, `th
 check(firstMenu.ok && firstMenu.selected, `a right-click on a bar ${firstMenu.at.toFixed(0)} ms after navigation (as soon as the first bars appear) opens the host's menu and selects the bar`);
 check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars on a canvas (${weeksBars.canvas} drawn, ${weeksBars.dom} elements)`);
 check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws milestones as diamonds and progress as a darker part (${weeksBars.diamonds} diamonds and ${weeksBars.done} progress fills drawn while scrolling)`);
-// 0.5.0: 888 KB after the size work (hand-written formatting, wasm-opt switches), plus 3% (915 KB);
-// then + 356 KB for the feature demo gallery (src/Scheduling.Demos and Gallery.cs: 889 KB to 1245 KB).
-const WASM_BUDGET_KB = 915;
+// 0.5.0: 888 KB after the size work (hand-written formatting, wasm-opt switches), plus 3% (915 KB); the
+// gallery is its own app since 0.6 (890 KB without it). 0.6.0: 931 KB with the four link types,
+// constraints, deadlines, pins, backward and ALAP scheduling (engine +21 KB, timeline +13 KB), plus 1%.
+const WASM_BUDGET_KB = 940;
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);
@@ -333,11 +334,11 @@ check(await overlapping() === overlapsBefore, 'one Ctrl+Z takes the levelling ba
 await settle();
 
 // ---- the keyboard, find, the hover card, Ctrl+wheel zoom, reduced motion ------------------------------
+// x in body pixels (the bar's own left), so that a move that scrolls it into view does not count as moving it.
 const selectedBar = () => page.evaluate(() => {
   const b = document.querySelector('.bar.selected');
   if (!b) return null;
-  const r = b.getBoundingClientRect();
-  return { id: b.dataset.id, x: r.left, name: b.getAttribute('aria-label') };
+  return { id: b.dataset.id, x: b.offsetLeft, name: b.getAttribute('aria-label') };
 });
 await page.evaluate(() => document.querySelector('.tl-viewport').focus());
 await page.keyboard.press('Escape');
@@ -1533,6 +1534,90 @@ await page.waitForSelector('.bar', { timeout: 120000 });
 await zoom('Days');
 await scrollRun('grid: scroll down (grouped, filtered, 4 columns)', 0, 60);
 await scrollRun('grid: scroll diagonal (grouped, filtered)', 40, 50, 240, [0, 2000]);
+
+// ---- 0.6: link types by the half of the target, an Alt-drag pin, a drop at 100,000 events with every rule ----
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&grid=0&rules=1`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 600; vp.scrollLeft = 400; });
+await page.waitForTimeout(300);
+const said = () => page.evaluate(() => [...document.querySelectorAll('#last-action')].pop()?.textContent ?? '');
+// From a bar's start dot ("s") or end dot ("f") to the left ("s") or right ("f") half of another bar.
+const linkHalf = async (side, half, round) => {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const pair = await page.evaluate((n) => {
+      const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+      const pane = document.querySelector('.tl-labels').getBoundingClientRect().right;
+      const bars = [...document.querySelectorAll('.bar:not(.milestone)')].map((b) => ({ id: b.dataset.id, r: b.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 70 && r.left > pane + 40 && r.right < vp.right - 40 && r.top > vp.top + 90 && r.bottom < vp.bottom - 40);
+      if (bars.length < 2) return null;
+      const a = bars[(n * 5) % bars.length];
+      const b = bars[(n * 5 + 3) % bars.length];
+      return a.id === b.id ? null : { a: { x: a.r.left + a.r.width / 2, y: a.r.top + a.r.height / 2 }, b: { left: a === b ? 0 : b.r.left, right: b.r.right, y: b.r.top + b.r.height / 2 } };
+    }, round * 8 + attempt);
+    if (!pair) continue;
+    await page.mouse.move(pair.a.x, pair.a.y, { steps: 2 });
+    const sel = side === 's' ? '.tl-link-handle.start.open' : '.tl-link-handle.open:not(.start)';
+    await page.waitForFunction((sel) => !!document.querySelector(sel), sel, { timeout: 2000 }).catch(() => {});
+    const dot = await page.evaluate((sel) => { const h = document.querySelector(sel); if (!h) return null; const r = h.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
+    if (!dot) continue;
+    const before = await said();
+    await page.mouse.move(dot.x, dot.y);
+    await page.mouse.down();
+    const x = half === 's' ? pair.b.left + (pair.b.right - pair.b.left) / 4 : pair.b.right - (pair.b.right - pair.b.left) / 4;
+    await page.mouse.move(x, pair.b.y, { steps: 10 });
+    const pill = await page.evaluate(() => document.querySelector('.tl-pill.open')?.textContent ?? '');
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    const text = await said();
+    if (text !== before && /^Linked/.test(text)) return { pill, text };
+  }
+  return null;
+};
+const halves = [['s', 's', 'SS', 'start to start'], ['f', 's', 'FS', 'finish to start'], ['f', 'f', 'FF', 'finish to finish'], ['s', 'f', 'SF', 'start to finish']];
+const linked = [];
+for (const [i, [side, half, code, name]] of halves.entries()) {
+  const r = await linkHalf(side, half, i);
+  linked.push(!!r && r.pill.startsWith(code) && r.text.startsWith(`Linked ${name}`) ? 'ok' : `FAIL (${r ? r.pill + ' / ' + r.text.slice(0, 40) : 'no drop linked'})`);
+}
+check(linked.every((x) => x === 'ok'), `a link dragged from a bar's start or end dot to the left or right half of another makes SS, FS, FF and SF, the pill naming each (${linked.map((x, i) => `${halves[i][2]} ${x}`).join(', ')})`);
+
+// Alt-drag: pinned where it lands, one undo takes the move and the pin back.
+const pinTarget = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  const b = [...document.querySelectorAll('.bar:not(.milestone):not(.marked)')].find((b) => { const r = b.getBoundingClientRect(); return r.width > 60 && r.left > vp.left + 300 && r.right < vp.right - 200 && r.top > vp.top + 90 && r.bottom < vp.bottom - 40; });
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { id: b.dataset.id, x: r.left + 20, y: r.top + r.height / 2 };
+});
+let pinned = false, unpinned = false, pinSaid = '';
+if (pinTarget) {
+  await page.mouse.move(pinTarget.x, pinTarget.y);
+  await page.keyboard.down('Alt');
+  await page.mouse.down();
+  await page.mouse.move(pinTarget.x + 60, pinTarget.y, { steps: 6 });
+  await page.mouse.move(pinTarget.x + 120, pinTarget.y, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await page.waitForTimeout(400);
+  pinSaid = await said();
+  pinned = /^Pinned/.test(pinSaid) && !!(await page.$(`.bar[data-id="${pinTarget.id}"] .bar-pin`));
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(400);
+  unpinned = !(await page.$(`.bar[data-id="${pinTarget.id}"] .bar-pin`));
+}
+check(pinned && unpinned, `an Alt-drag pins the bar where it lands (${pinSaid}) and one Ctrl+Z takes the move and the pin back`);
+
+// A drop at 100,000 events (5,000 resources) with all four link types, leads, constraints, deadlines, pins and ALAP.
+const bigResources = 5000;
+await page.goto(`${base}/?resources=${bigResources}&events=20&grid=0&rules=1`);
+await page.waitForSelector('.bar', { timeout: 180000 });
+await zoom('Days');
+const bigEvents = await page.evaluate(() => window.__schedPerf?.events ?? 0);
+const dropName = `drop at ${(bigEvents || bigResources * 20).toLocaleString('en')} events, every rule in play`;
+await gesture(dropName, 220, 0, 'move', 6);
+const bigDrop = results[dropName];
+check(bigDrop.dropToFrame.avg < 16 && bigDrop.over33 === 0, `${dropName}: drop to the next frame in ${ms(bigDrop.dropToFrame.avg)} ms on average (max ${ms(bigDrop.dropToFrame.max)}), under 16 ms, with no frame over 33 ms`);
 
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';

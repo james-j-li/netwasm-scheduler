@@ -23,7 +23,7 @@ public sealed class App : Component
         // The project starts this week, so that "now" and Today have something to show.
         var today = TimelineModel.LocalNow().Date;
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).AddHours(8);
-        var schedule = DemoProject.Create(resources, perResource, shifts: true, start: monday);
+        var schedule = DemoProject.Create(resources, perResource, shifts: true, start: monday, rules: Flag(search, "rules") > 0);
         AddMilestonesAndProgress(schedule);
         var createMs = sw.Elapsed.TotalMilliseconds;
         AppJs.Mark("sched:data");
