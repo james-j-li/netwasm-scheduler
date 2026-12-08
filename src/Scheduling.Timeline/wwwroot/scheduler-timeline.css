@@ -22,7 +22,9 @@
   --tl-step-1: var(--chart-4, #3b82f6);
   --tl-step-2: var(--chart-5, #14b8a6);
   --tl-step-3: var(--chart-3, #f97316);
-  --tl-bar-text: #ffffff;
+  /* Near-black, not white: the bar fills are mid-tone chart colours (lightness 0.6-0.7), where a white
+     label sits at 2.5-3.9:1 and a near-black one at 4.5:1 and up, in both themes. */
+  --tl-bar-text: #120b20;
   /* The hover card and the time beside a dragged bar. */
   --tl-card: var(--popover, var(--tl-surface));
   --tl-card-text: var(--popover-foreground, var(--tl-text));
