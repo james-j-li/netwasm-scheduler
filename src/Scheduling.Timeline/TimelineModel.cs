@@ -262,7 +262,7 @@ public sealed class TimelineOptions
     /// <summary>
     /// Where "now" is, for a line across the timeline, today's column and <see cref="TimelineModel.GoToToday"/>;
     /// null (the default) draws no line and takes today from the clock. An app passes
-    /// <c>() =&gt; DateTime.Now</c>, in the same wall-clock time as the schedule.
+    /// <c>() =&gt; DateTime.Now</c> or <see cref="TimelineModel.LocalNow"/> (the same, smaller), in the same wall-clock time as the schedule.
     /// </summary>
     public Func<DateTime>? Now { get; init; }
 
@@ -636,11 +636,18 @@ public sealed partial class TimelineModel
         var now = Now();
         GoTo(now);
         LastAction.Value = now < Origin || now > Horizon.Peek()
-            ? $"Today ({now.ToString("ddd d MMM", CultureInfo.InvariantCulture)}) is outside this schedule."
-            : $"Today, {now.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)}.";
+            ? $"Today ({TimeText.Date(now)}) is outside this schedule."
+            : $"Today, {TimeText.DateAndTime(now)}.";
     }
 
-    private DateTime Now() => Options.Now?.Invoke() ?? DateTime.Now;
+    private DateTime Now() => Options.Now?.Invoke() ?? LocalNow();
+
+    /// <summary>
+    /// The browser's local wall-clock time, as <c>DateTime.Now</c> gives it but read from the page: the
+    /// time zone code and data that <c>DateTime.Now</c> brings into the WebAssembly download stay out.
+    /// Pass it as <see cref="TimelineOptions.Now"/>.
+    /// </summary>
+    public static DateTime LocalNow() => new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified).AddMilliseconds(Math.Floor(TimelineJs.LocalNowMs()));
 
     // ---- what is on screen ------------------------------------------------------------------------
 
@@ -770,11 +777,11 @@ public sealed partial class TimelineModel
                 || !Nullable.Equals(bar.Content, content))
             {
                 var key = string.Concat(
-                    string.Concat(e.Id.ToString(CultureInfo.InvariantCulture), "|", Fmt(y), "|", classes, "|", e.Name),
-                    done == 0 ? "" : "|d" + done.ToString(CultureInfo.InvariantCulture),
-                    room == 0 ? "" : "|r" + room.ToString(CultureInfo.InvariantCulture),
+                    string.Concat(TimeText.Int(e.Id), "|", Fmt(y), "|", classes, "|", e.Name),
+                    done == 0 ? "" : "|d" + TimeText.Int(done),
+                    room == 0 ? "" : "|r" + TimeText.Int(room),
                     content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge, badge ? "\u0001b" : "") : "",
-                    height == 0 ? "" : "|h" + height.ToString(CultureInfo.InvariantCulture));
+                    height == 0 ? "" : "|h" + TimeText.Int(height));
                 bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge };
             }
             else if (bar.X != x || bar.Width != width)
@@ -908,7 +915,7 @@ public sealed partial class TimelineModel
         get
         {
             _ = Revision.Value;
-            return "Ends " + Schedule.ProjectEnd.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture);
+            return "Ends " + TimeText.DateAndTime(Schedule.ProjectEnd);
         }
     }
 
@@ -1342,7 +1349,7 @@ public sealed partial class TimelineModel
     public void Drop(string message)
     {
         var p = message.Split(',');
-        var id = int.Parse(p[0], CultureInfo.InvariantCulture);
+        var id = TimeText.ParseInt(p[0]);
         if (!Live(id))
         {
             return;
@@ -1460,7 +1467,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.Update(eventId, start, e.ResourceId, work, "Resize start of " + e.Name);
-        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"“{e.Name}” starts {e.Start:ddd d MMM HH:mm}, {work.TotalHours:0.##} h of work"), sw, kind, eventId);
+        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"“{e.Name}” starts {TimeText.DateAndTime(e.Start)}, {TimeText.Num(work.TotalHours)} h of work"), sw, kind, eventId);
         return true;
     }
 
@@ -1483,8 +1490,8 @@ public sealed partial class TimelineModel
         var sw = Stopwatch.StartNew();
         var e = History.AddEvent(name, resourceId, work, start);
         AfterEdit(new[] { e.Id }, work == TimeSpan.Zero
-            ? string.Create(CultureInfo.InvariantCulture, $"Added the milestone “{name}” on {Schedule.Resources[resourceId].Name}, {e.Start:ddd d MMM HH:mm} (F2 renames it)")
-            : string.Create(CultureInfo.InvariantCulture, $"Added “{name}” on {Schedule.Resources[resourceId].Name}, {e.Start:ddd d MMM HH:mm}, {work.TotalHours:0.##} h (F2 renames it)"), sw, "edit", e.Id);
+            ? string.Create(CultureInfo.InvariantCulture, $"Added the milestone “{name}” on {Schedule.Resources[resourceId].Name}, {TimeText.DateAndTime(e.Start)} (F2 renames it)")
+            : string.Create(CultureInfo.InvariantCulture, $"Added “{name}” on {Schedule.Resources[resourceId].Name}, {TimeText.DateAndTime(e.Start)}, {TimeText.Num(work.TotalHours)} h (F2 renames it)"), sw, "edit", e.Id);
         SelectOnly(e.Id);
         return e.Id;
     }
@@ -1649,7 +1656,7 @@ public sealed partial class TimelineModel
         var what = delayed.Count == 0
             ? "Nothing overlaps: nothing to level"
             : string.Create(CultureInfo.InvariantCulture,
-                $"Levelled {conflicts:N0} overlapping events by delaying {delayed.Count:N0}; the project ends {Schedule.ProjectEnd:ddd d MMM HH:mm} (was {endBefore:ddd d MMM HH:mm})");
+                $"Levelled {TimeText.Thousands(conflicts)} overlapping events by delaying {TimeText.Thousands(delayed.Count)}; the project ends {TimeText.DateAndTime(Schedule.ProjectEnd)} (was {TimeText.DateAndTime(endBefore)})");
         AfterEdit(delayed, what, sw, "level");
     }
 
@@ -1691,7 +1698,7 @@ public sealed partial class TimelineModel
         if (command.StartsWith("rename:", StringComparison.Ordinal))
         {
             var colon = command.IndexOf(':', 7);
-            if (colon > 7 && int.TryParse(command.AsSpan(7, colon - 7), NumberStyles.Integer, CultureInfo.InvariantCulture, out var renameId))
+            if (colon > 7 && TimeText.TryInt(command.AsSpan(7, colon - 7), out var renameId))
             {
                 RenameCore(renameId, command[(colon + 1)..], fromUi: true);
             }
@@ -1742,7 +1749,7 @@ public sealed partial class TimelineModel
                 break;
             case "hist" when p.Length == 2:
                 // H on a focused grid row, or its toggle: the row key is the resource id.
-                if (int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var histRow) && histRow >= 0)
+                if (TimeText.TryInt(p[1], out var histRow) && histRow >= 0)
                 {
                     ToggleHistogram(histRow);
                 }
@@ -1755,10 +1762,10 @@ public sealed partial class TimelineModel
                 CreateMilestoneAt(Num(p[1]), Num(p[2]));
                 break;
             case "menu" when p.Length == 6:
-                ContextMenu(int.Parse(p[1], CultureInfo.InvariantCulture), Num(p[2]), Num(p[3]), Num(p[4]), Num(p[5]));
+                ContextMenu(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), Num(p[5]));
                 break;
             case "dblclick" when p.Length == 2:
-                var id = int.Parse(p[1], CultureInfo.InvariantCulture);
+                var id = TimeText.ParseInt(p[1]);
                 if (!(Options.EditOnDoubleClick && RequestEdit(id)))
                 {
                     StartRename(id);
@@ -1766,7 +1773,7 @@ public sealed partial class TimelineModel
 
                 break;
             case "hover" when p.Length == 2:
-                var hovered = int.Parse(p[1], CultureInfo.InvariantCulture);
+                var hovered = TimeText.ParseInt(p[1]);
                 int? value = hovered >= 0 && Live(hovered) ? hovered : null;
                 if (Hovered.Peek() != value)
                 {
@@ -1781,13 +1788,13 @@ public sealed partial class TimelineModel
                 SelectBand(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5] == "a");
                 break;
             case "linkstart" when p.Length == 2:
-                LinkStart(int.Parse(p[1], CultureInfo.InvariantCulture));
+                LinkStart(TimeText.ParseInt(p[1]));
                 break;
             case "link" when p.Length == 3:
-                LinkCore(int.Parse(p[1], CultureInfo.InvariantCulture), int.Parse(p[2], CultureInfo.InvariantCulture), TimeSpan.Zero, fromUi: true);
+                LinkCore(TimeText.ParseInt(p[1]), TimeText.ParseInt(p[2]), TimeSpan.Zero, fromUi: true);
                 break;
             case "progress" when p.Length == 3:
-                SetPercentDoneCore(int.Parse(p[1], CultureInfo.InvariantCulture), Num(p[2]), fromUi: true);
+                SetPercentDoneCore(TimeText.ParseInt(p[1]), Num(p[2]), fromUi: true);
                 break;
             case "selectall":
                 SelectAllOnResource();
@@ -1805,7 +1812,7 @@ public sealed partial class TimelineModel
                 SetGridWidth((int)Num(p[1]));
                 break;
             case "fold" when p.Length == 2:
-                ToggleRowByKey(int.Parse(p[1], CultureInfo.InvariantCulture));
+                ToggleRowByKey(TimeText.ParseInt(p[1]));
                 break;
             case "paste" when p.Length == 3:
                 PasteAtPointer(p[1] == "none" ? null : Num(p[1]), p[1] == "none" ? null : Num(p[2]));
@@ -2174,7 +2181,7 @@ public sealed partial class TimelineModel
 
         var totalMs = sw.Elapsed.TotalMilliseconds;
 
-        LastAction.Value = $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {engineMs:0.0} ms, re-render {totalMs - engineMs:0.0} ms.";
+        LastAction.Value = $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {TimeText.Num(engineMs, 1)} ms, re-render {TimeText.Num(totalMs - engineMs, 1)} ms.";
         TimelineJs.Report($"{{\"lastEngineMs\":{Fmt(engineMs)},\"lastRenderMs\":{Fmt(totalMs - engineMs)},\"lastChanged\":{changed.Count}}}");
         if (Animating)
         {
@@ -2190,7 +2197,7 @@ public sealed partial class TimelineModel
     public void Select(string id)
     {
         var colon = id.IndexOf(':');
-        var value = int.Parse(colon < 0 ? id : id[..colon], CultureInfo.InvariantCulture);
+        var value = TimeText.ParseInt(colon < 0 ? id : id[..colon]);
         var modifier = colon < 0 ? "" : id[(colon + 1)..];
         _enterArmed = -1;
         if (SelectedDependency.Peek() is not null)
@@ -2243,7 +2250,7 @@ public sealed partial class TimelineModel
         return d.AddDays((8 - (int)d.DayOfWeek) % 7);
     }
 
-    private static double Num(string s) => double.Parse(s, CultureInfo.InvariantCulture);
+    private static double Num(string s) => TimeText.TryNum(s, out var v) ? v : throw new FormatException("Not a number.");
 
-    public static string Fmt(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+    public static string Fmt(double v) => TimeText.Num(v);
 }

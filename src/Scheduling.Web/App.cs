@@ -20,14 +20,14 @@ public sealed class App : Component
         var (resources, perResource) = ReadSize(search);
         var sw = Stopwatch.StartNew();
         // The project starts this week, so that "now" and Today have something to show.
-        var today = DateTime.Today;
+        var today = TimelineModel.LocalNow().Date;
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).AddHours(8);
         var schedule = DemoProject.Create(resources, perResource, shifts: true, start: monday);
         AddMilestonesAndProgress(schedule);
         var createMs = sw.Elapsed.TotalMilliseconds;
         AppJs.Mark("sched:data");
         AppJs.Report(string.Create(CultureInfo.InvariantCulture,
-            $"{{\"createMs\":{createMs:0.##},\"events\":{schedule.EventCount},\"dependencies\":{schedule.DependencyCount}}}"));
+            $"{{\"createMs\":{TimeText.Num(createMs)},\"events\":{schedule.EventCount},\"dependencies\":{schedule.DependencyCount}}}"));
 
         var menu = new Signal<ContextMenuArgs?>(null);
         var editor = new Signal<EditRequestArgs?>(null);
@@ -48,7 +48,7 @@ public sealed class App : Component
         {
             // The demo's jobs are four steps, created in order: colour each bar by its step (milestones amber).
             ColourOf = e => e.IsMilestone ? 6 : e.Id % 4,
-            Now = () => DateTime.Now,
+            Now = TimelineModel.LocalNow,
             OnContextMenu = args =>
             {
                 editor.Value = null;
@@ -88,7 +88,7 @@ public sealed class App : Component
         }
 
         // ?scale=0.165 starts at that scale (px an hour); ?zoom=Months at a preset.
-        if (double.TryParse(Word(search, "scale"), NumberStyles.Float, CultureInfo.InvariantCulture, out var startScale))
+        if (TimeText.TryNum(Word(search, "scale"), out var startScale))
         {
             m.SetScale(startScale);
         }
@@ -208,7 +208,7 @@ public sealed class App : Component
                     {
                         var ms = m.ToggleCritical();
                         critical.Value = m.ShowCritical.Peek()
-                            ? string.Create(CultureInfo.InvariantCulture, $"computed in {ms:0.0} ms, then kept current on every drop")
+                            ? string.Create(CultureInfo.InvariantCulture, $"computed in {TimeText.Num(ms, 1)} ms, then kept current on every drop")
                             : "";
                     }),
                     "Critical path"),
@@ -239,7 +239,7 @@ public sealed class App : Component
                         count += e.Critical ? 1 : 0;
                     }
 
-                    return string.Create(CultureInfo.InvariantCulture, $"Critical path: {count:N0} events, {critical.Value}");
+                    return string.Create(CultureInfo.InvariantCulture, $"Critical path: {TimeText.Thousands(count)} events, {critical.Value}");
                 }))),
             new TimelineView(m).Render(),
             Footer(
@@ -256,7 +256,7 @@ public sealed class App : Component
             Each(() => linkEditor.Value is { } a ? [a] : Array.Empty<DependencyRequestArgs>(), a => a, a => LinkEditor(m, a, linkEditor)));
     }
 
-    private static string Percent(double done) => (done * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
+    private static string Percent(double done) => TimeText.Num((done * 100), 0) + "%";
 
     /// <summary>
     /// A milestone after every fiftieth job or so ("Job 1 · Ship", waiting for its inspection), and progress
@@ -264,12 +264,12 @@ public sealed class App : Component
     /// </summary>
     private static void AddMilestonesAndProgress(Schedule schedule)
     {
-        var now = DateTime.Now.AddDays(4);
+        var now = TimelineModel.LocalNow().AddDays(4);
         foreach (var e in schedule.Events)
         {
             if (e.Start < now)
             {
-                var done = Math.Clamp((now - e.Start).TotalHours / Math.Max(1, (e.End - e.Start).TotalHours), 0, 1);
+                var done = Math.Min(Math.Max((now - e.Start).TotalHours / Math.Max(1, (e.End - e.Start).TotalHours), 0), 1);
                 schedule.SetPercentDone(e.Id, Math.Round(done * 20) / 20);
             }
         }
@@ -319,7 +319,7 @@ public sealed class App : Component
     private static Node LinkEditor(TimelineModel m, DependencyRequestArgs a, Signal<DependencyRequestArgs?> open)
     {
         var s = m.Schedule;
-        var hours = (s.LagOf(a.From, a.To) ?? TimeSpan.Zero).TotalHours.ToString("0.##", CultureInfo.InvariantCulture);
+        var hours = TimeText.Num((s.LagOf(a.From, a.To) ?? TimeSpan.Zero).TotalHours);
         void Close()
         {
             open.Value = null;
@@ -328,7 +328,7 @@ public sealed class App : Component
 
         void Save()
         {
-            if (double.TryParse(hours, NumberStyles.Float, CultureInfo.InvariantCulture, out var h))
+            if (TimeText.TryNum(hours, out var h))
             {
                 m.SetLag(a.From, a.To, TimeSpan.FromMinutes(Math.Round(h * 4) * 15));
             }
@@ -378,9 +378,9 @@ public sealed class App : Component
         foreach (var pair in search.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
             var kv = pair.Split('=');
-            if (kv.Length == 2 && kv[0] == name && int.TryParse(kv[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
+            if (kv.Length == 2 && kv[0] == name && TimeText.TryInt(kv[1], out var v))
             {
-                return Math.Clamp(v, 0, 5000);
+                return Math.Min(Math.Max(v, 0), 5000);
             }
         }
 
@@ -450,7 +450,7 @@ public sealed class App : Component
         else
         {
             var at = new DateTime(a.Time.Year, a.Time.Month, a.Time.Day, a.Time.Hour, 0, 0);
-            title = $"{s.Resources[a.ResourceId].Name}, {at.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)}";
+            title = $"{s.Resources[a.ResourceId].Name}, {TimeText.DateAndTime(at)}";
             items.Add(Item("menu-new", "New event here (4 h)", () => m.Create(a.ResourceId, at, TimeSpan.FromHours(4)), !m.ReadOnly.Peek()));
             items.Add(Item("menu-today", "Go to today", m.GoToToday));
         }
@@ -491,8 +491,8 @@ public sealed class App : Component
     {
         var e = m.Schedule.Events[a.EventId];
         var name = e.Name;
-        var hours = e.Work.TotalHours.ToString("0.##", CultureInfo.InvariantCulture);
-        var done = (e.PercentDone * 100).ToString("0", CultureInfo.InvariantCulture);
+        var hours = TimeText.Num(e.Work.TotalHours);
+        var done = TimeText.Num((e.PercentDone * 100), 0);
         void Close()
         {
             editor.Value = null;
@@ -502,10 +502,10 @@ public sealed class App : Component
         void Save()
         {
             editor.Value = null;
-            TimeSpan? work = double.TryParse(hours, NumberStyles.Float, CultureInfo.InvariantCulture, out var h) && h >= 0
+            TimeSpan? work = TimeText.TryNum(hours, out var h) && h >= 0
                 ? TimeSpan.FromMinutes(Math.Round(h * 4) * 15)
                 : null;
-            double? percent = double.TryParse(done, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d / 100 : null;
+            double? percent = TimeText.TryNum(done, out var d) ? d / 100 : null;
             m.Edit(a.EventId, name: name, work: work, percentDone: percent);
             AppJs.FocusSoon(".tl-viewport");
         }
@@ -544,7 +544,7 @@ public sealed class App : Component
 
     /// <summary>Fixed at a client point, kept inside the window.</summary>
     private static string Place(double x, double y) => string.Create(CultureInfo.InvariantCulture,
-        $"left:min({x:0}px, calc(100vw - 17rem));top:min({y:0}px, calc(100vh - 16rem))");
+        $"left:min({TimeText.Num(x, 0)}px, calc(100vw - 17rem));top:min({TimeText.Num(y, 0)}px, calc(100vh - 16rem))");
 
     /// <summary>Row height, bar style, zebra rows, read-only and the CanEdit demo, in a plain disclosure.</summary>
     private static Node ViewMenu(TimelineModel m, Signal<bool> protect) => El(
@@ -704,7 +704,7 @@ public sealed class App : Component
                 Value(() => TimeText.Int((long)Math.Round(1000 * Math.Log(m.Scale.Value / TimelineModel.MinScale) / span))),
                 OnInput(e =>
                 {
-                    if (double.TryParse(e.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
+                    if (TimeText.TryNum(e.Value, out var v))
                     {
                         m.SetScale(TimelineModel.MinScale * Math.Exp(v / 1000 * span));
                     }
@@ -756,7 +756,7 @@ public sealed class App : Component
         _ = m.Revision.Value;
         var s = m.Schedule;
         return string.Create(CultureInfo.InvariantCulture,
-            $"{s.EventCount:N0} events · {s.DependencyCount:N0} dependencies · {s.ConflictCount:N0} overlapping · generated and scheduled in {createMs:0} ms");
+            $"{TimeText.Thousands(s.EventCount)} events · {TimeText.Thousands(s.DependencyCount)} dependencies · {TimeText.Thousands(s.ConflictCount)} overlapping · generated and scheduled in {TimeText.Num(createMs, 0)} ms");
     }
 
     private static Node SelectedDetails(TimelineModel m, int id)
@@ -788,8 +788,8 @@ public sealed class App : Component
 
                 var count = m.Selection.Value.Count;
                 return string.Create(CultureInfo.InvariantCulture,
-                    $"{(count > 1 ? $"{count} selected; primary: " : "Selected: ")}{e.Name} on {s.Resources[e.ResourceId].Name}, {e.Start:ddd d MMM HH:mm} – {e.End:ddd d MMM HH:mm}" +
-                    $"{(e.IsMilestone ? " (milestone)" : e.PercentDone > 0 ? $", {e.PercentDone * 100:0}% done" : "")}{(e.Conflict ? ", overlaps" : "")}. After: {Join(preds)}. Before: {Join(succs)}.");
+                    $"{(count > 1 ? $"{count} selected; primary: " : "Selected: ")}{e.Name} on {s.Resources[e.ResourceId].Name}, {TimeText.DateAndTime(e.Start)} – {TimeText.DateAndTime(e.End)}" +
+                    $"{(e.IsMilestone ? " (milestone)" : e.PercentDone > 0 ? $", {TimeText.Num(e.PercentDone * 100, 0)}% done" : "")}{(e.Conflict ? ", overlaps" : "")}. After: {Join(preds)}. Before: {Join(succs)}.");
             }));
     }
 
@@ -802,18 +802,18 @@ public sealed class App : Component
         foreach (var pair in search.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
             var kv = pair.Split('=');
-            if (kv.Length != 2 || !int.TryParse(kv[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
+            if (kv.Length != 2 || !TimeText.TryInt(kv[1], out var v))
             {
                 continue;
             }
 
             if (kv[0] == "resources")
             {
-                resources = Math.Clamp(v, 1, 20000);
+                resources = Math.Min(Math.Max(v, 1), 20000);
             }
             else if (kv[0] == "events")
             {
-                perResource = Math.Clamp(v, 4, 200);
+                perResource = Math.Min(Math.Max(v, 4), 200);
             }
         }
 

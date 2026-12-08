@@ -157,7 +157,7 @@ public sealed partial class TimelineModel
                 }
 
                 var classes = (label ? (r.IsDeadline ? "tl-range-label deadline" : "tl-range-label") : r.IsDeadline ? "tl-deadline" : "tl-range") + ToneClass(r.Tone);
-                var key = string.Concat(r.Id, "|", x.ToString(CultureInfo.InvariantCulture), "|", width.ToString(CultureInfo.InvariantCulture), "|", classes, "|", r.Name);
+                var key = string.Concat(r.Id, "|", TimeText.Int(x), "|", TimeText.Int(width), "|", classes, "|", r.Name);
                 if (!cache.TryGetValue(key, out var band))
                 {
                     band = new RangeBand(key, r, x, width, classes);
@@ -217,7 +217,7 @@ public sealed partial class TimelineModel
             }
 
             var classes = "tl-row-range" + ToneClass(r.Tone);
-            var key = string.Concat(r.Id, "|", x.ToString(CultureInfo.InvariantCulture), "|", width.ToString(CultureInfo.InvariantCulture), "|", classes, "|", r.Name);
+            var key = string.Concat(r.Id, "|", TimeText.Int(x), "|", TimeText.Int(width), "|", classes, "|", r.Name);
             if (!row.Ranges.TryGetValue(key, out var band))
             {
                 band = new RangeBand(key, r, x, width, classes);

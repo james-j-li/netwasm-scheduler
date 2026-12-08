@@ -585,6 +585,10 @@
 .tl-marker.now { border-left: 2px solid var(--tl-now); opacity: 0.7; }
 /* While the scale changes every frame (Ctrl+wheel, pinch, a glide), markers follow at once. */
 .tl-zooming .tl-marker, .tl-zooming .tl-flag { transition: none; }
+/* While a zoom moves (wheel, pinch, a glide), the nights and days off are not drawn: their tiles change size
+   every frame, and repainting them over the whole body cost a dropped frame now and then. They are back
+   180 ms after the last step (important: the shading is an inline style). */
+.tl-zooming .tl-body, .tl-zooming .tl-body .tl-row { background-image: none !important; }
 .tl-flag {
   position: absolute; left: 0; bottom: 3px; z-index: 1; pointer-events: none; white-space: nowrap;
   font-size: 0.66rem; font-weight: 600; line-height: 1.5; padding: 0 0.4rem; border-radius: 999px;

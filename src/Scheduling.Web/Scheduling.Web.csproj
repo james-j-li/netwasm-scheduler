@@ -9,6 +9,11 @@
     <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
     <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
     <NetWasmTypeNames>false</NetWasmTypeNames>
+    <!-- Size (0.5.0): wasm-opt repeats its preset until the module stops shrinking (about 9 KB), and may fold
+         constant address adds into offsets, since NetWasm keeps static data above the first KiB (about 20 KB).
+         Slower Release builds only. -->
+    <NetWasmOptimizerConverge>true</NetWasmOptimizerConverge>
+    <NetWasmOptimizerLowMemoryUnused>true</NetWasmOptimizerLowMemoryUnused>
     <RootNamespace>Scheduling.Web</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>

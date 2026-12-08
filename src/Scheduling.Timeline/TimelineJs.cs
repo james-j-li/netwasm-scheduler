@@ -82,6 +82,10 @@ internal static partial class TimelineJs
     [JSImport("clientPoint", Module)]
     public static partial string ClientPoint(double x, double y);
 
+    /// <summary>The browser's wall-clock time now, as milliseconds since 1970-01-01 00:00 in local time.</summary>
+    [JSImport("localNow", Module)]
+    public static partial double LocalNowMs();
+
     /// <summary>Sends <paramref name="command"/> back (to <see cref="TimelineModel.Command"/>) once the next frame is painted.</summary>
     [JSImport("afterPaint", Module)]
     public static partial void AfterPaint(string command);

@@ -149,7 +149,7 @@ public sealed partial class TimelineModel
         var count = SelectionCount;
         if (count > 1)
         {
-            LastAction.Value = string.Create(CultureInfo.InvariantCulture, $"{count:N0} events selected. Drag one or use the arrow keys to move them all; Delete deletes them; Ctrl+C copies them.");
+            LastAction.Value = string.Create(CultureInfo.InvariantCulture, $"{TimeText.Thousands(count)} events selected. Drag one or use the arrow keys to move them all; Delete deletes them; Ctrl+C copies them.");
         }
         else if (Selected.Peek() is int id)
         {
@@ -354,7 +354,7 @@ public sealed partial class TimelineModel
             }
         }
 
-        rows = minRow == int.MaxValue ? 0 : Math.Clamp(rows, -minRow, _resOrder.Length - 1 - maxRow);
+        rows = minRow == int.MaxValue ? 0 : Math.Min(Math.Max(rows, -minRow), _resOrder.Length - 1 - maxRow);
         var moves = new List<(int Id, DateTime? NotBefore, int Resource)>(ids.Count);
         foreach (var id in ids)
         {
@@ -590,7 +590,7 @@ public sealed partial class TimelineModel
         foreach (var c in placed)
         {
             // Rows apart as they were on screen (among the rows shown), else by resource order.
-            c.Resource = PositionOf(resourceId) >= 0 ? ResourceSteps(resourceId, c.RowOffset) : Math.Clamp(resourceId + c.RowOffset, 0, last);
+            c.Resource = PositionOf(resourceId) >= 0 ? ResourceSteps(resourceId, c.RowOffset) : Math.Min(Math.Max(resourceId + c.RowOffset, 0), last);
             c.NotBefore = start + c.Offset;
             if (!Allowed(new EditRequest(EditKind.Create, null, c.Resource, c.NotBefore, c.Work, c.Name), fromUi))
             {
@@ -630,7 +630,7 @@ public sealed partial class TimelineModel
 
         SetSelection(new HashSet<int>(ids), map[clip.Primary]);
         AfterEdit(changed, string.Create(CultureInfo.InvariantCulture,
-            $"Pasted {ids.Count} event{(ids.Count == 1 ? "" : "s")}{(clip.Links.Count > 0 ? $" and {clip.Links.Count} link{(clip.Links.Count == 1 ? "" : "s")}" : "")} on {Schedule.Resources[Math.Clamp(resourceId, 0, last)].Name} (one Ctrl+Z takes {(ids.Count == 1 ? "it" : "them")} away)"), sw, "edit", map[clip.Primary]);
+            $"Pasted {ids.Count} event{(ids.Count == 1 ? "" : "s")}{(clip.Links.Count > 0 ? $" and {clip.Links.Count} link{(clip.Links.Count == 1 ? "" : "s")}" : "")} on {Schedule.Resources[Math.Min(Math.Max(resourceId, 0), last)].Name} (one Ctrl+Z takes {(ids.Count == 1 ? "it" : "them")} away)"), sw, "edit", map[clip.Primary]);
         return ids;
     }
 
@@ -647,7 +647,7 @@ public sealed partial class TimelineModel
         }
 
         var e = Schedule.Events[eventId];
-        var value = Math.Clamp(double.IsNaN(percentDone) ? 0 : percentDone, 0, 1);
+        var value = Math.Min(Math.Max(double.IsNaN(percentDone) ? 0 : percentDone, 0), 1);
         if (Math.Abs(value - e.PercentDone) < 1e-9)
         {
             return false;
@@ -660,7 +660,7 @@ public sealed partial class TimelineModel
 
         var sw = Stopwatch.StartNew();
         History.SetPercentDone(eventId, value);
-        AfterEdit(new[] { eventId }, string.Create(CultureInfo.InvariantCulture, $"“{e.Name}” is {value * 100:0}% done"), sw, "edit");
+        AfterEdit(new[] { eventId }, string.Create(CultureInfo.InvariantCulture, $"“{e.Name}” is {TimeText.Num(value * 100, 0)}% done"), sw, "edit");
         return true;
     }
 
@@ -703,7 +703,7 @@ public sealed partial class TimelineModel
         var newNotBefore = asSoonAsPossible ? null : notBefore ?? e.NotBefore;
         var newResource = resourceId ?? e.ResourceId;
         var newWork = work is { } w && w >= TimeSpan.Zero ? w : e.Work;
-        var newDone = percentDone is double p ? Math.Clamp(double.IsNaN(p) ? 0 : p, 0, 1) : e.PercentDone;
+        var newDone = percentDone is double p ? Math.Min(Math.Max(double.IsNaN(p) ? 0 : p, 0), 1) : e.PercentDone;
         var moves = newNotBefore != e.NotBefore || newResource != e.ResourceId || newWork != e.Work;
         var renames = newName != e.Name;
         var progresses = Math.Abs(newDone - e.PercentDone) > 1e-9 && newWork > TimeSpan.Zero;

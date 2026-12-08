@@ -1010,6 +1010,11 @@ export function renameStart(id, name) {
 }
 
 /** Hands a command back to C# after the next frame has been painted (a big edit's off-screen catch-up). */
+export function localNow() {
+  const now = new Date();
+  return now.getTime() - now.getTimezoneOffset() * 60000;
+}
+
 export function afterPaint(cmd) {
   const send = command;
   requestAnimationFrame(() => setTimeout(() => { if (send && send === command) send(cmd); }, 0));

@@ -109,7 +109,7 @@ public sealed partial class TimelineModel
             return;
         }
 
-        var newLeft = ScaleAbout(Math.Clamp(pxPerHour, MinScale, MaxScale), anchorX);
+        var newLeft = ScaleAbout(Math.Min(Math.Max(pxPerHour, MinScale), MaxScale), anchorX);
         TimelineJs.ScrollToLeft(newLeft);
     }
 
@@ -200,7 +200,7 @@ public sealed partial class TimelineModel
         }
 
         var hours = Math.Max(1.0 / 60, (to - from).TotalHours);
-        var scale = Math.Clamp(body / (hours * 1.04), MinScale, MaxScale);
+        var scale = Math.Min(Math.Max(body / (hours * 1.04), MinScale), MaxScale);
         var mid = ((from - Origin).TotalHours + hours / 2) * scale;
         var leftHours = Math.Max(0, mid - body / 2) / scale;
         if (Options.Animate)
@@ -218,7 +218,7 @@ public sealed partial class TimelineModel
     /// <summary>One step of a glide (from timeline.mjs) or its end: this scale, and this time at the left edge.</summary>
     private void GlideTo(double scale, double leftHours)
     {
-        scale = Math.Clamp(scale, MinScale, MaxScale);
+        scale = Math.Min(Math.Max(scale, MinScale), MaxScale);
         var left = Math.Max(0, leftHours * scale);
         ApplyScale(scale, left);
         TimelineJs.ScrollToLeft(left);
@@ -229,7 +229,7 @@ public sealed partial class TimelineModel
     {
         var (left, _, width, _) = _viewport;
         var body = Math.Max(0, width - GridWidth.Peek());
-        var onScreen = anchorX is double a ? Math.Clamp(a - left, 0, body) : body / 2;
+        var onScreen = anchorX is double a ? Math.Min(Math.Max(a - left, 0), body) : body / 2;
         var anchorHours = (left + onScreen) / _pph;
         var newLeft = Math.Max(0, anchorHours * scale - onScreen);
         ApplyScale(scale, newLeft);
@@ -384,7 +384,7 @@ public sealed partial class TimelineModel
             var x = (t - Origin).TotalHours * pph;
             var isToday = unit == TickUnit.Day && t == today;
             var weekend = unit == TickUnit.Day && !Schedule.Calendar.IsWorkingDayOfWeek(t.DayOfWeek);
-            var key = string.Concat(major ? "M" : "m", t.Ticks.ToString(CultureInfo.InvariantCulture), "|", _scaleVersion.ToString(CultureInfo.InvariantCulture), isToday ? "|today" : "");
+            var key = string.Concat(major ? "M" : "m", TimeText.Int(t.Ticks), "|", TimeText.Int(_scaleVersion), isToday ? "|today" : "");
             if (!_ticks.TryGetValue(key, out var tick))
             {
                 tick = new Tick(key, x, (next - t).TotalHours * pph, TickLabel(t, unit, major, width), major, isToday, weekend);

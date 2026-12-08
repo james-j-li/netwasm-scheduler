@@ -83,8 +83,8 @@ public sealed partial class TimelineModel
             _ = RowList.Value;
             var all = Schedule.Resources.Count;
             return _passCount == all
-                ? all.ToString("N0", CultureInfo.InvariantCulture) + " rows"
-                : _passCount.ToString("N0", CultureInfo.InvariantCulture) + " of " + all.ToString("N0", CultureInfo.InvariantCulture) + " rows";
+                ? TimeText.Thousands(all) + " rows"
+                : TimeText.Thousands(_passCount) + " of " + TimeText.Thousands(all) + " rows";
         }
     }
 
@@ -238,7 +238,7 @@ public sealed partial class TimelineModel
         {
             var folding = !_collapsedGroups.Contains(row.GroupId);
             Fold(g, folding);
-            LastAction.Value = (folding ? "Folded " : "Unfolded ") + g + ": " + row.Count.Peek().ToString("N0", CultureInfo.InvariantCulture) + " rows. Last fold " + Fmt(LastFoldMs) + " ms.";
+            LastAction.Value = (folding ? "Folded " : "Unfolded ") + g + ": " + TimeText.Thousands(row.Count.Peek()) + " rows. Last fold " + Fmt(LastFoldMs) + " ms.";
         }
         else if (row.HasChildren)
         {
@@ -641,7 +641,7 @@ public sealed partial class TimelineModel
             var keys = new double[n];
             for (var i = 0; i < n; i++)
             {
-                keys[i] = double.TryParse(CellText(column, resources[i]), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NegativeInfinity;
+                keys[i] = TimeText.TryNum(CellText(column, resources[i]), out var v) ? v : double.NegativeInfinity;
             }
 
             Array.Sort(order, (a, b) =>
@@ -842,7 +842,7 @@ public sealed partial class TimelineModel
             return resourceId;
         }
 
-        return _resOrder[Math.Clamp(pos + steps, 0, _resOrder.Length - 1)];
+        return _resOrder[Math.Min(Math.Max(pos + steps, 0), _resOrder.Length - 1)];
     }
 
     /// <summary>A resource's place among the resource rows, or -1 without a row.</summary>
