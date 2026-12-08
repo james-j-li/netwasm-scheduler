@@ -227,6 +227,30 @@ if (crewRow) await page.mouse.click(crewRow.x, crewRow.y, { button: 'right' });
 check(!!crewRow && await tick(1) && !!(await page.$('.g-popup')), 'Grid (row-menu): a right-click on a crew in the grid ticks its step and opens the page\'s row menu');
 await page.keyboard.press('Escape');
 
+// Links (link-types): the start dot of Pour dropped on the left half of Screed makes a start-to-start link.
+// The link dots of a bar: its end (side "f") or its start (side "s"), dropped on a quarter of another bar.
+const dragDot = async (fromName, side, toName, half) => {
+  const from = await bar(fromName);
+  if (!from) return false;
+  await page.mouse.move(from.x, from.y, { steps: 2 });
+  const sel = side === 's' ? '.tl-link-handle.start.open' : '.tl-link-handle.open:not(.start)';
+  await page.waitForFunction((sel) => !!document.querySelector(sel), sel, { timeout: 3000 }).catch(() => {});
+  const dot = await page.evaluate((sel) => { const h = document.querySelector(sel); if (!h) return null; const r = h.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
+  const to = await bar(toName);
+  if (!dot || !to) return false;
+  await page.mouse.move(dot.x, dot.y);
+  await page.mouse.down();
+  const x = half === 's' ? to.left + (to.right - to.left) / 4 : to.right - (to.right - to.left) / 4;
+  await page.mouse.move(x, to.y, { steps: 10 });
+  const pill = await page.evaluate(() => document.querySelector('.tl-pill.open')?.textContent ?? '');
+  await page.mouse.up();
+  await settle();
+  return pill;
+};
+await open('link-types');
+const ssPill = await dragDot('Pour', 's', 'Screed', 's');
+check(/^SS/.test(ssPill || '') && await tick(1), `Links (link-types): the start dot of Pour on Screed's left half says SS and ticks its step (${ssPill})`);
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------

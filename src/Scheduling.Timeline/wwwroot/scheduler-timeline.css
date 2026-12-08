@@ -33,6 +33,13 @@
   /* The overlap count beside a resource's name: a quiet chip, not a second alarm. */
   --tl-conflict-chip: #fde7e7;
   --tl-conflict-chip-text: #b4231f;
+  /* 0.6 scheduling marks: a broken link, constraint brackets and pins, the deadline flag, the pin. */
+  --tl-link-broken: var(--tl-conflict);
+  --tl-constraint: #6b6a80;
+  --tl-constraint-violated: var(--tl-conflict);
+  --tl-deadline: #0e7490;
+  --tl-deadline-missed: var(--tl-conflict);
+  --tl-pin: #4b4a5e;
   --tl-critical: #f59e0b;
   /* Shading outside working time, row hover, zebra rows and today's column: plain translucent values. */
   --tl-night: rgba(90, 85, 140, 0.025);
@@ -137,6 +144,9 @@
   --tl-conflict: var(--destructive, #f87171);
   --tl-conflict-chip: #3a1b1d;
   --tl-conflict-chip-text: #fca5a5;
+  --tl-constraint: #a3a2b8;
+  --tl-deadline: #22d3ee;
+  --tl-pin: #d4d3e2;
   --tl-group: rgba(255, 255, 255, 0.04);
   --tl-badge-neutral: #2a2935;
   --tl-badge-neutral-text: #c9c8d8;
@@ -204,6 +214,9 @@
     --tl-conflict: var(--destructive, #f87171);
     --tl-conflict-chip: #3a1b1d;
     --tl-conflict-chip-text: #fca5a5;
+    --tl-constraint: #a3a2b8;
+    --tl-deadline: #22d3ee;
+    --tl-pin: #d4d3e2;
     --tl-group: rgba(255, 255, 255, 0.04);
     --tl-badge-neutral: #2a2935;
     --tl-badge-neutral-text: #c9c8d8;
@@ -433,6 +446,10 @@
 .tl-dep.selected, .tl-body[data-deps="focus"] .tl-dep.selected { stroke: var(--tl-line-focus); stroke-width: 1.5; }
 /* The selected line, and its lag at its middle (a dot for none). */
 .tl-dep.picked, .tl-body[data-deps="focus"] .tl-dep.picked { stroke: var(--tl-accent); stroke-width: 2; }
+/* A lead's last stretch (negative lag), and a link a pinned event breaks. */
+.tl-dep.lead { stroke-dasharray: 3 3; }
+.tl-dep.lead.sel, .tl-body[data-deps="focus"] .tl-dep.lead.sel { stroke: var(--tl-line-focus); stroke-width: 1.5; }
+.tl-dep.broken, .tl-body[data-deps="focus"] .tl-dep.broken { stroke: var(--tl-link-broken); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .tl-dep-chip {
   position: absolute; left: 0; top: 0; z-index: 2; translate: -50% -50%; pointer-events: none; white-space: nowrap;
   font-size: 0.62rem; font-weight: 600; line-height: 1.5; padding: 0 0.35rem; border-radius: 999px;
@@ -546,6 +563,9 @@
 .bar.linked { outline: 1px solid var(--tl-accent); outline-offset: 1px; }
 /* Drawing a link: the bar under the pointer as a target, or refused; the event a keyboard link starts from. */
 .bar.link-ok { outline: 2px solid var(--tl-accent); outline-offset: 2px; }
+/* The half a link would reach: a thick edge on the start (left) or the finish (right). */
+.bar.link-ok.link-s { box-shadow: inset 3px 0 0 var(--tl-accent); }
+.bar.link-ok.link-f { box-shadow: inset -3px 0 0 var(--tl-accent); }
 .bar.link-bad { outline: 2px dashed var(--tl-conflict); outline-offset: 2px; }
 .bar.link-from { outline: 2px dashed var(--tl-accent); outline-offset: 2px; }
 .bar-label { overflow: hidden; text-overflow: ellipsis; pointer-events: none; position: relative; }
@@ -560,6 +580,29 @@
 /* ---- progress ---------------------------------------------------------------------------- */
 /* The done part, from the left; the label, a second line and a badge sit over it. */
 .bar-done { position: absolute; left: 0; top: 0; bottom: 0; background: var(--tl-done-colour); pointer-events: none; }
+
+/* ---- 0.6 marks on a bar: a pin, a constraint's date, a deadline ------------------------------ */
+/* A bar with marks lets them reach past its edges; its label still clips itself. */
+.bar.marked { overflow: visible; }
+.bar.marked .bar-done { border-radius: inherit; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.bar-pin, .bar-cons, .bar-deadline, .bar-late { position: absolute; pointer-events: none; }
+/* Pinned: a round head at the top left corner. */
+.bar-pin { left: -5px; top: -4px; width: 7px; height: 7px; border-radius: 50%; background: var(--tl-pin); box-shadow: 0 0 0 1.5px var(--tl-surface); z-index: 2; }
+/* A constraint's date: "[" for no earlier than, "]" for no later than, a pin for a must date. */
+.bar-cons { top: -3px; bottom: -3px; width: 4px; border: 1.5px solid var(--tl-constraint); }
+.bar-cons.ne { border-right: 0; }
+.bar-cons.nl { border-left: 0; translate: -100% 0; }
+.bar-cons.must { width: 0; border-width: 0 0 0 1.5px; translate: -0.75px 0; }
+.bar-cons.must::after { content: ""; position: absolute; left: -4.5px; top: -5px; width: 7px; height: 7px; border-radius: 50%; background: var(--tl-constraint); }
+.bar-cons.violated { border-color: var(--tl-constraint-violated); }
+.bar-cons.must.violated::after { background: var(--tl-constraint-violated); }
+/* A deadline: a flag on a staff; the part of the bar past a missed one shaded in the conflict colour. */
+.bar-deadline { top: -6px; bottom: -3px; width: 0; border-left: 1.5px solid var(--tl-deadline); translate: -0.75px 0; z-index: 2; }
+.bar-deadline::after { content: ""; position: absolute; left: 0; top: 0; border-left: 7px solid var(--tl-deadline); border-top: 3px solid transparent; border-bottom: 3px solid transparent; }
+.bar-deadline.missed { border-left-color: var(--tl-deadline-missed); }
+.bar-deadline.missed::after { border-left-color: var(--tl-deadline-missed); }
+.bar-late { top: 0; bottom: 0; right: 0; background: var(--tl-deadline-missed); opacity: 0.22; border-radius: 0 var(--tl-bar-radius) var(--tl-bar-radius) 0; }
+.bar.milestone .bar-pin { left: -3px; top: -3px; }
 .tl-solid .bar-done { top: auto; height: 4px; background: var(--tl-solid-done); }
 /* While the grip is dragged, timeline.mjs sets --tl-drag-done and the fill follows it. */
 .bar.progressing .bar-done { display: none; }
@@ -660,6 +703,8 @@
   border-radius: 50%; background: var(--tl-surface); box-shadow: 0 0 0 2px var(--tl-accent); pointer-events: auto; cursor: crosshair;
 }
 .tl-link-handle::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+/* The start dot: hollow, so the two ends read apart. */
+.tl-link-handle.start { width: 6px; height: 6px; margin: -3px 0 0 -3px; background: var(--tl-surface); box-shadow: 0 0 0 1.5px var(--tl-accent); }
 .tl-link-handle.open { display: block; }
 .tl-readonly .tl-link-handle { display: none; }
 .tl-link-guide { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; display: none; pointer-events: none; }

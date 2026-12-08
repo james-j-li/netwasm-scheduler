@@ -294,7 +294,7 @@ public sealed class DependencyCycleException : InvalidOperationException
 }
 
 /// <summary>Everything about an event that the engine schedules from: what an undo puts back.</summary>
-internal readonly struct EventInputs
+internal sealed class EventInputs
 {
     public EventInputs(int resourceId, TimeSpan work, ConstraintType constraint, DateTime? constraintDate, DateTime? deadline, DateTime? pinnedStart)
     {

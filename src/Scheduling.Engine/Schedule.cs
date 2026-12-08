@@ -1743,8 +1743,18 @@ public sealed class Schedule
         {
             // Backward, an event is placed from what waits for it: an event that lost or changed a successor
             // (a late seed) is placed again too.
-            roots = new List<int>(roots);
-            roots.AddRange(lateSeeds);
+            var all = new List<int>(roots.Count + lateSeeds.Count);
+            foreach (var id in roots)
+            {
+                all.Add(id);
+            }
+
+            foreach (var id in lateSeeds)
+            {
+                all.Add(id);
+            }
+
+            roots = all;
         }
 
         // The events and everything downstream of them (upstream, backward), in the order they are placed.
@@ -1772,13 +1782,20 @@ public sealed class Schedule
         }
 
         // Where each was, to tell what moved once "as late as possible" events have settled too.
-        var was = new Dictionary<int, (DateTime, DateTime)>(affected.Count);
+        var touched = new List<int>(affected.Count);
+        if (_wasMark.Length < _events.Count)
+        {
+            var n = _events.Count * 2;
+            (_wasMark, _wasStart, _wasEnd, _wasGen) = (new int[n], new DateTime[n], new DateTime[n], 0);
+        }
+
+        _wasGen++;
         var early = new DateTime[affected.Count];
         for (var i = 0; i < affected.Count; i++)
         {
             var id = affected[i];
             var e = _events[id];
-            was[id] = (e.Start, e.End);
+            Remember(id, touched);
             early[i] = e.EarlyStart;
             if (backward)
             {
@@ -1798,63 +1815,45 @@ public sealed class Schedule
             // project end) all of them. Latest first; one that moves may let its own late predecessors move.
             var pending = new IntHeap((a, b) => index[b].CompareTo(index[a]));
             var queued = new HashSet<int>();
-            void Queue(int id)
-            {
-                if (IsLate(_events[id]) && queued.Add(id))
-                {
-                    pending.Push(id);
-                }
-            }
-
             if (ProjectEnd != end)
             {
                 foreach (var e in _events)
                 {
-                    Queue(e.Id);
+                    QueueLate(e.Id, pending, queued);
                 }
             }
 
             foreach (var id in affected)
             {
-                Queue(id);
-                foreach (var d in _predecessors[id])
-                {
-                    Queue(d.From);
-                }
+                QueueLate(id, pending, queued);
+                QueuePredecessors(id, pending, queued);
             }
 
             if (lateSeeds is not null)
             {
                 foreach (var id in lateSeeds)
                 {
-                    Queue(id);
+                    QueueLate(id, pending, queued);
                 }
             }
 
             while (pending.Count > 0)
             {
                 var e = _events[pending.Pop()];
-                var before = (e.Start, e.End);
+                var (start, finish) = (e.Start, e.End);
+                Remember(e.Id, touched);
                 PlaceLate(e);
-                if (!was.ContainsKey(e.Id))
+                if (e.Start != start || e.End != finish)
                 {
-                    was[e.Id] = before;
-                }
-
-                if ((e.Start, e.End) != before)
-                {
-                    foreach (var d in _predecessors[e.Id])
-                    {
-                        Queue(d.From);
-                    }
+                    QueuePredecessors(e.Id, pending, queued);
                 }
             }
         }
 
-        foreach (var pair in was)
+        foreach (var id in touched)
         {
-            var e = _events[pair.Key];
-            if ((e.Start, e.End) != pair.Value)
+            var e = _events[id];
+            if (e.Start != _wasStart[id] || e.End != _wasEnd[id])
             {
                 changed.Add(e.Id);
                 resources.Add(e.ResourceId);
@@ -1874,7 +1873,7 @@ public sealed class Schedule
             for (var i = 0; i < affected.Count; i++)
             {
                 var e = _events[affected[i]];
-                if (e.EarlyStart != early[i] && was[e.Id] == (e.Start, e.End))
+                if (e.EarlyStart != early[i] && e.Start == _wasStart[e.Id] && e.End == _wasEnd[e.Id])
                 {
                     moved.Add(e.Id);
                 }
@@ -1889,6 +1888,38 @@ public sealed class Schedule
             {
                 tracker.Event(id, wasLive: true);
             }
+        }
+    }
+
+    // Where each event was before a Propagate (by id; valid where _wasMark holds the current _wasGen).
+    private int[] _wasMark = new int[0];
+    private DateTime[] _wasStart = new DateTime[0];
+    private DateTime[] _wasEnd = new DateTime[0];
+    private int _wasGen;
+
+    private void Remember(int id, List<int> touched)
+    {
+        if (_wasMark[id] != _wasGen)
+        {
+            var e = _events[id];
+            (_wasMark[id], _wasStart[id], _wasEnd[id]) = (_wasGen, e.Start, e.End);
+            touched.Add(id);
+        }
+    }
+
+    private void QueueLate(int id, IntHeap pending, HashSet<int> queued)
+    {
+        if (IsLate(_events[id]) && queued.Add(id))
+        {
+            pending.Push(id);
+        }
+    }
+
+    private void QueuePredecessors(int id, IntHeap pending, HashSet<int> queued)
+    {
+        foreach (var d in _predecessors[id])
+        {
+            QueueLate(d.From, pending, queued);
         }
     }
 

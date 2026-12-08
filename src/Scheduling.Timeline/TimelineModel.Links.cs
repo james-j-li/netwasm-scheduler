@@ -28,9 +28,15 @@ public sealed partial class TimelineModel
     /// <paramref name="lag"/> of working time), rescheduled and animated, one undo. A link that would close a
     /// loop, or that is already there, is refused: false, and <see cref="LastAction"/> says why.
     /// </summary>
-    public bool Link(int from, int to, TimeSpan lag = default) => LinkCore(from, to, lag, fromUi: false);
+    public bool Link(int from, int to, TimeSpan lag = default) => LinkCore(from, to, lag, DependencyType.FinishToStart, fromUi: false);
 
-    private bool LinkCore(int from, int to, TimeSpan lag, bool fromUi)
+    /// <summary>
+    /// Links <paramref name="from"/> to <paramref name="to"/> by <paramref name="type"/>: which end of the one
+    /// (plus <paramref name="lag"/>; negative is a lead) holds which end of the other. As <see cref="Link(int, int, TimeSpan)"/> otherwise.
+    /// </summary>
+    public bool Link(int from, int to, TimeSpan lag, DependencyType type) => LinkCore(from, to, lag, type, fromUi: false);
+
+    private bool LinkCore(int from, int to, TimeSpan lag, DependencyType type, bool fromUi)
     {
         if (!Live(from) || !Live(to))
         {
@@ -72,11 +78,62 @@ public sealed partial class TimelineModel
 
         BeginEdit();
         var sw = Stopwatch.StartNew();
-        var changed = History.AddDependency(from, to, lag);
+        var changed = History.AddDependency(from, to, lag, type);
         LinkingFrom.Value = null;
-        AfterEdit(changed, $"Linked: “{b.Name}” waits for “{a.Name}”{(lag == TimeSpan.Zero ? "" : " " + Lag(lag))}", sw, "edit", to);
+        AfterEdit(changed, $"Linked {TypeName(type)}: “{b.Name}” waits for “{a.Name}”{(lag == TimeSpan.Zero ? "" : " " + Lag(lag))}", sw, "edit", to);
         return true;
     }
+
+    /// <summary>
+    /// Changes which ends a dependency ties (<see cref="DependencyType"/>), rescheduled and animated, one undo.
+    /// Returns whether there was such a dependency.
+    /// </summary>
+    public bool SetDependencyType(int from, int to, DependencyType type)
+    {
+        if (!Live(from) || !Live(to) || Schedule.DependencyOf(from, to) is not { } before)
+        {
+            return false;
+        }
+
+        if (ReadOnly.Peek())
+        {
+            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            return false;
+        }
+
+        if (before.Type == type)
+        {
+            return true;
+        }
+
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        var changed = History.SetDependencyType(from, to, type);
+        AfterEdit(changed, $"“{Schedule.Events[to].Name}” waits for “{Schedule.Events[from].Name}” {TypeName(type)}", sw, "edit", to);
+        return true;
+    }
+
+    /// <summary>The selected line's type, or null when none is selected.</summary>
+    public DependencyType? SelectedDependencyType =>
+        SelectedDependency.Value is (int from, int to) && Schedule.DependencyOf(from, to) is { } d ? d.Type : null;
+
+    /// <summary>"finish to start", "start to start", "finish to finish", "start to finish".</summary>
+    public static string TypeName(DependencyType type) => type switch
+    {
+        DependencyType.StartToStart => "start to start",
+        DependencyType.FinishToFinish => "finish to finish",
+        DependencyType.StartToFinish => "start to finish",
+        _ => "finish to start",
+    };
+
+    /// <summary>"FS", "SS", "FF", "SF".</summary>
+    public static string TypeCode(DependencyType type) => type switch
+    {
+        DependencyType.StartToStart => "SS",
+        DependencyType.FinishToFinish => "FF",
+        DependencyType.StartToFinish => "SF",
+        _ => "FS",
+    };
 
     /// <summary>Takes away the dependency of <paramref name="to"/> on <paramref name="from"/>; one undo. Returns whether there was one.</summary>
     public bool Unlink(int from, int to) => UnlinkCore(from, to, fromUi: false);
@@ -195,7 +252,7 @@ public sealed partial class TimelineModel
             }
             else
             {
-                LinkCore(from, at.Id, TimeSpan.Zero, fromUi: true);
+                LinkCore(from, at.Id, TimeSpan.Zero, DependencyType.FinishToStart, fromUi: true);
             }
         }
 
@@ -253,7 +310,7 @@ public sealed partial class TimelineModel
             return false;
         }
 
-        hook(new DependencyRequestArgs(from, to, clientX, clientY));
+        hook(new DependencyRequestArgs(from, to, clientX, clientY) { Type = Schedule.DependencyOf(from, to)!.Value.Type });
         return true;
     }
 
@@ -314,8 +371,9 @@ public sealed partial class TimelineModel
         {
             ClearSelection();
             SelectedDependency.Value = (from, to);
-            var lag = Schedule.LagOf(from, to) ?? TimeSpan.Zero;
-            LastAction.Value = $"Selected the link: “{Schedule.Events[to].Name}” waits for “{Schedule.Events[from].Name}”"
+            var dep = Schedule.DependencyOf(from, to)!.Value;
+            var lag = dep.Lag;
+            LastAction.Value = $"Selected the link ({TypeName(dep.Type)}): “{Schedule.Events[to].Name}” waits for “{Schedule.Events[from].Name}”"
                 + (lag == TimeSpan.Zero ? "" : " " + Lag(lag))
                 + (ReadOnly.Peek() ? "." : ". Delete removes it" + (Options.OnDependencyRequest is null ? "." : ", Enter edits it."));
             if (twice)
@@ -349,7 +407,7 @@ public sealed partial class TimelineModel
                     continue;
                 }
 
-                var n = LinkCorners(from, to);
+                var n = LinkCorners(from, to, TypeOf(from, to));
                 for (var i = 0; i < n - 1; i++)
                 {
                     var d = DistanceToSegment(x, y, _corners[i], _corners[i + 1]);
@@ -391,7 +449,7 @@ public sealed partial class TimelineModel
         }
 
         var path = new StringBuilder();
-        AppendLink(path, from, to);
+        AppendLink(path, Schedule.DependencyOf(from, to)!.Value, null, false);
         return path.ToString();
     }
 
@@ -406,12 +464,14 @@ public sealed partial class TimelineModel
             _ = Revision.Value;
             _ = Scale.Value;
             _ = Layout.Value;
-            if (SelectedDependency.Value is not (int from, int to) || !DependenciesDrawn || !Live(from) || !Live(to) || Schedule.LagOf(from, to) is not { } lag)
+            if (SelectedDependency.Value is not (int from, int to) || !DependenciesDrawn || !Live(from) || !Live(to) || Schedule.DependencyOf(from, to) is not { } dep)
             {
                 return null;
             }
 
-            var n = LinkCorners(from, to);
+            var lag = dep.Lag;
+
+            var n = LinkCorners(from, to, TypeOf(from, to));
             if (n == 0)
             {
                 return null;
@@ -428,7 +488,13 @@ public sealed partial class TimelineModel
             }
 
             var (a, b) = (_corners[best], _corners[best + 1]);
-            return ((a.X + b.X) / 2, (a.Y + b.Y) / 2, lag == TimeSpan.Zero ? "" : Lag(lag));
+            var text = lag == TimeSpan.Zero ? "" : Lag(lag);
+            if (dep.Type != DependencyType.FinishToStart)
+            {
+                text = text.Length == 0 ? TypeCode(dep.Type) : TypeCode(dep.Type) + " " + text;
+            }
+
+            return ((a.X + b.X) / 2, (a.Y + b.Y) / 2, text);
         }
     }
 }

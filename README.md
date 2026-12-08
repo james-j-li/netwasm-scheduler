@@ -146,6 +146,7 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Theming and dark mode](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=theming) | `theming` |
 |  | [Bar content](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=bar-content) | `bar-content` |
 | Links | [Link by dragging](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=link-drag) | `link-drag` |
+|  | [Link types](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=link-types) | `link-types` |
 |  | [Select a link](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=link-select) | `link-select` |
 |  | [Loops are refused](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=loop-refusal) | `loop-refusal` |
 |  | [The critical path](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=critical-path) | `critical-path` |
@@ -162,6 +163,7 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Filters](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=filter) | `filter` |
 |  | [Groups](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=groups) | `groups` |
 |  | [A tree of resources](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=tree) | `tree` |
+|  | [Row menu](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=row-menu) | `row-menu` |
 |  | [Layouts for overlaps](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=layouts) | `layouts` |
 | Navigation | [Continuous zoom](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=zoom) | `zoom` |
 |  | [The minimap](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=minimap) | `minimap` |

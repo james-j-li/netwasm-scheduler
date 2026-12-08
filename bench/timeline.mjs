@@ -1460,22 +1460,24 @@ const gk4 = await focusedRow();
 const gridRoles = await page.evaluate(() => ({ grid: document.querySelector('.tl-labels').getAttribute('role'), cells: document.querySelectorAll('.tl-labels [role=gridcell]').length }));
 check(gk0.index === '1' && gk0.expanded === 'false' && gk1.expanded === 'true' && gk2.index === '2' && gk3.expanded === 'false' && gk4.expanded === 'true' && gridRoles.grid === 'treegrid' && gridRoles.cells > 0,
   `the grid is a tree grid with one tab stop: Right unfolds, Down moves, Left folds, Enter toggles (${JSON.stringify([gk0, gk1, gk2, gk3, gk4].map((k) => `${k.index}:${k.expanded}`))})`);
-// OnRowContextMenu: a right-click on a group header, then on a resource's row in the grid.
+// OnRowContextMenu: a right-click on a group header, then on a resource's row in the grid; the demo names the row in the status bar.
 const rowMenuAt = async (selector) => {
   const at = await page.evaluate((sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? { x: r.left + 40, y: r.top + r.height / 2 } : null; }, selector);
   if (!at) return null;
+  await page.evaluate(() => document.querySelector('.statusbar').setAttribute('data-row-menu', ''));
   await page.mouse.click(at.x, at.y, { button: 'right' });
-  const title = await page.waitForSelector('#row-menu', { timeout: 2000 }).then(() => page.evaluate(() => ({ title: document.querySelector('#row-menu .menu-title')?.textContent, item: document.querySelector('#row-menu .menu-item')?.id })), () => null);
+  await page.waitForFunction(() => document.querySelector('.statusbar')?.dataset.rowMenu, null, { timeout: 2000 }).catch(() => {});
+  const said = await page.evaluate(() => document.querySelector('.statusbar')?.dataset.rowMenu ?? null);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(100);
-  return title;
+  return said;
 };
 const groupMenu = await rowMenuAt('.tl-labels > .tl-group-label');
 const resourceMenu = await rowMenuAt('.tl-labels > .tl-row-label');
 const groupName = await page.evaluate(() => document.querySelector('.tl-labels > .tl-group-label .tl-group-name')?.textContent);
 const resourceName = await page.evaluate(() => document.querySelector('.tl-labels > .tl-row-label .tl-row-name')?.textContent);
-check(groupMenu?.title === groupName && groupMenu?.item === 'rowmenu-fold' && resourceMenu?.title === resourceName && resourceMenu?.item === 'rowmenu-hist',
-  `OnRowContextMenu: a right-click on a group header (${groupMenu?.title}) and on a resource's row in the grid (${resourceMenu?.title}) opens the host's row menu for that row`);
+check(!!groupName && groupMenu === groupName && !!resourceName && resourceMenu === resourceName,
+  `OnRowContextMenu: a right-click on a group header (${groupMenu}) and on a resource's row in the grid (${resourceMenu}) reports that row to the host`);
 await page.click('#toggle-group');
 await page.waitForTimeout(300);
 

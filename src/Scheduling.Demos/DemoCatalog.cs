@@ -17,6 +17,7 @@ public static class DemoCatalog
     public const string Editing = "Editing";
     public const string Look = "Look";
     public const string Links = "Links";
+    public const string Rules = "Rules";
     public const string RichEvents = "Rich events";
     public const string Engine = "Engine";
     public const string Grid = "Grid";
@@ -25,7 +26,7 @@ public static class DemoCatalog
     private static FeatureDemo[]? s_all;
 
     /// <summary>The groups, in order.</summary>
-    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, RichEvents, Engine, Grid, Navigation];
+    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Engine, Grid, Navigation];
 
     /// <summary>Every demo, in order: by group, then as the group lists them.</summary>
     public static IReadOnlyList<FeatureDemo> All => s_all ??=
@@ -33,6 +34,7 @@ public static class DemoCatalog
         .. EditingDemos.All(),
         .. LookDemos.All(),
         .. LinkDemos.All(),
+        .. RuleDemos.All(),
         .. RichDemos.All(),
         .. EngineDemos.All(),
         .. GridDemos.All(),
@@ -59,6 +61,7 @@ public static class DemoCatalog
         Editing => "Make, change and take back events: by mouse, by keyboard and from the host's own menus.",
         Look => "How bars, rows and lines are drawn, and how the timeline takes the page's theme.",
         Links => "Dependencies: drawing them, the four link types, selecting one, loops refused, and the critical path.",
+        Rules => "Dates the engine schedules by: constraints, deadlines, pinned events, backward from a deadline and as late as possible.",
         RichEvents => "More than a bar: time ranges, progress, milestones, several events at once and the clipboard.",
         Engine => "The scheduling engine underneath: calendars, levelling, the change log and the same code on a server.",
         Grid => "The resource grid on the left: columns, filters, groups, a tree and how overlaps are laid out.",

@@ -63,7 +63,11 @@ public sealed class TimelineView(TimelineModel model) : Component
                 Class("tl-deps"),
                 Attr("aria-hidden", "true"),
                 SvgEl("path", Class("tl-dep"), Attr("d", m.DependencyPath)),
+                SvgEl("path", Class("tl-dep lead"), Attr("d", m.DependencyLeadPath)),
                 SvgEl("path", Class("tl-dep selected"), Attr("d", m.SelectedDependencyPath)),
+                SvgEl("path", Class("tl-dep lead sel"), Attr("d", m.SelectedDependencyLeadPath)),
+                SvgEl("path", Class("tl-dep broken"), Attr("d", m.DependencyBrokenPath)),
+                SvgEl("path", Class("tl-dep broken sel"), Attr("d", m.SelectedDependencyBrokenPath)),
                 SvgEl("path", Class("tl-dep picked"), Attr("d", m.PickedDependencyPath))),
             // The selected line's lag, at its middle.
             Div(
@@ -259,7 +263,43 @@ public sealed class TimelineView(TimelineModel model) : Component
             parts.Add(Span(Class("bar-badge"), badge));
         }
 
+        if (bar.Marks is not null)
+        {
+            Marks(e, parts);
+        }
+
         return Div([.. parts]);
+    }
+
+    /// <summary>
+    /// A bar's marks: a pin at its top left; its constraint's date as a bracket ("no earlier" opens, "no later"
+    /// closes) or a filled pin ("must"), in the conflict colour when it is not met; its deadline as a flag, and
+    /// the part of the bar past a missed one shaded.
+    /// </summary>
+    private static void Marks(ScheduledEvent e, List<Content> parts)
+    {
+        if (e.IsPinned)
+        {
+            parts.Add(Span(Class("bar-pin")));
+        }
+
+        if (e.ConstraintDate is DateTime c)
+        {
+            parts.Add(Span(
+                Class("bar-cons " + TimelineModel.ConstraintMark(e.Constraint) + (e.ConstraintViolated ? " violated" : "")),
+                Style("left:" + TimelineModel.PercentAlong(e, c) + "%")));
+        }
+
+        if (e.Deadline is DateTime d)
+        {
+            var at = TimelineModel.PercentAlong(e, d);
+            if (e.MissesDeadline && !e.IsMilestone)
+            {
+                parts.Add(Span(Class("bar-late"), Style("left:" + (d <= e.Start ? "0" : at) + "%")));
+            }
+
+            parts.Add(Span(Class(e.MissesDeadline ? "bar-deadline missed" : "bar-deadline"), Style("left:" + at + "%")));
+        }
     }
 
     /// <summary>A range across every row: a faint band (or a deadline's line) behind the bars.</summary>
@@ -312,7 +352,49 @@ public sealed class TimelineView(TimelineModel model) : Component
 
         if (e.NotBefore is DateTime notBefore && notBefore > e.Start.AddMinutes(-1) && notBefore <= e.Start)
         {
-            tip.Append("\nPinned: not before ").Append(TimeText.DateAndTime(notBefore));
+            tip.Append("\nNot before ").Append(TimeText.DateAndTime(notBefore));
+        }
+        else if (e.Constraint != ConstraintType.AsSoonAsPossible)
+        {
+            tip.Append(e.ConstraintViolated ? "\n!" : "\n").Append(char.ToUpperInvariant(TimelineModel.ConstraintName(e.Constraint)[0])).Append(TimelineModel.ConstraintName(e.Constraint), 1, TimelineModel.ConstraintName(e.Constraint).Length - 1);
+            if (e.ConstraintDate is DateTime date)
+            {
+                tip.Append(' ').Append(TimeText.DateAndTime(date));
+            }
+
+            if (e.ConstraintViolated)
+            {
+                tip.Append(": not met (its links come first)");
+            }
+        }
+
+        if (e.Deadline is DateTime deadline)
+        {
+            tip.Append(e.MissesDeadline ? "\n!Deadline " : "\nDeadline ").Append(TimeText.DateAndTime(deadline));
+            if (e.MissesDeadline)
+            {
+                tip.Append(": missed by ").Append(Slack(s.CalendarOf(e).WorkBetween(deadline, e.End)));
+            }
+        }
+
+        if (e.IsPinned)
+        {
+            tip.Append("\nPinned: the schedule does not move it");
+            foreach (var d in s.PredecessorsOf(e.Id))
+            {
+                if (s.LinkSlip(d.From, d.To) is var slip && slip > TimeSpan.Zero)
+                {
+                    tip.Append("\n!Breaks the link from “").Append(s.Events[d.From].Name).Append("” by ").Append(Slack(slip));
+                }
+            }
+
+            foreach (var d in s.SuccessorsOf(e.Id))
+            {
+                if (s.LinkSlip(d.From, d.To) is var slip && slip > TimeSpan.Zero)
+                {
+                    tip.Append("\n!Breaks the link to “").Append(s.Events[d.To].Name).Append("” by ").Append(Slack(slip));
+                }
+            }
         }
 
         if (model.ShowCritical.Peek())

@@ -57,13 +57,8 @@ public sealed class App : Component
                 linkEditor.Value = null;
                 menu.Value = args;
             },
-            OnRowContextMenu = args =>
-            {
-                menu.Value = null;
-                editor.Value = null;
-                linkEditor.Value = null;
-                rowMenu.Value = args;
-            },
+            // A right-click on a grid row or a group header: a host would open its row menu; this demo names the row in the status bar.
+            OnRowContextMenu = args => rowMenu.Value = args,
             OnEditRequest = args =>
             {
                 menu.Value = null;
@@ -257,14 +252,14 @@ public sealed class App : Component
                 Attr("data-chrome", "bottom"),
                 Attr("role", "status"),
                 Attr("aria-live", "polite"),
+                Attr("data-row-menu", () => rowMenu.Value is { } a ? a.ResourceId is int r ? schedule.Resources[r].Name : a.Group ?? "" : ""),
                 // A new element per message, so each one slides in.
                 Each(() => new[] { m.LastAction.Value }, s => s, s => Span(Id("last-action"), Class("status-msg"), s)),
                 Each(() => m.Selected.Value is int id ? [id] : Array.Empty<int>(), id => id, id => SelectedDetails(m, id)),
                 Credit()),
             Each(() => menu.Value is { } a ? [a] : Array.Empty<ContextMenuArgs>(), a => a, a => ContextMenu(m, a, menu, editor)),
             Each(() => editor.Value is { } a ? [a] : Array.Empty<EditRequestArgs>(), a => a, a => Editor(m, a, editor)),
-            Each(() => linkEditor.Value is { } a ? [a] : Array.Empty<DependencyRequestArgs>(), a => a, a => LinkEditor(m, a, linkEditor)),
-            Each(() => rowMenu.Value is { } a ? [a] : Array.Empty<RowContextMenuArgs>(), a => a, a => RowMenu(m, a, rowMenu)));
+            Each(() => linkEditor.Value is { } a ? [a] : Array.Empty<DependencyRequestArgs>(), a => a, a => LinkEditor(m, a, linkEditor)));
     }
 
     private static string Percent(double done) => TimeText.Num((done * 100), 0) + "%";
@@ -494,7 +489,6 @@ public sealed class App : Component
                 .. items]));
     }
 
-    /// <summary>The row menu (OnRowContextMenu): a crew's histogram, or folding a group.</summary>
     private static Node RowMenu(TimelineModel m, RowContextMenuArgs a, Signal<RowContextMenuArgs?> rowMenu)
     {
         void Close() => rowMenu.Value = null;

@@ -6,6 +6,9 @@ namespace Scheduling.Timeline;
 /// </summary>
 public sealed record DependencyRequestArgs(int From, int To, double ClientX, double ClientY)
 {
+    /// <summary>Which ends the link ties (its lag is <c>Schedule.LagOf(From, To)</c>).</summary>
+    public DependencyType Type { get; init; }
+
     /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
     public override string ToString() => "DependencyRequestArgs " + From.ToString(System.Globalization.CultureInfo.InvariantCulture) + " → " + To.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }

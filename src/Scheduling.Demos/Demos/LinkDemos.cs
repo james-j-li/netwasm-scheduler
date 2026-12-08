@@ -15,6 +15,13 @@ internal static class LinkDemos
             new DemoStep("Select Test, press L, then ] to go to Release, then Enter", (m, p) => p.LinksAdded > 1),
             new DemoStep("Undo a link with Ctrl+Z", (m, p) => p.LinksAdded > 0 && p.Undos > 0)),
 
+        new("link-types", DemoCatalog.Links, "Link types",
+            "Finish to start, start to start, finish to finish and start to finish, with leads drawn dashed: drag a bar's end dot or its start dot, and drop on the other bar's left half (its start) or right half (its finish). The pill names the type.",
+            LinkTypes,
+            new DemoStep("Drag the start dot of Pour onto the left half of Screed: start to start", (m, p) => Kit.Links(m.Schedule, DependencyType.StartToStart) > 1),
+            new DemoStep("Drag the end dot of Cure onto the right half of Seal: finish to finish", (m, p) => Kit.Links(m.Schedule, DependencyType.FinishToFinish) > 1),
+            new DemoStep("Click a line, then give it another type with a button", (m, p) => p.Count("type") > 0)),
+
         new("link-select", DemoCatalog.Links, "Select a link",
             "Click a line to select it: a chip shows its lag, Delete removes it, and a double-click (or Enter) asks the page for a lag editor (OnDependencyRequest).",
             LinkSelect,
@@ -57,6 +64,50 @@ internal static class LinkDemos
         // From code: timeline.Link(from, to, lag: TimeSpan.FromHours(2)) (false on a loop), timeline.Unlink(from, to).
         // </snippet>
         return new DemoInstance(schedule, timeline) { Notes = Kit.Status(timeline), Controls = Kit.UndoRedo(timeline) };
+    }
+
+    private static DemoInstance LinkTypes(DemoContext ctx)
+    {
+        // <snippet link-types>
+        var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
+        var concrete = schedule.AddResource("Concrete crew");
+        var finishes = schedule.AddResource("Finishes");
+        var site = schedule.AddResource("Site");
+        var form = schedule.AddEvent("Formwork", concrete.Id, TimeSpan.FromHours(12));
+        var pour = schedule.AddEvent("Pour", concrete.Id, TimeSpan.FromHours(8));
+        var cure = schedule.AddEvent("Cure", concrete.Id, TimeSpan.FromHours(18));
+        var trowel = schedule.AddEvent("Trowel", finishes.Id, TimeSpan.FromHours(6));
+        schedule.AddEvent("Screed", finishes.Id, TimeSpan.FromHours(6), ctx.Now.AddDays(4));
+        schedule.AddEvent("Seal", finishes.Id, TimeSpan.FromHours(4), ctx.Now.AddDays(6));
+        var inspect = schedule.AddEvent("Inspect", site.Id, TimeSpan.FromHours(3));
+        var watch = schedule.AddEvent("Night watch", site.Id, TimeSpan.FromHours(6));
+        schedule.AddDependency(form.Id, pour.Id, TimeSpan.FromHours(-2));                                // a lead: pour 2 h before the forms are done
+        schedule.AddDependency(pour.Id, trowel.Id, TimeSpan.FromHours(3), DependencyType.StartToStart);  // trowel 3 h after the pour starts
+        schedule.AddDependency(pour.Id, cure.Id);
+        schedule.AddDependency(cure.Id, inspect.Id, TimeSpan.Zero, DependencyType.FinishToFinish);       // inspected as it finishes curing
+        schedule.AddDependency(cure.Id, watch.Id, TimeSpan.Zero, DependencyType.StartToFinish);          // the watch ends when curing starts
+        schedule.ScheduleAll();
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 1, DependencyMode = DependencyMode.All });
+        // From code: timeline.Link(from, to, lag, DependencyType.FinishToFinish), timeline.SetDependencyType(from, to, type).
+        // </snippet>
+        var p = ctx.Probe;
+        DemoAction Type(string label, DependencyType type) => new(label, () =>
+        {
+            if (timeline.SelectedDependency.Value is (int from, int to))
+            {
+                timeline.SetDependencyType(from, to, type);
+                p.Mark("type");
+            }
+        }) { Title = "timeline.SetDependencyType(from, to, DependencyType." + type + ")" };
+
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = Kit.Status(timeline),
+            Controls = [Type("FS", DependencyType.FinishToStart), Type("SS", DependencyType.StartToStart), Type("FF", DependencyType.FinishToFinish), Type("SF", DependencyType.StartToFinish)],
+            Log = () => timeline.SelectedDependency.Value is (int f, int t) && schedule.DependencyOf(f, t) is { } d
+                ? "DependencyOf(" + schedule.Events[f].Name + ", " + schedule.Events[t].Name + ") = { Type: " + d.Type + ", Lag: " + TimelineModel.Lag(d.Lag) + " }"
+                : "Click a line to see its type.",
+        };
     }
 
     private static DemoInstance LinkSelect(DemoContext ctx)
