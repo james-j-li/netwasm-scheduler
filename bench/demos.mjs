@@ -1,12 +1,15 @@
-// The feature demo check: opens the gallery (?demo=) of the published site in Chromium and checks every
+// The feature demo check: opens the gallery app (src/Scheduling.Gallery) in Chromium and checks every
 // demo in src/Scheduling.Demos - a card and a rail entry each, and on its page no console or page
-// errors, bars in its box, its controls, its code - then plays one step per group with the mouse and
-// sees it tick. Not a benchmark: nothing here is timed, so it runs in CI.
+// errors, bars in its box, its controls, its code - then plays one step per group (and one per newer
+// demo) with the mouse and sees it tick. Not a benchmark: nothing here is timed, so it runs in CI.
 //
-//   dotnet publish src/Scheduling.Web -c Release -o artifacts/web
-//   node bench/demos.mjs artifacts/web [screenshot-dir]
+//   dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
+//   dotnet publish src/Scheduling.Web -c Release -o artifacts/web      # optional: the redirect check
+//   node bench/demos.mjs artifacts/gallery [screenshot-dir] [web-dir=artifacts/web]
 //
-// With a screenshot directory, each demo page is saved there as <id>.png (and the index as index.png).
+// The gallery is served at /demos/ and the performance demo (when its folder exists) at /, as on GitHub
+// Pages. With a screenshot directory, each demo page is saved there as <id>.png (and the index as
+// index.png); DARK=1 takes them in dark mode.
 // Needs the playwright package (NODE_PATH=$(npm root -g) if it is installed globally).
 import { createServer } from 'node:http';
 import { readFile, readdir, stat, mkdir } from 'node:fs/promises';
@@ -16,19 +19,23 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const root = process.argv[2] ?? 'artifacts/web';
-const shots = process.argv[3];
+const root = process.argv[2] ?? 'artifacts/gallery';
+const shots = process.argv[3] || undefined;
+const webRoot = process.argv[4] ?? 'artifacts/web';
 const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' };
 
 const exists = async (p) => { try { return (await stat(p)).isFile(); } catch { return false; } };
+const hasWeb = await exists(join(webRoot, 'index.html'));
 const server = createServer(async (req, res) => {
   let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (path === '/demos') { res.writeHead(301, { location: '/demos/' }).end(); return; }
   if (path.endsWith('/')) path += 'index.html';
-  const file = join(root, path);
+  const file = path.startsWith('/demos/') ? join(root, path.slice(6)) : join(webRoot, path);
   if (!(await exists(file))) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(await readFile(file));
 }).listen(0);
-const base = `http://127.0.0.1:${server.address().port}`;
+const origin = `http://127.0.0.1:${server.address().port}`;
+const base = `${origin}/demos`;
 
 // ---- the catalog, from its source: every `new("id", DemoCatalog.Group, ...)` -----------------------
 const demosDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'Scheduling.Demos', 'Demos');
@@ -48,7 +55,8 @@ const checks = [];
 const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+if (process.env.DARK) await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
 let errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -211,6 +219,79 @@ check(sorted && await tick(2), 'Grid (columns): clicking the Role header twice t
 await open('zoom');
 await page.click('[data-control="preset"] [data-option="Months"]');
 check(await tick(2), 'Navigation (zoom): the Months preset ticks its step');
+// ---- one step for each demo added since the gallery (0.6) -------------------------------------------
+// Grid (row-menu): a right-click on a crew's name in the grid calls OnRowContextMenu.
+await open('row-menu');
+const crewRow = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .tl-labels > .tl-row-label')?.getBoundingClientRect(); return r ? { x: r.left + 30, y: r.top + r.height / 2 } : null; });
+if (crewRow) await page.mouse.click(crewRow.x, crewRow.y, { button: 'right' });
+check(!!crewRow && await tick(1) && !!(await page.$('.g-popup')), 'Grid (row-menu): a right-click on a crew in the grid ticks its step and opens the page\'s row menu');
+await page.keyboard.press('Escape');
+
+// Links (link-types): the start dot of Pour dropped on the left half of Screed makes a start-to-start link.
+// The link dots of a bar: its end (side "f") or its start (side "s"), dropped on a quarter of another bar.
+const dragDot = async (fromName, side, toName, half) => {
+  const from = await bar(fromName);
+  if (!from) return false;
+  await page.mouse.move(from.x, from.y, { steps: 2 });
+  const sel = side === 's' ? '.tl-link-handle.start.open' : '.tl-link-handle.open:not(.start)';
+  await page.waitForFunction((sel) => !!document.querySelector(sel), sel, { timeout: 3000 }).catch(() => {});
+  const dot = await page.evaluate((sel) => { const h = document.querySelector(sel); if (!h) return null; const r = h.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
+  const to = await bar(toName);
+  if (!dot || !to) return false;
+  await page.mouse.move(dot.x, dot.y);
+  await page.mouse.down();
+  const x = half === 's' ? to.left + (to.right - to.left) / 4 : to.right - (to.right - to.left) / 4;
+  await page.mouse.move(x, to.y, { steps: 10 });
+  const pill = await page.evaluate(() => document.querySelector('.tl-pill.open')?.textContent ?? '');
+  await page.mouse.up();
+  await settle();
+  return pill;
+};
+await open('link-types');
+const ssPill = await dragDot('Pour', 's', 'Screed', 's');
+check(/^SS/.test(ssPill || '') && await tick(1), `Links (link-types): the start dot of Pour on Screed's left half says SS and ticks its step (${ssPill})`);
+
+// Rules (constraints): Frame dragged a day later; Inspect can no longer start by its date.
+const dragBar = async (name, dx, { edge = false, alt = false } = {}) => {
+  const b = await bar(name);
+  if (!b) return false;
+  const x = edge ? b.right - 2 : b.x;
+  await page.mouse.move(x, b.y);
+  if (alt) await page.keyboard.down('Alt');
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 2, b.y, { steps: 5 });
+  await page.mouse.move(x + dx, b.y, { steps: 5 });
+  await page.mouse.up();
+  if (alt) await page.keyboard.up('Alt');
+  await settle();
+  return true;
+};
+const dayPx = () => page.evaluate(() => Number(document.querySelector('[data-demo-box] .tl-body')?.dataset.pxPerHour ?? 6) * 24);
+await open('constraints');
+check(await dragBar('Frame', await dayPx()) && await tick(1) && !!(await page.$('[data-demo-box] .bar-cons.violated')), 'Rules (constraints): dragging Frame a day later breaks Inspect\'s date, ticks its step and marks it in the conflict colour');
+
+// Rules (deadlines): Paint made a day longer, past its flag.
+await open('deadlines');
+check(await dragBar('Paint', await dayPx(), { edge: true }) && await tick(1) && !!(await page.$('[data-demo-box] .bar-deadline.missed')), 'Rules (deadlines): resizing Paint past its flag ticks its step and turns the flag to the conflict colour');
+
+// Rules (pinned): Roof Alt-dragged a day earlier: pinned, the link to it broken and dashed.
+await open('pinned');
+check(await dragBar('Roof', -(await dayPx()), { alt: true }) && await tick(1) && !!(await page.$('[data-demo-box] .bar-pin')) && (await page.evaluate(() => document.querySelector('[data-demo-box] path.tl-dep.broken')?.getAttribute('d') ?? '')).length > 0,
+  'Rules (pinned): an Alt-drag of Roof pins it, ticks its step and draws the broken link dashed');
+
+// Rules (backward): forward, then backward again.
+await open('backward');
+const startFlag = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-flag.end')?.textContent ?? '');
+await page.click('[data-control="direction"] [data-option="Forward"]');
+await settle();
+await page.click('[data-control="direction"] [data-option="Backward"]');
+check(/^Starts/.test(startFlag) && await tick(2), `Rules (backward): the marker names the start (${startFlag}), and switching to forward and back ticks its step`);
+
+// Rules (alap): Order signs back to as soon as possible.
+await open('alap');
+await page.click('[data-control="order-signs"] [data-option="As soon as possible"]');
+check(await tick(2), 'Rules (alap): switching Order signs to as soon as possible ticks its step');
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
@@ -234,10 +315,27 @@ const back = await page.evaluate(() => ({ search: location.search, bars: documen
 check(back.same && afterNext.search === '?demo=rename' && afterNext.bars > 0 && /Rename/.test(afterNext.title) && level2 > 0 && levelTicks && back.search === '?demo=rename' && back.bars > 0 && errors.length === 0,
   `Next, a rail link and Back move between demos without a reload, each timeline live (${afterNext.search}, ${level2} bars on levelling, back to ${back.search})${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
-// ---- the performance demo is still the default page ---------------------------------------------------
-await page.goto(`${base}/?resources=40&events=5`);
-await page.waitForSelector('.bar', { timeout: 60000 });
-check(!!(await page.$('#feature-demos')) && !(await page.$('.gallery')), 'the page without ?demo= is the performance demo, with a Feature demos link');
+// ---- the gallery's own download, and the performance demo's links -------------------------------------
+const wasm = (await readdir(join(root, 'browser'))).find((f) => f.endsWith('.wasm'));
+const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
+// 0.6.0: 1,247 KB (43 demos, the 0.6 rules in the engine and the timeline), plus 2%.
+const GALLERY_BUDGET_KB = 1272;
+check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
+if (hasWeb) {
+  await page.goto(`${origin}/?resources=40&events=5`);
+  await page.waitForSelector('.bar', { timeout: 60000 });
+  const href = await page.evaluate(() => document.querySelector('#feature-demos')?.href ?? '');
+  check(href === `${origin}/demos/` && !(await page.$('.gallery')), `the performance demo has a Feature demos link to the gallery (${href})`);
+  await page.goto(`${origin}/?demo=link-drag`);
+  await page.waitForSelector('[data-demo-page="link-drag"]', { timeout: 60000 }).catch(() => {});
+  check(page.url() === `${base}/?demo=link-drag`, `an old /?demo=link-drag link lands on the gallery's page (${page.url()})`);
+  await open('zoom');
+  await page.click('#g-perf');
+  await page.waitForSelector('#feature-demos', { timeout: 60000 }).catch(() => {});
+  check(page.url() === `${origin}/`, `the gallery's Performance demo link goes back to the performance demo (${page.url()})`);
+} else {
+  console.log(`(no ${webRoot}/index.html: the performance demo's links are not checked)`);
+}
 
 await browser.close();
 server.close();

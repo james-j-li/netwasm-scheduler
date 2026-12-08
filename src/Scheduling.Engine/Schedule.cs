@@ -11,9 +11,13 @@ namespace Scheduling;
 /// depends on it.
 /// </summary>
 /// <remarks>
-/// <para>Scheduling is "as soon as possible": an event starts at the latest of its
-/// <see cref="ScheduledEvent.NotBefore"/> (else the project start) and each predecessor's end plus lag,
-/// moved to the next working instant of its resource's calendar. Resource capacity is not levelled as
+/// <para>Scheduling is "as soon as possible": an event starts at the latest of its constraint's date
+/// (<see cref="ScheduledEvent.NotBefore"/>, else the project start) and what each link allows (by default a
+/// predecessor's end plus lag; see <see cref="DependencyType"/>), moved to the next working instant of its
+/// resource's calendar. A constraint that cannot be met is flagged (<see cref="ScheduledEvent.ConstraintViolated"/>),
+/// never kept at the cost of a link; a pinned event (<see cref="Pin"/>) stays put and the rest is scheduled
+/// around it; an "as late as possible" event uses its slack; and a backward project
+/// (<see cref="SetDirection"/>) places every event as late as what waits for it allows. Resource capacity is not levelled as
 /// you edit: two events on one resource may overlap, and both are flagged as
 /// <see cref="ScheduledEvent.Conflict"/>; <see cref="Level"/> resolves them on request.</para>
 /// <para>Not thread-safe. Pure .NET with no browser in it: the same class schedules in the
@@ -32,6 +36,10 @@ public sealed class Schedule
     private int _dependencyCount;
     private int _removedCount;
     private bool _trackCritical;
+    // How many events are (or were, if removed) as late as possible, and pinned: a pass skips its work for
+    // them while there are none.
+    private int _alapCount;
+    private int _pinnedCount;
 
     public Schedule(WorkCalendar calendar, DateTime projectStart)
     {
@@ -69,6 +77,37 @@ public sealed class Schedule
 
     /// <summary>The latest end of any event (after scheduling).</summary>
     public DateTime ProjectEnd { get; private set; }
+
+    /// <summary>
+    /// The earliest start of any event (after scheduling): in a backward project, when the project has to
+    /// begin. With no events, the project's start (or its deadline, backward).
+    /// </summary>
+    public DateTime FirstStart { get; private set; }
+
+    /// <summary>Forward (the default) from <see cref="ProjectStart"/>, or backward from <see cref="ProjectDeadline"/>.</summary>
+    public ScheduleDirection Direction { get; private set; }
+
+    /// <summary>Where a backward project ends: every event finishes by it, as late as its successors allow. Null while forward.</summary>
+    public DateTime? ProjectDeadline { get; private set; }
+
+    /// <summary>
+    /// Schedules forward from <see cref="ProjectStart"/> (each event as soon as it can) or backward from
+    /// <paramref name="deadline"/> (each as late as it can, finishing by it), and reschedules everything. In a
+    /// backward project a drag sets "start no later than" (<see cref="Update"/>), and
+    /// <see cref="ConstraintType.AsLateAsPossible"/> is what every event does anyway.
+    /// </summary>
+    /// <exception cref="ArgumentException">Backward without a deadline.</exception>
+    public void SetDirection(ScheduleDirection direction, DateTime? deadline = null)
+    {
+        if (direction == ScheduleDirection.Backward && deadline is null)
+        {
+            throw new ArgumentException("A backward project needs a deadline.", nameof(deadline));
+        }
+
+        Direction = direction;
+        ProjectDeadline = direction == ScheduleDirection.Backward ? deadline : null;
+        ScheduleAll();
+    }
 
     // ---- the change log ----------------------------------------------------------------------------
 
@@ -117,8 +156,8 @@ public sealed class Schedule
     /// <summary>Before an event changes: notes whether it was live (only while someone listens).</summary>
     private void TouchEvent(int id) => _tracker?.Event(id, !_events[id].IsRemoved);
 
-    /// <summary>Before a dependency changes: notes its lag, or that there was none.</summary>
-    private void TouchDependency(int from, int to) => _tracker?.Dependency(from, to, LagOf(from, to));
+    /// <summary>Before a dependency changes: notes its lag and type, or that there was none.</summary>
+    private void TouchDependency(int from, int to) => _tracker?.Dependency(from, to, DependencyOf(from, to));
 
     private void TouchDependenciesOf(int id)
     {
@@ -129,12 +168,12 @@ public sealed class Schedule
 
         foreach (var d in _successors[id])
         {
-            tracker.Dependency(d.From, d.To, d.Lag);
+            tracker.Dependency(d.From, d.To, d);
         }
 
         foreach (var d in _predecessors[id])
         {
-            tracker.Dependency(d.From, d.To, d.Lag);
+            tracker.Dependency(d.From, d.To, d);
         }
     }
 
@@ -429,7 +468,14 @@ public sealed class Schedule
     /// rescheduled: in a schedule that is already scheduled, call <see cref="Reschedule"/> on
     /// <paramref name="to"/> (or use <see cref="EditHistory.AddDependency"/>, which does both).
     /// </summary>
-    public void AddDependency(int from, int to, TimeSpan lag = default)
+    public void AddDependency(int from, int to, TimeSpan lag = default) => AddDependency(from, to, lag, DependencyType.FinishToStart);
+
+    /// <summary>
+    /// <see cref="AddDependency(int, int, TimeSpan)"/> with a <paramref name="type"/>: which end of
+    /// <paramref name="from"/> holds back which end of <paramref name="to"/> (finish to start, start to start,
+    /// finish to finish, start to finish), plus <paramref name="lag"/> (negative: a lead).
+    /// </summary>
+    public void AddDependency(int from, int to, TimeSpan lag, DependencyType type)
     {
         CheckLive(from);
         CheckLive(to);
@@ -438,7 +484,7 @@ public sealed class Schedule
             throw new ArgumentException("An event cannot depend on itself.");
         }
 
-        AddDependencyCore(from, to, lag);
+        AddDependencyCore(from, to, lag, type);
     }
 
     /// <summary>
@@ -448,7 +494,10 @@ public sealed class Schedule
     /// <paramref name="from"/>). A search of what follows <paramref name="to"/>, not a reschedule; like
     /// <see cref="AddDependency"/>, it reschedules nothing.
     /// </summary>
-    public bool TryAddDependency(int from, int to, TimeSpan lag, out int[] cycle)
+    public bool TryAddDependency(int from, int to, TimeSpan lag, out int[] cycle) => TryAddDependency(from, to, lag, DependencyType.FinishToStart, out cycle);
+
+    /// <summary><see cref="TryAddDependency(int, int, TimeSpan, out int[])"/> with a <paramref name="type"/>. A loop is a loop whatever the types on it.</summary>
+    public bool TryAddDependency(int from, int to, TimeSpan lag, DependencyType type, out int[] cycle)
     {
         CheckLive(from);
         CheckLive(to);
@@ -458,7 +507,7 @@ public sealed class Schedule
             return false;
         }
 
-        AddDependencyCore(from, to, lag);
+        AddDependencyCore(from, to, lag, type);
         return true;
     }
 
@@ -516,11 +565,11 @@ public sealed class Schedule
         return Array.Empty<int>();
     }
 
-    private void AddDependencyCore(int from, int to, TimeSpan lag)
+    private void AddDependencyCore(int from, int to, TimeSpan lag, DependencyType type)
     {
         BeginChanges();
         TouchDependency(from, to);
-        var d = new Dependency(from, to, lag);
+        var d = new Dependency(from, to, lag, type);
         _successors[from].Add(d);
         _predecessors[to].Add(d);
         _dependencyCount++;
@@ -539,7 +588,19 @@ public sealed class Schedule
     /// there are several) and reschedules <paramref name="to"/> and what follows it.
     /// </summary>
     /// <returns>Ids of the events that changed, as for <see cref="Move"/>; empty if there is no such dependency.</returns>
-    public IReadOnlyCollection<int> SetLag(int from, int to, TimeSpan lag)
+    public IReadOnlyCollection<int> SetLag(int from, int to, TimeSpan lag) =>
+        DependencyOf(from, to) is { } d ? SetLink(from, to, lag, d.Type) : Array.Empty<int>();
+
+    /// <summary>
+    /// Changes the type of the dependency of <paramref name="to"/> on <paramref name="from"/> (its lag stays) and
+    /// reschedules <paramref name="to"/> and what follows it.
+    /// </summary>
+    /// <returns>Ids of the events that changed, as for <see cref="Move"/>; empty if there is no such dependency.</returns>
+    public IReadOnlyCollection<int> SetDependencyType(int from, int to, DependencyType type) =>
+        DependencyOf(from, to) is { } d ? SetLink(from, to, d.Lag, type) : Array.Empty<int>();
+
+    /// <summary>The lag and the type of a dependency at once (one reschedule).</summary>
+    internal IReadOnlyCollection<int> SetLink(int from, int to, TimeSpan lag, DependencyType type)
     {
         CheckLive(from);
         CheckLive(to);
@@ -557,7 +618,7 @@ public sealed class Schedule
             {
                 if (successors[i].To == to)
                 {
-                    successors[i] = new Dependency(from, to, lag);
+                    successors[i] = new Dependency(from, to, lag, type);
                 }
             }
 
@@ -566,7 +627,7 @@ public sealed class Schedule
             {
                 if (predecessors[i].From == from)
                 {
-                    predecessors[i] = new Dependency(from, to, lag);
+                    predecessors[i] = new Dependency(from, to, lag, type);
                 }
             }
 
@@ -600,6 +661,42 @@ public sealed class Schedule
         return null;
     }
 
+    /// <summary>The dependency of <paramref name="to"/> on <paramref name="from"/> (its lag and type), or null if there is none.</summary>
+    public Dependency? DependencyOf(int from, int to)
+    {
+        if ((uint)from >= (uint)_successors.Count)
+        {
+            return null;
+        }
+
+        foreach (var d in _successors[from])
+        {
+            if (d.To == to)
+            {
+                return d;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// How much working time the dependency of <paramref name="to"/> on <paramref name="from"/> is broken by
+    /// where the two events are: zero for a link that holds (or none). Only a pinned event can break a link.
+    /// </summary>
+    public TimeSpan LinkSlip(int from, int to)
+    {
+        if (DependencyOf(from, to) is not { } d || _events[from].IsRemoved || _events[to].IsRemoved)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var (p, s) = (_events[from], _events[to]);
+        var calendar = CalendarOf(s);
+        var bound = Place(calendar, s, LinkStartBound(d, p.Start, p.End, calendar, s.Work));
+        return bound > s.Start ? calendar.WorkBetween(s.Start, bound) : TimeSpan.Zero;
+    }
+
     public IReadOnlyList<Dependency> SuccessorsOf(int eventId) => _successors[eventId];
 
     /// <summary>The calendar an event's work is counted in: its resource's, else the schedule's.</summary>
@@ -628,11 +725,41 @@ public sealed class Schedule
     private void ScheduleAllCore()
     {
         var order = EnsureTopology();
-        foreach (var id in order)
+        if (Direction == ScheduleDirection.Backward)
         {
-            if (!_events[id].IsRemoved)
+            // Latest first: everything that waits for an event is placed before it.
+            for (var i = order.Length - 1; i >= 0; i--)
             {
-                Forward(_events[id]);
+                if (!_events[order[i]].IsRemoved)
+                {
+                    Backward(_events[order[i]]);
+                }
+            }
+
+            RecomputeProjectEnd();
+        }
+        else
+        {
+            foreach (var id in order)
+            {
+                if (!_events[id].IsRemoved)
+                {
+                    Forward(_events[id]);
+                }
+            }
+
+            RecomputeProjectEnd();
+            if (_alapCount > 0)
+            {
+                // As late as possible: against what waits for it, latest first, once every early place is known.
+                for (var i = order.Length - 1; i >= 0; i--)
+                {
+                    var e = _events[order[i]];
+                    if (IsLate(e))
+                    {
+                        PlaceLate(e);
+                    }
+                }
             }
         }
 
@@ -649,7 +776,6 @@ public sealed class Schedule
             RecomputeConflicts(r, null);
         }
 
-        RecomputeProjectEnd();
         if (_trackCritical)
         {
             ComputeCriticalPath();
@@ -660,6 +786,9 @@ public sealed class Schedule
     /// Puts an event on <paramref name="resourceId"/> with a "not before" of <paramref name="notBefore"/>
     /// (what dragging a bar means; null takes the constraint away), then reschedules it and everything
     /// after it. Its predecessors still hold: dropped before one of them ends, it starts when that one ends.
+    /// A pinned event is pinned at <paramref name="notBefore"/> instead (null unpins it); in a backward project
+    /// the date becomes "start no later than". A date equal to <see cref="ScheduledEvent.NotBefore"/> keeps
+    /// whatever constraint and pin the event has.
     /// </summary>
     /// <returns>Ids of the events whose start, end, resource, lane or conflict flag changed (and, while
     /// <see cref="TrackCriticalPath"/> is on, whose critical flag changed).</returns>
@@ -688,7 +817,99 @@ public sealed class Schedule
         BeginChanges();
         try
         {
-            return UpdateCore(eventId, notBefore, resourceId, work);
+            return UpdateCore(eventId, Moved(_events[eventId], notBefore, resourceId, work));
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
+    /// <summary>What a move to <paramref name="notBefore"/> means for an event's inputs (see <see cref="Move"/>).</summary>
+    internal EventInputs Moved(ScheduledEvent e, DateTime? notBefore, int resourceId, TimeSpan work)
+    {
+        var inputs = EventInputs.Of(e).With(resourceId, work);
+        if (notBefore == e.NotBefore)
+        {
+            return inputs;
+        }
+
+        if (e.PinnedStart is not null)
+        {
+            return notBefore is null ? inputs.WithPin(null).WithConstraint(ConstraintType.AsSoonAsPossible, null) : inputs.WithPin(notBefore);
+        }
+
+        return notBefore is null
+            ? inputs.WithConstraint(ConstraintType.AsSoonAsPossible, null)
+            : inputs.WithConstraint(Direction == ScheduleDirection.Backward ? ConstraintType.StartNoLaterThan : ConstraintType.StartNoEarlierThan, notBefore);
+    }
+
+    /// <summary>
+    /// Sets the rule for an event's date - <see cref="ConstraintType.StartNoEarlierThan"/> (what
+    /// <see cref="ScheduledEvent.NotBefore"/> is), no later than, finish no earlier or later than, must start or
+    /// finish on, as soon or as late as possible - and reschedules it and what depends on it. A rule that cannot be
+    /// met leaves the event where its links put it, with <see cref="ScheduledEvent.ConstraintViolated"/> set.
+    /// </summary>
+    /// <param name="date">Needed by the six kinds with a date; ignored by as soon and as late as possible.</param>
+    /// <returns>Ids of the events that changed, as for <see cref="Move"/>.</returns>
+    public IReadOnlyCollection<int> SetConstraint(int eventId, ConstraintType type, DateTime? date = null)
+    {
+        CheckLive(eventId);
+        CheckConstraint(type, date);
+        return ApplyInputs(eventId, EventInputs.Of(_events[eventId]).WithConstraint(type, date));
+    }
+
+    internal static void CheckConstraint(ConstraintType type, DateTime? date)
+    {
+        if (date is null && type is not (ConstraintType.AsSoonAsPossible or ConstraintType.AsLateAsPossible))
+        {
+            throw new ArgumentException(type + " needs a date.", nameof(date));
+        }
+    }
+
+    /// <summary>
+    /// A soft date an event should finish by, or null for none. Nothing is rescheduled: a timeline shows a
+    /// flag there, and <see cref="ScheduledEvent.MissesDeadline"/> says whether it ends after it.
+    /// </summary>
+    public void SetDeadline(int eventId, DateTime? deadline)
+    {
+        CheckLive(eventId);
+        BeginChanges();
+        TouchEvent(eventId);
+        _events[eventId].Deadline = deadline;
+        EndChanges();
+    }
+
+    /// <summary>
+    /// Pins an event's start at <paramref name="start"/> (null: where it is now, or the project's start if it
+    /// was never scheduled). The engine never moves it
+    /// again, schedules what depends on it from there, and a link it breaks is reported by
+    /// <see cref="LinkSlip"/>. <see cref="Unpin"/> lets it go.
+    /// </summary>
+    /// <returns>Ids of the events that changed, as for <see cref="Move"/>.</returns>
+    public IReadOnlyCollection<int> Pin(int eventId, DateTime? start = null)
+    {
+        CheckLive(eventId);
+        var e = _events[eventId];
+        return ApplyInputs(eventId, EventInputs.Of(e).WithPin(start ?? (e.End == default ? ProjectStart : e.Start)));
+    }
+
+    /// <summary>Lets a pinned event go: it is scheduled by its links and constraint again.</summary>
+    public IReadOnlyCollection<int> Unpin(int eventId)
+    {
+        CheckLive(eventId);
+        return ApplyInputs(eventId, EventInputs.Of(_events[eventId]).WithPin(null));
+    }
+
+    /// <summary>Sets every input of an event and reschedules it and what depends on it, as one change.</summary>
+    internal IReadOnlyCollection<int> ApplyInputs(int eventId, EventInputs inputs)
+    {
+        CheckLive(eventId);
+        CheckResource(inputs.ResourceId);
+        BeginChanges();
+        try
+        {
+            return UpdateCore(eventId, inputs);
         }
         finally
         {
@@ -700,13 +921,13 @@ public sealed class Schedule
     /// Sets the inputs of many events, then reschedules them and what follows them in one propagation
     /// (a group of bars dragged together), rather than one propagation each.
     /// </summary>
-    internal IReadOnlyCollection<int> UpdateMany(IReadOnlyList<(int EventId, DateTime? NotBefore, int ResourceId, TimeSpan Work)> updates)
+    internal IReadOnlyCollection<int> UpdateMany(IReadOnlyList<(int EventId, EventInputs Inputs)> updates)
     {
-        foreach (var (id, _, resourceId, work) in updates)
+        foreach (var (id, inputs) in updates)
         {
             CheckLive(id);
-            CheckResource(resourceId);
-            if (work < TimeSpan.Zero)
+            CheckResource(inputs.ResourceId);
+            if (inputs.Work < TimeSpan.Zero)
             {
                 throw new ArgumentOutOfRangeException(nameof(updates), "Work cannot be negative.");
             }
@@ -719,27 +940,19 @@ public sealed class Schedule
             var resources = new HashSet<int>();
             var roots = new List<int>(updates.Count);
             var lateSeeds = new List<int>();
-            foreach (var (id, notBefore, resourceId, work) in updates)
+            foreach (var (id, inputs) in updates)
             {
                 var e = _events[id];
                 TouchEvent(id);
                 changed.Add(id);
                 resources.Add(e.ResourceId);
-                resources.Add(resourceId);
-                if (CalendarOf(e) != (_resources[resourceId].Calendar ?? Calendar) || e.Work != work)
+                resources.Add(inputs.ResourceId);
+                if (LateInputsDiffer(e, inputs))
                 {
                     lateSeeds.Add(id);
                 }
 
-                if (e.ResourceId != resourceId)
-                {
-                    _byResource[e.ResourceId].Remove(e);
-                    _byResource[resourceId].Add(e);
-                    e.ResourceId = resourceId;
-                }
-
-                e.NotBefore = notBefore;
-                e.Work = work;
+                SetInputsCore(e, inputs);
                 roots.Add(id);
             }
 
@@ -756,26 +969,45 @@ public sealed class Schedule
         }
     }
 
-    private IReadOnlyCollection<int> UpdateCore(int eventId, DateTime? notBefore, int resourceId, TimeSpan work)
+    private IReadOnlyCollection<int> UpdateCore(int eventId, EventInputs inputs)
     {
         var e = _events[eventId];
         TouchEvent(eventId);
         var changed = new HashSet<int> { eventId };
-        var resources = new HashSet<int> { e.ResourceId, resourceId };
-        var calendarChanged = CalendarOf(e) != (_resources[resourceId].Calendar ?? Calendar);
-        var workChanged = e.Work != work;
-        if (e.ResourceId != resourceId)
+        var resources = new HashSet<int> { e.ResourceId, inputs.ResourceId };
+        // On another calendar the same work takes other hours, so late starts change as for a resize; so do
+        // they for a new constraint or pin, which bound the late start.
+        var late = LateInputsDiffer(e, inputs);
+        SetInputsCore(e, inputs);
+        Propagate(new List<int> { eventId }, changed, resources, late ? new List<int> { eventId } : null);
+        return changed;
+    }
+
+    /// <summary>Whether new inputs change what the event's late start depends on (not only its place).</summary>
+    private bool LateInputsDiffer(ScheduledEvent e, EventInputs inputs) =>
+        CalendarOf(e) != (_resources[inputs.ResourceId].Calendar ?? Calendar)
+        || e.Work != inputs.Work
+        || e.Constraint != inputs.Constraint
+        || e.ConstraintDate != inputs.ConstraintDate
+        || e.PinnedStart != inputs.PinnedStart;
+
+    /// <summary>Sets an event's inputs (its resource list too), keeping the late and pinned counts. Nothing is rescheduled.</summary>
+    private void SetInputsCore(ScheduledEvent e, EventInputs inputs)
+    {
+        if (e.ResourceId != inputs.ResourceId)
         {
             _byResource[e.ResourceId].Remove(e);
-            _byResource[resourceId].Add(e);
-            e.ResourceId = resourceId;
+            _byResource[inputs.ResourceId].Add(e);
+            e.ResourceId = inputs.ResourceId;
         }
 
-        e.NotBefore = notBefore;
-        e.Work = work;
-        // On another calendar the same work takes other hours, so late starts change as for a resize.
-        Propagate(new List<int> { eventId }, changed, resources, calendarChanged || workChanged ? new List<int> { eventId } : null);
-        return changed;
+        _alapCount += (inputs.Constraint == ConstraintType.AsLateAsPossible ? 1 : 0) - (e.Constraint == ConstraintType.AsLateAsPossible ? 1 : 0);
+        _pinnedCount += (inputs.PinnedStart is null ? 0 : 1) - (e.PinnedStart is null ? 0 : 1);
+        e.Work = inputs.Work;
+        e.Constraint = inputs.Constraint;
+        e.ConstraintDate = inputs.ConstraintDate;
+        e.Deadline = inputs.Deadline;
+        e.PinnedStart = inputs.PinnedStart;
     }
 
     /// <summary>Changes how much work an event takes (what resizing a bar means), and reschedules.</summary>
@@ -815,6 +1047,27 @@ public sealed class Schedule
     public void ComputeCriticalPath()
     {
         var order = EnsureTopology();
+        if (Direction == ScheduleDirection.Backward)
+        {
+            // The mirror: every event is as late as it can be already, so its late start is its start; how early
+            // it could start without moving the project's first start is a forward pass from there.
+            foreach (var id in order)
+            {
+                var e = _events[id];
+                if (e.IsRemoved)
+                {
+                    continue;
+                }
+
+                EarlyOf(e);
+                e.LateStart = e.Start;
+                SetSlack(e);
+            }
+
+            _criticalEnd = FirstStart;
+            return;
+        }
+
         for (var i = order.Length - 1; i >= 0; i--)
         {
             var e = _events[order[i]];
@@ -875,6 +1128,12 @@ public sealed class Schedule
     /// <returns>Ids of the events it delayed.</returns>
     public IReadOnlyList<int> Level()
     {
+        if (Direction == ScheduleDirection.Backward)
+        {
+            // Levelling delays events; a backward project has nowhere later to put them.
+            return Array.Empty<int>();
+        }
+
         BeginChanges();
         try
         {
@@ -928,7 +1187,7 @@ public sealed class Schedule
             }
 
             waiting[e.Id] = _predecessors[e.Id].Count;
-            earliest[e.Id] = e.NotBefore ?? ProjectStart;
+            earliest[e.Id] = e.PinnedStart ?? EarliestOf(e);
             if (waiting[e.Id] == 0)
             {
                 ready.Push(e.Id);
@@ -941,10 +1200,18 @@ public sealed class Schedule
             var e = _events[ready.Pop()];
             var nextEarliest = earliest[e.Id];
             var calendar = CalendarOf(e);
-            var start = e.IsMilestone ? MilestoneTime(calendar, nextEarliest) : calendar.NextWorkingInstant(nextEarliest);
+            var start = Place(calendar, e, nextEarliest);
             var end = calendar.AddWork(start, e.Work);
             var slots = booked[e.ResourceId];
-            if (end > start)
+            if (e.PinnedStart is not null)
+            {
+                // Pinned: it stays where it is, and the others are fitted around it.
+                if (end > start)
+                {
+                    slots.Insert(FirstEndingAfter(slots, start), (start, end));
+                }
+            }
+            else if (end > start)
             {
                 // The first booking that ends after the candidate start; while it starts before the
                 // candidate ends, the candidate moves to its end and looks again.
@@ -961,7 +1228,7 @@ public sealed class Schedule
 
             placedStart[e.Id] = start;
             placedEnd[e.Id] = end;
-            if (!e.IsMilestone && start > calendar.NextWorkingInstant(nextEarliest))
+            if (!e.IsMilestone && e.PinnedStart is null && start > calendar.NextWorkingInstant(nextEarliest))
             {
                 delayed.Add(e.Id);
             }
@@ -969,8 +1236,8 @@ public sealed class Schedule
             foreach (var d in _successors[e.Id])
             {
                 var successor = _events[d.To];
-                var t = d.Lag == TimeSpan.Zero ? end : CalendarOf(successor).AddWork(end, d.Lag);
-                if (t > earliest[d.To])
+                var t = LinkStartBound(d, start, end, CalendarOf(successor), successor.Work);
+                if (t > earliest[d.To] && successor.PinnedStart is null)
                 {
                     earliest[d.To] = t;
                 }
@@ -982,9 +1249,11 @@ public sealed class Schedule
             }
         }
 
+        // The delays become "start no earlier than" at the new start (in place of the rule each had).
         foreach (var id in delayed)
         {
-            _events[id].NotBefore = placedStart[id];
+            var e = _events[id];
+            SetInputsCore(e, EventInputs.Of(e).WithConstraint(ConstraintType.StartNoEarlierThan, placedStart[id]));
         }
 
         ScheduleAllCore();
@@ -1012,19 +1281,14 @@ public sealed class Schedule
     }
 
     /// <summary>Sets an event's inputs without rescheduling; for bulk changes followed by <see cref="ScheduleAll"/>.</summary>
-    internal void SetInputs(int eventId, int resourceId, TimeSpan work, DateTime? notBefore)
-    {
-        var e = _events[eventId];
-        TouchEvent(eventId);
-        if (e.ResourceId != resourceId)
-        {
-            _byResource[e.ResourceId].Remove(e);
-            _byResource[resourceId].Add(e);
-            e.ResourceId = resourceId;
-        }
+    internal void SetInputs(int eventId, int resourceId, TimeSpan work, DateTime? notBefore) =>
+        SetInputs(eventId, Moved(_events[eventId], notBefore, resourceId, work));
 
-        e.Work = work;
-        e.NotBefore = notBefore;
+    /// <summary>Sets every input of an event without rescheduling; for bulk changes followed by <see cref="ScheduleAll"/>.</summary>
+    internal void SetInputs(int eventId, EventInputs inputs)
+    {
+        TouchEvent(eventId);
+        SetInputsCore(_events[eventId], inputs);
     }
 
     // ---- reading ----------------------------------------------------------------------------------
@@ -1262,31 +1526,198 @@ public sealed class Schedule
 
     // ---- internals --------------------------------------------------------------------------------
 
+    /// <summary>Where an event may start by its constraint alone (forward): its links can only put it later.</summary>
+    private DateTime EarliestOf(ScheduledEvent e)
+    {
+        var date = e.ConstraintDate ?? ProjectStart;
+        switch (e.Constraint)
+        {
+            case ConstraintType.StartNoEarlierThan:
+            case ConstraintType.MustStartOn:
+                return date;
+            case ConstraintType.FinishNoEarlierThan:
+                var t = CalendarOf(e).SubtractWork(date, e.Work);
+                return t > ProjectStart ? t : ProjectStart;
+            case ConstraintType.MustFinishOn:
+                return CalendarOf(e).SubtractWork(date, e.Work);
+            default:
+                return ProjectStart;
+        }
+    }
+
     private void Forward(ScheduledEvent e)
     {
         var calendar = CalendarOf(e);
-        var earliest = e.NotBefore ?? ProjectStart;
-        foreach (var d in _predecessors[e.Id])
+        DateTime earliest;
+        if (e.PinnedStart is { } pin)
         {
-            // Lag is waiting on the successor's side, so it counts in the successor's calendar. Without
-            // lag the predecessor's end itself (a milestone can be there; anything else moves on to
-            // the next working instant below either way).
-            var t = d.Lag == TimeSpan.Zero ? _events[d.From].End : calendar.AddWork(_events[d.From].End, d.Lag);
-            if (t > earliest)
+            earliest = pin;
+        }
+        else
+        {
+            earliest = EarliestOf(e);
+            foreach (var d in _predecessors[e.Id])
             {
-                earliest = t;
+                // From where the predecessor is in the forward pass (an "as late as possible" one may sit later).
+                var p = _events[d.From];
+                if (p.EarlyEnd == default)
+                {
+                    continue; // added and not scheduled yet: it is when it is
+                }
+
+                var t = LinkStartBound(d, p.EarlyStart, p.EarlyEnd, calendar, e.Work);
+                if (t > earliest)
+                {
+                    earliest = t;
+                }
             }
         }
 
-        if (e.IsMilestone)
+        e.Start = e.EarlyStart = Place(calendar, e, earliest);
+        e.End = e.EarlyEnd = e.IsMilestone ? e.Start : calendar.AddWork(e.Start, e.Work);
+        e.ConstraintViolated = Broken(e, calendar);
+    }
+
+    /// <summary>
+    /// A backward project: as late as what waits for it allows (or the deadline), and earlier still for a
+    /// "no later than" or "must" date; the links win over a date they cannot meet.
+    /// </summary>
+    private void Backward(ScheduledEvent e)
+    {
+        var calendar = CalendarOf(e);
+        DateTime latest;
+        if (e.PinnedStart is { } pin)
         {
-            e.Start = e.End = MilestoneTime(calendar, earliest);
+            latest = pin;
+        }
+        else
+        {
+            var links = LatestByLinks(e, calendar);
+            var date = e.ConstraintDate ?? default;
+            var deadline = calendar.SubtractWork(ProjectDeadline!.Value, e.Work);
+            latest = e.Constraint switch
+            {
+                ConstraintType.StartNoLaterThan or ConstraintType.MustStartOn => date,
+                ConstraintType.FinishNoLaterThan => Min(deadline, calendar.SubtractWork(date, e.Work)),
+                ConstraintType.MustFinishOn => calendar.SubtractWork(date, e.Work),
+                _ => deadline,
+            };
+            if (links < latest)
+            {
+                latest = links;
+            }
+        }
+
+        e.Start = e.EarlyStart = Place(calendar, e, latest);
+        e.End = e.EarlyEnd = e.IsMilestone ? e.Start : calendar.AddWork(e.Start, e.Work);
+        e.ConstraintViolated = Broken(e, calendar);
+    }
+
+    /// <summary>The latest an event may start so that every link to what waits for it holds (MaxValue: none waits).</summary>
+    private DateTime LatestByLinks(ScheduledEvent e, WorkCalendar calendar)
+    {
+        var latest = DateTime.MaxValue;
+        foreach (var d in _successors[e.Id])
+        {
+            var s = _events[d.To];
+            if (s.End == default)
+            {
+                continue;
+            }
+
+            var t = LatestStartFor(d, s.Start, s.End, CalendarOf(s), calendar, e.Work);
+            if (t < latest)
+            {
+                latest = t;
+            }
+        }
+
+        return latest;
+    }
+
+    /// <summary>
+    /// The latest start of a dependency's predecessor (of <paramref name="work"/>, on <paramref name="calendar"/>)
+    /// that keeps it with its successor at <paramref name="start"/>-<paramref name="end"/> on <paramref name="successorCalendar"/>.
+    /// </summary>
+    private static DateTime LatestStartFor(Dependency d, DateTime start, DateTime end, WorkCalendar successorCalendar, WorkCalendar calendar, TimeSpan work)
+    {
+        // Back by the lag in the successor's calendar; without lag, to its previous working instant (an end at
+        // 17:00 and one the next morning keep a successor that starts at 08:00 just the same).
+        var t = successorCalendar.SubtractWork(d.Type is DependencyType.FinishToStart or DependencyType.StartToStart ? start : end, d.Lag);
+        return d.Type is DependencyType.FinishToStart or DependencyType.FinishToFinish ? calendar.SubtractWork(t, work) : t;
+    }
+
+    /// <summary>
+    /// The earliest start a dependency gives its successor (of <paramref name="work"/>, on <paramref name="calendar"/>),
+    /// from its predecessor's <paramref name="start"/> and <paramref name="end"/>: by type, the predecessor's
+    /// start or finish plus the lag, as the successor's start or finish.
+    /// </summary>
+    private static DateTime LinkStartBound(Dependency d, DateTime start, DateTime end, WorkCalendar calendar, TimeSpan work)
+    {
+        // Lag is waiting on the successor's side, so it counts in the successor's calendar. Without lag the
+        // predecessor's time itself (a milestone can be there; anything else moves on to the next working
+        // instant when placed).
+        var t = Shift(calendar, d.Type is DependencyType.StartToStart or DependencyType.StartToFinish ? start : end, d.Lag);
+        return d.Type is DependencyType.FinishToFinish or DependencyType.StartToFinish ? calendar.SubtractWork(t, work) : t;
+    }
+
+    /// <summary><paramref name="t"/> plus working time (minus, for a negative lag: a lead).</summary>
+    private static DateTime Shift(WorkCalendar calendar, DateTime t, TimeSpan lag) => lag == TimeSpan.Zero ? t : calendar.AddWork(t, lag);
+
+    /// <summary>Where an event that may start at <paramref name="t"/> starts: the next working instant (a milestone: <see cref="MilestoneTime"/>).</summary>
+    private static DateTime Place(WorkCalendar calendar, ScheduledEvent e, DateTime t) =>
+        e.IsMilestone ? MilestoneTime(calendar, t) : calendar.NextWorkingInstant(t);
+
+    /// <summary>Whether an event, where it is, breaks the rule of its constraint (in working time).</summary>
+    private static bool Broken(ScheduledEvent e, WorkCalendar calendar)
+    {
+        if (e.ConstraintDate is not { } date)
+        {
+            return false;
+        }
+
+        return e.Constraint switch
+        {
+            ConstraintType.StartNoEarlierThan => e.Start < Place(calendar, e, date),
+            ConstraintType.StartNoLaterThan => e.Start > Place(calendar, e, date),
+            ConstraintType.FinishNoEarlierThan => e.Start < Place(calendar, e, calendar.SubtractWork(date, e.Work)),
+            ConstraintType.FinishNoLaterThan => e.Start > Place(calendar, e, calendar.SubtractWork(date, e.Work)),
+            ConstraintType.MustStartOn => e.Start != Place(calendar, e, date),
+            ConstraintType.MustFinishOn => e.Start != Place(calendar, e, calendar.SubtractWork(date, e.Work)),
+            _ => false,
+        };
+    }
+
+    /// <summary>"As late as possible" in a forward project, and not pinned.</summary>
+    private static bool IsLate(ScheduledEvent e) => e.Constraint == ConstraintType.AsLateAsPossible && e.PinnedStart is null && !e.IsRemoved;
+
+    /// <summary>
+    /// Moves an "as late as possible" event from its forward place to the latest its successors (where they
+    /// are) or the project's end allow. What waits for it was scheduled from its forward place, so nothing
+    /// after it moves.
+    /// </summary>
+    private void PlaceLate(ScheduledEvent e)
+    {
+        var calendar = CalendarOf(e);
+        var latest = calendar.SubtractWork(ProjectEnd, e.Work);
+        var links = LatestByLinks(e, calendar);
+        if (links < latest)
+        {
+            latest = links;
+        }
+
+        if (latest <= e.EarlyStart)
+        {
+            e.Start = e.EarlyStart;
+            e.End = e.EarlyEnd;
             return;
         }
 
-        e.Start = calendar.NextWorkingInstant(earliest);
-        e.End = calendar.AddWork(e.Start, e.Work);
+        e.Start = Place(calendar, e, latest);
+        e.End = e.IsMilestone ? e.Start : calendar.AddWork(e.Start, e.Work);
     }
+
+    private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
 
     /// <summary>
     /// Where a milestone (no work) goes: at <paramref name="t"/> itself if work can end or start then (so
@@ -1307,32 +1738,126 @@ public sealed class Schedule
         var moved = new List<int>();
         EnsureTopology();
         var index = _topoIndex!;
+        var backward = Direction == ScheduleDirection.Backward;
+        if (backward && lateSeeds is not null)
+        {
+            // Backward, an event is placed from what waits for it: an event that lost or changed a successor
+            // (a late seed) is placed again too.
+            var all = new List<int>(roots.Count + lateSeeds.Count);
+            foreach (var id in roots)
+            {
+                all.Add(id);
+            }
 
-        // The events and everything downstream of them, in dependency order.
+            foreach (var id in lateSeeds)
+            {
+                all.Add(id);
+            }
+
+            roots = all;
+        }
+
+        // The events and everything downstream of them (upstream, backward), in the order they are placed.
         var seen = new HashSet<int>(roots);
         var affected = new List<int>(seen);
         for (var i = 0; i < affected.Count; i++)
         {
-            foreach (var d in _successors[affected[i]])
+            foreach (var d in backward ? _predecessors[affected[i]] : _successors[affected[i]])
             {
-                if (seen.Add(d.To))
+                var next = backward ? d.From : d.To;
+                if (seen.Add(next))
                 {
-                    affected.Add(d.To);
+                    affected.Add(next);
                 }
             }
         }
 
-        affected.Sort((a, b) => index[a].CompareTo(index[b]));
-        foreach (var id in affected)
+        if (backward)
+        {
+            affected.Sort((a, b) => index[b].CompareTo(index[a]));
+        }
+        else
+        {
+            affected.Sort((a, b) => index[a].CompareTo(index[b]));
+        }
+
+        // Where each was, to tell what moved once "as late as possible" events have settled too.
+        var touched = new List<int>(affected.Count);
+        if (_wasMark.Length < _events.Count)
+        {
+            var n = _events.Count * 2;
+            (_wasMark, _wasStart, _wasEnd, _wasGen) = (new int[n], new DateTime[n], new DateTime[n], 0);
+        }
+
+        _wasGen++;
+        var early = new DateTime[affected.Count];
+        for (var i = 0; i < affected.Count; i++)
+        {
+            var id = affected[i];
+            var e = _events[id];
+            Remember(id, touched);
+            early[i] = e.EarlyStart;
+            if (backward)
+            {
+                Backward(e);
+            }
+            else
+            {
+                Forward(e);
+            }
+        }
+
+        var end = ProjectEnd;
+        RecomputeProjectEnd();
+        if (!backward && _alapCount > 0)
+        {
+            // Late events that may move: those just placed again, those whose successors were, and (with a new
+            // project end) all of them. Latest first; one that moves may let its own late predecessors move.
+            var pending = new IntHeap((a, b) => index[b].CompareTo(index[a]));
+            var queued = new HashSet<int>();
+            if (ProjectEnd != end)
+            {
+                foreach (var e in _events)
+                {
+                    QueueLate(e.Id, pending, queued);
+                }
+            }
+
+            foreach (var id in affected)
+            {
+                QueueLate(id, pending, queued);
+                QueuePredecessors(id, pending, queued);
+            }
+
+            if (lateSeeds is not null)
+            {
+                foreach (var id in lateSeeds)
+                {
+                    QueueLate(id, pending, queued);
+                }
+            }
+
+            while (pending.Count > 0)
+            {
+                var e = _events[pending.Pop()];
+                var (start, finish) = (e.Start, e.End);
+                Remember(e.Id, touched);
+                PlaceLate(e);
+                if (e.Start != start || e.End != finish)
+                {
+                    QueuePredecessors(e.Id, pending, queued);
+                }
+            }
+        }
+
+        foreach (var id in touched)
         {
             var e = _events[id];
-            var (start, end) = (e.Start, e.End);
-            Forward(e);
-            if (e.Start != start || e.End != end)
+            if (e.Start != _wasStart[id] || e.End != _wasEnd[id])
             {
-                changed.Add(id);
+                changed.Add(e.Id);
                 resources.Add(e.ResourceId);
-                moved.Add(id);
+                moved.Add(e.Id);
             }
         }
 
@@ -1342,9 +1867,18 @@ public sealed class Schedule
             RecomputeConflicts(r, changed);
         }
 
-        RecomputeProjectEnd();
         if (_trackCritical)
         {
+            // An "as late as possible" event can stay where it is while where it could start moves: its slack changes.
+            for (var i = 0; i < affected.Count; i++)
+            {
+                var e = _events[affected[i]];
+                if (e.EarlyStart != early[i] && e.Start == _wasStart[e.Id] && e.End == _wasEnd[e.Id])
+                {
+                    moved.Add(e.Id);
+                }
+            }
+
             UpdateCriticalPath(moved, lateSeeds, changed);
         }
 
@@ -1357,9 +1891,43 @@ public sealed class Schedule
         }
     }
 
+    // Where each event was before a Propagate (by id; valid where _wasMark holds the current _wasGen).
+    private int[] _wasMark = new int[0];
+    private DateTime[] _wasStart = new DateTime[0];
+    private DateTime[] _wasEnd = new DateTime[0];
+    private int _wasGen;
+
+    private void Remember(int id, List<int> touched)
+    {
+        if (_wasMark[id] != _wasGen)
+        {
+            var e = _events[id];
+            (_wasMark[id], _wasStart[id], _wasEnd[id]) = (_wasGen, e.Start, e.End);
+            touched.Add(id);
+        }
+    }
+
+    private void QueueLate(int id, IntHeap pending, HashSet<int> queued)
+    {
+        if (IsLate(_events[id]) && queued.Add(id))
+        {
+            pending.Push(id);
+        }
+    }
+
+    private void QueuePredecessors(int id, IntHeap pending, HashSet<int> queued)
+    {
+        foreach (var d in _predecessors[id])
+        {
+            QueueLate(d.From, pending, queued);
+        }
+    }
+
     private void UpdateCriticalPath(List<int> moved, List<int>? lateSeeds, HashSet<int> changed)
     {
-        if (ProjectEnd != _criticalEnd)
+        // Backward, slack runs from the project's first start, which any edit may move: a full pass. Forward,
+        // a new project end moves every late start: the full pass too.
+        if (Direction == ScheduleDirection.Backward || ProjectEnd != _criticalEnd)
         {
             var was = new bool[_events.Count];
             for (var i = 0; i < was.Length; i++)
@@ -1377,6 +1945,15 @@ public sealed class Schedule
             }
 
             return;
+        }
+
+        // A pinned or "must" event's late start is its start: one that moved is a seed of the walk too.
+        foreach (var id in moved)
+        {
+            if (FixedLate(_events[id]))
+            {
+                (lateSeeds ??= new List<int>()).Add(id);
+            }
         }
 
         // Late starts: from the resized event upstream, latest in dependency order first, so every
@@ -1402,6 +1979,11 @@ public sealed class Schedule
                 var id = pending.Pop();
                 queued.Remove(id);
                 var e = _events[id];
+                if (e.IsRemoved)
+                {
+                    continue;
+                }
+
                 var late = LateStartOf(e);
                 if (late == e.LateStart && !seeds.Contains(id))
                 {
@@ -1434,29 +2016,94 @@ public sealed class Schedule
         }
     }
 
+    /// <summary>Whether an event's late start is bound to where it is (pinned, or a "must" date).</summary>
+    private static bool FixedLate(ScheduledEvent e) =>
+        e.PinnedStart is not null || e.Constraint is ConstraintType.MustStartOn or ConstraintType.MustFinishOn;
+
     private DateTime LateStartOf(ScheduledEvent e)
     {
-        var lateFinish = ProjectEnd;
+        var calendar = CalendarOf(e);
+        var late = calendar.SubtractWork(ProjectEnd, e.Work);
         foreach (var d in _successors[e.Id])
         {
-            var successor = _events[d.To];
-            var t = CalendarOf(successor).SubtractWork(successor.LateStart, d.Lag);
-            if (t < lateFinish)
+            var s = _events[d.To];
+            var sc = CalendarOf(s);
+            var t = LatestStartFor(d, s.LateStart, s.IsMilestone ? s.LateStart : sc.AddWork(s.LateStart, s.Work), sc, calendar, e.Work);
+            if (t < late)
             {
-                lateFinish = t;
+                late = t;
             }
         }
 
-        return CalendarOf(e).SubtractWork(lateFinish, e.Work);
+        // A date it may not start or finish after, or a pin or a "must" date that holds it where it is.
+        if (FixedLate(e) && e.Start < late)
+        {
+            late = e.Start;
+        }
+        else if (e.ConstraintDate is { } date && e.Constraint is ConstraintType.StartNoLaterThan or ConstraintType.FinishNoLaterThan)
+        {
+            var t = e.Constraint == ConstraintType.StartNoLaterThan ? date : calendar.SubtractWork(date, e.Work);
+            if (t < late)
+            {
+                late = t;
+            }
+        }
+
+        return late;
+    }
+
+    /// <summary>
+    /// Backward: how early an event could start (in <see cref="ScheduledEvent.EarlyStart"/>) without moving the
+    /// project's first start, from its predecessors' early places; a pin or a "must" date holds it where it is.
+    /// </summary>
+    private void EarlyOf(ScheduledEvent e)
+    {
+        var calendar = CalendarOf(e);
+        var early = FirstStart;
+        if (FixedLate(e))
+        {
+            early = e.Start;
+        }
+        else
+        {
+            foreach (var d in _predecessors[e.Id])
+            {
+                var p = _events[d.From];
+                var t = LinkStartBound(d, p.EarlyStart, p.EarlyEnd, calendar, e.Work);
+                if (t > early)
+                {
+                    early = t;
+                }
+            }
+
+            if (e.ConstraintDate is { } date && e.Constraint is ConstraintType.StartNoEarlierThan or ConstraintType.FinishNoEarlierThan)
+            {
+                var t = e.Constraint == ConstraintType.StartNoEarlierThan ? date : calendar.SubtractWork(date, e.Work);
+                if (t > early)
+                {
+                    early = t;
+                }
+            }
+        }
+
+        early = Place(calendar, e, early);
+        // Never later than where it is: its slack is then zero (and a broken rule is the constraint's flag).
+        e.EarlyStart = early < e.Start ? early : e.Start;
+        e.EarlyEnd = e.IsMilestone ? e.EarlyStart : calendar.AddWork(e.EarlyStart, e.Work);
     }
 
     private static readonly TimeSpan CriticalTolerance = TimeSpan.FromMinutes(1);
 
-    /// <summary>Recomputes slack from start and late start. Returns whether the critical flag changed.</summary>
+    /// <summary>
+    /// Recomputes slack from the early start (the start, but for an "as late as possible" event its forward place;
+    /// backward, how early it could start) to the late start. Returns whether the critical flag changed.
+    /// </summary>
     private bool SetSlack(ScheduledEvent e)
     {
         var was = e.Critical;
-        e.Slack = CalendarOf(e).WorkBetween(e.Start, e.LateStart);
+        e.Slack = Direction == ScheduleDirection.Backward
+            ? CalendarOf(e).WorkBetween(e.EarlyStart, e.Start)
+            : CalendarOf(e).WorkBetween(e.EarlyStart, e.LateStart);
         e.Critical = e.Slack <= CriticalTolerance;
         return was != e.Critical;
     }
@@ -1651,18 +2298,38 @@ public sealed class Schedule
 
     private readonly List<DateTime> _laneEnds = new();
 
+    /// <summary>
+    /// The project's end and first start. Forward, from the events' forward places (an "as late as possible"
+    /// event never ends later than its own forward place or what follows it, so the end is the same).
+    /// </summary>
     private void RecomputeProjectEnd()
     {
-        var end = ProjectStart;
+        var backward = Direction == ScheduleDirection.Backward;
+        var anchor = backward ? ProjectDeadline!.Value : ProjectStart;
+        var end = backward ? DateTime.MinValue : ProjectStart;
+        var first = DateTime.MaxValue;
         foreach (var e in _events)
         {
-            if (e.End > end && !e.IsRemoved)
+            if (e.IsRemoved)
             {
-                end = e.End;
+                continue;
+            }
+
+            // Backward, EarlyStart holds the slack's early bound: the places are Start and End.
+            var (s0, e0) = backward ? (e.Start, e.End) : (e.EarlyStart, e.EarlyEnd);
+            if (e0 > end)
+            {
+                end = e0;
+            }
+
+            if (s0 < first)
+            {
+                first = s0;
             }
         }
 
-        ProjectEnd = end;
+        ProjectEnd = end == DateTime.MinValue ? anchor : end;
+        FirstStart = first == DateTime.MaxValue ? anchor : first;
     }
 
     private void CheckEvent(int id)

@@ -1,6 +1,6 @@
 ---
 name: scheduler-engine
-description: Schedule resources and events with the NetWasm Scheduler engine (namespace Scheduling) - working-time calendars, finish-to-start dependencies with lag (adding, removing, changing lag, refusing loops), milestones, progress, conflicts and lanes, levelling, critical path, undo/redo with batches, a change log, and the JSON server API. Use for any scheduling logic in C#, in the browser or on a server.
+description: Schedule resources and events with the NetWasm Scheduler engine (namespace Scheduling) - working-time calendars, dependencies of four types with lag or lead (adding, removing, changing lag or type, refusing loops), date constraints, deadlines, pinned events, backward and as-late-as-possible scheduling, milestones, progress, conflicts and lanes, levelling, critical path, undo/redo with batches, a change log, and the JSON server API. Use for any scheduling logic in C#, in the browser or on a server.
 ---
 
 # The scheduling engine
@@ -12,10 +12,12 @@ identical results. Source: https://github.com/james-j-li/netwasm-scheduler, `src
 ## Model in one paragraph
 
 A `Schedule` has `Resource`s and `ScheduledEvent`s. An event has an amount of **work** (working
-time, not elapsed time), a resource, and an optional **NotBefore**. Dependencies are
-**finish-to-start** with an optional lag in working time. Scheduling is "as soon as possible": an
-event starts at the latest of its NotBefore (else the project start) and each predecessor's end
-plus lag, moved to the next working instant of its resource's calendar. Two events on one resource
+time, not elapsed time), a resource, and optionally a **constraint** with a date (`NotBefore` is the
+"start no earlier than" one), a **deadline** and a **pin**. Dependencies tie one end of an event to
+one end of another (`DependencyType`: FinishToStart, the default, StartToStart, FinishToFinish,
+StartToFinish) with a lag in working time (negative: a lead). Scheduling is forward and "as soon as
+possible" by default: an event starts at the latest its constraint, the project start and each link
+allow, moved to the next working instant of its resource's calendar. Two events on one resource
 may overlap; both get `Conflict = true` and different `Lane`s. `Level()` removes overlaps on request.
 
 ## Build and schedule
@@ -162,19 +164,37 @@ partial levelling yet.
 - `Resource.Tag` (0.5): the host's own object (a department, a person record). The engine never reads
   it; a timeline's columns, filters and groups do.
 
+## Link types, constraints, deadlines, pins, direction (0.6)
+
+| Want | Call |
+|---|---|
+| A link of another type, or a lead | `AddDependency(from, to, lag, DependencyType.StartToStart)`; `TryAddDependency(from, to, lag, type, out cycle)`; a negative lag is a lead. `SetDependencyType(from, to, type)`, `Dependency? DependencyOf(from, to)` (its `Type` and `Lag`); `EditHistory.AddDependency(from, to, lag, type)` and `SetDependencyType` are one undo |
+| A date rule | `SetConstraint(id, ConstraintType.FinishNoLaterThan, date)`: `StartNoEarlierThan` (what `NotBefore` and every move set), `StartNoLaterThan`, `FinishNoEarlierThan`, `FinishNoLaterThan`, `MustStartOn`, `MustFinishOn` (with a date), `AsSoonAsPossible`, `AsLateAsPossible` (without). Links win: a rule they break leaves `e.ConstraintViolated` true. A move keeps a rule when its date does not change |
+| A deadline | `SetDeadline(id, date or null)`: nothing is rescheduled; `e.MissesDeadline` says whether it ends after it |
+| Pin an event | `Pin(id, start?)` (null: where it is), `Unpin(id)`, `e.IsPinned`, `e.PinnedStart`. Never moved; what follows is scheduled from it; `LinkSlip(from, to)` is the working time by which a link is broken. `EditHistory.Pin(id, start, resourceId)` moves and pins as one undo |
+| Schedule backward | `SetDirection(ScheduleDirection.Backward, deadline)`: each event as late as what waits for it (or the deadline) allows; a move sets "start no later than". `FirstStart` is where the project starts; `ProjectDeadline`; `SetDirection(Forward)` goes back. Levelling does nothing in a backward project |
+| As late as possible, forward | `SetConstraint(id, ConstraintType.AsLateAsPossible)`: placed as late as its successors (or the project end) allow, without delaying anything; its slack counts from where it could start |
+
+Every rule keeps the incremental reschedule, tested against a full reschedule (300 random edits per
+rule) and undo back to the exact original (150 edits). Backward, the critical path is a full pass
+after each edit.
+
 ## On a server
 
 `samples/Scheduling.Server` is a minimal API around the engine: `POST /schedule` with a project as
 JSON, answered with each event's start, end, lane, conflict, slack and critical flag, the project
 end, and which events levelling delayed (`"level": true`). A dependency cycle is 422 naming its
 events; bad input is 400. Events may carry `"percentDone"` (0 to 1) and `"workHours": 0` for a
-milestone; the answer returns `percentDone` and `milestone`. Copy `Contracts.cs` and `ProjectScheduler.cs` for your own endpoint. The
+milestone; the answer returns `percentDone` and `milestone`. 0.6 adds, by name: a dependency's
+`"type"` and a negative `"lagHours"`; an event's `"constraint"` with `"constraintDate"`, `"deadline"`
+and `"pinnedStart"`; the request's `"direction": "Backward"` with `"deadline"`. The answer gives each
+event's `constraint`, `constraintViolated`, `deadline`, `missesDeadline` and `pinned`, every link with
+its `type`, `lagHours` and `slipHours`, `firstStart` and `direction`. Copy `Contracts.cs` and `ProjectScheduler.cs` for your own endpoint. The
 request format is in the repository README, section "On a server".
 
 ## Not supported yet (say so rather than work around it silently)
 
-Time zones; start-to-start, finish-to-finish and start-to-finish dependencies; "must finish by"
-constraints; levelling priorities or a levelling range; deleting resources; thread safety (one schedule per request or per UI).
+Time zones; levelling priorities or a levelling range; levelling a backward project; deleting resources; thread safety (one schedule per request or per UI).
 
 ## Performance notes
 

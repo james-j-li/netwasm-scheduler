@@ -70,7 +70,11 @@ public sealed class ScheduledEvent
         Name = name;
         ResourceId = resourceId;
         Work = work;
-        NotBefore = notBefore;
+        if (notBefore is not null)
+        {
+            Constraint = ConstraintType.StartNoEarlierThan;
+            ConstraintDate = notBefore;
+        }
     }
 
     /// <summary>
@@ -111,8 +115,39 @@ public sealed class ScheduledEvent
 
     internal static double ClampPercent(double value) => double.IsNaN(value) ? 0 : Math.Max(0, Math.Min(1, value));
 
-    /// <summary>A "start no earlier than" constraint; null means as soon as its predecessors allow.</summary>
-    public DateTime? NotBefore { get; internal set; }
+    /// <summary>
+    /// The date of a "start no earlier than" constraint (<see cref="ConstraintType.StartNoEarlierThan"/>),
+    /// else null: what dragging a bar sets. Another kind of constraint, or none, reads as null here; see
+    /// <see cref="Constraint"/> and <see cref="ConstraintDate"/> for all of them.
+    /// </summary>
+    public DateTime? NotBefore => Constraint == ConstraintType.StartNoEarlierThan ? ConstraintDate : null;
+
+    /// <summary>
+    /// The rule for its date (<see cref="Schedule.SetConstraint"/>): as soon as possible (the default), a date it
+    /// may not start or finish before or after, a date it must start or finish on, or as late as possible.
+    /// Links win over a rule that cannot be met: the event goes where its links allow and
+    /// <see cref="ConstraintViolated"/> is set.
+    /// </summary>
+    public ConstraintType Constraint { get; internal set; }
+
+    /// <summary>The date of <see cref="Constraint"/> (null for as soon or as late as possible).</summary>
+    public DateTime? ConstraintDate { get; internal set; }
+
+    /// <summary>
+    /// A soft date it should finish by (<see cref="Schedule.SetDeadline"/>): shown, not scheduled. Past it,
+    /// <see cref="MissesDeadline"/> is true.
+    /// </summary>
+    public DateTime? Deadline { get; internal set; }
+
+    /// <summary>
+    /// Where it is pinned (<see cref="Schedule.Pin"/>), or null: a pinned event starts there whatever its links
+    /// and constraint say, and the engine schedules everything else around it. A link it breaks reports by how
+    /// much (<see cref="Schedule.LinkSlip"/>).
+    /// </summary>
+    public DateTime? PinnedStart { get; internal set; }
+
+    /// <summary>Pinned: its start is fixed (<see cref="PinnedStart"/>).</summary>
+    public bool IsPinned => PinnedStart is not null;
 
     // ---- computed by the engine -------------------------------------------------------------------
 
@@ -138,10 +173,28 @@ public sealed class ScheduledEvent
     /// <summary>On the critical path: zero slack.</summary>
     public bool Critical { get; internal set; }
 
+    /// <summary>
+    /// Its <see cref="Constraint"/> could not be met: its links (or its pin) put it elsewhere. The engine keeps
+    /// the links and flags the rule; it never breaks a link to keep a date.
+    /// </summary>
+    public bool ConstraintViolated { get; internal set; }
+
+    /// <summary>It ends after its <see cref="Deadline"/>.</summary>
+    public bool MissesDeadline => Deadline is DateTime d && End > d;
+
+    // Where the forward pass put it before an "as late as possible" event moved later (equal to Start and End
+    // for every other event); successors are scheduled from these. In a backward project: the earliest it
+    // could start without moving the project's start, for its slack.
+    internal DateTime EarlyStart;
+    internal DateTime EarlyEnd;
+
     public override string ToString() => "#" + Id.ToString() + " " + Name + " r" + ResourceId.ToString() + " " + Invariant.Date(Start, true) + "-" + Invariant.Date(End, true);
 }
 
-/// <summary>Finish-to-start: <see cref="To"/> starts after <see cref="From"/> finishes, plus a working-time lag.</summary>
+/// <summary>
+/// <see cref="To"/> waits for <see cref="From"/>: by default it starts after From finishes (finish to start),
+/// plus a working-time lag (negative: a lead, an overlap). <see cref="Type"/> names which ends are tied.
+/// </summary>
 public readonly struct Dependency
 {
     public Dependency(int from, int to, TimeSpan lag)
@@ -149,13 +202,82 @@ public readonly struct Dependency
         From = from;
         To = to;
         Lag = lag;
+        Type = DependencyType.FinishToStart;
+    }
+
+    public Dependency(int from, int to, TimeSpan lag, DependencyType type)
+    {
+        From = from;
+        To = to;
+        Lag = lag;
+        Type = type;
     }
 
     public int From { get; }
 
     public int To { get; }
 
+    /// <summary>Working time, counted in <see cref="To"/>'s calendar; negative is a lead.</summary>
     public TimeSpan Lag { get; }
+
+    public DependencyType Type { get; }
+}
+
+/// <summary>Which end of a dependency's two events is tied to which: "start" or "finish" of From, then of To.</summary>
+public enum DependencyType
+{
+    /// <summary>To starts after From finishes (the default).</summary>
+    FinishToStart,
+
+    /// <summary>To starts after From starts.</summary>
+    StartToStart,
+
+    /// <summary>To finishes after From finishes.</summary>
+    FinishToFinish,
+
+    /// <summary>To finishes after From starts.</summary>
+    StartToFinish,
+}
+
+/// <summary>The rule for an event's date (<see cref="ScheduledEvent.Constraint"/>). The four "no" kinds and the two "must" kinds have a date.</summary>
+public enum ConstraintType
+{
+    /// <summary>No date: as soon as its links allow (as late as they allow, in a backward project).</summary>
+    AsSoonAsPossible,
+
+    /// <summary>Start at or after the date (what <see cref="ScheduledEvent.NotBefore"/> is).</summary>
+    StartNoEarlierThan,
+
+    /// <summary>Start at or before the date.</summary>
+    StartNoLaterThan,
+
+    /// <summary>Finish at or after the date.</summary>
+    FinishNoEarlierThan,
+
+    /// <summary>Finish at or before the date.</summary>
+    FinishNoLaterThan,
+
+    /// <summary>Start on the date, unless a link puts it later.</summary>
+    MustStartOn,
+
+    /// <summary>Finish on the date, unless a link puts it later.</summary>
+    MustFinishOn,
+
+    /// <summary>
+    /// No date: in a forward project, as late as what waits for it allows (or the project's end), so it uses its
+    /// slack; it never delays what follows it.
+    /// </summary>
+    AsLateAsPossible,
+}
+
+/// <summary>How a <see cref="Schedule"/> places its events (<see cref="Schedule.SetDirection"/>).</summary>
+public enum ScheduleDirection
+{
+    /// <summary>From the project's start, each event as soon as its links allow.</summary>
+    Forward,
+
+    /// <summary>From a project deadline, each event as late as what waits for it allows.</summary>
+    Backward,
 }
 
 /// <summary>Dependencies that loop back on themselves have no schedule.</summary>
@@ -169,4 +291,40 @@ public sealed class DependencyCycleException : InvalidOperationException
 
     /// <summary>Events that are on, or wait behind, a cycle.</summary>
     public int[] EventIds { get; }
+}
+
+/// <summary>Everything about an event that the engine schedules from: what an undo puts back.</summary>
+internal sealed class EventInputs
+{
+    public EventInputs(int resourceId, TimeSpan work, ConstraintType constraint, DateTime? constraintDate, DateTime? deadline, DateTime? pinnedStart)
+    {
+        ResourceId = resourceId;
+        Work = work;
+        Constraint = constraint;
+        ConstraintDate = constraint is ConstraintType.AsSoonAsPossible or ConstraintType.AsLateAsPossible ? null : constraintDate;
+        Deadline = deadline;
+        PinnedStart = pinnedStart;
+    }
+
+    public int ResourceId { get; }
+
+    public TimeSpan Work { get; }
+
+    public ConstraintType Constraint { get; }
+
+    public DateTime? ConstraintDate { get; }
+
+    public DateTime? Deadline { get; }
+
+    public DateTime? PinnedStart { get; }
+
+    public static EventInputs Of(ScheduledEvent e) => new(e.ResourceId, e.Work, e.Constraint, e.ConstraintDate, e.Deadline, e.PinnedStart);
+
+    public EventInputs With(int resourceId, TimeSpan work) => new(resourceId, work, Constraint, ConstraintDate, Deadline, PinnedStart);
+
+    public EventInputs WithConstraint(ConstraintType constraint, DateTime? date) => new(ResourceId, Work, constraint, date, Deadline, PinnedStart);
+
+    public EventInputs WithDeadline(DateTime? deadline) => new(ResourceId, Work, Constraint, ConstraintDate, deadline, PinnedStart);
+
+    public EventInputs WithPin(DateTime? pinnedStart) => new(ResourceId, Work, Constraint, ConstraintDate, Deadline, pinnedStart);
 }

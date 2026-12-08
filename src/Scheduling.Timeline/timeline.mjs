@@ -75,7 +75,10 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   // (touch) or a right-click asks the host for its menu, when it has one.
   let drag = null;
   let spaceDown = false;
-  let lastMenu = 0;
+  // When the last menu was opened by a long press or the Menu key. Not 0: performance.now() counts from
+  // the page's load, so a 0 here swallowed every right-click in the first 700 ms after navigation (a
+  // Release build shows its bars well inside that).
+  let lastMenu = -Infinity;
   let lastClick = { id: null, at: 0 };
   let lastEmpty = { at: 0, x: 0, y: 0 };
   const touches = new Map(); // touch pointers down, for a pinch
@@ -306,6 +309,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       hideHandle();
     }
     drag.dx = snap(rawX);
+    drag.alt = e.altKey; // Alt held: the drop pins the bar where it lands
     if (drag.mode === "move") {
       // Rows differ in height (they grow with their lanes), so vertical movement is free and C# finds
       // the row under the bar on drop.
@@ -373,7 +377,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (d.mode === "link") {
       const to = d.ok ? d.over.dataset.id : null;
       endDragFx(d);
-      if (to != null) onCommand(`link:${d.id}:${to}`);
+      if (to != null) onCommand(`link:${d.id}:${to}:${d.type}`);
       refreshHandle();
       return;
     }
@@ -399,7 +403,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       return;
     }
     const t0 = performance.now();
-    onDrop(`${d.id},${d.mode},${d.dx},${d.dy}`);
+    onDrop(`${d.id},${d.mode},${d.dx},${d.dy}${d.mode === "move" && (e.altKey || d.alt) ? ",pin" : ""}`);
     const t1 = performance.now();
     reset(d);
     refreshHandle();
@@ -418,12 +422,25 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 
   // The browser's own menu stays unless the host has one.
   const onContext = (e) => {
+    // A group header's row in the body is a row, not a place in time: onRowContext answers it.
+    if (e.target.closest?.(".tl-group-row")) return;
     if (!hasMenu()) return;
     e.preventDefault();
     if (performance.now() - lastMenu < 700) { lastMenu = 0; return; } // already opened by a long press or the Menu key
     const bar = e.target.closest?.(".bar");
     const id = bar && body.contains(bar) ? bar.dataset.id : overview?.rects?.length ? overviewHit(e) : null;
     menu(id, e.clientX, e.clientY);
+  };
+
+  // A right-click on a grid row or a group header (in the grid, or its row across the body): the host's
+  // row menu, with the row's key (a resource id, or below zero a group).
+  const onRowContext = (e) => {
+    if (viewport.dataset.rowMenu !== "true") return;
+    const row = e.target.closest?.(".tl-labels > [data-key], .tl-group-row");
+    if (!row || !viewport.contains(row)) return;
+    e.preventDefault();
+    hideCard();
+    onCommand(`rowmenu:${row.dataset.key}:${e.clientX.toFixed(1)}:${e.clientY.toFixed(1)}`);
   };
 
   // The middle button would start the browser's autoscroll.
@@ -505,7 +522,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     linkInfo = null;
     onCommand(`linkstart:${id}`); // C# answers at once with linkTargets()
     const p = bodyPoint(e);
-    drag = { mode: "link", id, x0: p.x, y0: p.y, x: e.clientX, y: e.clientY, pointer: e.pointerId, moved: false, over: null, ok: false };
+    // The dot at the bar's end links from its finish, the one at its start from its start.
+    const from = e.target.closest(".tl-link-handle")?.classList.contains("start") ? "s" : "f";
+    drag = { mode: "link", id, from, type: 0, x0: p.x, y0: p.y, x: e.clientX, y: e.clientY, pointer: e.pointerId, moved: false, over: null, ok: false };
     body.setPointerCapture(e.pointerId);
     e.preventDefault();
     e.stopPropagation();
@@ -691,6 +710,38 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     const row = e.target.closest?.(".tl-labels > [role=row]");
     if (row && !e.target.closest(".tl-chevron")) focusRow(row);
   };
+  // ---- the theme ------------------------------------------------------------------------------
+  // The canvases (Weeks bars, the minimap, the summary row, histograms) hold colours, not tokens: when a
+  // theme class, a data-theme, an inline --tl-* token on the timeline or above it, a stylesheet or the
+  // system's scheme changes, they are drawn again with the colours resolved now (once a frame, and only
+  // if a colour actually changed).
+  let themeKey = "";
+  let themeFrame = 0;
+  const themeNow = () => {
+    const css = getComputedStyle(viewport);
+    return ["--tl-surface", "--tl-text", "--tl-step-0", "--tl-step-1", "--tl-conflict", "--tl-accent", "--tl-load-fill", "--tl-minimap-fill"]
+      .map((t) => css.getPropertyValue(t).trim()).join("|");
+  };
+  const themeCheck = () => {
+    themeFrame = 0;
+    if (!viewport.isConnected) return;
+    const key = themeNow();
+    if (key === themeKey) return;
+    themeKey = key;
+    perf.themeRepaints = (perf.themeRepaints ?? 0) + 1;
+    if (overview?.host) Object.assign(overview, overviewColours(overview.host));
+    drawOverview();
+    minimapDraw();
+    if (aux) { aux.colours = null; drawAux(); }
+  };
+  const themeSoon = () => { if (!themeFrame) themeFrame = requestAnimationFrame(themeCheck); };
+  themeKey = themeNow();
+  const themeWatch = new MutationObserver(themeSoon);
+  for (let el = viewport; el; el = el.parentElement) themeWatch.observe(el, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
+  if (document.head) themeWatch.observe(document.head, { childList: true, subtree: true, characterData: true });
+  const scheme = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+  scheme?.addEventListener?.("change", themeSoon);
+
   viewport.addEventListener("focusin", gridFocus);
   viewport.addEventListener("focusout", gridBlur);
   viewport.addEventListener("keydown", gridKey);
@@ -704,6 +755,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   body.addEventListener("pointercancel", onCancel);
   body.addEventListener("pointerleave", leave);
   body.addEventListener("contextmenu", onContext);
+  viewport.addEventListener("contextmenu", onRowContext);
   body.addEventListener("mousedown", onMouseDown);
   viewport.addEventListener("wheel", onWheel, { passive: false });
   viewport.addEventListener("blur", onBlur);
@@ -713,6 +765,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   detachers.push(() => {
     viewport.removeEventListener("scroll", send);
     viewport.removeEventListener("pointerover", rowOver);
+    themeWatch.disconnect();
+    scheme?.removeEventListener?.("change", themeSoon);
+    cancelAnimationFrame(themeFrame);
     viewport.removeEventListener("focusin", gridFocus);
     viewport.removeEventListener("focusout", gridBlur);
     viewport.removeEventListener("keydown", gridKey);
@@ -727,6 +782,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     body.removeEventListener("pointercancel", onCancel);
     body.removeEventListener("pointerleave", leave);
     body.removeEventListener("contextmenu", onContext);
+    viewport.removeEventListener("contextmenu", onRowContext);
     body.removeEventListener("mousedown", onMouseDown);
     viewport.removeEventListener("wheel", onWheel);
     cancelAnimationFrame(zoomFrame);
@@ -785,7 +841,11 @@ export function fxAttach(layer, origin) {
   // One link handle for the whole timeline, moved to the bar under the pointer (or the selected one).
   const handle = document.createElement("div");
   handle.className = "tl-link-handle";
-  handle.title = "Drag to another event to make it wait for this one";
+  handle.title = "Drag to another event to make it wait for this one (drop on its left half: its start; right half: its finish)";
+  // Its twin at the bar's start: links from the start (start to start, start to finish).
+  const handleStart = document.createElement("div");
+  handleStart.className = "tl-link-handle start";
+  handleStart.title = "Drag to another event to tie it to this one's start";
   // The line drawn from the handle to the pointer while a link is being made.
   const guide = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   guide.setAttribute("class", "tl-link-guide");
@@ -793,9 +853,9 @@ export function fxAttach(layer, origin) {
   guide.append(line);
   const box = document.createElement("div");
   box.className = "tl-band";
-  layer.replaceChildren(card, pill, handle, guide, box);
+  layer.replaceChildren(card, pill, handle, handleStart, guide, box);
   const [y, m, d] = origin.split("-").map(Number);
-  fx = { layer, card, pill, handle, guide, line, box, ghost: null, origin: Date.UTC(y, m - 1, d), hovered: null };
+  fx = { layer, card, pill, handle, handleStart, guide, line, box, ghost: null, origin: Date.UTC(y, m - 1, d), hovered: null };
 }
 
 /**
@@ -1067,7 +1127,7 @@ function hoverLines(bar) {
 
 function hover(e) {
   if (!fx) return;
-  if (e.target === fx.handle) return; // moving onto the handle keeps the bar it belongs to
+  if (e.target === fx.handle || e.target === fx.handleStart) return; // moving onto a handle keeps the bar it belongs to
   const bar = e.target.closest?.(".bar");
   if (bar === fx.hovered) return;
   fx.hovered = bar;
@@ -1171,7 +1231,7 @@ function dragTime(d, e) {
   const x = d.mode === "resize" ? d.left + Math.max(4, d.width + d.dx) : d.left + d.dx;
   const when = timeFormat.format(new Date(fx.origin + (x / pph) * 3600e3)).replace(",", "");
   const where = d.mode === "move" ? d.target?.querySelector(".tl-row-name")?.textContent : null;
-  fx.pill.textContent = d.mode === "move" ? `Not before ${when}${where ? " · " + where : ""}` : d.mode === "start" ? `Starts ${when}, same end` : `Ends ${when}`;
+  fx.pill.textContent = d.mode === "move" ? `${d.alt ? "Pin at" : "Not before"} ${when}${where ? " · " + where : ""}` : d.mode === "start" ? `Starts ${when}, same end` : `Ends ${when}`;
   fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
   fx.pill.style.top = `${Math.round(e.clientY + 18)}px`;
   fx.pill.classList.add("open");
@@ -1179,7 +1239,7 @@ function dragTime(d, e) {
 
 function endDragFx(d) {
   d.target?.classList.remove("drop-target");
-  d.over?.classList.remove("link-ok", "link-bad");
+  d.over?.classList.remove("link-ok", "link-bad", "link-s", "link-f");
   if (d.mode === "link") linkInfo = null;
   if (!fx) return;
   fx.pill.classList.remove("open", "warn");
@@ -1217,11 +1277,15 @@ function placeHandle() {
   h.style.transform = `translate(${x}px, ${y}px)`;
   h.dataset.id = bar.dataset.id;
   h.classList.add("open");
+  const xs = Math.round(bar.offsetLeft - (bar.classList.contains("milestone") ? 13 : 7));
+  fx.handleStart.style.transform = `translate(${xs}px, ${y}px)`;
+  fx.handleStart.classList.add("open");
 }
 
 function hideHandle() {
   if (!fx) return;
   fx.handle.classList.remove("open");
+  fx.handleStart.classList.remove("open");
   delete fx.handle.dataset.id;
 }
 
@@ -1243,6 +1307,11 @@ export function clientPoint(x, y) {
   return b ? `${(b.left + x).toFixed(1)},${(b.top + y).toFixed(1)}` : "0,0";
 }
 
+// The side a link leaves from and the side it reaches ("f" finish, "s" start), in DependencyType's order.
+const LINK_TYPES = ["fs", "ss", "ff", "sf"];
+const LINK_CODES = ["FS", "SS", "FF", "SF"];
+const LINK_NAMES = ["finish to start", "start to start", "finish to finish", "start to finish"];
+
 /** A link being drawn: a straight line to the pointer, and the bar under it outlined as a target or a refusal. */
 function linkMove(d, e, p) {
   if (!fx) return;
@@ -1255,22 +1324,32 @@ function linkMove(d, e, p) {
   fx.guide.classList.add("open");
   const under = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".bar");
   const bar = under && currentBody.contains(under) && under.dataset.id !== d.id ? under : null;
-  if (bar !== d.over) {
-    d.over?.classList.remove("link-ok", "link-bad");
+  // The target's left half is its start, the right half its finish: with the side the drag left from, the type.
+  let to = "s";
+  if (bar) {
+    const r = bar.getBoundingClientRect();
+    to = e.clientX < r.left + r.width / 2 ? "s" : "f";
+  }
+  const type = LINK_TYPES.indexOf(d.from + to);
+  if (bar !== d.over || type !== d.type) {
+    d.over?.classList.remove("link-ok", "link-bad", "link-s", "link-f");
     d.over = bar;
+    d.type = type;
     const id = bar?.dataset.id;
     const loops = !!id && !!linkInfo?.loop.has(id);
     const linked = !!id && !!linkInfo?.linked.has(id);
     d.ok = !!bar && !loops && !linked;
     d.why = loops ? "Would loop" : linked ? "Already linked" : "";
-    bar?.classList.add(d.ok ? "link-ok" : "link-bad");
+    bar?.classList.add(d.ok ? "link-ok" : "link-bad", `link-${to}`);
   }
   const pill = fx.pill;
   if (d.over && !d.ok) {
     pill.textContent = d.why;
     pill.classList.add("open", "warn");
   } else {
-    pill.textContent = d.over ? `Link to ${d.over.getAttribute("aria-label")}` : "Drop on an event to link";
+    const code = LINK_CODES[d.type];
+    pill.textContent = d.over ? `${code} · ${LINK_NAMES[d.type]} · ${d.over.getAttribute("aria-label")}` : `${d.from === "s" ? "From the start" : "From the finish"}: drop on an event's start or finish half`;
+    pill.dataset.type = d.over ? code : "";
     pill.classList.add("open");
     pill.classList.remove("warn");
   }

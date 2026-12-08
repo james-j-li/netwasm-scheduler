@@ -4,13 +4,13 @@ using Scheduling.Demos;
 using Scheduling.Timeline;
 using static NetWasm.UI.Html;
 
-namespace Scheduling.Web;
+namespace Scheduling.Gallery;
 
 /// <summary>
 /// The feature demos (<c>?demo=</c>): a rail of every demo by group, an index of cards, and one demo at a
 /// time (<c>?demo=link-drag</c>) with its steps, its controls, the live timeline, its notes and its code.
 /// Plain HTML and CSS: the catalog (Scheduling.Demos) describes each demo without a UI library, and this
-/// page draws it in the site's own style. Moving between demos is history.pushState (app.interop.mjs).
+/// page draws it in the site's own style. Moving between demos is history.pushState (gallery.interop.mjs).
 /// </summary>
 internal static class Gallery
 {
@@ -30,9 +30,9 @@ internal static class Gallery
     {
         var route = new Signal<string>(DemoParam(search) ?? "");
         var reset = new Signal<int>(0);
-        var theme = new Signal<string>(AppJs.GetPref("theme") switch { "dark" => "dark", "light" => "light", _ => "system" });
+        var theme = new Signal<string>(GalleryJs.GetPref("theme") switch { "dark" => "dark", "light" => "light", _ => "system" });
         var today = TimelineModel.LocalNow().Date;
-        AppJs.NavStart(s => route.Value = DemoParam(s) ?? "");
+        GalleryJs.NavStart(s => route.Value = DemoParam(s) ?? "");
 
         return Div(
             Class(() => theme.Value switch { "dark" => "gallery dark", "light" => "gallery light", _ => "gallery tl-system-theme" }),
@@ -41,7 +41,7 @@ internal static class Gallery
                 A(Href("?demo="), Attr("data-nav", ""), Class("g-brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "v" + TimelineModel.Version)),
                 Span(Class("g-top-title"), "Feature demos"),
                 Span(Class("g-spacer")),
-                A(Href("./"), Class("btn"), Id("g-perf"), Attr("title", "20,000 events with every feature on"), "Performance demo"),
+                A(Href("../"), Class("btn"), Id("g-perf"), Attr("title", "20,000 events with every feature on"), "Performance demo"),
                 A(Href("https://github.com/james-j-li/netwasm-scheduler"), Class("btn"), "Source"),
                 Button(
                     Type("button"),
@@ -52,7 +52,7 @@ internal static class Gallery
                     OnClick(() =>
                     {
                         theme.Value = theme.Peek() switch { "system" => "dark", "dark" => "light", _ => "system" };
-                        AppJs.SetPref("theme", theme.Peek());
+                        GalleryJs.SetPref("theme", theme.Peek());
                     }),
                     Text(() => theme.Value switch { "dark" => "Dark", "light" => "Light", _ => "System theme" }))),
             Div(
@@ -91,11 +91,11 @@ internal static class Gallery
     {
         if (id.Length > 0 && DemoCatalog.Find(id) is { } demo)
         {
-            AppJs.SetTitle(demo.Title + " · " + Base);
+            GalleryJs.SetTitle(demo.Title + " · " + Base);
             return DemoPage(demo, today, reset);
         }
 
-        AppJs.SetTitle(Base);
+        GalleryJs.SetTitle(Base);
         return Index(id.Length > 0 ? id : null);
     }
 
@@ -113,7 +113,7 @@ internal static class Gallery
             OnChange(e =>
             {
                 var v = e.Value ?? "";
-                AppJs.Navigate("?demo=" + v);
+                GalleryJs.Navigate("?demo=" + v);
                 route.Value = v;
             }),
             El("option", Attr("value", ""), Attr("selected", () => route.Value.Length == 0 ? "" : null), "All demos"),
@@ -136,7 +136,7 @@ internal static class Gallery
                 opts.Add(El("option", Attr("value", id), Attr("selected", () => route.Value == id ? "" : null), d.Title));
             }
 
-            groups.Add(El("h2", Class("g-rail-group"), g));
+            groups.Add(El("h2", Class("g-rail-group"), Attr("title", DemoCatalog.Description(g)), g));
             groups.Add(El("ul", [.. items]));
             options.Add(El("optgroup", [.. opts]));
         }
@@ -149,17 +149,24 @@ internal static class Gallery
 
     private static Node Index(string? unknown)
     {
-        var cards = new List<Content> { Class("g-cards") };
-        foreach (var d in DemoCatalog.All)
+        // By group: its name and one line about it, then a card per demo.
+        var groups = new List<Content> { Class("g-groups") };
+        foreach (var g in DemoCatalog.Groups)
         {
-            cards.Add(A(
-                Href("?demo=" + d.Id),
-                Attr("data-nav", ""),
-                Attr("data-card", d.Id),
-                Class("g-card"),
-                Span(Class("g-tag"), d.Group),
-                El("h3", d.Title),
-                P(d.Summary)));
+            var cards = new List<Content> { Class("g-cards") };
+            foreach (var d in DemoCatalog.InGroup(g))
+            {
+                cards.Add(A(
+                    Href("?demo=" + d.Id),
+                    Attr("data-nav", ""),
+                    Attr("data-card", d.Id),
+                    Class("g-card"),
+                    Span(Class("g-tag"), d.Group),
+                    El("h3", d.Title),
+                    P(d.Summary)));
+            }
+
+            groups.Add(El("section", Class("g-group"), Attr("data-group", g), El("h2", g), P(Class("g-group-desc"), DemoCatalog.Description(g)), Div([.. cards])));
         }
 
         return Div(
@@ -170,8 +177,8 @@ internal static class Gallery
                 "Every feature of the timeline and the engine, one at a time: a small schedule where the feature is in plain sight, "
                 + "a few things to try (they tick themselves), the switches that matter, and the code that sets it up. "
                 + "Each page is the component itself, live, in plain HTML: no UI library around it."),
-            P(Class("g-lead"), "Looking for scale? The ", A(Href("./"), "performance demo"), " has 20,000 events with every feature on."),
-            Div([.. cards]));
+            P(Class("g-lead"), "Looking for scale? The ", A(Href("../"), "performance demo"), " has 20,000 events with every feature on."),
+            Div([.. groups]));
     }
 
     // ---- one demo ---------------------------------------------------------------------------------
@@ -202,7 +209,8 @@ internal static class Gallery
             Attr("data-controls", TimeText.Int(run.Controls.Count)),
             Div(
                 Class("g-demo-head"),
-                Span(Class("g-tag"), demo.Group),
+                Span(Class("g-tag"), Attr("title", DemoCatalog.Description(demo.Group)), demo.Group),
+                Span(Class("g-count"), TimeText.Int(DemoCatalog.IndexOf(demo) + 1) + " of " + TimeText.Int(DemoCatalog.All.Count)),
                 El("h1", demo.Title),
                 P(Class("g-lead"), demo.Summary)),
             demo.Steps.Count == 0
@@ -236,7 +244,7 @@ internal static class Gallery
                         Class("btn"),
                         OnClick(() =>
                         {
-                            AppJs.CopyText(demo.Code);
+                            GalleryJs.CopyText(demo.Code);
                             copied.Value = true;
                         }),
                         Text(() => copied.Value ? "Copied" : "Copy"))),
@@ -366,7 +374,7 @@ internal static class Gallery
                 if (e.Key == "Escape")
                 {
                     p.Close();
-                    AppJs.FocusSoon(".tl-viewport");
+                    GalleryJs.FocusSoon(".tl-viewport");
                 }
             }),
             Div(Class("menu-title"), p.Title),
@@ -376,7 +384,7 @@ internal static class Gallery
             items.Add(Control(c, menu: true));
         }
 
-        AppJs.FocusSoon(".g-popup input, .g-popup .menu-item:not([disabled])");
+        GalleryJs.FocusSoon(".g-popup input, .g-popup .menu-item:not([disabled])");
         Element? layer = null;
         return layer = Div(
             Class("menu-layer"),

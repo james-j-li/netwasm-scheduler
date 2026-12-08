@@ -73,6 +73,9 @@ public sealed record Bar(string Key, int Id, double X, double Y, double Width, s
     internal long Start { get; init; }
 
     internal long End { get; init; }
+
+    // Its pin, constraint and deadline marks, as text (null: none): a change rebuilds the bar.
+    internal string? Marks { get; init; }
 }
 
 /// <summary>
@@ -248,6 +251,23 @@ public sealed record ContextMenuArgs(int? EventId, int ResourceId, DateTime Time
     public override string ToString() => "ContextMenuArgs";
 }
 
+/// <summary>
+/// A right-click on a row of the grid, or on a group header (in the grid or across the body): the resource
+/// (null on a group header), the group's name (null on a resource row), and where to open a menu (client
+/// pixels). A right-click on a resource row's empty time is <see cref="ContextMenuArgs"/>, as before.
+/// </summary>
+/// <remarks>A plain class, not a record: a record's equality, hashing and printing are code in the download.</remarks>
+public sealed class RowContextMenuArgs(int? resourceId, string? group, double clientX, double clientY)
+{
+    public int? ResourceId { get; } = resourceId;
+
+    public string? Group { get; } = group;
+
+    public double ClientX { get; } = clientX;
+
+    public double ClientY { get; } = clientY;
+}
+
 /// <summary>A request to open the host's editor for an event, with the bar's client rectangle to place it by (zero when the bar is not on screen).</summary>
 public sealed record EditRequestArgs(int EventId, double Left, double Top, double Width, double Height)
 {
@@ -300,6 +320,13 @@ public sealed class TimelineOptions
     /// The event under the pointer, if any, is selected first.
     /// </summary>
     public Action<ContextMenuArgs>? OnContextMenu { get; init; }
+
+    /// <summary>
+    /// Called on a right-click on a row of the grid (a resource) or on a group header, for the host's row
+    /// menu (hide, sort, fold, a resource's details...). While it is set, the browser's own menu does not
+    /// open there.
+    /// </summary>
+    public Action<RowContextMenuArgs>? OnRowContextMenu { get; init; }
 
     /// <summary>
     /// Called when the user asks to edit an event in full: Enter on an event already selected with Enter
@@ -749,6 +776,7 @@ public sealed partial class TimelineModel
                 + (inSelection ? (selected == e.Id ? " selected primary" : " selected") : linked is not null && linked.Contains(e.Id) ? " linked" : "")
                 + (linkFrom == e.Id ? " link-from" : "")
                 + (filtered ? " filtered" : "")
+                + (e.IsPinned || e.Deadline is not null || e.ConstraintDate is not null && e.Constraint != ConstraintType.StartNoEarlierThan ? " marked" : "")
                 + (layout == Timeline.EventLayout.Stack ? "" : LayoutClass(e.Lane, lanes, layout, height))
                 + (content is { CssClass: { Length: > 0 } css } ? " " + css : "");
             if (deferring && (x + width < visLeft || x > visRight))
@@ -776,11 +804,13 @@ public sealed partial class TimelineModel
             // where it is and how wide (a zoom moves every bar): those change on the kept bar, whose element
             // follows. The bar this row drew last time is reused when nothing else changed, without a key.
             var badge = content is { Badge: { Length: > 0 } } && width >= 90;
+            var marks = classes.Contains(" marked", StringComparison.Ordinal) ? MarksOf(e) : null;
             if (!row.Bars.TryGetValue(e.Id, out var bar)
                 || bar.Start != e.Start.Ticks || bar.End != e.End.Ticks
                 || bar.Y != y || bar.Height != height || bar.Done != done || bar.LabelRoom != room || bar.HasBadge != badge
                 || !string.Equals(bar.Classes, classes, StringComparison.Ordinal)
                 || !string.Equals(bar.Name, e.Name, StringComparison.Ordinal)
+                || !string.Equals(bar.Marks, marks, StringComparison.Ordinal)
                 || !Nullable.Equals(bar.Content, content))
             {
                 var key = string.Concat(
@@ -788,8 +818,9 @@ public sealed partial class TimelineModel
                     done == 0 ? "" : "|d" + TimeText.Int(done),
                     room == 0 ? "" : "|r" + TimeText.Int(room),
                     content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge, badge ? "\u0001b" : "") : "",
-                    height == 0 ? "" : "|h" + TimeText.Int(height));
-                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge, Start = e.Start.Ticks, End = e.End.Ticks };
+                    height == 0 ? "" : "|h" + TimeText.Int(height))
+                    + (marks is null ? "" : "|m" + marks);
+                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge, Start = e.Start.Ticks, End = e.End.Ticks, Marks = marks };
             }
             else if (bar.X != x || bar.Width != width)
             {
@@ -811,6 +842,58 @@ public sealed partial class TimelineModel
         TimelineJs.Report($"{{\"barsCalls\":{_windowCalls},\"barsMsTotal\":{Fmt(_barsMs)}}}");
         return bars;
     }
+
+    /// <summary>What a bar's marks show, as text: its pin and the links it breaks, its constraint, its deadline.</summary>
+    private string MarksOf(ScheduledEvent e)
+    {
+        var text = e.IsPinned ? "p" + TimeText.Int((long)WorstSlip(e).TotalMinutes) : "";
+        if (e.ConstraintDate is DateTime c && e.Constraint != ConstraintType.StartNoEarlierThan)
+        {
+            text += "|c" + TimeText.Int((int)e.Constraint) + (e.ConstraintViolated ? "v" : "") + TimeText.Int(c.Ticks / TimeSpan.TicksPerMinute);
+        }
+
+        if (e.Deadline is DateTime d)
+        {
+            text += "|d" + (e.MissesDeadline ? "m" : "") + TimeText.Int(d.Ticks / TimeSpan.TicksPerMinute);
+        }
+
+        return text;
+    }
+
+    /// <summary>The most working time by which a pinned event breaks one of its links (zero: none).</summary>
+    internal TimeSpan WorstSlip(ScheduledEvent e)
+    {
+        var worst = TimeSpan.Zero;
+        for (var pass = 0; pass < 2; pass++)
+        {
+            foreach (var d in pass == 0 ? Schedule.PredecessorsOf(e.Id) : Schedule.SuccessorsOf(e.Id))
+            {
+                var slip = Schedule.LinkSlip(d.From, d.To);
+                if (slip > worst)
+                {
+                    worst = slip;
+                }
+            }
+        }
+
+        return worst;
+    }
+
+    /// <summary>
+    /// Where <paramref name="t"/> falls along a bar, in percent of its width (outside 0-100 past its ends): so
+    /// a mark stays put through a zoom, which resizes the bar without rebuilding it. A milestone's is its middle.
+    /// </summary>
+    internal static string PercentAlong(ScheduledEvent e, DateTime t) => e.IsMilestone
+        ? "50"
+        : TimeText.Num((t - e.Start).TotalMinutes / Math.Max(1, (e.End - e.Start).TotalMinutes) * 100, 2);
+
+    /// <summary>"ne" (no earlier than: an opening bracket), "nl" (no later than: a closing one) or "must" (a filled pin).</summary>
+    internal static string ConstraintMark(ConstraintType type) => type switch
+    {
+        ConstraintType.StartNoEarlierThan or ConstraintType.FinishNoEarlierThan => "ne",
+        ConstraintType.StartNoLaterThan or ConstraintType.FinishNoLaterThan => "nl",
+        _ => "must",
+    };
 
     /// <summary>Half a milestone's diamond, in pixels: it is 14 px across, centred on its instant.</summary>
     public const int MilestoneHalf = 7;
@@ -913,7 +996,8 @@ public sealed partial class TimelineModel
         {
             _ = Revision.Value;
             _ = Scale.Value;
-            return F(X(Schedule.ProjectEnd));
+            // Scheduled backward from a deadline, the date that comes out is the start.
+            return F(X(Schedule.Direction == ScheduleDirection.Backward ? Schedule.FirstStart : Schedule.ProjectEnd));
         }
     }
 
@@ -922,7 +1006,9 @@ public sealed partial class TimelineModel
         get
         {
             _ = Revision.Value;
-            return "Ends " + TimeText.DateAndTime(Schedule.ProjectEnd);
+            return Schedule.Direction == ScheduleDirection.Backward
+                ? "Starts " + TimeText.DateAndTime(Schedule.FirstStart)
+                : "Ends " + TimeText.DateAndTime(Schedule.ProjectEnd);
         }
     }
 
@@ -1034,14 +1120,41 @@ public sealed partial class TimelineModel
 
     private readonly HashSet<int> _visible = new();
     private readonly StringBuilder _path = new();
+    private readonly StringBuilder _leadPath = new();
+    private readonly StringBuilder _brokenPath = new();
+    private Computed<string[]>? _mainPaths;
+    private Computed<string[]>? _selectedPaths;
 
     /// <summary>
     /// The lines under the selected event's: in All mode one SVG path for every dependency with an end in
-    /// the rendered window (from the end of the predecessor to the start of the successor, with an
-    /// arrowhead; one element whatever the count, so the lines cost a string and an attribute, not a node
-    /// each); in Focus mode the chain of the event under the pointer.
+    /// the rendered window (from the predecessor's end or start to the successor's start or end, by type,
+    /// with an arrowhead; one element whatever the count, so the lines cost a string and an attribute, not a
+    /// node each); in Focus mode the chain of the event under the pointer. A lead's last stretch is in
+    /// <see cref="DependencyLeadPath"/>, a link a pinned event breaks in <see cref="DependencyBrokenPath"/>.
     /// </summary>
-    public string DependencyPath()
+    public string DependencyPath() => MainPaths()[0];
+
+    /// <summary>The last stretch of each drawn link with a lead (negative lag), drawn dashed.</summary>
+    public string DependencyLeadPath() => MainPaths()[1];
+
+    /// <summary>Each drawn link that a pinned event breaks, drawn dashed in the conflict colour.</summary>
+    public string DependencyBrokenPath() => MainPaths()[2];
+
+    private string[] MainPaths() => (_mainPaths ??= new Computed<string[]>(BuildMainPaths)).Value;
+
+    private string[] SelectedPaths() => (_selectedPaths ??= new Computed<string[]>(BuildSelectedPaths)).Value;
+
+    private static readonly string[] NoPaths = { "", "", "" };
+
+    private string[] TakePaths(StringBuilder main)
+    {
+        var result = new[] { main.ToString(), _leadPath.ToString(), _brokenPath.ToString() };
+        _leadPath.Clear();
+        _brokenPath.Clear();
+        return result;
+    }
+
+    private string[] BuildMainPaths()
     {
         // Revision, not Layout: an edit that changes the layout bumps both, Layout first, and reading
         // only the later one draws the lines once per edit instead of twice.
@@ -1049,15 +1162,23 @@ public sealed partial class TimelineModel
         _ = Revision.Value;
         _ = RowList.Value;
         _drawnMain.Clear();
+        _leadPath.Clear();
+        _brokenPath.Clear();
         if (!DependenciesDrawn || w.RowEnd <= w.RowStart)
         {
-            return "";
+            return NoPaths;
         }
 
+        _path.Clear();
         if (DependencyMode.Value == Timeline.DependencyMode.Focus)
         {
             // Hovered is read only in this mode, so in All mode the pointer costs nothing.
-            return Hovered.Value is int hovered && hovered != Selected.Value ? ChainPath(hovered, _drawnMain) : "";
+            if (Hovered.Value is int hovered && hovered != Selected.Value)
+            {
+                ChainPath(hovered, _path, _drawnMain);
+            }
+
+            return TakePaths(_path);
         }
 
         var from = TimeAt(w.X0);
@@ -1081,39 +1202,50 @@ public sealed partial class TimelineModel
             }
         }
 
-        _path.Clear();
         foreach (var id in _visible)
         {
             foreach (var d in Schedule.SuccessorsOf(id))
             {
-                AppendLink(_path, d.From, d.To, _drawnMain);
+                AppendLink(_path, d, _drawnMain, true);
             }
 
             foreach (var d in Schedule.PredecessorsOf(id))
             {
                 if (!_visible.Contains(d.From))
                 {
-                    AppendLink(_path, d.From, d.To, _drawnMain);
+                    AppendLink(_path, d, _drawnMain, true);
                 }
             }
         }
 
-        return _path.ToString();
+        return TakePaths(_path);
     }
 
     /// <summary>The selected event's chain (what it waits for and what waits for it, through every step), drawn on top in the focus colour.</summary>
-    public string SelectedDependencyPath()
+    public string SelectedDependencyPath() => SelectedPaths()[0];
+
+    /// <summary>The selected chain's leads, dashed in the focus colour.</summary>
+    public string SelectedDependencyLeadPath() => SelectedPaths()[1];
+
+    /// <summary>The selected chain's broken links, dashed in the conflict colour.</summary>
+    public string SelectedDependencyBrokenPath() => SelectedPaths()[2];
+
+    private string[] BuildSelectedPaths()
     {
         _ = Revision.Value;
         _ = RowList.Value;
         _ = Scale.Value;
         _drawnSelected.Clear();
+        _leadPath.Clear();
+        _brokenPath.Clear();
         if (Selected.Value is not int id || !DependenciesDrawn)
         {
-            return "";
+            return NoPaths;
         }
 
-        return ChainPath(id, _drawnSelected);
+        var path = new StringBuilder();
+        ChainPath(id, path, _drawnSelected);
+        return TakePaths(path);
     }
 
     private const int ChainLimit = 400;
@@ -1122,17 +1254,17 @@ public sealed partial class TimelineModel
     /// The lines of an event's chain: upstream through its predecessors and downstream through its
     /// successors (not sideways into its predecessors' other successors), at most <see cref="ChainLimit"/> links.
     /// </summary>
-    private string ChainPath(int id, List<(int From, int To)> drawn)
+    private void ChainPath(int id, StringBuilder path, List<(int From, int To)> drawn)
     {
         if ((uint)id >= (uint)Schedule.Events.Count || Schedule.Events[id].IsRemoved)
         {
-            return "";
+            return;
         }
 
-        var path = new StringBuilder();
         var links = 0;
-        foreach (var upstream in new[] { true, false })
+        for (var pass = 0; pass < 2; pass++)
         {
+            var upstream = pass == 0;
             var queue = new Queue<int>();
             var seen = new HashSet<int> { id };
             queue.Enqueue(id);
@@ -1141,7 +1273,7 @@ public sealed partial class TimelineModel
                 var at = queue.Dequeue();
                 foreach (var d in upstream ? Schedule.PredecessorsOf(at) : Schedule.SuccessorsOf(at))
                 {
-                    AppendLink(path, d.From, d.To, drawn);
+                    AppendLink(path, d, drawn, true);
                     links++;
                     var next = upstream ? d.From : d.To;
                     if (seen.Add(next))
@@ -1151,8 +1283,6 @@ public sealed partial class TimelineModel
                 }
             }
         }
-
-        return path.ToString();
     }
 
     /// <summary>
@@ -1208,11 +1338,12 @@ public sealed partial class TimelineModel
     private readonly (int X, int Y)[] _corners = new (int, int)[6];
 
     /// <summary>
-    /// The corners of the line from <paramref name="fromId"/>'s end to <paramref name="toId"/>'s start, in
-    /// whole body pixels, into <see cref="_corners"/>; returns how many. A milestone's line leaves or reaches
-    /// the tip of its diamond.
+    /// The corners of the line from <paramref name="fromId"/> to <paramref name="toId"/>, in whole body
+    /// pixels, into <see cref="_corners"/>; returns how many. By <paramref name="type"/>, the line leaves the
+    /// predecessor's end (rightwards) or start (leftwards) and reaches the successor's start (from the left)
+    /// or end (from the right). A milestone's line leaves or reaches the tip of its diamond.
     /// </summary>
-    private int LinkCorners(int fromId, int toId)
+    private int LinkCorners(int fromId, int toId, DependencyType type)
     {
         var a = Schedule.Events[fromId];
         var b = Schedule.Events[toId];
@@ -1221,35 +1352,63 @@ public sealed partial class TimelineModel
             return 0;
         }
 
-        var (x1, y1) = (F(X(a.End)) + (a.IsMilestone ? MilestoneHalf : 0), MiddleY(a));
-        var (x2, y2) = (F(X(b.Start)) - (b.IsMilestone ? MilestoneHalf : 0), MiddleY(b));
+        // Out: +1 from a finish, -1 from a start. In: +1 into a start (from the left), -1 into a finish.
+        var fromFinish = type is DependencyType.FinishToStart or DependencyType.FinishToFinish;
+        var toStart = type is DependencyType.FinishToStart or DependencyType.StartToStart;
+        var dOut = fromFinish ? 1 : -1;
+        var dIn = toStart ? 1 : -1;
+        var x1 = F(X(fromFinish ? a.End : a.Start)) + (a.IsMilestone ? dOut * MilestoneHalf : 0);
+        var x2 = F(X(toStart ? b.Start : b.End)) - (b.IsMilestone ? dIn * MilestoneHalf : 0);
+        var (y1, y2) = (MiddleY(a), MiddleY(b));
         const int stub = 8;
         var c = _corners;
-        if (x2 - x1 >= 2 * stub)
+        // One turn where both stubs reach: beside the end it leaves (finish to start, start to finish) or
+        // past both ends (start to start: left of both; finish to finish: right of both).
+        int? turn = type switch
         {
-            // Out of the end, down (or up) beside it, along to the start.
+            DependencyType.FinishToStart => x2 - x1 >= 2 * stub ? x1 + stub : null,
+            DependencyType.StartToFinish => x1 - x2 >= 2 * stub ? x1 - stub : null,
+            DependencyType.StartToStart => Math.Min(x1, x2) - stub,
+            _ => Math.Max(x1, x2) + stub,
+        };
+        if (turn is int t)
+        {
             c[0] = (x1, y1);
-            c[1] = (x1 + stub, y1);
-            c[2] = (x1 + stub, y2);
+            c[1] = (t, y1);
+            c[2] = (t, y2);
             c[3] = (x2, y2);
             return 4;
         }
 
-        // The successor starts too soon after (or before) the end to turn in between: go round, through
-        // the gap between the two bars' lanes.
+        // The ends are too close (or the wrong way round) to turn in between: go round, through the gap
+        // between the two bars' lanes.
         var between = y2 >= y1 ? y1 + _metrics.Lane / 2 : y1 - _metrics.Lane / 2;
         c[0] = (x1, y1);
-        c[1] = (x1 + stub, y1);
-        c[2] = (x1 + stub, between);
-        c[3] = (x2 - stub, between);
-        c[4] = (x2 - stub, y2);
+        c[1] = (x1 + dOut * stub, y1);
+        c[2] = (x1 + dOut * stub, between);
+        c[3] = (x2 - dIn * stub, between);
+        c[4] = (x2 - dIn * stub, y2);
         c[5] = (x2, y2);
         return 6;
     }
 
-    private void AppendLink(StringBuilder path, int fromId, int toId, List<(int From, int To)>? drawn = null)
+    /// <summary>A dependency's type, for a line known by its two ends (finish to start if there is none).</summary>
+    private DependencyType TypeOf(int from, int to) => Schedule.DependencyOf(from, to) is { } d ? d.Type : DependencyType.FinishToStart;
+
+    /// <summary>
+    /// Whether a link is broken where it is drawn: only a pinned event can break one (forward, the successor;
+    /// backward, the predecessor too), so the slip is measured for those alone.
+    /// </summary>
+    private bool IsBroken(Dependency d) =>
+        (Schedule.Events[d.To].IsPinned || Schedule.Events[d.From].IsPinned) && Schedule.LinkSlip(d.From, d.To) > TimeSpan.Zero;
+
+    /// <summary>
+    /// A link's line and arrowhead into <paramref name="path"/>. With <paramref name="extras"/>, a link a
+    /// pinned event breaks goes to the broken path instead, and a lead's last stretch to the lead path.
+    /// </summary>
+    private void AppendLink(StringBuilder path, Dependency d, List<(int From, int To)>? drawn, bool extras)
     {
-        var n = LinkCorners(fromId, toId);
+        var n = LinkCorners(d.From, d.To, d.Type);
         if (n == 0)
         {
             // An end has no bar (its row is filtered out or folded away, or the event filter hides it):
@@ -1257,20 +1416,37 @@ public sealed partial class TimelineModel
             return;
         }
 
-        drawn?.Add((fromId, toId));
-        AppendRounded(path, _corners, n);
+        drawn?.Add((d.From, d.To));
+        if (extras && IsBroken(d))
+        {
+            path = _brokenPath;
+        }
+
+        var lead = extras && d.Lag < TimeSpan.Zero && path != _brokenPath;
+        var (px, py) = AppendRounded(path, _corners, n, !lead);
         var (x2, y2) = _corners[n - 1];
-        path.Append('M').Append(x2 - 5).Append(',').Append(y2 - 4)
+        if (lead)
+        {
+            _leadPath.Append('M').Append(px).Append(',').Append(py).Append('L').Append(x2).Append(',').Append(y2);
+        }
+
+        // The arrowhead points the way the line comes in: rightwards into a start, leftwards into a finish.
+        var back = d.Type is DependencyType.FinishToStart or DependencyType.StartToStart ? 5 : -5;
+        path.Append('M').Append(x2 - back).Append(',').Append(y2 - 4)
             .Append('L').Append(x2).Append(',').Append(y2)
-            .Append('L').Append(x2 - 5).Append(',').Append(y2 + 4);
+            .Append('L').Append(x2 - back).Append(',').Append(y2 + 4);
     }
 
-    /// <summary>An axis-aligned polyline with each corner rounded (radius 4 or less), in whole pixels.</summary>
-    private static void AppendRounded(StringBuilder path, (int X, int Y)[] p, int n)
+    /// <summary>
+    /// An axis-aligned polyline with each corner rounded (radius 4 or less), in whole pixels; without
+    /// <paramref name="last"/>, it stops where its last stretch begins. Returns that point.
+    /// </summary>
+    private static (int X, int Y) AppendRounded(StringBuilder path, (int X, int Y)[] p, int n, bool last)
     {
         const int radius = 4;
         path.Append('M').Append(p[0].X).Append(',').Append(p[0].Y);
         var prev = p[0];
+        var pen = p[0];
         for (var i = 1; i < n - 1; i++)
         {
             var at = p[i];
@@ -1286,18 +1462,24 @@ public sealed partial class TimelineModel
             if (r <= 0 || outLength == 0)
             {
                 path.Append('L').Append(at.X).Append(',').Append(at.Y);
-                prev = at;
+                prev = pen = at;
                 continue;
             }
 
             var (inX, inY) = (Math.Sign(at.X - prev.X), Math.Sign(at.Y - prev.Y));
             var (outX, outY) = (Math.Sign(next.X - at.X), Math.Sign(next.Y - at.Y));
+            pen = (at.X + outX * r, at.Y + outY * r);
             path.Append('L').Append(at.X - inX * r).Append(',').Append(at.Y - inY * r)
-                .Append('Q').Append(at.X).Append(',').Append(at.Y).Append(' ').Append(at.X + outX * r).Append(',').Append(at.Y + outY * r);
+                .Append('Q').Append(at.X).Append(',').Append(at.Y).Append(' ').Append(pen.X).Append(',').Append(pen.Y);
             prev = at;
         }
 
-        path.Append('L').Append(p[n - 1].X).Append(',').Append(p[n - 1].Y);
+        if (last)
+        {
+            path.Append('L').Append(p[n - 1].X).Append(',').Append(p[n - 1].Y);
+        }
+
+        return pen;
     }
 
     // Whole pixels: formatting doubles was most of the cost of the path.
@@ -1379,7 +1561,12 @@ public sealed partial class TimelineModel
                 // The resource row under the middle of the bar where it was let go; over a group header (not
                 // a drop target) it stays on its own.
                 var row = MiddleY(e) is var middle and >= 0 ? ResourceAt(middle + dy) ?? e.ResourceId : e.ResourceId;
-                if (IsSelected(id) && SelectionCount > 1)
+                if (p.Length > 4 && p[4] == "pin")
+                {
+                    // Alt held: pinned where it landed, one undo.
+                    PinCore(id, e.Start + shift, row, fromUi: true);
+                }
+                else if (IsSelected(id) && SelectionCount > 1)
                 {
                     MoveSelection(shift, PositionOf(row) - PositionOf(e.ResourceId), "drop", id);
                 }
@@ -1425,6 +1612,98 @@ public sealed partial class TimelineModel
         AfterEdit(changed, $"Moved “{e.Name}” to {Schedule.Resources[resourceId].Name}", sw, kind, eventId);
         return true;
     }
+
+    /// <summary>
+    /// Pins an event at <paramref name="start"/> (null: where it is) on <paramref name="resourceId"/> (null: its
+    /// own): the engine no longer moves it, and a link it breaks is drawn dashed in the conflict colour. One
+    /// undo; an Alt-drag of a bar does the same where it is let go.
+    /// </summary>
+    public bool Pin(int eventId, DateTime? start = null, int? resourceId = null) =>
+        Live(eventId) && PinCore(eventId, start ?? Schedule.Events[eventId].Start, resourceId ?? Schedule.Events[eventId].ResourceId, fromUi: false);
+
+    /// <summary>Lets a pinned event go: it is scheduled by its links and constraint again. One undo.</summary>
+    public bool Unpin(int eventId)
+    {
+        if (!Live(eventId) || !Schedule.Events[eventId].IsPinned || !Allowed(EditOf(EditKind.Move, eventId), fromUi: false))
+        {
+            return false;
+        }
+
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        AfterEdit(History.Unpin(eventId), $"Unpinned “{Schedule.Events[eventId].Name}”", sw, "edit", eventId);
+        return true;
+    }
+
+    private bool PinCore(int eventId, DateTime start, int resourceId, bool fromUi)
+    {
+        var e = Schedule.Events[eventId];
+        if (!Live(eventId) || !Allowed(new EditRequest(EditKind.Move, eventId, resourceId, start, e.Work, e.Name), fromUi))
+        {
+            return false;
+        }
+
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        var changed = History.Pin(eventId, start, resourceId);
+        AfterEdit(changed, $"Pinned “{e.Name}” at {TimeText.DateAndTime(e.Start)} (Ctrl+Z unpins it)", sw, fromUi ? "drop" : "edit", eventId);
+        return true;
+    }
+
+    /// <summary>
+    /// Sets an event's date rule (<see cref="ConstraintType"/>; a date for all but "as soon as" and "as late as
+    /// possible"), rescheduled and animated, one undo. Returns false for an event that is not there.
+    /// </summary>
+    public bool SetConstraint(int eventId, ConstraintType type, DateTime? date = null)
+    {
+        if (date is null && type is not (ConstraintType.AsSoonAsPossible or ConstraintType.AsLateAsPossible))
+        {
+            throw new ArgumentException(type + " needs a date.", nameof(date));
+        }
+
+        if (!Live(eventId) || !Allowed(EditOf(EditKind.Move, eventId), fromUi: false))
+        {
+            return false;
+        }
+
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        AfterEdit(History.SetConstraint(eventId, type, date), $"“{Schedule.Events[eventId].Name}”: {ConstraintName(type)}{(date is { } d ? " " + TimeText.DateAndTime(d) : "")}", sw, "edit", eventId);
+        return true;
+    }
+
+    /// <summary>Sets or clears (null) an event's deadline: a flag on its bar, and its end past it in the conflict colour. One undo.</summary>
+    public bool SetDeadline(int eventId, DateTime? deadline)
+    {
+        if (!Live(eventId) || !Allowed(EditOf(EditKind.Move, eventId), fromUi: false))
+        {
+            return false;
+        }
+
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        AfterEdit(History.SetDeadline(eventId, deadline), $"“{Schedule.Events[eventId].Name}”: {(deadline is { } d ? "deadline " + TimeText.DateAndTime(d) : "no deadline")}", sw, "edit", eventId);
+        return true;
+    }
+
+    private EditRequest EditOf(EditKind kind, int eventId)
+    {
+        var e = Schedule.Events[eventId];
+        return new EditRequest(kind, eventId, e.ResourceId, e.Start, e.Work, e.Name);
+    }
+
+    /// <summary>"Start no earlier than", "Must finish on", "As late as possible", ...</summary>
+    public static string ConstraintName(ConstraintType type) => type switch
+    {
+        ConstraintType.StartNoEarlierThan => "Start no earlier than",
+        ConstraintType.StartNoLaterThan => "Start no later than",
+        ConstraintType.FinishNoEarlierThan => "Finish no earlier than",
+        ConstraintType.FinishNoLaterThan => "Finish no later than",
+        ConstraintType.MustStartOn => "Must start on",
+        ConstraintType.MustFinishOn => "Must finish on",
+        ConstraintType.AsLateAsPossible => "As late as possible",
+        _ => "As soon as possible",
+    };
 
     /// <summary>Changes an event's work from code. Undoable, animated and shown like a resize.</summary>
     public void SetWork(int eventId, TimeSpan work) => SetWorkCore(eventId, work, fromUi: false, "edit", "Set “" + Schedule.Events[eventId].Name + "” to");
@@ -1771,6 +2050,9 @@ public sealed partial class TimelineModel
             case "menu" when p.Length == 6:
                 ContextMenu(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), Num(p[5]));
                 break;
+            case "rowmenu" when p.Length == 4:
+                RowContextMenu(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]));
+                break;
             case "dblclick" when p.Length == 2:
                 var id = TimeText.ParseInt(p[1]);
                 if (!(Options.EditOnDoubleClick && RequestEdit(id)))
@@ -1797,8 +2079,8 @@ public sealed partial class TimelineModel
             case "linkstart" when p.Length == 2:
                 LinkStart(TimeText.ParseInt(p[1]));
                 break;
-            case "link" when p.Length == 3:
-                LinkCore(TimeText.ParseInt(p[1]), TimeText.ParseInt(p[2]), TimeSpan.Zero, fromUi: true);
+            case "link" when p.Length is 3 or 4:
+                LinkCore(TimeText.ParseInt(p[1]), TimeText.ParseInt(p[2]), TimeSpan.Zero, p.Length == 4 ? (DependencyType)(TimeText.ParseInt(p[3]) & 3) : DependencyType.FinishToStart, fromUi: true);
                 break;
             case "progress" when p.Length == 3:
                 SetPercentDoneCore(TimeText.ParseInt(p[1]), Num(p[2]), fromUi: true);
@@ -1874,6 +2156,30 @@ public sealed partial class TimelineModel
         }
 
         hook(new ContextMenuArgs(eventId, resource, TimeAt(bodyX), clientX, clientY));
+    }
+
+    /// <summary>A right-click on a row's key (a resource id, or below zero a group header): the host's row menu.</summary>
+    private void RowContextMenu(int key, double clientX, double clientY)
+    {
+        if (Options.OnRowContextMenu is not { } hook)
+        {
+            return;
+        }
+
+        if (key >= 0)
+        {
+            if (key < Schedule.Resources.Count)
+            {
+                hook(new RowContextMenuArgs(key, null, clientX, clientY));
+            }
+
+            return;
+        }
+
+        if (_groupNamesById.Count > -key - 1)
+        {
+            hook(new RowContextMenuArgs(null, _groupNamesById[-key - 1], clientX, clientY));
+        }
     }
 
     // ---- the keyboard -------------------------------------------------------------------------------

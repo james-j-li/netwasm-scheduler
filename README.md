@@ -7,8 +7,8 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 
 **Live demo: https://james-j-li.github.io/netwasm-scheduler/** (20,000 events; try
 `?resources=5000&events=20` for 100,000), and **[feature demos](#feature-demos)**, one feature at a
-time, at [`?demo=`](https://james-j-li.github.io/netwasm-scheduler/?demo=). Published by
-`.github/workflows/pages.yml` on every push.
+time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>` for one). Published by
+`.github/workflows/pages.yml` on every push; an old `/?demo=<id>` link is sent on to `/demos/?demo=<id>`.
 
 ![The timeline at Days zoom](docs/timeline-days.png)
 
@@ -30,6 +30,27 @@ time, at [`?demo=`](https://james-j-li.github.io/netwasm-scheduler/?demo=). Publ
   keyboard: L, go to the other event, Enter. Click a drawn line to select it (a chip shows its lag);
   Delete removes it, Enter or a double-click calls the host's `OnDependencyRequest` (the demo asks
   for the lag). Every link edit is one undo.
+- **Four link types** (0.6): finish to start, start to start, finish to finish and start to finish,
+  with lag or a lead (negative lag). A second dot sits before a bar's start; drop on the left half of
+  the other bar to tie its start, on the right half to tie its finish, and the pill names the type
+  (FS, SS, FF, SF). Lines leave and reach the sides their type names, and a lead's last stretch is
+  dashed. `Link(from, to, lag, type)`, `SetDependencyType`; `OnDependencyRequest` and the selected line
+  carry the type. The critical path, slack and the loop check follow every type.
+- **Constraints** (0.6, `Schedule.SetConstraint`, `TimelineModel.SetConstraint`): start or finish no
+  earlier than, no later than, or must start or finish on a date. On the bar: an opening bracket at a
+  "no earlier" date, a closing one at a "no later" date, a filled pin for a "must" date, in the
+  conflict colour (`ConstraintViolated`) when the links do not let the event meet it. "Start no earlier
+  than" is what a drag sets (`NotBefore` still reads and writes it) and is not marked.
+- **Deadlines** (0.6, `SetDeadline`): a flag on the bar, not a rule the engine schedules by. Past it,
+  the flag and the late part of the bar turn to the conflict colour (`MissesDeadline`), and the card
+  says by how much.
+- **Pinned events** (0.6, `Pin`, `Unpin`, `IsPinned`): never moved by the engine. Alt-drag a bar to pin
+  it where it lands (one undo). A link it breaks is drawn dashed in the conflict colour, and its card
+  gives the amount (`Schedule.LinkSlip`).
+- **Backward scheduling and "as late as possible"** (0.6): `Schedule.SetDirection(Backward, deadline)`
+  places every event as late as what waits for it allows; the end marker becomes a start marker. In a
+  forward project, `ConstraintType.AsLateAsPossible` places one event as late as its successors allow,
+  without delaying anything.
 - **Time ranges:** named stretches of time behind the bars. Across every row they are a faint band
   with a pill under the header (a range with no length is a deadline: a line with a flag); on one
   resource they are a hatched band inside its row. Four tones, each a set of `--tl-range-*` tokens.
@@ -125,7 +146,7 @@ time, at [`?demo=`](https://james-j-li.github.io/netwasm-scheduler/?demo=). Publ
 
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/?demo=** is a gallery of 36 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 43 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them, the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -133,42 +154,49 @@ plain HTML, with no UI library around it, in light or dark.
 
 | Group | Demo | `?demo=` |
 |---|---|---|
-| Editing | [Create and delete](https://james-j-li.github.io/netwasm-scheduler/?demo=create-delete) | `create-delete` |
-|  | [Rename in place](https://james-j-li.github.io/netwasm-scheduler/?demo=rename) | `rename` |
-|  | [Move and resize](https://james-j-li.github.io/netwasm-scheduler/?demo=move-resize) | `move-resize` |
-|  | [The keyboard](https://james-j-li.github.io/netwasm-scheduler/?demo=keyboard) | `keyboard` |
-|  | [Undo and redo](https://james-j-li.github.io/netwasm-scheduler/?demo=undo-redo) | `undo-redo` |
-|  | [Read-only and vetoes](https://james-j-li.github.io/netwasm-scheduler/?demo=read-only-veto) | `read-only-veto` |
-|  | [Menu and editor hooks](https://james-j-li.github.io/netwasm-scheduler/?demo=hooks) | `hooks` |
-| Look | [Bar styles and colours](https://james-j-li.github.io/netwasm-scheduler/?demo=bar-styles) | `bar-styles` |
-|  | [Density and zebra rows](https://james-j-li.github.io/netwasm-scheduler/?demo=density) | `density` |
-|  | [Dependency lines](https://james-j-li.github.io/netwasm-scheduler/?demo=dependency-modes) | `dependency-modes` |
-|  | [Theming and dark mode](https://james-j-li.github.io/netwasm-scheduler/?demo=theming) | `theming` |
-|  | [Bar content](https://james-j-li.github.io/netwasm-scheduler/?demo=bar-content) | `bar-content` |
-| Links | [Link by dragging](https://james-j-li.github.io/netwasm-scheduler/?demo=link-drag) | `link-drag` |
-|  | [Select a link](https://james-j-li.github.io/netwasm-scheduler/?demo=link-select) | `link-select` |
-|  | [Loops are refused](https://james-j-li.github.io/netwasm-scheduler/?demo=loop-refusal) | `loop-refusal` |
-|  | [The critical path](https://james-j-li.github.io/netwasm-scheduler/?demo=critical-path) | `critical-path` |
-| Rich events | [Time ranges and deadlines](https://james-j-li.github.io/netwasm-scheduler/?demo=time-ranges) | `time-ranges` |
-|  | [Progress](https://james-j-li.github.io/netwasm-scheduler/?demo=progress) | `progress` |
-|  | [Milestones](https://james-j-li.github.io/netwasm-scheduler/?demo=milestones) | `milestones` |
-|  | [Several at once](https://james-j-li.github.io/netwasm-scheduler/?demo=multi-select) | `multi-select` |
-|  | [Copy, cut and paste](https://james-j-li.github.io/netwasm-scheduler/?demo=clipboard) | `clipboard` |
-| Engine | [Working calendars](https://james-j-li.github.io/netwasm-scheduler/?demo=calendars) | `calendars` |
-|  | [Levelling](https://james-j-li.github.io/netwasm-scheduler/?demo=levelling) | `levelling` |
-|  | [The change log](https://james-j-li.github.io/netwasm-scheduler/?demo=change-log) | `change-log` |
-|  | [The same engine on a server](https://james-j-li.github.io/netwasm-scheduler/?demo=server) | `server` |
-| Grid | [Grid columns](https://james-j-li.github.io/netwasm-scheduler/?demo=columns) | `columns` |
-|  | [Filters](https://james-j-li.github.io/netwasm-scheduler/?demo=filter) | `filter` |
-|  | [Groups](https://james-j-li.github.io/netwasm-scheduler/?demo=groups) | `groups` |
-|  | [A tree of resources](https://james-j-li.github.io/netwasm-scheduler/?demo=tree) | `tree` |
-|  | [Layouts for overlaps](https://james-j-li.github.io/netwasm-scheduler/?demo=layouts) | `layouts` |
-| Navigation | [Continuous zoom](https://james-j-li.github.io/netwasm-scheduler/?demo=zoom) | `zoom` |
-|  | [The minimap](https://james-j-li.github.io/netwasm-scheduler/?demo=minimap) | `minimap` |
-|  | [The summary row](https://james-j-li.github.io/netwasm-scheduler/?demo=summary) | `summary` |
-|  | [Resource histograms](https://james-j-li.github.io/netwasm-scheduler/?demo=histograms) | `histograms` |
-|  | [Find and reveal](https://james-j-li.github.io/netwasm-scheduler/?demo=find) | `find` |
-|  | [20,000 and 100,000 events](https://james-j-li.github.io/netwasm-scheduler/?demo=big-data) | `big-data` |
+| Editing | [Create and delete](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=create-delete) | `create-delete` |
+|  | [Rename in place](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=rename) | `rename` |
+|  | [Move and resize](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=move-resize) | `move-resize` |
+|  | [The keyboard](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=keyboard) | `keyboard` |
+|  | [Undo and redo](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=undo-redo) | `undo-redo` |
+|  | [Read-only and vetoes](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=read-only-veto) | `read-only-veto` |
+|  | [Menu and editor hooks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=hooks) | `hooks` |
+| Look | [Bar styles and colours](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=bar-styles) | `bar-styles` |
+|  | [Density and zebra rows](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=density) | `density` |
+|  | [Dependency lines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=dependency-modes) | `dependency-modes` |
+|  | [Theming and dark mode](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=theming) | `theming` |
+|  | [Bar content](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=bar-content) | `bar-content` |
+| Links | [Link by dragging](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=link-drag) | `link-drag` |
+|  | [Link types](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=link-types) | `link-types` |
+|  | [Select a link](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=link-select) | `link-select` |
+|  | [Loops are refused](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=loop-refusal) | `loop-refusal` |
+|  | [The critical path](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=critical-path) | `critical-path` |
+| Rules | [Constraints](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=constraints) | `constraints` |
+|  | [Deadlines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=deadlines) | `deadlines` |
+|  | [Pinned events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=pinned) | `pinned` |
+|  | [Backward scheduling](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=backward) | `backward` |
+|  | [As late as possible](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=alap) | `alap` |
+| Rich events | [Time ranges and deadlines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=time-ranges) | `time-ranges` |
+|  | [Progress](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=progress) | `progress` |
+|  | [Milestones](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=milestones) | `milestones` |
+|  | [Several at once](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=multi-select) | `multi-select` |
+|  | [Copy, cut and paste](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=clipboard) | `clipboard` |
+| Engine | [Working calendars](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendars) | `calendars` |
+|  | [Levelling](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=levelling) | `levelling` |
+|  | [The change log](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=change-log) | `change-log` |
+|  | [The same engine on a server](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=server) | `server` |
+| Grid | [Grid columns](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=columns) | `columns` |
+|  | [Filters](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=filter) | `filter` |
+|  | [Groups](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=groups) | `groups` |
+|  | [A tree of resources](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=tree) | `tree` |
+|  | [Row menu](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=row-menu) | `row-menu` |
+|  | [Layouts for overlaps](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=layouts) | `layouts` |
+| Navigation | [Continuous zoom](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=zoom) | `zoom` |
+|  | [The minimap](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=minimap) | `minimap` |
+|  | [The summary row](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=summary) | `summary` |
+|  | [Resource histograms](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=histograms) | `histograms` |
+|  | [Find and reveal](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=find) | `find` |
+|  | [20,000 and 100,000 events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=big-data) | `big-data` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of
@@ -178,10 +206,11 @@ them in Chromium on each CI run (see [Run it](#run-it)).
 
 | | |
 |---|---|
-| `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays) and finish-to-start dependencies with lag. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
+| `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays); the four dependency types with lag or lead; date constraints, deadlines and pinned events; and forward or backward scheduling. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
-| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 36 small demos in seven groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
-| `src/Scheduling.Web` | The site: the performance demo at `/` (a generated project, plus a toolbar and a status bar around the component) and the feature demo gallery at `?demo=` (`Gallery.cs`). |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 43 small demos in eight groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
+| `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
 | `tests/` | 56 engine tests, 5 server tests and 42 demo catalog tests (see [Tests](#tests)). |
 | `bench/timeline.mjs` | The browser benchmark (Playwright). It has 84 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
@@ -394,7 +423,14 @@ curl -s localhost:5000/schedule -H 'content-type: application/json' -d '{
 
 Events may also carry `"percentDone"` (0 to 1, returned as given) and `"workHours": 0` for a milestone
 (returned with `"milestone": true`, its start equal to its end).
-The response gives each event's start, end, lane, overlap, slack and critical flag; the project end;
+A dependency may carry `"type"` (`"FinishToStart"`, the default, `"StartToStart"`, `"FinishToFinish"` or
+`"StartToFinish"`) and a negative `"lagHours"` (a lead). An event may carry `"constraint"` (`"StartNoEarlierThan"`,
+`"StartNoLaterThan"`, `"FinishNoEarlierThan"`, `"FinishNoLaterThan"`, `"MustStartOn"`, `"MustFinishOn"` with a
+`"constraintDate"`, or `"AsLateAsPossible"`), a `"deadline"` and a `"pinnedStart"`. `"direction": "Backward"`
+with a `"deadline"` schedules the project back from that date.
+The response gives each event's start, end, lane, overlap, slack and critical flag, its constraint and
+whether it is violated, its deadline and whether it is missed, and whether it is pinned; every link with
+its type, lag and `"slipHours"` (how far a pinned event breaks it); the project's first start and end;
 and which events levelling delayed. A dependency cycle is answered 422, naming its events.
 
 ## Next
@@ -404,14 +440,15 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
    the view converts.
 2. **A stable release.** The packages are published as prereleases (Actions > Publish > Run
    workflow, see [Releasing](#releasing)).
-3. **More dependency types** (start-to-start, finish-to-finish), and **constraints** other than
-   "not before" (must finish by).
+3. **More rules:** editing a constraint or a deadline by dragging its mark, and constraints and deadlines
+   on the Weeks canvas (they are drawn on bar elements, at Days and Hours zoom).
 4. **Levelling options:** priorities, and levelling only a selection or a date range.
 5. **Ranges from the user:** drawing, moving and resizing time ranges in the timeline (they are set
    from code now), and ranges the engine schedules around.
 6. **Roll-ups:** a group's bars summarised into one bar on its header row, and a histogram per group.
 7. **The minimap's detail:** the critical path and the selection marked on it.
-8. **Size.** 889 KB now. The biggest parts left are the delegates behind lambdas (about 60 KB) and
+8. **Size.** 931 KB in 0.6.0 (889 KB in 0.5.0; the 0.6 rules added about 21 KB to the engine and 13 KB
+   to the timeline; the gallery is its own app of 1,247 KB). The biggest parts left are the delegates behind lambdas (about 60 KB) and
    generic collections (about 40 KB); fewer closures in the view would take some of that.
 
 ## Build with AI
@@ -445,19 +482,21 @@ Requires .NET SDK 10.0.303 or later (pinned in `global.json`).
 ```sh
 dotnet test NetWasmScheduler.slnx
 dotnet publish src/Scheduling.Web -c Release -o artifacts/web
+dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
 # serve artifacts/web with any static server, then open /?resources=1000&events=20
 node bench/timeline.mjs artifacts/web 1000 20      # needs the playwright package
-node bench/demos.mjs artifacts/web [screenshot-dir] # every feature demo, as CI runs it
+node bench/demos.mjs artifacts/gallery [screenshot-dir] artifacts/web   # every feature demo, as CI runs it
 dotnet pack src/Scheduling.Engine -c Release -o artifacts/packages
 dotnet pack src/Scheduling.Timeline -c Release -o artifacts/packages
 ```
 
-`?demo=` opens the feature demo gallery, `?demo=<id>` one demo. `?resources=` and `?events=` (per
+The gallery (`artifacts/gallery`, served from any folder) opens one demo at `?demo=<id>`. `?resources=` and `?events=` (per
 resource) size the generated project. The demo's grid: `?grid=0` for
 0.4's one column, `?group=1` (by department), `?tree=1`, `?filter=paint`, `?sort=role` (and `&desc=1`),
 `?layout=pack` or `overlap`, `?finished=dim` or `hide`. Navigation: `?zoom=Months` (a preset) or
 `?scale=2.5` (px an hour), `?minimap=1`, `?summary=events` or `hours`, `?hist=50` (histograms on the
-first 50 rows).
+first 50 rows). `?rules=1` puts every 0.6 rule in the generated project: all four link types, leads,
+constraints, deadlines, pins and "as late as possible".
 
 ### Tests
 
@@ -483,6 +522,10 @@ The engine tests cover:
 - the load of a resource over a range (`LoadOf`), against a minute-by-minute count, overlaps included;
 - load series (`LoadSeries`) per bucket against `LoadOf`, with uneven edges against a minute-by-minute
   count, for a group, and after random edits;
+- 0.6: each link type, each constraint, deadlines, pins, backward and "as late as possible" by example;
+  then for each rule (link types, the six dated constraints, pins, backward, ALAP) 300 random edits
+  against a full reschedule after every one, and 150 random edits undone back to the exact original
+  (`RULES_RUNS=200` soaks 200 projects per rule);
 - a 20,000-event run.
 
 The demo catalog tests (`tests/Scheduling.Demos.Tests`) build every demo outside a browser: ids are

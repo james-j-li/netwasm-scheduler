@@ -81,6 +81,24 @@ internal static class Kit
         return n;
     }
 
+    /// <summary>How many dependencies of <paramref name="type"/> the schedule has.</summary>
+    public static int Links(Schedule s, DependencyType type)
+    {
+        var n = 0;
+        foreach (var e in s.Events)
+        {
+            foreach (var d in s.SuccessorsOf(e.Id))
+            {
+                if (d.Type == type)
+                {
+                    n++;
+                }
+            }
+        }
+
+        return n;
+    }
+
     /// <summary>Hours as "6 h" or "1.5 h".</summary>
     public static string Hours(TimeSpan t) => TimeText.Num(t.TotalHours, 2) + " h";
 }

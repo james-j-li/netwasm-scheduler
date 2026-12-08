@@ -16,19 +16,14 @@ public sealed class App : Component
 {
     protected override Node Build()
     {
+        // An old ?demo= link never gets here: index.html sends it on to demos/ (src/Scheduling.Gallery).
         var search = AppJs.Search();
-        // ?demo= is the feature demos (Gallery.cs); without it, the performance demo below, as always.
-        if (Gallery.DemoParam(search) is not null)
-        {
-            return Gallery.Build(search);
-        }
-
         var (resources, perResource) = ReadSize(search);
         var sw = Stopwatch.StartNew();
         // The project starts this week, so that "now" and Today have something to show.
         var today = TimelineModel.LocalNow().Date;
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).AddHours(8);
-        var schedule = DemoProject.Create(resources, perResource, shifts: true, start: monday);
+        var schedule = DemoProject.Create(resources, perResource, shifts: true, start: monday, rules: Flag(search, "rules") > 0);
         AddMilestonesAndProgress(schedule);
         var createMs = sw.Elapsed.TotalMilliseconds;
         AppJs.Mark("sched:data");
@@ -38,6 +33,7 @@ public sealed class App : Component
         var menu = new Signal<ContextMenuArgs?>(null);
         var editor = new Signal<EditRequestArgs?>(null);
         var linkEditor = new Signal<DependencyRequestArgs?>(null);
+        var rowMenu = new Signal<RowContextMenuArgs?>(null);
         // ?content=1 shows the BarContent hook: a badge with how much is done, the resource on a second line.
         var content = Flag(search, "content") > 0;
         // "Protect QA": the CanEdit hook refuses every edit to an event on a QA crew.
@@ -61,6 +57,8 @@ public sealed class App : Component
                 linkEditor.Value = null;
                 menu.Value = args;
             },
+            // A right-click on a grid row or a group header: a host would open its row menu; this demo names the row in the status bar.
+            OnRowContextMenu = args => rowMenu.Value = args,
             OnEditRequest = args =>
             {
                 menu.Value = null;
@@ -146,7 +144,7 @@ public sealed class App : Component
                 Class("toolbar"),
                 Attr("data-chrome", "top"),
                 Div(Class("brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "v" + TimelineModel.Version)),
-                A(Href("?demo="), Id("feature-demos"), Class("btn"), Attr("title", "Every feature on its own, in small demos"), "Feature demos"),
+                A(Href("demos/"), Id("feature-demos"), Class("btn"), Attr("title", "Every feature on its own, in small demos"), "Feature demos"),
                 Input(
                     Type("search"),
                     Id("find"),
@@ -254,6 +252,7 @@ public sealed class App : Component
                 Attr("data-chrome", "bottom"),
                 Attr("role", "status"),
                 Attr("aria-live", "polite"),
+                Attr("data-row-menu", () => rowMenu.Value is { } a ? a.ResourceId is int r ? schedule.Resources[r].Name : a.Group ?? "" : ""),
                 // A new element per message, so each one slides in.
                 Each(() => new[] { m.LastAction.Value }, s => s, s => Span(Id("last-action"), Class("status-msg"), s)),
                 Each(() => m.Selected.Value is int id ? [id] : Array.Empty<int>(), id => id, id => SelectedDetails(m, id)),
@@ -488,6 +487,76 @@ public sealed class App : Component
                 }),
                 Div(Class("menu-title"), title),
                 .. items]));
+    }
+
+    private static Node RowMenu(TimelineModel m, RowContextMenuArgs a, Signal<RowContextMenuArgs?> rowMenu)
+    {
+        void Close() => rowMenu.Value = null;
+        Node Item(string id, string label, Action run) => Button(
+            Type("button"),
+            Id(id),
+            Class("menu-item"),
+            Attr("role", "menuitem"),
+            OnClick(() =>
+            {
+                Close();
+                run();
+            }),
+            label);
+
+        string title;
+        Node item;
+        if (a.ResourceId is int r)
+        {
+            title = m.Schedule.Resources[r].Name;
+            var shown = m.HasHistogram(r);
+            item = Item("rowmenu-hist", shown ? "Hide its histogram" : "Show its histogram", () => m.ShowHistogram(r, !shown));
+        }
+        else
+        {
+            var group = a.Group ?? "";
+            title = group.Length == 0 ? "(none)" : group;
+            var folded = m.IsCollapsed(group);
+            item = Item("rowmenu-fold", folded ? "Unfold this group" : "Fold this group", () =>
+            {
+                if (folded)
+                {
+                    m.Expand(group);
+                }
+                else
+                {
+                    m.Collapse(group);
+                }
+            });
+        }
+
+        AppJs.FocusSoon(".ctx-menu .menu-item");
+        Element? layer = null;
+        return layer = Div(
+            Class("menu-layer"),
+            OnClick(e =>
+            {
+                if (e.IsTarget(layer!))
+                {
+                    Close();
+                }
+            }),
+            Div(
+                Class("ctx-menu"),
+                Id("row-menu"),
+                Attr("role", "menu"),
+                Attr("aria-label", title),
+                Style(Place(a.ClientX, a.ClientY)),
+                OnKeyDown(e =>
+                {
+                    if (e.Key == "Escape")
+                    {
+                        Close();
+                        AppJs.FocusSoon(".tl-viewport");
+                    }
+                }),
+                Div(Class("menu-title"), title),
+                item));
     }
 
     /// <summary>

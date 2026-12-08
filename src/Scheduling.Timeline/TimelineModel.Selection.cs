@@ -618,7 +618,7 @@ public sealed partial class TimelineModel
 
             foreach (var d in clip.Links)
             {
-                changed.UnionWith(History.AddDependency(map[d.From], map[d.To], d.Lag));
+                changed.UnionWith(History.AddDependency(map[d.From], map[d.To], d.Lag, d.Type));
             }
         }
 

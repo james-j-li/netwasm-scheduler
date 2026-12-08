@@ -63,7 +63,11 @@ public sealed class TimelineView(TimelineModel model) : Component
                 Class("tl-deps"),
                 Attr("aria-hidden", "true"),
                 SvgEl("path", Class("tl-dep"), Attr("d", m.DependencyPath)),
+                SvgEl("path", Class("tl-dep lead"), Attr("d", m.DependencyLeadPath)),
                 SvgEl("path", Class("tl-dep selected"), Attr("d", m.SelectedDependencyPath)),
+                SvgEl("path", Class("tl-dep lead sel"), Attr("d", m.SelectedDependencyLeadPath)),
+                SvgEl("path", Class("tl-dep broken"), Attr("d", m.DependencyBrokenPath)),
+                SvgEl("path", Class("tl-dep broken sel"), Attr("d", m.SelectedDependencyBrokenPath)),
                 SvgEl("path", Class("tl-dep picked"), Attr("d", m.PickedDependencyPath))),
             // The selected line's lag, at its middle.
             Div(
@@ -85,6 +89,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown + - , . [ ] L Enter Shift+Enter F2 Delete Escape Control+A Control+C Control+X Control+V Control+Z Control+Shift+Z Shift+F10"),
             Attr("aria-activedescendant", () => m.Selected.Value is int id ? BarId(id) : null),
             Attr("data-menu", m.Options.OnContextMenu is null ? "false" : "true"),
+            Attr("data-row-menu", m.Options.OnRowContextMenu is null ? "false" : "true"),
             Div(
                 Class("tl-canvas"),
                 Style(() => $"width:{TimelineModel.Fmt(m.GridWidth.Value + m.Width)}px"),
@@ -258,7 +263,44 @@ public sealed class TimelineView(TimelineModel model) : Component
             parts.Add(Span(Class("bar-badge"), badge));
         }
 
+        if (bar.Marks is not null)
+        {
+            Marks(e, parts);
+        }
+
         return Div([.. parts]);
+    }
+
+    /// <summary>
+    /// A bar's marks: a pin at its top left; its constraint's date as a bracket ("no earlier" opens, "no later"
+    /// closes) or a filled pin ("must"), in the conflict colour when it is not met; its deadline as a flag, and
+    /// the part of the bar past a missed one shaded.
+    /// </summary>
+    private static void Marks(ScheduledEvent e, List<Content> parts)
+    {
+        if (e.IsPinned)
+        {
+            parts.Add(Span(Class("bar-pin")));
+        }
+
+        // "Start no earlier than" is what every drag sets: not marked, or every moved bar would carry one.
+        if (e.ConstraintDate is DateTime c && e.Constraint != ConstraintType.StartNoEarlierThan)
+        {
+            parts.Add(Span(
+                Class("bar-cons " + TimelineModel.ConstraintMark(e.Constraint) + (e.ConstraintViolated ? " violated" : "")),
+                Style("left:" + TimelineModel.PercentAlong(e, c) + "%")));
+        }
+
+        if (e.Deadline is DateTime d)
+        {
+            var at = TimelineModel.PercentAlong(e, d);
+            if (e.MissesDeadline && !e.IsMilestone)
+            {
+                parts.Add(Span(Class("bar-late"), Style("left:" + (d <= e.Start ? "0" : at) + "%")));
+            }
+
+            parts.Add(Span(Class(e.MissesDeadline ? "bar-deadline missed" : "bar-deadline"), Style("left:" + at + "%")));
+        }
     }
 
     /// <summary>A range across every row: a faint band (or a deadline's line) behind the bars.</summary>
@@ -309,9 +351,45 @@ public sealed class TimelineView(TimelineModel model) : Component
             tip.Append(" · waits for ").Append(waitsFor).Append(", ").Append(waiting).Append(" wait for it");
         }
 
-        if (e.NotBefore is DateTime notBefore && notBefore > e.Start.AddMinutes(-1) && notBefore <= e.Start)
+        // A date rule ("start no earlier than", what a drag sets, only where it holds the event), a deadline, a pin.
+        var rule = e.Constraint;
+        if (rule != ConstraintType.AsSoonAsPossible && (rule != ConstraintType.StartNoEarlierThan || e.NotBefore is DateTime nb && nb > e.Start.AddMinutes(-1) && nb <= e.Start))
         {
-            tip.Append("\nPinned: not before ").Append(TimeText.DateAndTime(notBefore));
+            tip.Append(e.ConstraintViolated ? "\n!" : "\n").Append(TimelineModel.ConstraintName(rule));
+            if (e.ConstraintDate is DateTime date)
+            {
+                tip.Append(' ').Append(TimeText.DateAndTime(date));
+            }
+
+            if (e.ConstraintViolated)
+            {
+                tip.Append(": not met");
+            }
+        }
+
+        if (e.Deadline is DateTime deadline)
+        {
+            tip.Append(e.MissesDeadline ? "\n!Deadline " : "\nDeadline ").Append(TimeText.DateAndTime(deadline));
+            if (e.MissesDeadline)
+            {
+                tip.Append(": missed by ").Append(Slack(s.CalendarOf(e).WorkBetween(deadline, e.End)));
+            }
+        }
+
+        if (e.IsPinned)
+        {
+            tip.Append("\nPinned");
+            for (var pass = 0; pass < 2; pass++)
+            {
+                foreach (var d in pass == 0 ? s.PredecessorsOf(e.Id) : s.SuccessorsOf(e.Id))
+                {
+                    var slip = s.LinkSlip(d.From, d.To);
+                    if (slip > TimeSpan.Zero)
+                    {
+                        tip.Append("\n!Breaks the link with “").Append(s.Events[pass == 0 ? d.From : d.To].Name).Append("” by ").Append(Slack(slip));
+                    }
+                }
+            }
         }
 
         if (model.ShowCritical.Peek())

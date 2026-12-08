@@ -16,7 +16,11 @@ public static class DemoProject
     /// Give some crews their own calendar: Paint works an early shift (06:00-14:00), Logistics works
     /// Saturdays too (07:00-15:00, Monday to Saturday). The others work the standard 08:00-17:00 week.
     /// </param>
-    public static Schedule Create(int resources, int eventsPerResource, int weeks = 12, int seed = 1, DateTime? start = null, bool shifts = false)
+    /// <param name="rules">
+    /// Put every 0.6 rule in play: the links between steps take all four types (some with a lead), and some
+    /// steps get a deadline, a "finish no later than" or "must start on" date, a pin, or "as late as possible".
+    /// </param>
+    public static Schedule Create(int resources, int eventsPerResource, int weeks = 12, int seed = 1, DateTime? start = null, bool shifts = false, bool rules = false)
     {
         const int stepsPerJob = 4;
         var projectStart = start ?? new DateTime(2027, 1, 4, 8, 0, 0); // a Monday
@@ -51,7 +55,31 @@ public static class DemoProject
                     k == 0 ? firstStart : null);
                 if (previous >= 0)
                 {
-                    schedule.AddDependency(previous, e.Id);
+                    if (rules)
+                    {
+                        schedule.AddDependency(previous, e.Id, j % 7 == 0 ? TimeSpan.FromHours(-1) : TimeSpan.Zero, (DependencyType)((j + k) % 4));
+                    }
+                    else
+                    {
+                        schedule.AddDependency(previous, e.Id);
+                    }
+                }
+
+                if (rules)
+                {
+                    // Set without rescheduling: ScheduleAll below places everything once.
+                    var inputs = EventInputs.Of(e);
+                    var rule = (j * 4 + k) % 60;
+                    inputs = rule switch
+                    {
+                        3 => inputs.WithDeadline(firstStart.AddDays(4)),
+                        10 => inputs.WithConstraint(ConstraintType.FinishNoLaterThan, firstStart.AddDays(3)),
+                        17 => inputs.WithPin(firstStart.AddDays(1)),
+                        26 => inputs.WithConstraint(ConstraintType.MustStartOn, firstStart.AddDays(2)),
+                        39 => inputs.WithConstraint(ConstraintType.AsLateAsPossible, null),
+                        _ => inputs,
+                    };
+                    schedule.SetInputs(e.Id, inputs);
                 }
 
                 previous = e.Id;

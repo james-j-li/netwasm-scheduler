@@ -34,6 +34,24 @@ public class CatalogTests
     }
 
     [Fact]
+    public void IndexOf_and_group_descriptions()
+    {
+        for (var i = 0; i < DemoCatalog.All.Count; i++)
+        {
+            Assert.Equal(i, DemoCatalog.IndexOf(DemoCatalog.All[i]));
+        }
+
+        foreach (var g in DemoCatalog.Groups)
+        {
+            var text = DemoCatalog.Description(g);
+            Assert.False(string.IsNullOrWhiteSpace(text), $"{g} has no description.");
+            Assert.DoesNotContain('\n', text);
+        }
+
+        Assert.Equal("", DemoCatalog.Description("No such group"));
+    }
+
+    [Fact]
     public void Every_group_has_demos_and_every_demo_a_group()
     {
         foreach (var g in DemoCatalog.Groups)

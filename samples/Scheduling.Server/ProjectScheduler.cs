@@ -30,23 +30,52 @@ public static class ProjectScheduler
 
             var added = schedule.AddEvent(e.Name, e.Resource, TimeSpan.FromHours(e.WorkHours), e.NotBefore);
             schedule.SetPercentDone(added.Id, e.PercentDone);
+            if (e.Constraint != ConstraintType.AsSoonAsPossible || e.ConstraintDate is not null)
+            {
+                schedule.SetConstraint(added.Id, e.Constraint, e.ConstraintDate);
+            }
+
+            schedule.SetDeadline(added.Id, e.Deadline);
+            if (e.PinnedStart is { } pin)
+            {
+                schedule.Pin(added.Id, pin);
+            }
         }
 
         foreach (var d in request.Dependencies ?? [])
         {
-            schedule.AddDependency(d.From, d.To, TimeSpan.FromHours(d.LagHours));
+            schedule.AddDependency(d.From, d.To, TimeSpan.FromHours(d.LagHours), d.Type);
+        }
+
+        if (request.Direction == ScheduleDirection.Backward)
+        {
+            schedule.SetDirection(ScheduleDirection.Backward, request.Deadline
+                ?? throw new ArgumentException("A backward project needs a deadline to schedule back from."));
         }
 
         schedule.ScheduleAll();
         IReadOnlyList<int> delayed = request.Level ? schedule.Level() : [];
         schedule.ComputeCriticalPath();
 
+        var links = new List<LinkDto>();
+        foreach (var e in schedule.Events)
+        {
+            foreach (var d in schedule.SuccessorsOf(e.Id))
+            {
+                links.Add(new LinkDto(d.From, d.To, d.Lag.TotalHours, d.Type, schedule.LinkSlip(d.From, d.To).TotalHours));
+            }
+        }
+
         return new ScheduleResponse(
             schedule.ProjectEnd,
             schedule.ConflictCount,
             delayed,
             schedule.Events.Select(e => new ScheduledEventDto(
-                e.Id, e.Name, e.ResourceId, e.Start, e.End, e.Lane, e.Conflict, e.Critical, e.Slack.TotalHours, e.PercentDone, e.IsMilestone)).ToList());
+                e.Id, e.Name, e.ResourceId, e.Start, e.End, e.Lane, e.Conflict, e.Critical, e.Slack.TotalHours, e.PercentDone, e.IsMilestone,
+                e.Constraint, e.ConstraintDate, e.ConstraintViolated, e.Deadline, e.MissesDeadline, e.IsPinned)).ToList(),
+            schedule.FirstStart,
+            schedule.Direction,
+            links);
     }
 
     private static WorkCalendar CalendarFrom(CalendarDto? dto)

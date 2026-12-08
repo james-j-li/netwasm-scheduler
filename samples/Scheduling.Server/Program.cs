@@ -1,7 +1,10 @@
+using System.Text.Json.Serialization;
 using Scheduling;
 using Scheduling.Server;
 
 var builder = WebApplication.CreateBuilder(args);
+// Link types, constraints and the direction travel by name ("StartToStart"); numbers are read too.
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 var app = builder.Build();
 
 app.MapGet("/", () => "POST a project to /schedule. See README.md, 'On a server'.");

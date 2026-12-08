@@ -1,0 +1,28 @@
+<Project Sdk="NetWasm.Sdk">
+  <!--
+    The feature demo gallery: every demo in Scheduling.Demos, one page each (?demo=<id>), in plain HTML.
+    Its own app, so the performance demo (src/Scheduling.Web) does not carry the demos in its download.
+    Published under /demos/ of the same GitHub Pages site (.github/workflows/pages.yml).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <NetWasmOptimizerConverge>true</NetWasmOptimizerConverge>
+    <NetWasmOptimizerLowMemoryUnused>true</NetWasmOptimizerLowMemoryUnused>
+    <RootNamespace>Scheduling.Gallery</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
+    <ProjectReference Include="../Scheduling.Demos/Scheduling.Demos.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="wwwroot/**" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <NetWasmJavaScriptModule Include="gallery.interop.mjs" Module="gallery.interop" />
+  </ItemGroup>
+</Project>

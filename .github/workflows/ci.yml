@@ -16,7 +16,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Builds the engine, the timeline component, the demos, the site and the server sample; tests the
+      # Builds the engine, the timeline component, the demos, both apps and the server sample; tests the
       # engine (including the 20,000-event run, which prints its timings), the server and the demo catalog.
       - run: dotnet build NetWasmScheduler.slnx
       - run: dotnet test tests/Scheduling.Engine.Tests --no-build --logger "console;verbosity=detailed"
@@ -27,10 +27,13 @@ jobs:
       # It also checks that drops land and the names column stays pinned; run it locally:
       #   dotnet publish src/Scheduling.Web -c Release -o artifacts/web && node bench/timeline.mjs artifacts/web
       - run: dotnet publish src/Scheduling.Web -c Release -o artifacts/web
+      - run: dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
 
-      # The feature demos (?demo=), in Chromium: every demo opens with no errors, its bars, controls and
-      # code, and one step per group played with the mouse ticks. Nothing is timed here. A FAIL line
-      # becomes an annotation; each demo's screenshot is kept for 7 days.
+      # The feature demo gallery (src/Scheduling.Gallery, served at /demos/ beside the performance demo),
+      # in Chromium: every demo opens with no errors, its bars, controls and code, one step per group (and
+      # per newer demo) played with the mouse ticks, the gallery's size budget, and the links between the
+      # two apps. Nothing is timed here. A FAIL line becomes an annotation; each demo's screenshot is kept
+      # for 7 days.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -42,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          node bench/demos.mjs artifacts/web artifacts/demo-shots 2>&1 | sed -u "s|^FAIL |::error title=demos.mjs::FAIL |"
+          node bench/demos.mjs artifacts/gallery artifacts/demo-shots artifacts/web 2>&1 | sed -u "s|^FAIL |::error title=demos.mjs::FAIL |"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -19,28 +19,4 @@ internal static partial class AppJs
 
     [JSImport("report", Module)]
     public static partial void Report(string json);
-
-    /// <summary>
-    /// The feature demos' navigation: plain clicks on links marked data-nav become history.pushState, and
-    /// <paramref name="onRoute"/> hears the new location.search (also on Back and Forward).
-    /// </summary>
-    [JSImport("navStart", Module)]
-    public static partial void NavStart(Action<string> onRoute);
-
-    /// <summary>history.pushState to <paramref name="search"/> ("?demo=zoom"), and back to the top.</summary>
-    [JSImport("navigate", Module)]
-    public static partial void Navigate(string search);
-
-    [JSImport("setTitle", Module)]
-    public static partial void SetTitle(string title);
-
-    [JSImport("copyText", Module)]
-    public static partial void CopyText(string text);
-
-    /// <summary>A preference from localStorage, or "".</summary>
-    [JSImport("getPref", Module)]
-    public static partial string GetPref(string key);
-
-    [JSImport("setPref", Module)]
-    public static partial void SetPref(string key, string value);
 }

@@ -4,6 +4,7 @@
     <Project Path="src/Scheduling.Timeline/Scheduling.Timeline.csproj" />
     <Project Path="src/Scheduling.Demos/Scheduling.Demos.csproj" />
     <Project Path="src/Scheduling.Web/Scheduling.Web.csproj" />
+    <Project Path="src/Scheduling.Gallery/Scheduling.Gallery.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Scheduling.Server/Scheduling.Server.csproj" />

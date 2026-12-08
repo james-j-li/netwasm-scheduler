@@ -11,8 +11,8 @@ namespace Scheduling;
 /// <remarks>
 /// <para>To keep a copy of the schedule in step (a server, another view), apply each set in order: add
 /// the events in <see cref="EventsAdded"/> (an id below the copy's count is one that an undo brought back),
-/// remove <see cref="EventsRemoved"/>, copy the inputs (resource, work, not before, name, percent done) of
-/// <see cref="EventsUpdated"/>, and do the same for the dependencies; scheduling the copy then gives the
+/// remove <see cref="EventsRemoved"/>, copy the inputs (resource, work, constraint and its date, deadline, pin,
+/// name, percent done) of <see cref="EventsUpdated"/>, and do the same for the dependencies (lag and type); scheduling the copy then gives the
 /// same starts and ends.</para>
 /// <para><see cref="EventsUpdated"/> also holds the events the engine rescheduled as a consequence: their
 /// inputs are unchanged, but their start, end, lane, overlap or critical flag moved.</para>
@@ -53,7 +53,7 @@ public sealed class ChangeSet
 
     public IReadOnlyList<(int From, int To)> DependenciesRemoved { get; }
 
-    /// <summary>Dependencies whose lag changed.</summary>
+    /// <summary>Dependencies whose lag or type changed.</summary>
     public IReadOnlyList<(int From, int To)> DependenciesUpdated { get; }
 
     public bool IsEmpty =>
@@ -68,7 +68,7 @@ public sealed class ChangeSet
 internal sealed class ChangeTracker
 {
     private readonly Dictionary<int, bool> _events = new();
-    private readonly Dictionary<(int From, int To), TimeSpan?> _dependencies = new();
+    private readonly Dictionary<(int From, int To), Dependency?> _dependencies = new();
 
     /// <summary>The first time an event is touched: whether it was live then.</summary>
     public void Event(int id, bool wasLive)
@@ -79,12 +79,12 @@ internal sealed class ChangeTracker
         }
     }
 
-    /// <summary>The first time a dependency is touched: its lag then, or null if there was none.</summary>
-    public void Dependency(int from, int to, TimeSpan? lagBefore)
+    /// <summary>The first time a dependency is touched: it as it was then (its lag and type), or null if there was none.</summary>
+    public void Dependency(int from, int to, Dependency? before)
     {
         if (!_dependencies.ContainsKey((from, to)))
         {
-            _dependencies.Add((from, to), lagBefore);
+            _dependencies.Add((from, to), before);
         }
     }
 
@@ -115,18 +115,21 @@ internal sealed class ChangeTracker
         var depUpdated = new List<(int, int)>();
         foreach (var pair in _dependencies)
         {
-            var now = schedule.LagOf(pair.Key.From, pair.Key.To);
+            var now = schedule.DependencyOf(pair.Key.From, pair.Key.To);
             if (pair.Value is null && now is not null)
             {
                 depAdded.Add(pair.Key);
             }
-            else if (pair.Value is not null && now is null)
+            else if (pair.Value is { } was && now is { } d)
+            {
+                if (was.Lag != d.Lag || was.Type != d.Type)
+                {
+                    depUpdated.Add(pair.Key);
+                }
+            }
+            else if (pair.Value is not null)
             {
                 depRemoved.Add(pair.Key);
-            }
-            else if (pair.Value is not null && now != pair.Value)
-            {
-                depUpdated.Add(pair.Key);
             }
         }
 

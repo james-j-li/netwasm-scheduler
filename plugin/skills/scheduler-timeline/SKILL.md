@@ -26,7 +26,7 @@ https://github.com/james-j-li/blaizio-netwasm (BlaizioNw buttons, Blaizio theme)
 ## Feature demos
 
 Every feature has a small working demo, live at
-https://james-j-li.github.io/netwasm-scheduler/?demo= (one per page at `?demo=<id>`), with the C#
+https://james-j-li.github.io/netwasm-scheduler/demos/ (one per page at `?demo=<id>`), with the C#
 that sets it up beside it. Before writing timeline code for a feature, read its demo's code: the
 snippet on the page, or the `// <snippet id>` block in `src/Scheduling.Demos/Demos/*.cs`.
 
@@ -105,6 +105,8 @@ Everything a toolbar needs is on the model:
 | Today / go to a date | `m.GoToToday()` (needs `Now`; otherwise the project start), `m.GoTo(DateTime)` (scrolls, keeps the zoom) |
 | Undo / Redo | `m.Undo()`, `m.Redo()`; enabled when `m.History.CanUndo` / `CanRedo`; tooltip `m.History.NextUndo` |
 | Level | `m.Level()` (one undo step) |
+| Link types (0.6) | The user drags a bar's end dot or start dot (`.tl-link-handle.start`) to the left half (start) or right half (finish) of another bar; the pill names FS, SS, FF or SF. Code: `m.Link(from, to, lag, DependencyType.StartToStart)`, `m.SetDependencyType(from, to, type)`, `m.SelectedDependencyType`; `DependencyRequestArgs.Type`. A lead (negative lag) ends dashed |
+| Rules (0.6) | `m.SetConstraint(id, ConstraintType.MustFinishOn, date)`, `m.SetDeadline(id, date)`, `m.Pin(id, start?, resourceId?)`, `m.Unpin(id)`: each one undo. Alt-drag pins a bar where it lands. Marks are drawn on bar elements (Days and Hours zoom), not on the Weeks canvas. For a backward project call `m.Schedule.SetDirection(ScheduleDirection.Backward, deadline)`: the end marker becomes "Starts ..." |
 | Dependency lines | `m.DependencyMode.Value = DependencyMode.Off / Focus / All`. Focus (the default) draws only the chains of the hovered and the selected event, All draws every line. `m.ShowDependencies` (a `Signal<bool>`) stays as a master switch. Drawn at Days and Hours zoom only: `m.DependenciesDrawn` |
 | Density | `m.SetDensity(TimelineDensity.Compact / Default / Comfortable)`; current: `m.Density.Value` |
 | Bar style, zebra rows | `m.BarStyle.Value = BarStyle.Soft / Solid`, `m.Zebra.Value = true` |
@@ -164,9 +166,11 @@ var m = new TimelineModel(schedule, new TimelineOptions
   client coordinates for a fixed-position menu; `Time` is the snapped time under the pointer.
 - `EditRequestArgs(int EventId, double Left, double Top, double Width, double Height)`: the bar's
   client rectangle, for placing a popover.
-- `OnDependencyRequest`: `DependencyRequestArgs(int From, int To, double ClientX, double ClientY)`, on
-  a double-click of a line or Enter while one is selected. Show a lag editor and call
-  `m.SetLag(from, to, lag)` or `m.Unlink(from, to)`.
+- `OnDependencyRequest`: `DependencyRequestArgs(int From, int To, double ClientX, double ClientY)` with
+  `Type` (0.6, its `DependencyType`), on a double-click of a line or Enter while one is selected. Show a
+  lag editor and call `m.SetLag(from, to, lag)`, `m.SetDependencyType(from, to, type)` or `m.Unlink(from, to)`.
+- `OnRowContextMenu` (0.6): `RowContextMenuArgs` with `ResourceId` (a grid row) or `Group` (a group
+  header), `ClientX`, `ClientY`, on a right-click in the grid. Draw your row menu there.
 
 `CanEdit` guards the user's routes only; calls from code (below) skip it, so check your own rules
 there. `ReadOnly` refuses both. The hooks run inside the timeline's event handler: set signals in
@@ -178,7 +182,7 @@ them, and render the menu or editor elsewhere in your page.
 column, none by default; pass `TimelineModel.LocalNow`, which reads the page's clock: `DateTime.Now`
 works but brings time zone code into the download); `Minimap`, `Summary` (above, off by default); `Animate` (true by default: bars glide after edits, Level ripples, zoom
 eases in; a reader's reduced-motion setting turns it off regardless); `ReadOnly`; `CanEdit`,
-`OnContextMenu`, `OnEditRequest`, `EditOnDoubleClick`, `OnDependencyRequest` (above); `BarContent`
+`OnContextMenu`, `OnEditRequest`, `EditOnDoubleClick`, `OnDependencyRequest`, `OnRowContextMenu` (above); `BarContent`
 (below); `Density` (`Default`); `BarStyle`
 (`Soft`: a tinted fill with a coloured edge, or `Solid`); `Zebra` (false); `DependencyMode`
 (`Focus`). The last five set the starting value of the model's signals of the same names.
@@ -217,6 +221,10 @@ has them:
 | `--tl-ring` | `--ring`, else the accent (the selected bar's ring) |
 | `--tl-conflict`, `--tl-conflict-chip`, `--tl-conflict-chip-text` | `--destructive`; the row-label conflict count |
 | `--tl-critical` | amber |
+| `--tl-link-broken` | a link a pinned event breaks, dashed (default: `--tl-conflict`) |
+| `--tl-constraint`, `--tl-constraint-violated` | constraint brackets and "must" pins; one that is not met (default: `--tl-conflict`) |
+| `--tl-deadline`, `--tl-deadline-missed` | the deadline flag; a missed one and the late part of its bar (default: `--tl-conflict`) |
+| `--tl-pin` | the pin at a pinned bar's top left corner |
 | `--tl-step-0..7` | `--chart-1`, `--chart-4`, `--chart-5`, `--chart-3`, `--chart-2`, then plain colours |
 | `--tl-step-0-soft` .. `--tl-step-7-soft` | the Soft bars' tinted fills, plain colours (set them if your `--chart-*` differ) |
 | `--tl-step-0-done` .. `--tl-step-7-done` | the done part of a Soft bar: a mid tone of its colour (the label keeps 4.5:1 or more over it) |
@@ -234,7 +242,9 @@ has them:
 CSS classes you can style (plain values only): `.bar.milestone` with its `.tl-diamond`, `.bar-done`,
 `.bar-grip`, `.bar-detail`, `.bar-badge`, `.bar.selected` (every selected bar) and `.bar.primary`,
 `.bar.link-ok` / `.bar.link-bad` (link targets while dragging), `.tl-link-handle`, `.tl-link-guide`,
-`.tl-dep.picked` and `.tl-dep-chip` (the selected line and its lag), `.tl-band` (the selection band),
+`.tl-dep.picked` and `.tl-dep-chip` (the selected line and its lag), `.tl-dep.lead` (a lead's last
+stretch) and `.tl-dep.broken` (0.6), `.bar.marked` with `.bar-pin`, `.bar-cons` (`.ne`, `.nl`, `.must`,
+`.violated`), `.bar-deadline` (`.missed`) and `.bar-late` (0.6), `.tl-link-handle.start` (the start dot), `.tl-band` (the selection band),
 `.tl-range`, `.tl-deadline`, `.tl-range-label`, `.tl-row-range`, `.tl-row-range-label` and the tone
 classes `.tone-neutral`, `.tone-accent`, `.tone-warning`, `.tone-danger`.
 
