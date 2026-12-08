@@ -28,6 +28,12 @@ public sealed class Resource
     /// overlaps (and when it has no events). What a timeline needs to give the row its height.
     /// </summary>
     public int LaneCount { get; internal set; } = 1;
+
+    /// <summary>
+    /// How many of its events overlap another of its events (what a timeline shows as a count beside
+    /// the resource's name). Kept current by every edit, like <see cref="Schedule.ConflictCount"/>.
+    /// </summary>
+    public int ConflictCount { get; internal set; }
 }
 
 /// <summary>
@@ -45,10 +51,21 @@ public sealed class ScheduledEvent
         NotBefore = notBefore;
     }
 
-    /// <summary>Dense: 0, 1, 2, ... in the order events were added.</summary>
+    /// <summary>
+    /// Dense: 0, 1, 2, ... in the order events were added. Stable for the life of the schedule: removing
+    /// an event keeps its slot (<see cref="IsRemoved"/>), so no other event's id changes.
+    /// </summary>
     public int Id { get; }
 
+    /// <summary>What it is called. <see cref="Schedule.Rename"/> (or <see cref="EditHistory.Rename"/>, to undo it) changes it.</summary>
     public string Name { get; set; }
+
+    /// <summary>
+    /// Removed by <see cref="Schedule.RemoveEvent"/>: the slot stays so ids stay stable, but the event is
+    /// on no resource, has no dependencies and counts in nothing (lanes, conflicts, the project end, the
+    /// critical path, levelling). An undo (<see cref="EditHistory.Undo"/>) can bring it back.
+    /// </summary>
+    public bool IsRemoved { get; internal set; }
 
     // ---- inputs -----------------------------------------------------------------------------------
 

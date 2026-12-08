@@ -8,6 +8,7 @@
   --night: rgba(90, 85, 140, 0.05);
   --weekend: rgba(90, 85, 140, 0.08);
   --primary: #7c3aed;
+  --primary-foreground: #ffffff;
   --conflict: #dc2626;
   --critical: #f59e0b;
   --step-0: #8b5cf6;
@@ -74,6 +75,46 @@ html, body { margin: 0; height: 100%; }
 #boot i:nth-child(3n+2) { width: 44%; margin-left: 30%; }
 #boot p { position: absolute; top: 1rem; left: 1rem; margin: 0; font-size: 0.875rem; color: var(--muted); }
 @keyframes boot-shimmer { to { background-position: -200% 0; } }
+
+.hint { color: var(--muted); font-size: 0.75rem; }
+
+/* ---- View: a plain disclosure with the display options ----------------------------------- */
+.view-menu { position: relative; }
+.view-menu > summary { list-style: none; user-select: none; }
+.view-menu > summary::-webkit-details-marker { display: none; }
+.view-menu[open] > summary { background: #f3f2fa; }
+.view-panel {
+  position: absolute; z-index: 50; top: calc(100% + 0.4rem); left: 0; display: flex; flex-direction: column; gap: 0.55rem;
+  min-width: 17rem; padding: 0.75rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.6rem;
+  box-shadow: 0 12px 32px -10px rgba(20, 10, 60, 0.28);
+}
+.view-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 0.8125rem; }
+.view-row.check { justify-content: flex-start; gap: 0.5rem; cursor: pointer; }
+
+/* ---- the context menu and the editor (built on the timeline's hooks) ---------------------- */
+.menu-layer { position: fixed; inset: 0; z-index: 80; }
+.ctx-menu, .editor {
+  position: fixed; display: flex; flex-direction: column; min-width: 15rem; max-width: 22rem; padding: 0.3rem;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 0.6rem;
+  box-shadow: 0 14px 36px -10px rgba(20, 10, 60, 0.32), 0 2px 6px rgba(20, 10, 60, 0.08);
+  font-size: 0.8125rem; animation: menu-in 0.14s cubic-bezier(.2, .8, .2, 1);
+}
+@keyframes menu-in { from { opacity: 0; transform: translateY(-3px) scale(0.98); } }
+.menu-title { padding: 0.35rem 0.6rem 0.4rem; font-size: 0.72rem; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-item {
+  font: inherit; text-align: left; padding: 0.4rem 0.6rem; border: 0; border-radius: 0.4rem; background: none; color: inherit;
+  cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: #f1effa; outline: none; }
+.menu-item:disabled { color: var(--muted); cursor: default; }
+.editor { gap: 0.6rem; padding: 0.75rem; }
+.editor label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem; color: var(--muted); }
+.editor input {
+  font: inherit; font-size: 0.8125rem; padding: 0.35rem 0.55rem; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 0.45rem;
+}
+.editor input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.18); }
+.editor-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

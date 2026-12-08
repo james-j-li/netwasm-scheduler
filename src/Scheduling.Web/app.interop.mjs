@@ -12,3 +12,8 @@ export function mark(name) {
 export function report(json) {
   Object.assign((globalThis.__schedPerf ??= { drops: [], scrolls: 0 }), JSON.parse(json));
 }
+
+/** Focus for the demo's menu and editor, which are rendered by C# in the same turn as this call. */
+export function focusSoon(selector) {
+  requestAnimationFrame(() => document.querySelector(selector)?.focus({ preventScroll: true }));
+}

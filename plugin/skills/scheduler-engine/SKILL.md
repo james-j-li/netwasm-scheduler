@@ -35,13 +35,16 @@ schedule.AddDependency(cut.Id, coat.Id, lag: TimeSpan.FromHours(2));   // lag is
 
 schedule.ScheduleAll();          // throws DependencyCycleException (EventIds) if the dependencies loop
 
-foreach (var e in schedule.Events)
+foreach (var e in schedule.Events.Where(e => !e.IsRemoved))
     Console.WriteLine($"{e.Name}: {e.Start:g} - {e.End:g} lane {e.Lane}{(e.Conflict ? " CONFLICT" : "")}");
 Console.WriteLine($"Ends {schedule.ProjectEnd:g}, {schedule.ConflictCount} conflicts");
 ```
 
-Ids are indexes: `schedule.Events[id]`, `schedule.Resources[id]`. Events and resources cannot be
-removed yet, so build the schedule from your data each time it changes structurally.
+Ids are indexes: `schedule.Events[id]`, `schedule.Resources[id]`, and they are stable. Removing an
+event (`RemoveEvent`) keeps its slot, marked `ScheduledEvent.IsRemoved`: it is on no resource, has no
+dependencies and counts in nothing (lanes, conflicts, `ProjectEnd`, the critical path, `Level`).
+**`Events` includes removed slots**: skip `IsRemoved` when you iterate, and use `EventCount` for
+the number of live events (`Events.Count` counts every slot). Resources cannot be removed.
 
 ## Calendars
 
@@ -61,10 +64,17 @@ removed yet, so build the schedule from your data each time it changes structura
 |---|---|---|
 | Move an event in time or to another resource (a drag) | `Move(id, notBefore, resourceId)`; `notBefore: null` removes the constraint | ids that changed |
 | Change its work (a resize) | `SetWork(id, work)` | ids that changed |
+| Move its start and keep its end (a left-edge drag) | `Update(id, notBefore, resourceId, work)`: all three inputs at once, with `work = CalendarOf(e).WorkBetween(NextWorkingInstant(newStart), e.End)` | ids that changed |
+| Add an event to a scheduled schedule | `AddEvent(...)` then `Reschedule(id)` (places it, and only it) | ids that changed |
+| Delete an event and its dependencies | `RemoveEvent(id)`; what waited for it is rescheduled | ids that changed |
+| Rename | `Rename(id, name)` (nothing is rescheduled) | - |
+| Drop one dependency | `RemoveDependency(from, to)` (no undo yet) | ids that changed |
 | Remove every overlap | `Level()` | ids it delayed |
 
 Edits reschedule incrementally: only the event and what depends on it. Predecessors still hold,
-so a move to before a predecessor ends starts when that predecessor ends.
+so a move to before a predecessor ends starts when that predecessor ends. Editing a removed event
+throws `InvalidOperationException`. `Resource.ConflictCount` counts the overlapping events per
+resource and is kept current like `Schedule.ConflictCount`.
 
 For undo, make the same edits through `EditHistory`:
 
@@ -72,16 +82,22 @@ For undo, make the same edits through `EditHistory`:
 var history = new EditHistory(schedule);   // limit: 500 edits by default
 history.Move(cut.Id, new DateTime(2027, 1, 6, 8, 0, 0), crew.Id);
 history.Level();                            // one undo step for the whole levelling
+var added = history.AddEvent("Inspect", crew.Id, TimeSpan.FromHours(2));   // scheduled at once; undo removes it
+history.RemoveEvent(cut.Id);                // undo restores it, its dependencies and the exact schedule
+history.Rename(coat.Id, "Coat");
+history.Update(coat.Id, notBefore, paint.Id, work);   // several inputs, one undo
 if (history.CanUndo) history.Undo();        // NextUndo / NextRedo give the labels
 ```
-It records inputs, not results, so undo costs the same as the edit. `TimelineModel.History` is one
+It records inputs, not results, so undo costs the same as the edit. Undo of an add removes the
+event; redo brings the same id back. Ids never change. `TimelineModel.History` is one
 of these; use it when a timeline shows the schedule.
 
 ## Critical path
 
 - `ComputeCriticalPath()`: one backward pass; fills `LateStart`, `Slack`, `Critical` on every event.
   Resource conflicts are not taken into account.
-- `TrackCriticalPath = true`: computes once, then keeps it current through `Move`/`SetWork` at the
+- `TrackCriticalPath = true`: computes once, then keeps it current through every edit (`Move`,
+  `SetWork`, `Update`, `Reschedule`, `RemoveEvent`, `RemoveDependency`) at the
   cost of what they touched, and reports events whose `Critical` flag changed in their result.
   Turn it on while the critical path is shown.
 
@@ -112,8 +128,8 @@ request format is in the repository README, section "On a server".
 ## Not supported yet (say so rather than work around it silently)
 
 Time zones; start-to-start, finish-to-finish and start-to-finish dependencies; "must finish by"
-constraints; levelling priorities or a levelling range; deleting events, resources or
-dependencies; thread safety (one schedule per request or per UI).
+constraints; levelling priorities or a levelling range; deleting resources; undo for dependency
+edits (`RemoveDependency` exists, without history); thread safety (one schedule per request or per UI).
 
 ## Performance notes
 

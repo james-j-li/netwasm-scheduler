@@ -339,14 +339,30 @@ public class ScheduleTests
         var rng = new Random(8);
         for (var step = 0; step < 150; step++)
         {
-            var id = rng.Next(s.Events.Count);
-            if (rng.Next(3) == 0)
+            var id = LiveEvent(s, rng);
+            switch (rng.Next(8))
             {
-                history.SetWork(id, TimeSpan.FromMinutes(15 * (1 + rng.Next(60))));
-            }
-            else
-            {
-                history.Move(id, s.ProjectStart.AddDays(rng.Next(50)).AddHours(rng.Next(9)), rng.Next(s.Resources.Count));
+                case 0 or 1:
+                    history.SetWork(id, TimeSpan.FromMinutes(15 * (1 + rng.Next(60))));
+                    break;
+                case 2:
+                    history.RemoveEvent(id);
+                    break;
+                case 3:
+                    history.AddEvent("new " + step, rng.Next(s.Resources.Count), TimeSpan.FromMinutes(15 * (1 + rng.Next(40))),
+                        rng.Next(2) == 0 ? null : s.ProjectStart.AddDays(rng.Next(50)).AddHours(rng.Next(9)));
+                    break;
+                case 4:
+                    history.Rename(id, "renamed " + step);
+                    break;
+                case 5:
+                    // A bar's start moved, its end kept: new "not before" and new work, one undo.
+                    var e = s.Events[id];
+                    history.Update(id, e.Start.AddHours(rng.Next(5)), e.ResourceId, TimeSpan.FromMinutes(15 * (1 + rng.Next(30))));
+                    break;
+                default:
+                    history.Move(id, s.ProjectStart.AddDays(rng.Next(50)).AddHours(rng.Next(9)), rng.Next(s.Resources.Count));
+                    break;
             }
         }
 
@@ -388,8 +404,199 @@ public class ScheduleTests
         Assert.Equal(D(4, 11), a.End);
     }
 
-    private static string Snapshot(Schedule s) => string.Join(";", s.Events.Select(e => $"{e.ResourceId},{e.Start:O},{e.End:O},{e.Lane},{e.Conflict},{e.NotBefore:O},{e.Work}"))
-        + "|" + string.Join(",", s.Resources.Select(r => r.LaneCount)) + "|" + s.ConflictCount + "|" + s.ProjectEnd.ToString("O");
+    /// <summary>Everything about the live events (removed slots are left out), their dependencies and the resources.</summary>
+    private static string Snapshot(Schedule s) => string.Join(";", s.Events.Where(e => !e.IsRemoved).Select(e =>
+            $"{e.Id},{e.Name},{e.ResourceId},{e.Start:O},{e.End:O},{e.Lane},{e.Conflict},{e.NotBefore:O},{e.Work}," +
+            string.Join("/", s.PredecessorsOf(e.Id).Select(d => $"{d.From}+{d.Lag}").OrderBy(x => x, StringComparer.Ordinal))))
+        + "|" + string.Join(",", s.Resources.Select(r => $"{r.LaneCount}:{r.ConflictCount}")) + "|" + s.ConflictCount + "|" + s.DependencyCount
+        + "|" + s.EventCount + "|" + s.ProjectEnd.ToString("O");
+
+    private static int LiveEvent(Schedule s, Random rng)
+    {
+        while (true)
+        {
+            var id = rng.Next(s.Events.Count);
+            if (!s.Events[id].IsRemoved)
+            {
+                return id;
+            }
+        }
+    }
+
+    [Fact]
+    public void Adding_removing_and_renaming_undo_and_redo_to_the_exact_schedule()
+    {
+        var s = NewSchedule(2);
+        var a = s.AddEvent("a", 0, H(4));
+        var b = s.AddEvent("b", 0, H(2));
+        var c = s.AddEvent("c", 1, H(3));
+        s.AddDependency(a.Id, b.Id);
+        s.AddDependency(b.Id, c.Id, lag: H(1));
+        s.ScheduleAll();
+        var original = Snapshot(s);
+        var history = new EditHistory(s);
+
+        // Removing b: c no longer waits (it starts at the project start), and b's slot stays.
+        history.RemoveEvent(b.Id);
+        Assert.True(b.IsRemoved);
+        Assert.Equal((3, 2), (s.Events.Count, s.EventCount));
+        Assert.Equal(0, s.DependencyCount);
+        Assert.Equal(D(4, 8), c.Start);
+        Assert.DoesNotContain(b, s.EventsOn(0));
+        Assert.Empty(s.PredecessorsOf(c.Id));
+        Assert.Equal("Delete b", history.NextUndo);
+        Assert.Throws<InvalidOperationException>(() => s.Move(b.Id, null, 0));
+
+        history.Undo();
+        Assert.Equal(original, Snapshot(s));
+        Assert.False(b.IsRemoved);
+
+        // Adding: scheduled at once, on top of a (an overlap), and an undo removes it again.
+        var added = history.AddEvent("d", 0, H(2), notBefore: D(4, 9));
+        Assert.Equal(3, added.Id);
+        Assert.Equal((D(4, 9), D(4, 11)), (added.Start, added.End));
+        Assert.True(added.Conflict && a.Conflict);
+        Assert.Equal(2, s.Resources[0].ConflictCount);
+        var withD = Snapshot(s);
+        history.Undo();
+        Assert.True(added.IsRemoved);
+        Assert.Equal(original, Snapshot(s));
+        history.Redo();
+        Assert.False(added.IsRemoved);
+        Assert.Equal(withD, Snapshot(s));
+
+        history.Rename(added.Id, "Delivery");
+        Assert.Equal("Delivery", added.Name);
+        history.Undo();
+        Assert.Equal("d", added.Name);
+        Assert.Equal(withD, Snapshot(s));
+        history.Redo();
+        var renamed = Snapshot(s);
+
+        // Back to the start, and forward to the end again.
+        while (history.CanUndo)
+        {
+            history.Undo();
+        }
+
+        Assert.Equal(original, Snapshot(s));
+        Assert.Equal(4, s.Events.Count); // d's slot is still there, removed
+        while (history.CanRedo)
+        {
+            history.Redo();
+        }
+
+        Assert.Equal(renamed, Snapshot(s));
+    }
+
+    [Fact]
+    public void Moving_the_start_keeps_the_end_where_the_calendar_allows()
+    {
+        var s = NewSchedule(1);
+        var a = s.AddEvent("a", 0, H(8)); // Mon 08-16
+        s.ScheduleAll();
+        var history = new EditHistory(s);
+
+        // The start to 12:00, the end kept at 16:00: not before 12:00 and 4 h of work, one undo.
+        var end = a.End;
+        history.Update(a.Id, D(4, 12), 0, s.CalendarOf(a).WorkBetween(D(4, 12), end), "Resize start of a");
+        Assert.Equal((D(4, 12), end, H(4)), (a.Start, a.End, a.Work));
+        history.Undo();
+        Assert.Equal((D(4, 8), end, H(8), (DateTime?)null), (a.Start, a.End, a.Work, a.NotBefore));
+    }
+
+    [Fact]
+    public void Removing_and_adding_keep_lanes_conflicts_and_the_tracked_critical_path_equal_to_a_full_pass()
+    {
+        var tracked = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 17, shifts: true);
+        var full = DemoProject.Create(resources: 30, eventsPerResource: 12, seed: 17, shifts: true);
+        tracked.TrackCriticalPath = true;
+        var rng = new Random(6);
+
+        for (var step = 0; step < 300; step++)
+        {
+            var id = LiveEvent(tracked, rng);
+            var before = tracked.Events.Select(e => e.Critical).ToArray();
+            IReadOnlyCollection<int> reported;
+            switch (rng.Next(6))
+            {
+                case 0:
+                    reported = tracked.RemoveEvent(id);
+                    full.RemoveEvent(id);
+                    break;
+                case 1:
+                {
+                    var resource = rng.Next(tracked.Resources.Count);
+                    var work = TimeSpan.FromMinutes(15 * (1 + rng.Next(60)));
+                    var notBefore = rng.Next(3) == 0 ? (DateTime?)null : tracked.ProjectStart.AddDays(rng.Next(70)).AddHours(rng.Next(9));
+                    var e = tracked.AddEvent("new", resource, work, notBefore);
+                    full.AddEvent("new", resource, work, notBefore);
+                    reported = tracked.Reschedule(e.Id);
+                    full.Reschedule(e.Id);
+                    break;
+                }
+
+                case 2:
+                {
+                    var work = TimeSpan.FromMinutes(15 * (1 + rng.Next(80)));
+                    reported = tracked.SetWork(id, work);
+                    full.SetWork(id, work);
+                    break;
+                }
+
+                case 3 when tracked.PredecessorsOf(id).Count > 0:
+                {
+                    var from = tracked.PredecessorsOf(id)[0].From;
+                    reported = tracked.RemoveDependency(from, id);
+                    full.RemoveDependency(from, id);
+                    break;
+                }
+
+                default:
+                {
+                    var days = rng.Next(10) == 0 ? 120 + rng.Next(30) : rng.Next(60);
+                    var to = tracked.ProjectStart.AddDays(days).AddHours(rng.Next(9));
+                    var resource = rng.Next(tracked.Resources.Count);
+                    reported = tracked.Move(id, to, resource);
+                    full.Move(id, to, resource);
+                    break;
+                }
+            }
+
+            full.ScheduleAll();
+            full.ComputeCriticalPath();
+            Assert.Equal(full.ConflictCount, tracked.ConflictCount);
+            Assert.Equal(full.ProjectEnd, tracked.ProjectEnd);
+            Assert.Equal(full.EventCount, tracked.EventCount);
+            Assert.Equal(full.Resources.Select(r => (r.LaneCount, r.ConflictCount)), tracked.Resources.Select(r => (r.LaneCount, r.ConflictCount)));
+            for (var i = 0; i < full.Events.Count; i++)
+            {
+                var (a, b) = (tracked.Events[i], full.Events[i]);
+                Assert.Equal(b.IsRemoved, a.IsRemoved);
+                if (a.IsRemoved)
+                {
+                    Assert.False(a.Critical || a.Conflict);
+                    continue;
+                }
+
+                Assert.True(
+                    (b.Start, b.End, b.Lane, b.Conflict) == (a.Start, a.End, a.Lane, a.Conflict),
+                    $"step {step}, event {i}: tracked {a}, lane {a.Lane}, full {b}, lane {b.Lane}");
+                Assert.True(
+                    (b.LateStart, b.Slack, b.Critical) == (a.LateStart, a.Slack, a.Critical),
+                    $"step {step}, event {i}: tracked {a.LateStart:u} {a.Slack} {a.Critical}, full {b.LateStart:u} {b.Slack} {b.Critical}");
+                if (i < before.Length && before[i] != a.Critical)
+                {
+                    Assert.Contains(i, reported);
+                }
+            }
+
+            foreach (var r in tracked.Resources)
+            {
+                Assert.All(tracked.EventsOn(r.Id), e => Assert.False(e.IsRemoved));
+            }
+        }
+    }
 
     [Fact]
     public void A_resource_on_its_own_calendar_counts_work_and_lag_in_it()

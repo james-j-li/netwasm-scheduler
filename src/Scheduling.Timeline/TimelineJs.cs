@@ -9,8 +9,8 @@ internal static partial class TimelineJs
 
     /// <summary>
     /// Starts reporting the viewport's scroll position ("left,top,width,height") and lets bars in
-    /// <paramref name="body"/> be dragged ("id,move|resize,dx,dy" on drop) or clicked (the id). Keyboard
-    /// commands arrive as "undo" and "redo".
+    /// <paramref name="body"/> be dragged ("id,move|resize|start,dx,dy" on drop) or clicked (the id).
+    /// Everything else arrives as a command (<see cref="TimelineModel.Command"/>).
     /// </summary>
     [JSImport("attach", Module)]
     public static partial void Attach(
@@ -51,6 +51,21 @@ internal static partial class TimelineJs
     /// <summary>A ring that pulses out of the event's bar, once it is on screen.</summary>
     [JSImport("pulse", Module)]
     public static partial void Pulse(int id);
+
+    /// <summary>The bar shakes: an edit of it was refused.</summary>
+    [JSImport("shake", Module)]
+    public static partial void Shake(int id);
+
+    /// <summary>
+    /// A text box over the bar, holding <paramref name="name"/>: Enter sends "rename:id:new name" as a
+    /// command, Escape closes it.
+    /// </summary>
+    [JSImport("renameStart", Module)]
+    public static partial void RenameStart(int id, string name);
+
+    /// <summary>"left,top,width,height" of the bar in client pixels, or "" when it is not rendered.</summary>
+    [JSImport("barRect", Module)]
+    public static partial string BarRect(int id);
 
     [JSImport("scrollTo", Module)]
     public static partial void ScrollTo(double left, double top, bool smooth);

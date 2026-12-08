@@ -8,8 +8,9 @@ using static NetWasm.UI.Html;
 namespace Scheduling.Web;
 
 /// <summary>
-/// The spike: a generated project (?resources=1000&amp;events=20 by default: 20,000 events, 15,000
-/// dependencies) scheduled in WebAssembly and shown on the virtualized timeline.
+/// The demo: a generated project (?resources=1000&amp;events=20 by default: 20,000 events, 15,000
+/// dependencies) scheduled in WebAssembly and shown on the virtualized timeline, with a toolbar, a plain
+/// context menu and a small editor of its own, built on the timeline's hooks.
 /// </summary>
 public sealed class App : Component
 {
@@ -17,14 +18,38 @@ public sealed class App : Component
     {
         var (resources, perResource) = ReadSize(AppJs.Search());
         var sw = Stopwatch.StartNew();
-        var schedule = DemoProject.Create(resources, perResource, shifts: true);
+        // The project starts this week, so that "now" and Today have something to show.
+        var today = DateTime.Today;
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).AddHours(8);
+        var schedule = DemoProject.Create(resources, perResource, shifts: true, start: monday);
         var createMs = sw.Elapsed.TotalMilliseconds;
         AppJs.Mark("sched:data");
         AppJs.Report(string.Create(CultureInfo.InvariantCulture,
-            $"{{\"createMs\":{createMs:0.##},\"events\":{schedule.Events.Count},\"dependencies\":{schedule.DependencyCount}}}"));
+            $"{{\"createMs\":{createMs:0.##},\"events\":{schedule.EventCount},\"dependencies\":{schedule.DependencyCount}}}"));
 
-        // The demo's jobs are four steps, created in order: colour each bar by its step.
-        var m = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.Id % 4 });
+        var menu = new Signal<ContextMenuArgs?>(null);
+        var editor = new Signal<EditRequestArgs?>(null);
+        // "Protect QA": the CanEdit hook refuses every edit to an event on a QA crew.
+        var protect = new Signal<bool>(false);
+
+        var m = new TimelineModel(schedule, new TimelineOptions
+        {
+            // The demo's jobs are four steps, created in order: colour each bar by its step.
+            ColourOf = e => e.Id % 4,
+            Now = () => DateTime.Now,
+            OnContextMenu = args =>
+            {
+                editor.Value = null;
+                menu.Value = args;
+            },
+            OnEditRequest = args =>
+            {
+                menu.Value = null;
+                editor.Value = args;
+            },
+            CanEdit = request => !protect.Peek() || !(IsQa(schedule, request.ResourceId)
+                || (request.EventId is int id && IsQa(schedule, schedule.Events[id].ResourceId))),
+        });
         var critical = new Signal<string>("");
         var query = "";
 
@@ -50,6 +75,7 @@ public sealed class App : Component
                     })),
                 Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Zoom"),
                     .. TimelineModel.Zooms.Select((z, i) => (Content)ZoomButton(m, z, i))]),
+                Button(Type("button"), Id("today"), Class("btn"), Attr("title", "Scroll to now"), OnClick(m.GoToToday), "Today"),
                 Div(
                     Class("segmented"),
                     Attr("role", "group"),
@@ -63,14 +89,8 @@ public sealed class App : Component
                     Attr("title", "Delay events until none overlaps another on its resource, keeping every dependency and calendar (one undo takes it back)"),
                     OnClick(m.Level),
                     "Level"),
-                Button(
-                    Type("button"),
-                    Id("toggle-deps"),
-                    Class(() => m.ShowDependencies.Value ? "btn active" : "btn"),
-                    Attr("aria-pressed", () => m.ShowDependencies.Value ? "true" : "false"),
-                    Attr("title", () => m.Zoom.PxPerHour < 6 ? "Lines are drawn at Days and Hours zoom" : "Lines from each event to the events that wait for it"),
-                    OnClick(() => m.ShowDependencies.Value = !m.ShowDependencies.Peek()),
-                    "Dependencies"),
+                Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Dependency lines"),
+                    .. new[] { DependencyMode.Off, DependencyMode.Focus, DependencyMode.All }.Select(mode => (Content)DependencyButton(m, mode))]),
                 Button(
                     Type("button"),
                     Id("toggle-critical"),
@@ -84,6 +104,8 @@ public sealed class App : Component
                             : "";
                     }),
                     "Critical path"),
+                ViewMenu(m, protect),
+                Span(Class("hint"), "Drag on empty space to add an event · F2 or double-click renames · right-click for more"),
                 Div(
                     Class("stats"),
                     Span(Text(() => Stats(m, createMs)))),
@@ -107,11 +129,199 @@ public sealed class App : Component
             Footer(
                 Class("statusbar"),
                 Attr("data-chrome", "bottom"),
+                Attr("role", "status"),
+                Attr("aria-live", "polite"),
                 // A new element per message, so each one slides in.
                 Each(() => new[] { m.LastAction.Value }, s => s, s => Span(Id("last-action"), Class("status-msg"), s)),
-                Each(() => m.Selected.Value is int id ? [id] : Array.Empty<int>(), id => id, id => Details(m, id)),
-                Credit()));
+                Each(() => m.Selected.Value is int id ? [id] : Array.Empty<int>(), id => id, id => SelectedDetails(m, id)),
+                Credit()),
+            Each(() => menu.Value is { } a ? [a] : Array.Empty<ContextMenuArgs>(), a => a, a => ContextMenu(m, a, menu, editor)),
+            Each(() => editor.Value is { } a ? [a] : Array.Empty<EditRequestArgs>(), a => a, a => Editor(m, a, editor)));
     }
+
+    private static bool IsQa(Schedule s, int resourceId) => s.Resources[resourceId].Name.StartsWith("QA", StringComparison.Ordinal);
+
+    // ---- the menu and the editor: plain HTML, through the timeline's hooks --------------------------
+
+    /// <summary>
+    /// The context menu: what to do with the event under the pointer (or with the empty space there).
+    /// A transparent layer under it closes it on a click elsewhere; Escape closes it too.
+    /// </summary>
+    private static Node ContextMenu(TimelineModel m, ContextMenuArgs a, Signal<ContextMenuArgs?> menu, Signal<EditRequestArgs?> editor)
+    {
+        var s = m.Schedule;
+        void Close() => menu.Value = null;
+        Node Item(string id, string label, Action run, bool enabled = true) => Button(
+            Type("button"),
+            Id(id),
+            Class("menu-item"),
+            Attr("role", "menuitem"),
+            Attr("disabled", () => enabled ? null : ""),
+            OnClick(() =>
+            {
+                Close();
+                run();
+            }),
+            label);
+
+        var items = new List<Content>();
+        string title;
+        if (a.EventId is int eventId)
+        {
+            var e = s.Events[eventId];
+            title = e.Name;
+            var predecessor = s.PredecessorsOf(eventId).Select(d => s.Events[d.From]).OrderByDescending(p => p.End).FirstOrDefault();
+            var successor = s.SuccessorsOf(eventId).Select(d => s.Events[d.To]).OrderBy(x => x.Start).FirstOrDefault();
+            items.Add(Item("menu-rename", "Rename (F2)", () => m.StartRename(eventId), !m.ReadOnly.Peek()));
+            items.Add(Item("menu-edit", "Edit… (Shift+Enter)", () => m.RequestEdit(eventId), !m.ReadOnly.Peek()));
+            items.Add(Item("menu-delete", "Delete (Del)", () => m.Delete(eventId), !m.ReadOnly.Peek()));
+            items.Add(Item("menu-predecessor", predecessor is null ? "Waits for nothing" : $"Go to what it waits for: {predecessor.Name}", () =>
+            {
+                if (predecessor is not null)
+                {
+                    m.Reveal(predecessor.Id);
+                }
+            }, predecessor is not null));
+            items.Add(Item("menu-successor", successor is null ? "Nothing waits for it" : $"Go to what waits for it: {successor.Name}", () =>
+            {
+                if (successor is not null)
+                {
+                    m.Reveal(successor.Id);
+                }
+            }, successor is not null));
+        }
+        else
+        {
+            var at = new DateTime(a.Time.Year, a.Time.Month, a.Time.Day, a.Time.Hour, 0, 0);
+            title = $"{s.Resources[a.ResourceId].Name}, {at.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)}";
+            items.Add(Item("menu-new", "New event here (4 h)", () => m.Create(a.ResourceId, at, TimeSpan.FromHours(4)), !m.ReadOnly.Peek()));
+            items.Add(Item("menu-today", "Go to today", m.GoToToday));
+        }
+
+        AppJs.FocusSoon(".ctx-menu .menu-item:not([disabled])");
+        Element? layer = null;
+        return layer = Div(
+            Class("menu-layer"),
+            OnClick(e =>
+            {
+                if (e.IsTarget(layer!))
+                {
+                    Close();
+                }
+            }),
+            Div([
+                Class("ctx-menu"),
+                Attr("role", "menu"),
+                Attr("aria-label", title),
+                Style(Place(a.ClientX, a.ClientY)),
+                OnKeyDown(e =>
+                {
+                    if (e.Key == "Escape")
+                    {
+                        Close();
+                        AppJs.FocusSoon(".tl-viewport");
+                    }
+                }),
+                Div(Class("menu-title"), title),
+                .. items]));
+    }
+
+    /// <summary>The editor the timeline asks for (Enter twice, Shift+Enter, "Edit…"): a name and the work, beside the bar.</summary>
+    private static Node Editor(TimelineModel m, EditRequestArgs a, Signal<EditRequestArgs?> editor)
+    {
+        var e = m.Schedule.Events[a.EventId];
+        var name = e.Name;
+        var hours = e.Work.TotalHours.ToString("0.##", CultureInfo.InvariantCulture);
+        void Close()
+        {
+            editor.Value = null;
+            AppJs.FocusSoon(".tl-viewport");
+        }
+
+        void Save()
+        {
+            editor.Value = null;
+            m.Rename(a.EventId, name);
+            if (double.TryParse(hours, NumberStyles.Float, CultureInfo.InvariantCulture, out var h) && h > 0 && TimeSpan.FromHours(h) != e.Work)
+            {
+                m.SetWork(a.EventId, TimeSpan.FromMinutes(Math.Max(15, Math.Round(h * 4) * 15)));
+            }
+
+            AppJs.FocusSoon(".tl-viewport");
+        }
+
+        AppJs.FocusSoon(".editor input");
+        Element? layer = null;
+        return layer = Div(
+            Class("menu-layer"),
+            OnClick(ev =>
+            {
+                if (ev.IsTarget(layer!))
+                {
+                    Close();
+                }
+            }),
+            Form(
+                Class("editor"),
+                Attr("role", "dialog"),
+                Attr("aria-label", "Edit " + e.Name),
+                Style(Place(a.Left, a.Top + a.Height + 6)),
+                OnSubmit(_ => Save()),
+                OnKeyDown(ev =>
+                {
+                    if (ev.Key == "Escape")
+                    {
+                        Close();
+                    }
+                }),
+                El("label", Span("Name"), Input(Type("text"), Id("editor-name"), Value(() => name), OnInput(ev => name = ev.Value ?? ""))),
+                El("label", Span("Work (hours)"), Input(Type("number"), Id("editor-work"), Attr("min", "0.25"), Attr("step", "0.25"), Value(() => hours), OnInput(ev => hours = ev.Value ?? ""))),
+                Div(Class("editor-actions"),
+                    Button(Type("button"), Class("btn"), OnClick(Close), "Cancel"),
+                    Button(Type("submit"), Class("btn active"), "Save"))));
+    }
+
+    /// <summary>Fixed at a client point, kept inside the window.</summary>
+    private static string Place(double x, double y) => string.Create(CultureInfo.InvariantCulture,
+        $"left:min({x:0}px, calc(100vw - 17rem));top:min({y:0}px, calc(100vh - 16rem))");
+
+    /// <summary>Row height, bar style, zebra rows, read-only and the CanEdit demo, in a plain disclosure.</summary>
+    private static Node ViewMenu(TimelineModel m, Signal<bool> protect) => El(
+        "details",
+        Class("view-menu"),
+        El("summary", Class("btn"), Id("view-menu"), "View"),
+        Div(
+            Class("view-panel"),
+            Div(Class("view-row"), Span("Rows"),
+                Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Row height"),
+                    .. new[] { TimelineDensity.Compact, TimelineDensity.Default, TimelineDensity.Comfortable }.Select(d => (Content)Button(
+                        Type("button"),
+                        Attr("data-density", d.ToString()),
+                        Class(() => m.Density.Value == d ? "btn active" : "btn"),
+                        Attr("aria-pressed", () => m.Density.Value == d ? "true" : "false"),
+                        OnClick(() => m.SetDensity(d)),
+                        d.ToString()))])),
+            Div(Class("view-row"), Span("Bars"),
+                Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Bar style"),
+                    .. new[] { BarStyle.Soft, BarStyle.Solid }.Select(b => (Content)Button(
+                        Type("button"),
+                        Attr("data-bar-style", b.ToString()),
+                        Class(() => m.BarStyle.Value == b ? "btn active" : "btn"),
+                        Attr("aria-pressed", () => m.BarStyle.Value == b ? "true" : "false"),
+                        OnClick(() => m.BarStyle.Value = b),
+                        b.ToString()))])),
+            Toggle("toggle-zebra", "Zebra rows", m.Zebra, "Shade every other row"),
+            Toggle("toggle-readonly", "Read-only", m.ReadOnly, "Nothing can be changed; selecting, find and hover still work"),
+            Toggle("toggle-protect", "Protect QA crews", protect, "The CanEdit hook refuses every edit to an event on a QA crew")));
+
+    private static Node Toggle(string id, string label, Signal<bool> on, string title) => El(
+        "label",
+        Class("view-row check"),
+        Attr("title", title),
+        Input([Type("checkbox"), Id(id), .. Bind(on)]),
+        Span(label));
+
+    // ---- the toolbar ----------------------------------------------------------------------------------
 
     // The framework this builds on is somebody else's: say so on the page.
     private static Node Credit() => Span(
@@ -127,7 +337,7 @@ public sealed class App : Component
         Attr("disabled", () =>
         {
             _ = m.Revision.Value;
-            return next() is null ? "" : null;
+            return next() is null || m.ReadOnly.Value ? "" : null;
         }),
         Attr("title", () =>
         {
@@ -151,28 +361,47 @@ public sealed class App : Component
         }),
         zoom.Name);
 
+    private static Node DependencyButton(TimelineModel m, DependencyMode mode) => Button(
+        Type("button"),
+        Attr("data-deps", mode.ToString()),
+        Class(() => m.DependencyMode.Value == mode ? "btn active" : "btn"),
+        Attr("aria-pressed", () => m.DependencyMode.Value == mode ? "true" : "false"),
+        Attr("title", () => m.Zoom.PxPerHour < 6 ? "Lines are drawn at Days and Hours zoom" : mode switch
+        {
+            DependencyMode.Off => "No dependency lines",
+            DependencyMode.Focus => "Lines of the selected event and the one under the pointer",
+            _ => "Every line on screen",
+        }),
+        OnClick(() => m.DependencyMode.Value = mode),
+        mode == DependencyMode.Off ? "No lines" : mode == DependencyMode.Focus ? "Focus" : "All lines");
+
     private static string Stats(TimelineModel m, double createMs)
     {
         _ = m.Revision.Value;
         var s = m.Schedule;
         return string.Create(CultureInfo.InvariantCulture,
-            $"{s.Events.Count:N0} events · {s.DependencyCount:N0} dependencies · {s.ConflictCount:N0} overlapping · generated and scheduled in {createMs:0} ms");
+            $"{s.EventCount:N0} events · {s.DependencyCount:N0} dependencies · {s.ConflictCount:N0} overlapping · generated and scheduled in {createMs:0} ms");
     }
 
-    private static Node Details(TimelineModel m, int id)
+    private static Node SelectedDetails(TimelineModel m, int id)
     {
-        _ = m.Revision.Value;
-        var e = m.Schedule.Events[id];
-        var preds = m.Schedule.PredecessorsOf(id).Select(d => m.Schedule.Events[d.From].Name);
-        var succs = m.Schedule.SuccessorsOf(id).Select(d => m.Schedule.Events[d.To].Name);
+        var s = m.Schedule;
         return Span(
             Id("selected-details"),
             Class("details"),
             Text(() =>
             {
                 _ = m.Revision.Value;
+                var e = s.Events[id];
+                if (e.IsRemoved)
+                {
+                    return "";
+                }
+
+                var preds = s.PredecessorsOf(id).Select(d => s.Events[d.From].Name);
+                var succs = s.SuccessorsOf(id).Select(d => s.Events[d.To].Name);
                 return string.Create(CultureInfo.InvariantCulture,
-                    $"Selected: {e.Name} on {m.Schedule.Resources[e.ResourceId].Name}, {e.Start:ddd d MMM HH:mm} – {e.End:ddd d MMM HH:mm}" +
+                    $"Selected: {e.Name} on {s.Resources[e.ResourceId].Name}, {e.Start:ddd d MMM HH:mm} – {e.End:ddd d MMM HH:mm}" +
                     $"{(e.Conflict ? ", overlaps" : "")}. After: {Join(preds)}. Before: {Join(succs)}.");
             }));
     }
