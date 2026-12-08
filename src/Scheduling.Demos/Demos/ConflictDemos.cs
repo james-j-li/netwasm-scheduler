@@ -24,12 +24,12 @@ internal static class ConflictDemos
         var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
         var crew = schedule.AddResource("Crew");
         var crane = schedule.AddResource("Crane");
-        var foundations = schedule.AddEvent("Foundations", crew.Id, TimeSpan.FromHours(8));
+        var foundations = schedule.AddEvent("Foundations", crew.Id, TimeSpan.FromHours(9));
         var frame = schedule.AddEvent("Frame", crew.Id, TimeSpan.FromHours(6));
         schedule.SetConstraint(frame.Id, ConstraintType.MustStartOn, ctx.Now.AddDays(1));   // Tuesday 08:00
-        var roof = schedule.AddEvent("Lift roof", crane.Id, TimeSpan.FromHours(3));
-        var inspect = schedule.AddEvent("Inspect", crew.Id, TimeSpan.FromHours(3));
-        schedule.AddEvent("Hoist test", crane.Id, TimeSpan.FromHours(2));
+        var roof = schedule.AddEvent("Lift roof", crane.Id, TimeSpan.FromHours(6));
+        var inspect = schedule.AddEvent("Inspect", crew.Id, TimeSpan.FromHours(6));
+        schedule.AddEvent("Hoist test", crane.Id, TimeSpan.FromHours(7));
         schedule.AddDependency(foundations.Id, frame.Id);
         schedule.AddDependency(frame.Id, roof.Id);
         schedule.AddDependency(roof.Id, inspect.Id);
@@ -43,7 +43,7 @@ internal static class ConflictDemos
         });
         // </snippet>
         _ = inspect;
-        timeline.SetScale(12);
+        timeline.SetScale(10);
         var p = ctx.Probe;
         return new DemoInstance(schedule, timeline)
         {

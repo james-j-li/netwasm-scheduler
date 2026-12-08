@@ -292,6 +292,14 @@ await open('alap');
 await page.click('[data-control="order-signs"] [data-option="As soon as possible"]');
 check(await tick(2), 'Rules (alap): switching Order signs to as soon as possible ticks its step');
 
+// The rule demos are drawn so that every bar's name fits (none cut short with an ellipsis).
+const cut = [];
+for (const id of ['constraints', 'deadlines', 'pinned', 'backward', 'alap', 'conflict-prompts']) {
+  await open(id);
+  cut.push(...(await page.$$eval('[data-demo-box] .bar:not(.milestone) .bar-label', (ls) => ls.filter((l) => l.scrollWidth > l.clientWidth + 1).map((l) => l.closest('.bar').getAttribute('aria-label')))).map((n) => `${id}: ${n}`));
+}
+check(cut.length === 0, `Rules: every bar name fits on its bar in the rule demos (cut: ${cut.join(', ') || 'none'})`);
+
 // ---- 0.6 part 2 -------------------------------------------------------------------------------------
 // Engine (work-hours): Weld frames made two hours longer; its end skips the lunch hour.
 await open('work-hours');
@@ -417,7 +425,7 @@ const choose = async (label) => {
   return null;
 };
 const foundations0 = await bar('Foundations');
-await dragBar('Foundations', 260, { edge: true });
+await dragBar("Foundations", 220, { edge: true });
 const pinFix = await choose('Pin it');
 check(!!pinFix && await tick(1) && !!(await page.$('[data-demo-box] .bar-pin')), `Rules (conflict-prompts): stretching Foundations into Tuesday asks first; “${pinFix}” pins Frame and ticks its step`);
 await page.click('[data-control="undo"]');

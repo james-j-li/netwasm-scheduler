@@ -1439,6 +1439,7 @@ function band(d, p) {
 let overview = null;
 let currentBody = null;
 const FLAG_CONFLICT = 8, FLAG_DIM = 16, FLAG_CRITICAL = 32, FLAG_SELECTED = 64, FLAG_MILESTONE = 128, DONE_SHIFT = 8;
+const FLAG_PINNED = 1 << 16, FLAG_RULE = 1 << 17, FLAG_LATE = 1 << 18;
 
 /** The --tl-* colours as resolved on the timeline (they may come from a page theme, light or dark). */
 function overviewColours(host) {
@@ -1559,7 +1560,7 @@ function drawOverview() {
       continue;
     }
     ctx.fillRect(x, y, bw, bh);
-    const pct = flags >> DONE_SHIFT;
+    const pct = (flags >> DONE_SHIFT) & 127;
     if (pct > 0) {
       // How much is done: a darker left part.
       ctx.fillStyle = o.done;
@@ -1576,7 +1577,18 @@ function drawOverview() {
       ctx.lineTo(x + bw, y + n);
       ctx.fill();
     }
+    if (flags & (FLAG_RULE | FLAG_LATE) && bw >= 6) {
+      // A date rule not met: its start edge in the conflict colour; a deadline missed: its end edge.
+      ctx.fillStyle = o.conflict;
+      if (flags & FLAG_RULE) ctx.fillRect(x, y, 2, bh);
+      if (flags & FLAG_LATE) ctx.fillRect(x + bw - 2, y, 2, bh);
+    }
     ctx.globalAlpha = 1;
+    if (flags & FLAG_PINNED && bw >= 6) {
+      // Pinned: a dot on its start, as on the bars.
+      ctx.fillStyle = o.text;
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+    }
     if (flags & (FLAG_CRITICAL | FLAG_SELECTED)) {
       ctx.lineWidth = 2;
       ctx.strokeStyle = flags & FLAG_SELECTED ? o.text : o.critical;

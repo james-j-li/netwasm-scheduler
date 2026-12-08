@@ -1144,9 +1144,11 @@ public sealed partial class TimelineModel
 
     /// <summary>
     /// Flags in <see cref="OverviewRects"/>: the low three bits are the step colour, then these; from bit 8
-    /// up, how much of it is done in whole percent (drawn as a darker left part).
+    /// up, how much of it is done in whole percent (drawn as a darker left part); above that, the rule marks: pinned,
+    /// date rule not met, deadline missed.
     /// </summary>
-    private const int FlagConflict = 8, FlagDimmed = 16, FlagCritical = 32, FlagSelected = 64, FlagMilestone = 128, DoneShift = 8;
+    private const int FlagConflict = 8, FlagDimmed = 16, FlagCritical = 32, FlagSelected = 64, FlagMilestone = 128, DoneShift = 8,
+        FlagPinned = 1 << 16, FlagRuleBroken = 1 << 17, FlagLate = 1 << 18;
 
     /// <summary>
     /// The rendered window's bars for the canvas, six numbers each: x, y (body pixels), width, height
@@ -1197,7 +1199,8 @@ public sealed partial class TimelineModel
                     | (e.ConflictOn(r) ? FlagConflict : 0)
                     | (critical ? (e.Critical ? FlagCritical : FlagDimmed) : filtered ? FlagDimmed : 0)
                     | (selected == e.Id ? FlagSelected : 0)
-                    | (e.IsMilestone ? FlagMilestone : (int)Math.Round(e.PercentDone * 100) << DoneShift);
+                    | (e.IsMilestone ? FlagMilestone : (int)Math.Round(e.PercentDone * 100) << DoneShift)
+                    | (e.IsPinned ? FlagPinned : 0) | (e.ConstraintViolated ? FlagRuleBroken : 0) | (e.MissesDeadline ? FlagLate : 0);
                 var (y, height) = BarY(e.LaneOn(r), lanes, layout);
                 var width = (e.End - e.Start).TotalHours * pph;
                 // Whole pixels, two at least, down to Weeks (1 px an hour or more); further out the true

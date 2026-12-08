@@ -37,7 +37,7 @@ internal static class RuleDemos
         new("alap", DemoCatalog.Rules, "As late as possible",
             "In a forward project, an event set “as late as possible” uses its slack: it sits against what waits for it (or the project's end), and never delays anything.",
             AsLateAsPossible,
-            new DemoStep("Make Fit-out longer: Order signs, as late as possible, moves later with Open", (m, p) => Is(m, "Fit-out", f => f.Work > TimeSpan.FromHours(27)) && Is(m, "Order signs", e => e.Constraint == ConstraintType.AsLateAsPossible && e.End == m.Schedule.Events[Kit.IdOf(m.Schedule, "Open")].Start)),
+            new DemoStep("Make Fit-out longer: Order signs, as late as possible, moves later with Open", (m, p) => Is(m, "Fit-out", f => f.Work > TimeSpan.FromHours(18)) && Is(m, "Order signs", e => e.Constraint == ConstraintType.AsLateAsPossible && e.End == m.Schedule.Events[Kit.IdOf(m.Schedule, "Open")].Start)),
             new DemoStep("Switch Order signs to as soon as possible with the button", (m, p) => Is(m, "Order signs", e => e.Constraint == ConstraintType.AsSoonAsPossible))),
 
         .. ConflictDemos.All(),
@@ -53,21 +53,22 @@ internal static class RuleDemos
         var build = schedule.AddResource("Build crew");
         var trades = schedule.AddResource("Trades");
         var office = schedule.AddResource("Office");
-        var frame = schedule.AddEvent("Frame", build.Id, TimeSpan.FromHours(14));
-        var inspect = schedule.AddEvent("Inspect", trades.Id, TimeSpan.FromHours(4));
+        var frame = schedule.AddEvent("Frame", build.Id, TimeSpan.FromHours(9));
+        var inspect = schedule.AddEvent("Inspect", trades.Id, TimeSpan.FromHours(6));
         var wire = schedule.AddEvent("Wire", trades.Id, TimeSpan.FromHours(10));
-        var order = schedule.AddEvent("Order tiles", office.Id, TimeSpan.FromHours(3));
+        var order = schedule.AddEvent("Order tiles", office.Id, TimeSpan.FromHours(7));
         var deliver = schedule.AddEvent("Delivery", office.Id, TimeSpan.Zero);
         schedule.AddDependency(frame.Id, inspect.Id);
         schedule.AddDependency(inspect.Id, wire.Id);
-        schedule.SetConstraint(inspect.Id, ConstraintType.StartNoLaterThan, ctx.Now.AddDays(2));        // "]"
-        schedule.SetConstraint(wire.Id, ConstraintType.FinishNoEarlierThan, ctx.Now.AddDays(3).AddHours(9)); // "["
-        schedule.SetConstraint(order.Id, ConstraintType.MustStartOn, ctx.Now.AddDays(1).AddHours(2));   // a pin
-        schedule.SetConstraint(deliver.Id, ConstraintType.FinishNoLaterThan, ctx.Now.AddDays(4));
+        schedule.SetConstraint(inspect.Id, ConstraintType.StartNoLaterThan, ctx.Now.AddDays(1).AddHours(2));  // "]"
+        schedule.SetConstraint(wire.Id, ConstraintType.FinishNoEarlierThan, ctx.Now.AddDays(2).AddHours(8)); // "["
+        schedule.SetConstraint(order.Id, ConstraintType.MustStartOn, ctx.Now.AddDays(1).AddHours(2));       // a pin
+        schedule.SetConstraint(deliver.Id, ConstraintType.FinishNoLaterThan, ctx.Now.AddDays(2).AddHours(9));
         schedule.ScheduleAll();
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 3, DependencyMode = DependencyMode.All });
         // From code: timeline.SetConstraint(id, ConstraintType.MustFinishOn, date) (one undo); e.ConstraintViolated.
         // </snippet>
+        timeline.SetScale(11);
         var p = ctx.Probe;
         DemoAction Rule(string label, ConstraintType type, int days) => new(label, () =>
         {
@@ -111,6 +112,7 @@ internal static class RuleDemos
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 6, DependencyMode = DependencyMode.All });
         // From code: timeline.SetDeadline(id, date) (one undo); e.MissesDeadline.
         // </snippet>
+        timeline.SetScale(11);
         var p = ctx.Probe;
         return new DemoInstance(schedule, timeline)
         {
@@ -134,10 +136,10 @@ internal static class RuleDemos
         var masons = schedule.AddResource("Masons");
         var roofers = schedule.AddResource("Roofers");
         var crane = schedule.AddResource("Crane");
-        var walls = schedule.AddEvent("Walls", masons.Id, TimeSpan.FromHours(18));
-        var roof = schedule.AddEvent("Roof", roofers.Id, TimeSpan.FromHours(12));
-        var gutters = schedule.AddEvent("Gutters", roofers.Id, TimeSpan.FromHours(5));
-        var lift = schedule.AddEvent("Crane lift", crane.Id, TimeSpan.FromHours(4));
+        var walls = schedule.AddEvent("Walls", masons.Id, TimeSpan.FromHours(9));
+        var roof = schedule.AddEvent("Roof", roofers.Id, TimeSpan.FromHours(9));
+        var gutters = schedule.AddEvent("Gutters", roofers.Id, TimeSpan.FromHours(6));
+        var lift = schedule.AddEvent("Crane lift", crane.Id, TimeSpan.FromHours(7));
         schedule.AddDependency(walls.Id, roof.Id);
         schedule.AddDependency(roof.Id, gutters.Id);
         schedule.Pin(lift.Id, ctx.Now.AddDays(1).AddHours(1));   // booked: it stays there
@@ -145,6 +147,7 @@ internal static class RuleDemos
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 1, DependencyMode = DependencyMode.All });
         // From code: timeline.Pin(id, start), timeline.Unpin(id); schedule.LinkSlip(from, to) is how far a link is broken.
         // </snippet>
+        timeline.SetScale(11);
         return new DemoInstance(schedule, timeline)
         {
             Notes = Kit.Status(timeline),
@@ -223,10 +226,10 @@ internal static class RuleDemos
         var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
         var builders = schedule.AddResource("Builders");
         var office = schedule.AddResource("Office");
-        var fitout = schedule.AddEvent("Fit-out", builders.Id, TimeSpan.FromHours(27));
+        var fitout = schedule.AddEvent("Fit-out", builders.Id, TimeSpan.FromHours(18));
         var open = schedule.AddEvent("Open", builders.Id, TimeSpan.Zero);
-        var signs = schedule.AddEvent("Order signs", office.Id, TimeSpan.FromHours(4));
-        var flyers = schedule.AddEvent("Print flyers", office.Id, TimeSpan.FromHours(4));
+        var signs = schedule.AddEvent("Order signs", office.Id, TimeSpan.FromHours(8));
+        var flyers = schedule.AddEvent("Print flyers", office.Id, TimeSpan.FromHours(8));
         schedule.AddDependency(fitout.Id, open.Id);
         schedule.AddDependency(signs.Id, open.Id);
         schedule.AddDependency(flyers.Id, open.Id);
@@ -234,6 +237,7 @@ internal static class RuleDemos
         schedule.ScheduleAll();
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 2, DependencyMode = DependencyMode.All });
         // </snippet>
+        timeline.SetScale(11);
         return new DemoInstance(schedule, timeline)
         {
             Notes = Kit.Status(timeline),
