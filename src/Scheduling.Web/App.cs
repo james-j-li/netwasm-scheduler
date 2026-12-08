@@ -72,11 +72,20 @@ public sealed class App : Component
         if (Flag(search, "select") is int select and > 0)
         {
             // For the benchmark: a large selection, on the rows and days on screen at the start.
-            m.SelectMany(schedule.Events
-                .Where(e => !e.IsRemoved && e.Start < monday.AddDays(14))
-                .OrderBy(e => e.ResourceId).ThenBy(e => e.Start)
-                .Take(select)
-                .Select(e => e.Id));
+            // Resource by resource, each one's in start order (EventsOn keeps them sorted).
+            var ids = new List<int>(select);
+            for (var r = 0; r < schedule.Resources.Count && ids.Count < select; r++)
+            {
+                foreach (var e in schedule.EventsOn(r))
+                {
+                    if (e.Start < monday.AddDays(14) && ids.Count < select)
+                    {
+                        ids.Add(e.Id);
+                    }
+                }
+            }
+
+            m.SelectMany(ids);
         }
 
         return Div(
@@ -99,8 +108,8 @@ public sealed class App : Component
                             m.FindNext(query);
                         }
                     })),
-                Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Zoom"),
-                    .. TimelineModel.Zooms.Select((z, i) => (Content)ZoomButton(m, z, i))]),
+                Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Zoom"),
+                    ZoomButton(m, TimelineModel.Zooms[0], 0), ZoomButton(m, TimelineModel.Zooms[1], 1), ZoomButton(m, TimelineModel.Zooms[2], 2)),
                 Button(Type("button"), Id("today"), Class("btn"), Attr("title", "Scroll to now"), OnClick(m.GoToToday), "Today"),
                 Div(
                     Class("segmented"),
@@ -115,8 +124,8 @@ public sealed class App : Component
                     Attr("title", "Delay events until none overlaps another on its resource, keeping every dependency and calendar (one undo takes it back)"),
                     OnClick(m.Level),
                     "Level"),
-                Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Dependency lines"),
-                    .. new[] { DependencyMode.Off, DependencyMode.Focus, DependencyMode.All }.Select(mode => (Content)DependencyButton(m, mode))]),
+                Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Dependency lines"),
+                    DependencyButton(m, DependencyMode.Off), DependencyButton(m, DependencyMode.Focus), DependencyButton(m, DependencyMode.All)),
                 Button(
                     Type("button"),
                     Id("toggle-critical"),
@@ -336,8 +345,17 @@ public sealed class App : Component
         {
             var e = s.Events[eventId];
             title = e.Name;
-            var predecessor = s.PredecessorsOf(eventId).Select(d => s.Events[d.From]).OrderByDescending(p => p.End).FirstOrDefault();
-            var successor = s.SuccessorsOf(eventId).Select(d => s.Events[d.To]).OrderBy(x => x.Start).FirstOrDefault();
+            ScheduledEvent? predecessor = null, successor = null;
+            foreach (var d in s.PredecessorsOf(eventId))
+            {
+                predecessor = predecessor is null || s.Events[d.From].End > predecessor.End ? s.Events[d.From] : predecessor;
+            }
+
+            foreach (var d in s.SuccessorsOf(eventId))
+            {
+                successor = successor is null || s.Events[d.To].Start < successor.Start ? s.Events[d.To] : successor;
+            }
+
             items.Add(Item("menu-rename", "Rename (F2)", () => m.StartRename(eventId), !m.ReadOnly.Peek()));
             items.Add(Item("menu-edit", "Edit… (Shift+Enter)", () => m.RequestEdit(eventId), !m.ReadOnly.Peek()));
             items.Add(Item("menu-delete", "Delete (Del)", () => m.Delete(eventId), !m.ReadOnly.Peek()));
@@ -463,26 +481,30 @@ public sealed class App : Component
         Div(
             Class("view-panel"),
             Div(Class("view-row"), Span("Rows"),
-                Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Row height"),
-                    .. new[] { TimelineDensity.Compact, TimelineDensity.Default, TimelineDensity.Comfortable }.Select(d => (Content)Button(
-                        Type("button"),
-                        Attr("data-density", d.ToString()),
-                        Class(() => m.Density.Value == d ? "btn active" : "btn"),
-                        Attr("aria-pressed", () => m.Density.Value == d ? "true" : "false"),
-                        OnClick(() => m.SetDensity(d)),
-                        d.ToString()))])),
+                Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Row height"),
+                    DensityButton(m, TimelineDensity.Compact, "Compact"), DensityButton(m, TimelineDensity.Default, "Default"), DensityButton(m, TimelineDensity.Comfortable, "Comfortable"))),
             Div(Class("view-row"), Span("Bars"),
-                Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Bar style"),
-                    .. new[] { BarStyle.Soft, BarStyle.Solid }.Select(b => (Content)Button(
-                        Type("button"),
-                        Attr("data-bar-style", b.ToString()),
-                        Class(() => m.BarStyle.Value == b ? "btn active" : "btn"),
-                        Attr("aria-pressed", () => m.BarStyle.Value == b ? "true" : "false"),
-                        OnClick(() => m.BarStyle.Value = b),
-                        b.ToString()))])),
+                Div(Class("segmented"), Attr("role", "group"), Attr("aria-label", "Bar style"),
+                    BarStyleButton(m, BarStyle.Soft, "Soft"), BarStyleButton(m, BarStyle.Solid, "Solid"))),
             Toggle("toggle-zebra", "Zebra rows", m.Zebra, "Shade every other row"),
             Toggle("toggle-readonly", "Read-only", m.ReadOnly, "Nothing can be changed; selecting, find and hover still work"),
             Toggle("toggle-protect", "Protect QA crews", protect, "The CanEdit hook refuses every edit to an event on a QA crew")));
+
+    private static Node DensityButton(TimelineModel m, TimelineDensity d, string name) => Button(
+        Type("button"),
+        Attr("data-density", name),
+        Class(() => m.Density.Value == d ? "btn active" : "btn"),
+        Attr("aria-pressed", () => m.Density.Value == d ? "true" : "false"),
+        OnClick(() => m.SetDensity(d)),
+        name);
+
+    private static Node BarStyleButton(TimelineModel m, BarStyle b, string name) => Button(
+        Type("button"),
+        Attr("data-bar-style", name),
+        Class(() => m.BarStyle.Value == b ? "btn active" : "btn"),
+        Attr("aria-pressed", () => m.BarStyle.Value == b ? "true" : "false"),
+        OnClick(() => m.BarStyle.Value = b),
+        name);
 
     private static Node Toggle(string id, string label, Signal<bool> on, string title) => El(
         "label",
@@ -568,8 +590,18 @@ public sealed class App : Component
                     return "";
                 }
 
-                var preds = s.PredecessorsOf(id).Select(d => s.Events[d.From].Name);
-                var succs = s.SuccessorsOf(id).Select(d => s.Events[d.To].Name);
+                var preds = new List<string>();
+                foreach (var d in s.PredecessorsOf(id))
+                {
+                    preds.Add(s.Events[d.From].Name);
+                }
+
+                var succs = new List<string>();
+                foreach (var d in s.SuccessorsOf(id))
+                {
+                    succs.Add(s.Events[d.To].Name);
+                }
+
                 var count = m.Selection.Value.Count;
                 return string.Create(CultureInfo.InvariantCulture,
                     $"{(count > 1 ? $"{count} selected; primary: " : "Selected: ")}{e.Name} on {s.Resources[e.ResourceId].Name}, {e.Start:ddd d MMM HH:mm} – {e.End:ddd d MMM HH:mm}" +
@@ -577,11 +609,7 @@ public sealed class App : Component
             }));
     }
 
-    private static string Join(IEnumerable<string> names)
-    {
-        var list = names.ToList();
-        return list.Count == 0 ? "nothing" : string.Join(", ", list);
-    }
+    private static string Join(List<string> names) => names.Count == 0 ? "nothing" : string.Join(", ", names);
 
     /// <summary>?resources=N&amp;events=M (events per resource), clamped to something a browser can hold.</summary>
     private static (int Resources, int PerResource) ReadSize(string search)

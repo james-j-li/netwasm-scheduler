@@ -6,12 +6,20 @@ using NetWasm.UI.Reactive;
 namespace Scheduling.Timeline;
 
 /// <summary>A zoom level: how many pixels an hour is, and what the header's two rows count in.</summary>
-public sealed record Zoom(string Name, double PxPerHour, TickUnit Minor, TickUnit Major);
+public sealed record Zoom(string Name, double PxPerHour, TickUnit Minor, TickUnit Major)
+{
+    /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
+    public override string ToString() => Name;
+}
 
 public enum TickUnit { Hour, Day, Week, Month }
 
 /// <summary>The rendered window: rows [RowStart, RowEnd) and body pixels [X0, X1). Quantized, so equal most frames.</summary>
-public readonly record struct RenderWindow(int RowStart, int RowEnd, double X0, double X1);
+public readonly record struct RenderWindow(int RowStart, int RowEnd, double X0, double X1)
+{
+    /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
+    public override string ToString() => "RenderWindow";
+}
 
 /// <summary>
 /// One bar on screen, positioned inside its row. The key is everything visible about it, so it changes
@@ -19,6 +27,9 @@ public readonly record struct RenderWindow(int RowStart, int RowEnd, double X0, 
 /// </summary>
 public sealed record Bar(string Key, int Id, double X, double Y, double Width, string Classes)
 {
+    /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
+    public override string ToString() => Key;
+
     /// <summary>How much of it is done, in whole percent (0-100): the filled part of the bar.</summary>
     public int Done { get; init; }
 
@@ -56,6 +67,14 @@ public sealed class Row(int index, int top, int height, int lanes)
 
     internal Dictionary<int, Bar> Bars = new(), NextBars = new();
 
+    // What BarsIn returned last, handed back unchanged while a big edit defers rows off screen; Refresh
+    // brings a deferred row up to date after the frame is painted.
+    internal IReadOnlyList<Bar>? Last;
+
+    internal Signal<int> Refresh { get; } = new(0);
+
+    internal bool Stale;
+
     internal Dictionary<string, RangeBand> Ranges = new(), NextRanges = new();
 }
 
@@ -63,7 +82,11 @@ public sealed class Row(int index, int top, int height, int lanes)
 /// One tick of the time header. <see cref="Today"/> marks today's column (a pill on its label), and
 /// <see cref="Weekend"/> a day the schedule's calendar does not work (a quieter label).
 /// </summary>
-public sealed record Tick(string Key, double X, double Width, string Label, bool Major, bool Today = false, bool Weekend = false);
+public sealed record Tick(string Key, double X, double Width, string Label, bool Major, bool Today = false, bool Weekend = false)
+{
+    /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
+    public override string ToString() => Key;
+}
 
 /// <summary>How tall rows are: <see cref="TimelineOptions.Density"/>.</summary>
 public enum TimelineDensity
@@ -79,7 +102,11 @@ public enum TimelineDensity
 }
 
 /// <summary>Row geometry for a density, in pixels: a row with one lane, each further lane, a bar, and the space above a bar.</summary>
-public readonly record struct RowMetrics(int Row, int Lane, int Bar, int Padding);
+public readonly record struct RowMetrics(int Row, int Lane, int Bar, int Padding)
+{
+    /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
+    public override string ToString() => "RowMetrics";
+}
 
 /// <summary>How bars are painted: <see cref="TimelineOptions.BarStyle"/>.</summary>
 public enum BarStyle
@@ -144,6 +171,9 @@ public enum EditKind
 /// </summary>
 public sealed record EditRequest(EditKind Kind, int? EventId, int ResourceId, DateTime Start, TimeSpan Work, string Name)
 {
+    /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
+    public override string ToString() => "EditRequest " + Name;
+
     /// <summary>For <see cref="EditKind.Link"/> and <see cref="EditKind.Unlink"/>: the event that <see cref="EditRequest.EventId"/> would wait for (or waits for now).</summary>
     public int? DependencyFrom { get; init; }
 
@@ -155,10 +185,18 @@ public sealed record EditRequest(EditKind Kind, int? EventId, int ResourceId, Da
 /// A right-click, a long press, or the Menu key (Shift+F10) on the timeline: the event under it (null on
 /// empty space), the resource and the time under the pointer, and where to open a menu (client pixels).
 /// </summary>
-public sealed record ContextMenuArgs(int? EventId, int ResourceId, DateTime Time, double ClientX, double ClientY);
+public sealed record ContextMenuArgs(int? EventId, int ResourceId, DateTime Time, double ClientX, double ClientY)
+{
+    /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
+    public override string ToString() => "ContextMenuArgs";
+}
 
 /// <summary>A request to open the host's editor for an event, with the bar's client rectangle to place it by (zero when the bar is not on screen).</summary>
-public sealed record EditRequestArgs(int EventId, double Left, double Top, double Width, double Height);
+public sealed record EditRequestArgs(int EventId, double Left, double Top, double Width, double Height)
+{
+    /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
+    public override string ToString() => "EditRequestArgs " + EventId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
 
 /// <summary>How a timeline shows its events, and the hooks it calls.</summary>
 public sealed class TimelineOptions
@@ -618,6 +656,18 @@ public sealed partial class TimelineModel
             return Array.Empty<Bar>();
         }
 
+        // After a big edit (a group drop) only what is on screen is rebuilt at once; the rest of the
+        // rendered window catches up after that frame is painted (see AfterEdit).
+        _ = row.Refresh.Value;
+        var deferring = _deferOffscreen;
+        var (visLeft, visRight) = (_viewport.Left - 40, _viewport.Left + Math.Max(0, _viewport.Width - LabelWidth) + 40);
+        if (deferring && row.Last is { } last
+            && (row.Top.Peek() >= _viewport.Top + _viewport.Height || row.Top.Peek() + row.Height.Peek() <= _viewport.Top))
+        {
+            MarkStale(row);
+            return last;
+        }
+
         var pph = PxPerHour;
         var critical = ShowCritical.Value;
         var selected = Selected.Value;
@@ -652,6 +702,25 @@ public sealed partial class TimelineModel
                 + (inSelection ? (selected == e.Id ? " selected primary" : " selected") : linked is not null && linked.Contains(e.Id) ? " linked" : "")
                 + (linkFrom == e.Id ? " link-from" : "")
                 + (content is { CssClass: { Length: > 0 } css } ? " " + css : "");
+            if (deferring && (x + width < visLeft || x > visRight))
+            {
+                // Off screen to the side: keep the bar as it was if that was off screen too (it is
+                // brought up to date after the frame), else build it now.
+                if (row.Bars.TryGetValue(e.Id, out var kept) && (kept.X + kept.Width < visLeft || kept.X > visRight))
+                {
+                    MarkStale(row);
+                    row.NextBars[e.Id] = kept;
+                    bars.Add(kept);
+                    continue;
+                }
+
+                if (kept is null)
+                {
+                    MarkStale(row);
+                    continue;
+                }
+            }
+
             var done = milestone ? 0 : (int)Math.Round(e.PercentDone * 100);
             var room = milestone ? MilestoneLabelRoom(i, e) : 0;
             // Everything visible is in the key, so that a change rebuilds the bar and nothing else does. The
@@ -676,6 +745,7 @@ public sealed partial class TimelineModel
 
         (row.Bars, row.NextBars) = (row.NextBars, row.Bars);
         row.NextBars.Clear();
+        row.Last = bars;
 
         // For the benchmark: how many times the rendered window changed, and what building bars cost in C#.
         _barsMs += sw.Elapsed.TotalMilliseconds;
@@ -686,6 +756,12 @@ public sealed partial class TimelineModel
     /// <summary>Half a milestone's diamond, in pixels: it is 14 px across, centred on its instant.</summary>
     public const int MilestoneHalf = 7;
 
+    /// <summary>
+    /// Where a milestone's label starts, from its instant: past the diamond and past the place the link dot
+    /// takes beside it (the stylesheet's <c>.bar.milestone .bar-label</c> left, 36 px from the bar's left edge).
+    /// </summary>
+    private const int MilestoneLabelAt = 36 - MilestoneHalf;
+
     /// <summary>The room a milestone's label has: up to the next bar in its lane, at most 160 px.</summary>
     private int MilestoneLabelRoom(int index, ScheduledEvent e)
     {
@@ -695,7 +771,7 @@ public sealed partial class TimelineModel
             var next = _hits[j];
             if (next.Lane == e.Lane && next.Start >= e.Start)
             {
-                room = Math.Min(room, F(X(next.Start) - X(e.Start)) - MilestoneHalf - 6);
+                room = Math.Min(room, F(X(next.Start) - X(e.Start)) - MilestoneLabelAt - 6);
                 break;
             }
         }
@@ -704,6 +780,39 @@ public sealed partial class TimelineModel
     }
 
     private int _windowCalls;
+
+    // A big edit renders what is on screen first; the rows it left behind catch up a few at a time, each
+    // batch after a frame is painted.
+    private const int DeferAbove = 200, CatchUpRows = 12;
+    private readonly List<Row> _stale = new();
+    private bool _deferOffscreen;
+
+    private void MarkStale(Row row)
+    {
+        if (!row.Stale)
+        {
+            row.Stale = true;
+            _stale.Add(row);
+        }
+    }
+
+    /// <summary>Brings up to date the next few rows a big edit deferred; asks for another round while any are left.</summary>
+    private void CatchUp()
+    {
+        var n = Math.Min(CatchUpRows, _stale.Count);
+        var batch = _stale.GetRange(_stale.Count - n, n);
+        _stale.RemoveRange(_stale.Count - n, n);
+        foreach (var row in batch)
+        {
+            row.Stale = false;
+            row.Refresh.Value = row.Refresh.Peek() + 1;
+        }
+
+        if (_stale.Count > 0)
+        {
+            TimelineJs.AfterPaint("catchup");
+        }
+    }
 
     private readonly HashSet<int> _linked = new();
     private (int Id, int Revision) _linkedFor = (-1, -1);
@@ -786,7 +895,11 @@ public sealed partial class TimelineModel
     }
 
     /// <summary>Flags in <see cref="OverviewRects"/>; the low three bits are the step colour.</summary>
-    private const int FlagConflict = 8, FlagDimmed = 16, FlagCritical = 32, FlagSelected = 64;
+    /// <summary>
+    /// Flags in <see cref="OverviewRects"/>: the low three bits are the step colour, then these; from bit 8
+    /// up, how much of it is done in whole percent (drawn as a darker left part).
+    /// </summary>
+    private const int FlagConflict = 8, FlagDimmed = 16, FlagCritical = 32, FlagSelected = 64, FlagMilestone = 128, DoneShift = 8;
 
     /// <summary>
     /// The rendered window's bars for the canvas, five numbers each: x, y (body pixels), width, flags,
@@ -818,10 +931,11 @@ public sealed partial class TimelineModel
                 var flags = Colour(e)
                     | (e.Conflict ? FlagConflict : 0)
                     | (critical ? (e.Critical ? FlagCritical : FlagDimmed) : 0)
-                    | (selected == e.Id ? FlagSelected : 0);
+                    | (selected == e.Id ? FlagSelected : 0)
+                    | (e.IsMilestone ? FlagMilestone : (int)Math.Round(e.PercentDone * 100) << DoneShift);
                 rects.Add(Math.Round(X(e.Start)));
                 rects.Add(_rowTop[r] + _metrics.Padding + e.Lane * _metrics.Lane);
-                rects.Add(Math.Max(2, Math.Round((e.End - e.Start).TotalHours * pph)));
+                rects.Add(e.IsMilestone ? 0 : Math.Max(2, Math.Round((e.End - e.Start).TotalHours * pph)));
                 rects.Add(flags);
                 rects.Add(e.Id);
             }
@@ -1511,6 +1625,10 @@ public sealed partial class TimelineModel
             case "undo":
                 Undo();
                 break;
+            case "catchup":
+                // The rows and bars a big edit left for later (off screen): brought up to date now.
+                CatchUp();
+                break;
             case "redo":
                 Redo();
                 break;
@@ -1763,10 +1881,16 @@ public sealed partial class TimelineModel
         if (resourceId == before.ResourceId && notBefore < before.Start && e.Start == before.Start)
         {
             // It asked to start earlier and could not: say what holds it.
-            var waitsFor = Schedule.PredecessorsOf(e.Id)
-                .Select(d => Schedule.Events[d.From])
-                .OrderByDescending(p => p.End)
-                .FirstOrDefault();
+            ScheduledEvent? waitsFor = null;
+            foreach (var d in Schedule.PredecessorsOf(e.Id))
+            {
+                var p = Schedule.Events[d.From];
+                if (waitsFor is null || p.End > waitsFor.End)
+                {
+                    waitsFor = p;
+                }
+            }
+
             LastAction.Value = waitsFor is null
                 ? $"“{e.Name}” cannot start earlier: it is at the start of the project."
                 : $"“{e.Name}” cannot start earlier: it waits for “{waitsFor.Name}”.";
@@ -1805,7 +1929,13 @@ public sealed partial class TimelineModel
             Schedule.EventsInWindow(r, from, to, _hits);
             if (_hits.Count > 0)
             {
-                return _hits.MinBy(h => h.Start);
+                var first = _hits[0];
+                foreach (var h in _hits)
+                {
+                    first = h.Start < first.Start ? h : first;
+                }
+
+                return first;
             }
         }
 
@@ -1880,7 +2010,17 @@ public sealed partial class TimelineModel
             SetIfChanged(row.Conflicts, Schedule.Resources[row.Index].ConflictCount);
         }
 
+        // A big edit (a group drop, Level) rebuilds the bars on screen now and the rest of the rendered
+        // window after the frame is painted: the result shows at once, the margin follows.
+        var hadStale = _stale.Count > 0;
+        _deferOffscreen = changed.Count > DeferAbove && !OverviewMode;
         Revision.Value = Revision.Peek() + 1;
+        _deferOffscreen = false;
+        if (_stale.Count > 0 && !hadStale)
+        {
+            TimelineJs.AfterPaint("catchup");
+        }
+
         var totalMs = sw.Elapsed.TotalMilliseconds;
 
         LastAction.Value = $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {engineMs:0.0} ms, re-render {totalMs - engineMs:0.0} ms.";

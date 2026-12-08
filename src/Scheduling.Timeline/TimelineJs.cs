@@ -78,6 +78,10 @@ internal static partial class TimelineJs
     [JSImport("clientPoint", Module)]
     public static partial string ClientPoint(double x, double y);
 
+    /// <summary>Sends <paramref name="command"/> back (to <see cref="TimelineModel.Command"/>) once the next frame is painted.</summary>
+    [JSImport("afterPaint", Module)]
+    public static partial void AfterPaint(string command);
+
     [JSImport("scrollTo", Module)]
     public static partial void ScrollTo(double left, double top, bool smooth);
 

@@ -278,12 +278,19 @@ public sealed class TimelineView(TimelineModel model) : Component
         }
 
         // "06–14" when the hours are whole, which they usually are; the days only when not Monday to Friday.
-        static string Clock(TimeSpan t) => t.Minutes == 0 ? $"{t.Hours:00}" : $"{t.Hours:00}:{t.Minutes:00}";
-        var hours = $"{Clock(calendar.DayStart)}–{Clock(calendar.DayEnd)}";
-        var weekdays = Enum.GetValues<DayOfWeek>().Count(calendar.IsWorkingDayOfWeek);
+        static string Two(int v) => (v < 10 ? "0" : "") + v.ToString(CultureInfo.InvariantCulture);
+        static string Clock(TimeSpan t) => t.Minutes == 0 ? Two(t.Hours) : Two(t.Hours) + ":" + Two(t.Minutes);
+        static string Full(TimeSpan t) => Two(t.Hours) + ":" + Two(t.Minutes);
+        var hours = Clock(calendar.DayStart) + "–" + Clock(calendar.DayEnd);
+        var weekdays = 0;
+        for (var d = DayOfWeek.Sunday; d <= DayOfWeek.Saturday; d++)
+        {
+            weekdays += calendar.IsWorkingDayOfWeek(d) ? 1 : 0;
+        }
+
         var standardWeek = weekdays == 5 && !calendar.IsWorkingDayOfWeek(DayOfWeek.Saturday) && !calendar.IsWorkingDayOfWeek(DayOfWeek.Sunday);
-        var extra = standardWeek ? "" : $" · {weekdays}d";
-        return Span(Class("tl-cal"), Attr("title", $"Its own calendar: {calendar.DayStart:hh\\:mm}–{calendar.DayEnd:hh\\:mm}, {weekdays} days a week"), hours + extra);
+        var extra = standardWeek ? "" : " · " + weekdays.ToString(CultureInfo.InvariantCulture) + "d";
+        return Span(Class("tl-cal"), Attr("title", "Its own calendar: " + Full(calendar.DayStart) + "–" + Full(calendar.DayEnd) + ", " + weekdays.ToString(CultureInfo.InvariantCulture) + " days a week"), hours + extra);
     }
 
     /// <summary>A row across the body: its line, and its bars. It moves when a row above it grows; its bars do not change.</summary>

@@ -54,7 +54,13 @@ public sealed partial class TimelineModel
         var cycle = Schedule.CycleIfLinked(from, to);
         if (cycle.Length > 0)
         {
-            LastAction.Value = $"Not linked: “{b.Name}” waiting for “{a.Name}” would make a loop ({string.Join(" → ", cycle.Append(from).Select(id => Schedule.Events[id].Name))}).";
+            var loop = new StringBuilder();
+            foreach (var id in cycle)
+            {
+                loop.Append(Schedule.Events[id].Name).Append(" → ");
+            }
+
+            LastAction.Value = "Not linked: “" + b.Name + "” waiting for “" + a.Name + "” would make a loop (" + loop.Append(a.Name) + ").";
             TimelineJs.Shake(to);
             return false;
         }
@@ -204,7 +210,16 @@ public sealed partial class TimelineModel
             var list = Schedule.EventsOn(r);
             if (list.Count > 0)
             {
-                return list.MinBy(x => Math.Abs((x.Start - e.Start).Ticks));
+                var best = list[0];
+                foreach (var x in list)
+                {
+                    if (Math.Abs((x.Start - e.Start).Ticks) < Math.Abs((best.Start - e.Start).Ticks))
+                    {
+                        best = x;
+                    }
+                }
+
+                return best;
             }
         }
 

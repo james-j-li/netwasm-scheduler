@@ -124,7 +124,7 @@ await zoom('Hours');
 await scrollRun('scroll right, Hours (120 px/frame)', 120, 0, 240, [0, 3000]);
 await zoom('Weeks');
 await scrollRun('scroll down, Weeks (60 px/frame)', 0, 60);
-const weeksBars = await page.evaluate(() => ({ dom: document.querySelectorAll('.bar').length, canvas: window.__schedPerf.overviewBars, drawMs: window.__schedPerf.overviewDrawMs }));
+const weeksBars = await page.evaluate(() => ({ dom: document.querySelectorAll('.bar').length, canvas: window.__schedPerf.overviewBars, drawMs: window.__schedPerf.overviewDrawMs, diamonds: window.__schedPerf.overviewDiamondsSeen ?? 0, done: window.__schedPerf.overviewDoneSeen ?? 0 }));
 await zoom('Days');
 
 // ---- dragging -------------------------------------------------------------------------------------
@@ -211,6 +211,9 @@ const names = await page.evaluate(() => {
 });
 check(names.left !== undefined && Math.abs(names.left - names.vpLeft) < 2, 'resource names stay pinned on the left after scrolling right');
 check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars on a canvas (${weeksBars.canvas} drawn, ${weeksBars.dom} elements)`);
+check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws milestones as diamonds and progress as a darker part (${weeksBars.diamonds} diamonds and ${weeksBars.done} progress fills drawn while scrolling)`);
+const WASM_BUDGET_KB = 920;
+check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);
 const focusIdle = await pathSegments('.tl-dep:not(.selected)');
@@ -707,6 +710,17 @@ if (ms0) {
   await page.mouse.up();
   await settle();
 }
+// The selected milestone's link dot sits past its diamond (and its ring), and its label starts past the dot.
+const msHandle = ms0 && await handleOf(ms0.id);
+const msParts = ms0 && await page.evaluate((id) => {
+  const b = document.querySelector(`.bar[data-id="${id}"]`);
+  const d = b.querySelector('.tl-diamond').getBoundingClientRect();
+  const l = b.querySelector('.bar-label').getBoundingClientRect();
+  const h = document.querySelector('.tl-link-handle.open')?.getBoundingClientRect();
+  return { diamondRight: d.right + 4, labelLeft: l.left, handleLeft: h?.left - 2, handleRight: h?.right + 2 };
+}, ms0.id);
+check(msHandle && msParts && msParts.handleLeft >= msParts.diamondRight && msParts.labelLeft >= msParts.handleRight,
+  `a milestone's link dot clears its ringed diamond and its label starts after the dot (diamond to ${msParts?.diamondRight.toFixed(0)}, dot ${msParts?.handleLeft?.toFixed(0)}-${msParts?.handleRight?.toFixed(0)}, label from ${msParts?.labelLeft.toFixed(0)})`);
 const ms1 = ms0 && await center(ms0.id);
 check(ms0 && ms0.w === 14 && await eventCount() === events2 + 1 && ms1 && Math.abs(ms1.left - ms0.x - 144) < 2 && ms1.w === 14,
   `Alt+click makes a milestone (a ${ms0?.w}px diamond, selected); dragging moves it (${ms1 ? (ms1.left - ms0.x).toFixed(0) : '-'} px) without resizing it`);

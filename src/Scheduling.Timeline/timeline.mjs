@@ -786,6 +786,12 @@ export function renameStart(id, name) {
   requestAnimationFrame(open);
 }
 
+/** Hands a command back to C# after the next frame has been painted (a big edit's off-screen catch-up). */
+export function afterPaint(cmd) {
+  const send = command;
+  requestAnimationFrame(() => setTimeout(() => { if (send && send === command) send(cmd); }, 0));
+}
+
 export function scrollTo(left, top, smooth) {
   current?.scrollTo({ left, top, behavior: smooth && !still() ? "smooth" : "instant" });
 }
@@ -977,7 +983,8 @@ function placeHandle() {
     return;
   }
   const row = bar.offsetParent;
-  const x = Math.round(bar.offsetLeft + bar.offsetWidth + 7);
+  // Past a milestone's diamond and its selection ring (which reach past its 14 px box), else 7 px past the end.
+  const x = Math.round(bar.offsetLeft + bar.offsetWidth + (bar.classList.contains("milestone") ? 13 : 7));
   const y = Math.round((row?.offsetTop ?? 0) + bar.offsetTop + bar.offsetHeight / 2);
   h.style.transform = `translate(${x}px, ${y}px)`;
   h.dataset.id = bar.dataset.id;
@@ -1078,7 +1085,7 @@ function band(d, p) {
 
 let overview = null;
 let currentBody = null;
-const FLAG_CONFLICT = 8, FLAG_DIM = 16, FLAG_CRITICAL = 32, FLAG_SELECTED = 64;
+const FLAG_CONFLICT = 8, FLAG_DIM = 16, FLAG_CRITICAL = 32, FLAG_SELECTED = 64, FLAG_MILESTONE = 128, DONE_SHIFT = 8;
 
 /** The --tl-* colours as resolved on the timeline (they may come from a page theme, light or dark). */
 function overviewColours(host) {
@@ -1087,6 +1094,7 @@ function overviewColours(host) {
   return {
     steps: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => colour(`--tl-step-${i}`)),
     conflict: colour("--tl-conflict"),
+    done: colour("--tl-solid-done"),
     critical: colour("--tl-critical"),
     text: colour("--tl-ring") || colour("--tl-text"),
   };
@@ -1151,14 +1159,41 @@ function drawOverview() {
   ctx.setTransform(dpr, 0, 0, dpr, -left * dpr, -top * dpr);
   const r = o.rects;
   const bh = Number(currentBody?.dataset.barHeight) || 24;
-  let drawn = 0;
+  let drawn = 0, diamonds = 0, done = 0;
   for (let i = 0; i < r.length; i += 5) {
     const x = r[i], y = r[i + 1], bw = r[i + 2], flags = r[i + 3];
-    if (x > left + w || x + bw < left || y > top + h || y + bh < top) continue;
+    if (x - bh > left + w || x + bw + bh < left || y > top + h || y + bh < top) continue;
     drawn++;
     ctx.globalAlpha = flags & FLAG_DIM ? 0.28 : 1;
     ctx.fillStyle = o.steps[flags & 7];
+    if (flags & FLAG_MILESTONE) {
+      // A diamond at its instant, as on the bars.
+      const s = Math.max(4, Math.round(bh * 0.32)), cy = y + bh / 2;
+      ctx.beginPath();
+      ctx.moveTo(x, cy - s);
+      ctx.lineTo(x + s, cy);
+      ctx.lineTo(x, cy + s);
+      ctx.lineTo(x - s, cy);
+      ctx.closePath();
+      ctx.fill();
+      if (flags & (FLAG_CRITICAL | FLAG_SELECTED)) {
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = flags & FLAG_SELECTED ? o.text : o.critical;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      diamonds++;
+      continue;
+    }
     ctx.fillRect(x, y, bw, bh);
+    const pct = flags >> DONE_SHIFT;
+    if (pct > 0) {
+      // How much is done: a darker left part.
+      ctx.fillStyle = o.done;
+      ctx.fillRect(x, y, Math.max(1, Math.round((bw * pct) / 100)), bh);
+      done++;
+    }
     if (flags & FLAG_CONFLICT && bw >= 4) {
       // A small notch at the top-right corner, as on the bars.
       ctx.fillStyle = o.conflict;
@@ -1177,6 +1212,8 @@ function drawOverview() {
     }
   }
   perf.overviewBars = drawn;
+  perf.overviewDiamondsSeen = (perf.overviewDiamondsSeen ?? 0) + diamonds;
+  perf.overviewDoneSeen = (perf.overviewDoneSeen ?? 0) + done;
   perf.overviewDrawMs = performance.now() - t0;
 }
 
@@ -1186,7 +1223,8 @@ function overviewHit(e) {
   const x = e.clientX - b.left, y = e.clientY - b.top;
   const r = overview.rects;
   for (let i = r.length - 5; i >= 0; i -= 5) {
-    if (x >= r[i] && x <= r[i] + Math.max(r[i + 2], 4) && y >= r[i + 1] && y <= r[i + 1] + (Number(currentBody.dataset.barHeight) || 24)) return r[i + 4];
+    const half = r[i + 3] & FLAG_MILESTONE ? 6 : 0;
+    if (x >= r[i] - half && x <= r[i] + Math.max(r[i + 2], 4) + half && y >= r[i + 1] && y <= r[i + 1] + (Number(currentBody.dataset.barHeight) || 24)) return r[i + 4];
   }
   return null;
 }

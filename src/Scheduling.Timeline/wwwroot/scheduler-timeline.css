@@ -363,7 +363,9 @@
 .bar.milestone.step-5 .tl-diamond { background: var(--tl-step-5); }
 .bar.milestone.step-6 .tl-diamond { background: var(--tl-step-6); }
 .bar.milestone.step-7 .tl-diamond { background: var(--tl-step-7); }
-.bar.milestone .bar-label { position: absolute; left: 19px; top: 50%; translate: 0 -50%; color: var(--tl-text); }
+/* The label starts past the link dot's place (timeline.mjs puts the dot 13 px past the diamond's box), so
+   neither covers the other. */
+.bar.milestone .bar-label { position: absolute; left: 36px; top: 50%; translate: 0 -50%; color: var(--tl-text); }
 .bar.milestone.selected .tl-diamond { outline: 2px solid var(--tl-ring); outline-offset: 2px; }
 .bar.milestone.critical .tl-diamond { outline: 2px solid var(--tl-critical); outline-offset: 1px; }
 .bar.milestone.linked .tl-diamond, .bar.milestone.link-ok .tl-diamond { outline: 1px solid var(--tl-accent); outline-offset: 1px; }

@@ -909,7 +909,17 @@ public sealed class Schedule
             booked.Add(new List<(DateTime, DateTime)>());
         }
 
-        var ready = new SortedSet<(DateTime Earliest, TimeSpan Slack, int Id)>();
+        // The next event to place: earliest first, then least slack, then the lower id.
+        var ready = new IntHeap((a, b) =>
+        {
+            var c = earliest[a].CompareTo(earliest[b]);
+            if (c == 0)
+            {
+                c = _events[a].Slack.CompareTo(_events[b].Slack);
+            }
+
+            return c != 0 ? c : a.CompareTo(b);
+        });
         foreach (var e in _events)
         {
             if (e.IsRemoved)
@@ -921,18 +931,17 @@ public sealed class Schedule
             earliest[e.Id] = e.NotBefore ?? ProjectStart;
             if (waiting[e.Id] == 0)
             {
-                ready.Add((earliest[e.Id], e.Slack, e.Id));
+                ready.Push(e.Id);
             }
         }
 
         var delayed = new List<int>();
         while (ready.Count > 0)
         {
-            var next = ready.Min;
-            ready.Remove(next);
-            var e = _events[next.Id];
+            var e = _events[ready.Pop()];
+            var nextEarliest = earliest[e.Id];
             var calendar = CalendarOf(e);
-            var start = e.IsMilestone ? MilestoneTime(calendar, next.Earliest) : calendar.NextWorkingInstant(next.Earliest);
+            var start = e.IsMilestone ? MilestoneTime(calendar, nextEarliest) : calendar.NextWorkingInstant(nextEarliest);
             var end = calendar.AddWork(start, e.Work);
             var slots = booked[e.ResourceId];
             if (end > start)
@@ -952,7 +961,7 @@ public sealed class Schedule
 
             placedStart[e.Id] = start;
             placedEnd[e.Id] = end;
-            if (!e.IsMilestone && start > calendar.NextWorkingInstant(next.Earliest))
+            if (!e.IsMilestone && start > calendar.NextWorkingInstant(nextEarliest))
             {
                 delayed.Add(e.Id);
             }
@@ -968,7 +977,7 @@ public sealed class Schedule
 
                 if (--waiting[d.To] == 0)
                 {
-                    ready.Add((earliest[d.To], successor.Slack, d.To));
+                    ready.Push(d.To);
                 }
             }
         }
@@ -1181,13 +1190,22 @@ public sealed class Schedule
         if (lateSeeds is { Count: > 0 })
         {
             var index = _topoIndex!;
-            var pending = new SortedSet<int>(Comparer<int>.Create((a, b) => index[b].CompareTo(index[a])));
+            // Latest in dependency order first; an id is queued once at a time.
+            var pending = new IntHeap((a, b) => index[b].CompareTo(index[a]));
+            var queued = new HashSet<int>();
             var seeds = new HashSet<int>(lateSeeds);
-            pending.UnionWith(lateSeeds);
+            foreach (var seed in lateSeeds)
+            {
+                if (queued.Add(seed))
+                {
+                    pending.Push(seed);
+                }
+            }
+
             while (pending.Count > 0)
             {
-                var id = pending.Min;
-                pending.Remove(id);
+                var id = pending.Pop();
+                queued.Remove(id);
                 var e = _events[id];
                 var late = LateStartOf(e);
                 if (late == e.LateStart && !seeds.Contains(id))
@@ -1203,7 +1221,10 @@ public sealed class Schedule
 
                 foreach (var d in _predecessors[id])
                 {
-                    pending.Add(d.From);
+                    if (queued.Add(d.From))
+                    {
+                        pending.Push(d.From);
+                    }
                 }
             }
         }
