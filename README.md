@@ -395,7 +395,14 @@ curl -s localhost:5000/schedule -H 'content-type: application/json' -d '{
 
 Events may also carry `"percentDone"` (0 to 1, returned as given) and `"workHours": 0` for a milestone
 (returned with `"milestone": true`, its start equal to its end).
-The response gives each event's start, end, lane, overlap, slack and critical flag; the project end;
+A dependency may carry `"type"` (`"FinishToStart"`, the default, `"StartToStart"`, `"FinishToFinish"` or
+`"StartToFinish"`) and a negative `"lagHours"` (a lead). An event may carry `"constraint"` (`"StartNoEarlierThan"`,
+`"StartNoLaterThan"`, `"FinishNoEarlierThan"`, `"FinishNoLaterThan"`, `"MustStartOn"`, `"MustFinishOn"` with a
+`"constraintDate"`, or `"AsLateAsPossible"`), a `"deadline"` and a `"pinnedStart"`. `"direction": "Backward"`
+with a `"deadline"` schedules the project back from that date.
+The response gives each event's start, end, lane, overlap, slack and critical flag, its constraint and
+whether it is violated, its deadline and whether it is missed, and whether it is pinned; every link with
+its type, lag and `"slipHours"` (how far a pinned event breaks it); the project's first start and end;
 and which events levelling delayed. A dependency cycle is answered 422, naming its events.
 
 ## Next

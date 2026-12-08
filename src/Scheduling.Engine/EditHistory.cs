@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace Scheduling;
 
+using Inputs = EventInputs;
+
 /// <summary>
 /// Undo and redo for the edits a user makes on a <see cref="Schedule"/>: moving an event, changing its
 /// work or its start, adding, removing and renaming events, its progress, adding and removing
@@ -159,7 +161,7 @@ public sealed class EditHistory
     public IReadOnlyCollection<int> Move(int eventId, DateTime? notBefore, int resourceId)
     {
         var e = Schedule.Events[eventId];
-        return Record(new Single("Move " + e.Name, eventId, Inputs.Of(e), new Inputs(resourceId, e.Work, notBefore)));
+        return Record(new Single("Move " + e.Name, eventId, Inputs.Of(e), Schedule.Moved(e, notBefore, resourceId, e.Work)));
     }
 
     /// <summary>
@@ -184,7 +186,7 @@ public sealed class EditHistory
                 throw new ArgumentException($"Event {id} is moved twice.", nameof(moves));
             }
 
-            changes.Add((id, Inputs.Of(e), new Inputs(resourceId, e.Work, notBefore)));
+            changes.Add((id, Inputs.Of(e), Schedule.Moved(e, notBefore, resourceId, e.Work)));
         }
 
         if (changes.Count == 0)
@@ -202,7 +204,7 @@ public sealed class EditHistory
     public IReadOnlyCollection<int> SetWork(int eventId, TimeSpan work)
     {
         var e = Schedule.Events[eventId];
-        return Record(new Single("Resize " + e.Name, eventId, Inputs.Of(e), new Inputs(e.ResourceId, work, e.NotBefore)));
+        return Record(new Single("Resize " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).With(e.ResourceId, work)));
     }
 
     /// <summary>
@@ -212,7 +214,39 @@ public sealed class EditHistory
     public IReadOnlyCollection<int> Update(int eventId, DateTime? notBefore, int resourceId, TimeSpan work, string? label = null)
     {
         var e = Schedule.Events[eventId];
-        return Record(new Single(label ?? "Change " + e.Name, eventId, Inputs.Of(e), new Inputs(resourceId, work, notBefore)));
+        return Record(new Single(label ?? "Change " + e.Name, eventId, Inputs.Of(e), Schedule.Moved(e, notBefore, resourceId, work)));
+    }
+
+    /// <summary><see cref="Schedule.SetConstraint"/>, remembered.</summary>
+    public IReadOnlyCollection<int> SetConstraint(int eventId, ConstraintType type, DateTime? date = null)
+    {
+        Schedule.CheckConstraint(type, date);
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Constrain " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).WithConstraint(type, date)));
+    }
+
+    /// <summary><see cref="Schedule.SetDeadline"/>, remembered.</summary>
+    public IReadOnlyCollection<int> SetDeadline(int eventId, DateTime? deadline)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Deadline of " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).WithDeadline(deadline)));
+    }
+
+    /// <summary>
+    /// <see cref="Schedule.Pin"/>, remembered: pins the event at <paramref name="start"/> (null: where it is), on
+    /// <paramref name="resourceId"/> if given (a bar dropped with Alt held: moved and pinned, one undo).
+    /// </summary>
+    public IReadOnlyCollection<int> Pin(int eventId, DateTime? start = null, int? resourceId = null)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Pin " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).With(resourceId ?? e.ResourceId, e.Work).WithPin(start ?? e.Start)));
+    }
+
+    /// <summary><see cref="Schedule.Unpin"/>, remembered.</summary>
+    public IReadOnlyCollection<int> Unpin(int eventId)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Unpin " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).WithPin(null)));
     }
 
     /// <summary>
@@ -272,7 +306,10 @@ public sealed class EditHistory
     /// </summary>
     /// <exception cref="DependencyCycleException">It would close a loop (the exception names its events); nothing is added.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="to"/> already waits for <paramref name="from"/>.</exception>
-    public IReadOnlyCollection<int> AddDependency(int from, int to, TimeSpan lag = default)
+    public IReadOnlyCollection<int> AddDependency(int from, int to, TimeSpan lag = default) => AddDependency(from, to, lag, DependencyType.FinishToStart);
+
+    /// <summary><see cref="AddDependency(int, int, TimeSpan)"/> of a <paramref name="type"/> (start to start, finish to finish, ...).</summary>
+    public IReadOnlyCollection<int> AddDependency(int from, int to, TimeSpan lag, DependencyType type)
     {
         if (Schedule.LagOf(from, to) is not null)
         {
@@ -282,13 +319,13 @@ public sealed class EditHistory
         Schedule.BeginChanges();
         try
         {
-            if (!Schedule.TryAddDependency(from, to, lag, out var cycle))
+            if (!Schedule.TryAddDependency(from, to, lag, type, out var cycle))
             {
                 throw new DependencyCycleException(cycle);
             }
 
             var changed = Schedule.Reschedule(to);
-            Push(new Linked("Link " + Schedule.Events[from].Name + " → " + Schedule.Events[to].Name, new Dependency(from, to, lag)));
+            Push(new Linked("Link " + Schedule.Events[from].Name + " → " + Schedule.Events[to].Name, new Dependency(from, to, lag, type)));
             return changed;
         }
         finally
@@ -320,15 +357,17 @@ public sealed class EditHistory
     }
 
     /// <summary><see cref="Schedule.SetLag"/>, remembered. Empty if there is no such dependency.</summary>
-    public IReadOnlyCollection<int> SetLag(int from, int to, TimeSpan lag)
-    {
-        if (Schedule.LagOf(from, to) is not { } before)
-        {
-            return Array.Empty<int>();
-        }
+    public IReadOnlyCollection<int> SetLag(int from, int to, TimeSpan lag) =>
+        Schedule.DependencyOf(from, to) is { } d ? SetLink(d, new Dependency(from, to, lag, d.Type), "Lag ") : Array.Empty<int>();
 
-        var changed = Schedule.SetLag(from, to, lag);
-        Push(new LagChanged("Lag " + Schedule.Events[from].Name + " → " + Schedule.Events[to].Name, from, to, before, lag));
+    /// <summary><see cref="Schedule.SetDependencyType"/>, remembered. Empty if there is no such dependency.</summary>
+    public IReadOnlyCollection<int> SetDependencyType(int from, int to, DependencyType type) =>
+        Schedule.DependencyOf(from, to) is { } d ? SetLink(d, new Dependency(from, to, d.Lag, type), "Link type ") : Array.Empty<int>();
+
+    private IReadOnlyCollection<int> SetLink(Dependency before, Dependency after, string label)
+    {
+        var changed = Schedule.SetLink(after.From, after.To, after.Lag, after.Type);
+        Push(new LagChanged(label + Schedule.Events[after.From].Name + " → " + Schedule.Events[after.To].Name, before, after));
         return changed;
     }
 
@@ -453,8 +492,7 @@ public sealed class EditHistory
                 var ids = new List<int>(bulk.Changes.Count);
                 foreach (var (id, before, after) in bulk.Changes)
                 {
-                    var i = undoing ? before : after;
-                    Schedule.SetInputs(id, i.ResourceId, i.Work, i.NotBefore);
+                    Schedule.SetInputs(id, undoing ? before : after);
                     ids.Add(id);
                 }
 
@@ -483,13 +521,13 @@ public sealed class EditHistory
             case Linked linked when undoing:
                 return Schedule.RemoveDependency(linked.Dependency.From, linked.Dependency.To);
             case Linked linked:
-                Schedule.AddDependency(linked.Dependency.From, linked.Dependency.To, linked.Dependency.Lag);
+                Schedule.AddDependency(linked.Dependency.From, linked.Dependency.To, linked.Dependency.Lag, linked.Dependency.Type);
                 return Schedule.Reschedule(linked.Dependency.To);
             case Unlinked unlinked when undoing:
             {
                 foreach (var d in unlinked.Dependencies)
                 {
-                    Schedule.AddDependency(d.From, d.To, d.Lag);
+                    Schedule.AddDependency(d.From, d.To, d.Lag, d.Type);
                 }
 
                 return Schedule.Reschedule(unlinked.Dependencies[0].To);
@@ -498,7 +536,11 @@ public sealed class EditHistory
             case Unlinked unlinked:
                 return Schedule.RemoveDependency(unlinked.Dependencies[0].From, unlinked.Dependencies[0].To);
             case LagChanged lag:
-                return Schedule.SetLag(lag.From, lag.To, undoing ? lag.Before : lag.After);
+            {
+                var d = undoing ? lag.Before : lag.After;
+                return Schedule.SetLink(d.From, d.To, d.Lag, d.Type);
+            }
+
             default:
                 var single = (Single)edit;
                 return ApplyInputs(single.EventId, undoing ? single.Before : single.After);
@@ -507,38 +549,27 @@ public sealed class EditHistory
 
     private IReadOnlyCollection<int> ApplyMany(Many many, bool undoing)
     {
-        var updates = new List<(int, DateTime?, int, TimeSpan)>(many.Changes.Count);
+        var updates = new List<(int, EventInputs)>(many.Changes.Count);
         foreach (var (id, before, after) in many.Changes)
         {
-            var i = undoing ? before : after;
-            updates.Add((id, i.NotBefore, i.ResourceId, i.Work));
+            updates.Add((id, undoing ? before : after));
         }
 
         return Schedule.UpdateMany(updates);
     }
 
-    private IReadOnlyCollection<int> ApplyInputs(int eventId, Inputs inputs) =>
-        Schedule.Update(eventId, inputs.NotBefore, inputs.ResourceId, inputs.Work);
+    private IReadOnlyCollection<int> ApplyInputs(int eventId, Inputs inputs)
+    {
+        if (inputs.Work < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(inputs), "Work cannot be negative.");
+        }
+
+        return Schedule.ApplyInputs(eventId, inputs);
+    }
 
     // Plain classes, not records: records bring value equality, hashing and printing that nothing here
     // uses, and in WebAssembly each of those is code in the download.
-    private readonly struct Inputs
-    {
-        public Inputs(int resourceId, TimeSpan work, DateTime? notBefore)
-        {
-            ResourceId = resourceId;
-            Work = work;
-            NotBefore = notBefore;
-        }
-
-        public int ResourceId { get; }
-
-        public TimeSpan Work { get; }
-
-        public DateTime? NotBefore { get; }
-
-        public static Inputs Of(ScheduledEvent e) => new(e.ResourceId, e.Work, e.NotBefore);
-    }
 
     private abstract class Edit(string label)
     {
@@ -611,14 +642,11 @@ public sealed class EditHistory
         public List<Dependency> Dependencies { get; } = dependencies;
     }
 
-    private sealed class LagChanged(string label, int from, int to, TimeSpan before, TimeSpan after) : Edit(label)
+    /// <summary>A dependency's lag or type changed.</summary>
+    private sealed class LagChanged(string label, Dependency before, Dependency after) : Edit(label)
     {
-        public int From { get; } = from;
+        public Dependency Before { get; } = before;
 
-        public int To { get; } = to;
-
-        public TimeSpan Before { get; } = before;
-
-        public TimeSpan After { get; } = after;
+        public Dependency After { get; } = after;
     }
 }

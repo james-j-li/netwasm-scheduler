@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Scheduling.Server;
 
@@ -8,6 +10,16 @@ namespace Scheduling.Server.Tests;
 public sealed class ScheduleEndpointTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
 {
     private static readonly DateTime Monday = new(2027, 1, 4, 8, 0, 0);
+
+    /// <summary>As the server writes them: enums by name.</summary>
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    private async Task<ScheduleResponse> Post(ProjectRequest request)
+    {
+        var response = await factory.CreateClient().PostAsJsonAsync("/schedule", request, Json);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<ScheduleResponse>(Json))!;
+    }
 
     [Fact]
     public async Task A_chain_on_two_crews_comes_back_scheduled_with_its_critical_path()
@@ -21,7 +33,7 @@ public sealed class ScheduleEndpointTests(WebApplicationFactory<Program> factory
 
         var response = await factory.CreateClient().PostAsJsonAsync("/schedule", request);
         response.EnsureSuccessStatusCode();
-        var result = (await response.Content.ReadFromJsonAsync<ScheduleResponse>())!;
+        var result = (await response.Content.ReadFromJsonAsync<ScheduleResponse>(Json))!;
 
         var (cut, paint, side) = (result.Events[0], result.Events[1], result.Events[2]);
         Assert.Equal((Monday, Monday.AddHours(6)), (cut.Start, cut.End));          // Mon 08-14
@@ -43,7 +55,7 @@ public sealed class ScheduleEndpointTests(WebApplicationFactory<Program> factory
             null,
             Level: true);
 
-        var result = (await (await factory.CreateClient().PostAsJsonAsync("/schedule", request)).Content.ReadFromJsonAsync<ScheduleResponse>())!;
+        var result = (await (await factory.CreateClient().PostAsJsonAsync("/schedule", request)).Content.ReadFromJsonAsync<ScheduleResponse>(Json))!;
 
         Assert.Equal(0, result.Conflicts);
         Assert.Equal(2, result.Delayed.Count);
@@ -77,7 +89,7 @@ public sealed class ScheduleEndpointTests(WebApplicationFactory<Program> factory
             [new("Build", 0, 9, null, PercentDone: 0.6), new("Ship", 0, 0, null), new("Tidy", 0, 2, null)],
             [new(0, 1), new(1, 2)]);
 
-        var result = (await (await factory.CreateClient().PostAsJsonAsync("/schedule", request)).Content.ReadFromJsonAsync<ScheduleResponse>())!;
+        var result = (await (await factory.CreateClient().PostAsJsonAsync("/schedule", request)).Content.ReadFromJsonAsync<ScheduleResponse>(Json))!;
 
         var (build, ship, tidy) = (result.Events[0], result.Events[1], result.Events[2]);
         Assert.Equal(0.6, build.PercentDone);
@@ -97,5 +109,92 @@ public sealed class ScheduleEndpointTests(WebApplicationFactory<Program> factory
             var response = await factory.CreateClient().PostAsJsonAsync("/schedule", request);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task Link_types_and_leads_round_trip()
+    {
+        var request = new ProjectRequest(
+            Monday,
+            null,
+            [new("A", null), new("B", null)],
+            [new("Pour", 0, 4, null), new("Level", 1, 2, null), new("Cure", 1, 2, null), new("Strip", 1, 2, null), new("Seal", 1, 2, null)],
+            [
+                new(0, 1, 1, DependencyType.StartToStart),
+                new(0, 2, 1, DependencyType.FinishToFinish),
+                new(0, 3, 3, DependencyType.StartToFinish),
+                new(0, 4, -1),
+            ]);
+
+        var result = await Post(request);
+
+        Assert.Equal(Monday.AddHours(1), result.Events[1].Start);   // SS + 1 h
+        Assert.Equal(Monday.AddHours(5), result.Events[2].End);     // FF + 1 h
+        Assert.Equal(Monday.AddHours(3), result.Events[3].End);     // SF + 3 h
+        Assert.Equal(Monday.AddHours(3), result.Events[4].Start);   // FS with an hour's lead
+        Assert.Equal(
+            [(0, 1, 1.0, DependencyType.StartToStart), (0, 2, 1.0, DependencyType.FinishToFinish), (0, 3, 3.0, DependencyType.StartToFinish), (0, 4, -1.0, DependencyType.FinishToStart)],
+            result.Links!.Select(l => (l.From, l.To, l.LagHours, l.Type)).ToList());
+        Assert.All(result.Links!, l => Assert.Equal(0, l.SlipHours));
+    }
+
+    [Fact]
+    public async Task Constraints_deadlines_and_pins_round_trip()
+    {
+        var request = new ProjectRequest(
+            Monday,
+            null,
+            [new("Crew", null), new("Other", null)],
+            [
+                new("Frame", 0, 9, null),
+                new("Inspect", 1, 2, null, Constraint: ConstraintType.StartNoLaterThan, ConstraintDate: Monday.AddHours(2)),
+                new("Order", 1, 2, null, Constraint: ConstraintType.MustStartOn, ConstraintDate: Monday.AddDays(2)),
+                new("Clean", 1, 2, null, Constraint: ConstraintType.AsLateAsPossible, Deadline: Monday.AddHours(1)),
+                new("Roof", 1, 2, null, PinnedStart: Monday.AddHours(4)),
+                new("Gutters", 0, 1, Monday.AddDays(3)),
+            ],
+            [new(0, 1), new(0, 4), new(3, 5)]);
+
+        var result = await Post(request);
+        var (inspect, order, clean, roof, gutters) = (result.Events[1], result.Events[2], result.Events[3], result.Events[4], result.Events[5]);
+
+        Assert.Equal((ConstraintType.StartNoLaterThan, Monday.AddHours(2), true), (inspect.Constraint, inspect.ConstraintDate!.Value, inspect.ConstraintViolated));
+        Assert.Equal(Monday.AddDays(1), inspect.Start);                 // after Frame: the link wins
+        Assert.Equal((ConstraintType.MustStartOn, Monday.AddDays(2), false), (order.Constraint, order.Start, order.ConstraintViolated));
+        Assert.Equal((ConstraintType.AsLateAsPossible, Monday.AddHours(1), true), (clean.Constraint, clean.Deadline!.Value, clean.MissesDeadline));
+        Assert.Equal(Monday.AddDays(2).AddHours(9), clean.End);         // as late as Gutters (Thursday 08:00) allows
+        Assert.Equal((true, Monday.AddHours(4)), (roof.Pinned, roof.Start));
+        Assert.Equal(5, result.Links!.Single(l => l.To == 4).SlipHours); // Frame ends at 17:00, Roof starts at 12:00
+        Assert.Equal((ConstraintType.StartNoEarlierThan, Monday.AddDays(3)), (gutters.Constraint, gutters.ConstraintDate!.Value));
+    }
+
+    [Fact]
+    public async Task A_backward_project_round_trips_and_needs_a_deadline()
+    {
+        var friday = Monday.AddDays(4).AddHours(9);
+        var request = new ProjectRequest(
+            Monday,
+            null,
+            [new("Crew", null)],
+            [new("Design", 0, 4, null), new("Build", 0, 9, null)],
+            [new(0, 1)],
+            Direction: ScheduleDirection.Backward,
+            Deadline: friday);
+
+        var result = await Post(request);
+
+        Assert.Equal(ScheduleDirection.Backward, result.Direction);
+        Assert.Equal(friday, result.Events[1].End);
+        Assert.Equal(friday.AddDays(-1).AddHours(-4), result.Events[0].Start);
+        Assert.Equal(result.Events[0].Start, result.FirstStart);
+        Assert.True(result.Events[0].Critical && result.Events[1].Critical);
+
+        var json = await (await factory.CreateClient().PostAsJsonAsync("/schedule", request, Json)).Content.ReadAsStringAsync();
+        Assert.Contains("\"direction\":\"Backward\"", json, StringComparison.Ordinal);
+
+        var response = await factory.CreateClient().PostAsJsonAsync("/schedule", request with { Deadline = null }, Json);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var dateless = new ProjectRequest(Monday, null, [new("Crew", null)], [new("A", 0, 1, null, Constraint: ConstraintType.MustFinishOn)], null);
+        Assert.Equal(HttpStatusCode.BadRequest, (await factory.CreateClient().PostAsJsonAsync("/schedule", dateless, Json)).StatusCode);
     }
 }
