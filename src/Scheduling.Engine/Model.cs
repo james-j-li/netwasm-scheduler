@@ -71,8 +71,23 @@ public sealed class ScheduledEvent
 
     public int ResourceId { get; internal set; }
 
-    /// <summary>How much working time it takes (see <see cref="WorkCalendar"/>).</summary>
+    /// <summary>How much working time it takes (see <see cref="WorkCalendar"/>). Zero makes it a milestone (<see cref="IsMilestone"/>).</summary>
     public TimeSpan Work { get; internal set; }
+
+    /// <summary>
+    /// No work: an instant. Its start and end are the same time (where it may start, or the end of the
+    /// working day it waits for), it keeps no lane busy, never overlaps anything, levelling leaves it
+    /// alone, and on the critical path it is a node of no length.
+    /// </summary>
+    public bool IsMilestone => Work == TimeSpan.Zero;
+
+    /// <summary>
+    /// How much of it is done, from 0 to 1 (<see cref="Schedule.SetPercentDone"/>). Shown, not scheduled:
+    /// it moves nothing.
+    /// </summary>
+    public double PercentDone { get; internal set; }
+
+    internal static double ClampPercent(double value) => double.IsNaN(value) ? 0 : Math.Max(0, Math.Min(1, value));
 
     /// <summary>A "start no earlier than" constraint; null means as soon as its predecessors allow.</summary>
     public DateTime? NotBefore { get; internal set; }
