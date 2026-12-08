@@ -1,6 +1,6 @@
 ---
 name: scheduler-timeline
-description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
+description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, date rules and pins, several resources per event, split events, buffers, levelling options, conflict prompts (OnConflict), density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
 ---
 
 # The timeline component
@@ -34,10 +34,12 @@ snippet on the page, or the `// <snippet id>` block in `src/Scheduling.Demos/Dem
 |---|---|
 | Editing | `create-delete`, `rename`, `move-resize`, `keyboard`, `undo-redo`, `read-only-veto`, `hooks` |
 | Look | `bar-styles`, `density`, `dependency-modes`, `theming`, `bar-content` |
-| Links | `link-drag`, `link-select`, `loop-refusal`, `critical-path` |
+| Links | `link-drag`, `link-types`, `link-select`, `loop-refusal`, `critical-path` |
+| Rules | `constraints`, `deadlines`, `pinned`, `backward`, `alap`, `conflict-prompts` |
 | Rich events | `time-ranges`, `progress`, `milestones`, `multi-select`, `clipboard` |
-| Engine | `calendars`, `levelling`, `change-log`, `server` |
-| Grid | `columns`, `filter`, `groups`, `tree`, `layouts` |
+| Work | `assignments`, `effort-driven`, `split-events`, `buffers` |
+| Engine | `calendars`, `work-hours`, `holidays`, `levelling`, `level-options`, `change-log`, `server` |
+| Grid | `columns`, `filter`, `groups`, `tree`, `row-menu`, `layouts` |
 | Navigation | `zoom`, `minimap`, `summary`, `histograms`, `find`, `big-data` |
 
 The catalog is a library of its own, `src/Scheduling.Demos` (`DemoCatalog.All`, `Groups`,
@@ -106,7 +108,11 @@ Everything a toolbar needs is on the model:
 | Undo / Redo | `m.Undo()`, `m.Redo()`; enabled when `m.History.CanUndo` / `CanRedo`; tooltip `m.History.NextUndo` |
 | Level | `m.Level()` (one undo step) |
 | Link types (0.6) | The user drags a bar's end dot or start dot (`.tl-link-handle.start`) to the left half (start) or right half (finish) of another bar; the pill names FS, SS, FF or SF. Code: `m.Link(from, to, lag, DependencyType.StartToStart)`, `m.SetDependencyType(from, to, type)`, `m.SelectedDependencyType`; `DependencyRequestArgs.Type`. A lead (negative lag) ends dashed |
-| Rules (0.6) | `m.SetConstraint(id, ConstraintType.MustFinishOn, date)`, `m.SetDeadline(id, date)`, `m.Pin(id, start?, resourceId?)`, `m.Unpin(id)`: each one undo. Alt-drag pins a bar where it lands. Marks are drawn on bar elements (Days and Hours zoom), not on the Weeks canvas. For a backward project call `m.Schedule.SetDirection(ScheduleDirection.Backward, deadline)`: the end marker becomes "Starts ..." |
+| Rules (0.6) | `m.SetConstraint(id, ConstraintType.MustFinishOn, date)`, `m.SetDeadline(id, date)`, `m.Pin(id, start?, resourceId?)`, `m.Unpin(id)`: each one undo. Alt-drag pins a bar where it lands. Brackets, pins and flags are drawn on bar elements (Days and Hours zoom); the Weeks canvas marks a pinned bar with a dot, an unmet rule on its start edge and a missed deadline on its end edge. For a backward project call `m.Schedule.SetDirection(ScheduleDirection.Backward, deadline)`: the end marker becomes "Starts ..." |
+| Calendars (0.6) | `m.SetCalendar(id, calendar)` (null: its resource's), one undo; after changing a calendar's exceptions call `m.RefreshCalendars()`. Breaks are shaded, days off hatched (`--tl-holiday`), a worked day cleared with a line on top (`--tl-worked-edge`) |
+| Several resources (0.6) | `m.AddAssignment(id, resourceId, units)`, `m.RemoveAssignment(id, resourceId)`, `m.SetUnits(id, resourceId, units)`, `m.Reassign(id, from, to)`, `m.SetEffortDriven(id, bool)`: each one undo, false (and `LastAction` says why) when refused. The event has a `.bar.assist` on each other row (units as `.bar-units`); hovering outlines its siblings (`.bar.sibling`); dragging one along in time moves all; dropping one on another row reassigns only it. Read `e.Assignments`, `e.UnitsOn(r)`, `e.LaneOn(r)`, `e.ConflictOn(r)`, `e.Duration` |
+| Splits and buffers (0.6) | `m.Split(id, at, gap)`, `m.Join(id)`, `m.SetBuffers(id, before, after)`, `m.SetPriority(id, 0..1000)`. A split bar (`.bar.split`) has parts (`.tl-seg[data-seg]`) on a thin line (`.tl-seg-line`): the user drags a part alone (the pill says "Part N starts ..."; on the part before, they join) or Shift-drags the whole. Buffers are hatched tails (`.tl-buf.before`, `.after`) |
+| Level with options (0.6) | `LevelResult? m.Level(new LevelOptions { From, To, Resources, Events, RespectPriority, AllowSplits, MaxDelay })`: one undo; `result.Delayed`, `result.Moves` (`EventId`, `From`, `To`, `Delay`, `Split`) for a "what moved" list |
 | Dependency lines | `m.DependencyMode.Value = DependencyMode.Off / Focus / All`. Focus (the default) draws only the chains of the hovered and the selected event, All draws every line. `m.ShowDependencies` (a `Signal<bool>`) stays as a master switch. Drawn at Days and Hours zoom only: `m.DependenciesDrawn` |
 | Density | `m.SetDensity(TimelineDensity.Compact / Default / Comfortable)`; current: `m.Density.Value` |
 | Bar style, zebra rows | `m.BarStyle.Value = BarStyle.Soft / Solid`, `m.Zebra.Value = true` |
@@ -134,7 +140,7 @@ The pointer: Ctrl/Cmd+click toggles a bar in the selection, Shift+click selects 
 primary and the clicked bar on one resource, Shift+drag on empty space draws a selection band (a
 plain drag still creates), dragging one selected bar moves them all (one undo; nothing moves if
 `CanEdit` refuses any), Alt+click on empty space makes a milestone, the dot just past a hovered or
-selected bar's right end drags a link onto another bar (a loop is refused, "Would loop"), a click
+selected bar's right end drags a link onto another bar (a loop is refused, "Would loop"; with `OnConflict` set the host is asked instead), a click
 within 5 px of a drawn line selects it (Focus or All mode), a double-click on one asks
 `OnDependencyRequest`, and the grip at the edge of the selected bar's done part drags progress in 5%
 steps. Coarse pointers get 24 px hit targets for the grips and the link dot.
@@ -169,6 +175,14 @@ var m = new TimelineModel(schedule, new TimelineOptions
 - `OnDependencyRequest`: `DependencyRequestArgs(int From, int To, double ClientX, double ClientY)` with
   `Type` (0.6, its `DependencyType`), on a double-click of a line or Enter while one is selected. Show a
   lag editor and call `m.SetLag(from, to, lag)`, `m.SetDependencyType(from, to, type)` or `m.Unlink(from, to)`.
+- `OnConflict` (0.6): `ConflictArgs` when an edit on the timeline breaks a rule: `Kind` (`Constraint`: a date
+  rule can no longer be met; `PinnedLink`: a pinned event's link is broken; `Loop`: the link would close a loop and
+  is not made yet; `Overlap`: the edited event now overlaps another), `EventId`, `OtherEventId`, `Message` (a
+  sentence), `Fixes` (each a `ConflictFix`: `Kind` (`RemoveConstraint`, `Pin`, `DropLink`, `LevelResource`,
+  `Cancel`), `Label` for a button, `Consequence` for its description, `Apply()`), and `ClientX`, `ClientY` below the
+  bar for a popover. The edit is already made: show a dialog and call one fix's `Apply()` (the edit and the fix are
+  one undo; Cancel takes the edit back); calling none keeps it. A fix applies once, and not after another edit.
+  Without the hook a loop is refused and the rest is just drawn; a host without it carries none of its code.
 - `OnRowContextMenu` (0.6): `RowContextMenuArgs` with `ResourceId` (a grid row) or `Group` (a group
   header), `ClientX`, `ClientY`, on a right-click in the grid. Draw your row menu there.
 
@@ -225,6 +239,10 @@ has them:
 | `--tl-constraint`, `--tl-constraint-violated` | constraint brackets and "must" pins; one that is not met (default: `--tl-conflict`) |
 | `--tl-deadline`, `--tl-deadline-missed` | the deadline flag; a missed one and the late part of its bar (default: `--tl-conflict`) |
 | `--tl-pin` | the pin at a pinned bar's top left corner |
+| `--tl-holiday`, `--tl-holiday-hatch` | a calendar's days off (holidays, a shutdown), hatched; light `rgba(90,85,140,.05)` / `.2`, dark `rgba(255,255,255,.03)` / `.14` |
+| `--tl-worked-edge` | the line on top of a day worked out of the week; light `rgba(124,58,237,.45)`, dark `rgba(167,139,250,.55)` |
+| `--tl-buffer` | the hatch of an event's buffers; light `rgba(90,85,140,.38)`, dark `rgba(255,255,255,.3)` |
+| `--tl-sibling` | the dashed outline on an event's other bars while one is hovered; light `rgba(124,58,237,.7)`, dark `rgba(196,181,253,.8)` |
 | `--tl-step-0..7` | `--chart-1`, `--chart-4`, `--chart-5`, `--chart-3`, `--chart-2`, then plain colours |
 | `--tl-step-0-soft` .. `--tl-step-7-soft` | the Soft bars' tinted fills, plain colours (set them if your `--chart-*` differ) |
 | `--tl-step-0-done` .. `--tl-step-7-done` | the done part of a Soft bar: a mid tone of its colour (the label keeps 4.5:1 or more over it) |
@@ -244,7 +262,8 @@ CSS classes you can style (plain values only): `.bar.milestone` with its `.tl-di
 `.bar.link-ok` / `.bar.link-bad` (link targets while dragging), `.tl-link-handle`, `.tl-link-guide`,
 `.tl-dep.picked` and `.tl-dep-chip` (the selected line and its lag), `.tl-dep.lead` (a lead's last
 stretch) and `.tl-dep.broken` (0.6), `.bar.marked` with `.bar-pin`, `.bar-cons` (`.ne`, `.nl`, `.must`,
-`.violated`), `.bar-deadline` (`.missed`) and `.bar-late` (0.6), `.tl-link-handle.start` (the start dot), `.tl-band` (the selection band),
+`.violated`), `.bar-deadline` (`.missed`) and `.bar-late` (0.6), `.bar.assist`, `.bar.multi`, `.bar.sibling`, `.bar-units`,
+`.bar.split`, `.tl-seg`, `.tl-seg-line`, `.bar.buffered`, `.tl-buf` (0.6 part 2), `.tl-link-handle.start` (the start dot), `.tl-band` (the selection band),
 `.tl-range`, `.tl-deadline`, `.tl-range-label`, `.tl-row-range`, `.tl-row-range-label` and the tone
 classes `.tone-neutral`, `.tone-accent`, `.tone-warning`, `.tone-danger`.
 
