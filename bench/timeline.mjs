@@ -1545,6 +1545,9 @@ const said = () => page.evaluate(() => [...document.querySelectorAll('#last-acti
 // From a bar's start dot ("s") or end dot ("f") to the left ("s") or right ("f") half of another bar.
 const linkHalf = async (side, half, round) => {
   for (let attempt = 0; attempt < 8; attempt++) {
+    // A fresh stretch of rows for each try, so that no pair is tried twice (or is linked already).
+    await page.evaluate((n) => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 600 + n * 420; vp.scrollLeft = 400 + (n % 3) * 200; }, round * 8 + attempt);
+    await page.waitForTimeout(200);
     const pair = await page.evaluate((n) => {
       const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
       const pane = document.querySelector('.tl-labels').getBoundingClientRect().right;
