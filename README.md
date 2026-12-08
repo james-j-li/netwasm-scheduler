@@ -183,6 +183,8 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Copy, cut and paste](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=clipboard) | `clipboard` |
 | Work | [Several resources on one event](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assignments) | `assignments` |
 |  | [Effort-driven work](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=effort-driven) | `effort-driven` |
+|  | [Split events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=split-events) | `split-events` |
+|  | [Buffers](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=buffers) | `buffers` |
 | Engine | [Working calendars](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendars) | `calendars` |
 |  | [Working hours and breaks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=work-hours) | `work-hours` |
 |  | [Holidays and exceptions](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=holidays) | `holidays` |

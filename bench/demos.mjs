@@ -351,6 +351,46 @@ check(await tick(2), 'Work (effort-driven): Jon at half time ticks its step');
 await page.click('[data-control="effort-driven"]');
 check(await tick(3) && (await page.$$('[data-demo-box] .bar[aria-label="Wiring"]')).length === 2, 'Work (effort-driven): switching effort-driven off ticks its step, the wiring still on both rows');
 
+// Work (split-events): the second part dragged later (its pause grows), then back onto the first (they join), then
+// the whole event Shift-dragged.
+await open('split-events');
+const segRect = (k) => page.evaluate((k) => document.querySelector(`[data-demo-box] .tl-seg[data-seg="${k}"]`)?.getBoundingClientRect().toJSON() ?? null, k);
+const dragAt = async (x, y, dx, shift = false) => {
+  await page.mouse.move(x, y);
+  if (shift) await page.keyboard.down('Shift');
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 3, y, { steps: 4 });
+  await page.mouse.move(x + dx, y, { steps: 4 });
+  await page.mouse.up();
+  if (shift) await page.keyboard.up('Shift');
+  await settle();
+};
+const parts = await page.$$eval('[data-demo-box] .tl-seg', (s) => s.length);
+const lanes = await page.evaluate(() => new Set([...document.querySelectorAll('[data-demo-box] .bar')].filter((b) => /Big order|Rush job/.test(b.getAttribute('aria-label'))).map((b) => b.style.top)).size);
+let seg1 = await segRect(1);
+await dragAt(seg1.x + 12, seg1.y + seg1.height / 2, 3 * 14);
+check(parts === 2 && lanes === 1 && await tick(1), `Work (split-events): Big order is drawn in ${parts} parts, the rush job in its pause on the same lane (${lanes} lane), and dragging the second part later ticks its step`);
+const seg0 = await segRect(0);
+seg1 = await segRect(1);
+await dragAt(seg1.x + 6, seg1.y + seg1.height / 2, seg0.right - seg1.x - 2);
+check(await tick(2) && !(await page.$('[data-demo-box] .tl-seg')), 'Work (split-events): dragging that part back onto the first joins them (one bar again) and ticks its step');
+await page.click('[data-control="split-at-13-00"]');
+await settle();
+const whole = await segRect(0);
+await dragAt(whole.x + 10, whole.y + whole.height / 2, 24 * 14, true);
+check(await tick(3), 'Work (split-events): Shift-dragging the split event moves the whole of it and ticks its step');
+
+// Work (buffers): its tails are drawn; Level puts Bake B after the cool-down; longer buffers overlap again; two undos.
+await open('buffers');
+const tails = await page.$$eval('[data-demo-box] .tl-buf', (t) => t.length);
+await page.click('[data-control="level"]');
+check(tails === 2 && await tick(1), `Work (buffers): Bake A has its two hatched tails (${tails}), and levelling ticks its step`);
+await page.click('[data-control="bake-a-buffers"] [data-option="2 h + 3 h"]');
+check(await tick(2), 'Work (buffers): longer buffers overlap Bake B again and tick the step');
+await page.click('[data-control="undo"]');
+await page.click('[data-control="undo"]');
+check(await tick(3), 'Work (buffers): two undos tick the last step');
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------

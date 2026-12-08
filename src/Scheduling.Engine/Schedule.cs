@@ -3186,7 +3186,7 @@ public sealed class Schedule
             }
         }
 
-        // Lanes: whole events, in the order their busy time starts.
+        // Lanes: whole events, in the order their busy time starts (a job inside another's pause can share its lane).
         _laneEnds.Clear();
         int[]? byStart = null;
         if (!simple)
@@ -3222,7 +3222,7 @@ public sealed class Schedule
 
                 lane = free < _laneEnds.Count ? free : 0;
             }
-            else
+            else if (simple)
             {
                 lane = 0;
                 while (lane < _laneEnds.Count && _laneEnds[lane] > e.BufferStart)
@@ -3238,6 +3238,10 @@ public sealed class Schedule
                 {
                     _laneEnds[lane] = e.BufferEnd;
                 }
+            }
+            else
+            {
+                lane = PausedLane(e);
             }
 
             var k = slot[i];
@@ -3282,6 +3286,77 @@ public sealed class Schedule
     }
 
     private readonly List<int> _active = new();
+
+    // Per lane, while a row has split or buffered events: the events there that have not ended yet.
+    private readonly List<List<ScheduledEvent>> _laneOpen = new();
+
+    /// <summary>
+    /// The lowest lane for <paramref name="e"/> on a row with split events: one whose events have all ended, or whose
+    /// events still running leave a pause it fits in (a job in another's pause shares its lane).
+    /// </summary>
+    private int PausedLane(ScheduledEvent e)
+    {
+        var lane = 0;
+        for (; lane < _laneEnds.Count; lane++)
+        {
+            var open = _laneOpen[lane];
+            open.RemoveAll(x => x.BufferEnd <= e.BufferStart);
+            var fits = true;
+            foreach (var x in open)
+            {
+                fits &= !Overlap(x, e);
+            }
+
+            if (fits)
+            {
+                break;
+            }
+        }
+
+        if (lane == _laneEnds.Count)
+        {
+            _laneEnds.Add(e.BufferEnd);
+            if (_laneOpen.Count <= lane)
+            {
+                _laneOpen.Add(new List<ScheduledEvent>());
+            }
+
+            _laneOpen[lane].Clear();
+        }
+        else if (e.BufferEnd > _laneEnds[lane])
+        {
+            _laneEnds[lane] = e.BufferEnd;
+        }
+
+        _laneOpen[lane].Add(e);
+        return lane;
+    }
+
+    /// <summary>Whether two events are busy at once: a part of one (its buffers with its first and last) over a part of the other.</summary>
+    private static bool Overlap(ScheduledEvent a, ScheduledEvent b)
+    {
+        int na = a.SegmentCount, nb = b.SegmentCount, i = 0, j = 0;
+        while (i < na && j < nb)
+        {
+            var (s1, e1) = (i == 0 ? a.BufferStart : a.SegmentStart(i), i == na - 1 ? a.BufferEnd : a.SegmentEnd(i));
+            var (s2, e2) = (j == 0 ? b.BufferStart : b.SegmentStart(j), j == nb - 1 ? b.BufferEnd : b.SegmentEnd(j));
+            if (s1 < e2 && s2 < e1)
+            {
+                return true;
+            }
+
+            if (e1 <= e2)
+            {
+                i++;
+            }
+            else
+            {
+                j++;
+            }
+        }
+
+        return false;
+    }
 
     private static double UnitsAt(ScheduledEvent e, int slot) => slot == -1 ? e.Units : e.Extra![slot].Units;
 

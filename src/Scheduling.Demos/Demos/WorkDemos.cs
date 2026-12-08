@@ -21,6 +21,20 @@ internal static class WorkDemos
             new DemoStep("Let Jon help: 16 h of wiring takes 8 h", (m, p) => Is(m, "Wiring", e => e.AssignmentCount > 1 && e.Duration == TimeSpan.FromHours(8))),
             new DemoStep("Make Jon half time: it takes longer again", (m, p) => Is(m, "Wiring", e => e.AssignmentCount > 1 && e.Duration > TimeSpan.FromHours(8))),
             new DemoStep("Switch effort-driven off: more hands, same length", (m, p) => Is(m, "Wiring", e => !e.EffortDriven))),
+
+        new("split-events", DemoCatalog.Work, "Split events",
+            "An event can pause and go on later: its parts are bars of their own joined by a dotted line, and the pause is free time another job can use.",
+            SplitEvents,
+            new DemoStep("Drag the second part of Big order later: its pause grows", (m, p) => Is(m, "Big order", e => e.Splits.Count == 1 && e.Splits[0].Gap > TimeSpan.FromHours(3))),
+            new DemoStep("Drag that part back onto the first: they join", (m, p) => Is(m, "Big order", e => e.Splits.Count == 0)),
+            new DemoStep("Shift-drag Big order: the whole event moves", (m, p) => m.LastAction.Value.StartsWith("Moved “Big order”", StringComparison.Ordinal))),
+
+        new("buffers", DemoCatalog.Work, "Buffers",
+            "Set-up and clean-up time before and after an event are thin hatched tails: they keep the row busy, so they count for overlaps and levelling, but links ignore them.",
+            Buffers,
+            new DemoStep("Press Level: Bake B waits for Bake A's cool-down", (m, p) => p.Count("level") > 0 && Is(m, "Bake B", e => !e.Conflict)),
+            new DemoStep("Give Bake A longer buffers: they overlap Bake B again", (m, p) => Is(m, "Bake A", e => e.BufferAfter == TimeSpan.FromHours(3)) && Is(m, "Bake B", e => e.Conflict)),
+            new DemoStep("Undo, twice", (m, p) => p.Undos > 1)),
     ];
 
     private static bool Is(TimelineModel m, string name, Func<ScheduledEvent, bool> test) =>
@@ -121,6 +135,110 @@ internal static class WorkDemos
                     v => { if (schedule.Events[wiring.Id].IsAssignedTo(jon.Id)) timeline.SetUnits(wiring.Id, jon.Id, v); }),
                 new DemoToggle("Effort-driven", () => { _ = timeline.Revision.Value; return schedule.Events[wiring.Id].EffortDriven; },
                     on => timeline.SetEffortDriven(wiring.Id, on)) { Title = "timeline.SetEffortDriven(wiring.Id, on)" },
+                .. Kit.UndoRedo(timeline),
+            ],
+        };
+    }
+
+    private static DemoInstance SplitEvents(DemoContext ctx)
+    {
+        // <snippet split-events>
+        var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
+        var press = schedule.AddResource("Press");
+        var finish = schedule.AddResource("Finishing");
+        var order = schedule.AddEvent("Big order", press.Id, TimeSpan.FromHours(12));
+        var rush = schedule.AddEvent("Rush job", press.Id, TimeSpan.FromHours(3), ctx.Now.AddHours(5));
+        var trim = schedule.AddEvent("Trim", finish.Id, TimeSpan.FromHours(6));
+        schedule.AddDependency(order.Id, trim.Id);
+        schedule.ScheduleAll();
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.Id + 4, DependencyMode = DependencyMode.All });
+        // Big order stops at 13:00 for 3 working hours (one undo); the rush job fits in the pause:
+        timeline.Split(order.Id, ctx.Now.AddHours(5), TimeSpan.FromHours(3));
+        // </snippet>
+        timeline.SetScale(14);
+        _ = rush;
+        timeline.History.Clear();
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = Kit.Status(timeline),
+            Log = () =>
+            {
+                _ = timeline.Revision.Value;
+                var text = new StringBuilder();
+                foreach (var e in schedule.Events)
+                {
+                    text.Append(e.Name.PadRight(10));
+                    for (var k = 0; k < e.SegmentCount; k++)
+                    {
+                        text.Append(k == 0 ? "" : "  ·  ").Append(Kit.When(e.SegmentStart(k))).Append(" → ").Append(Kit.When(e.SegmentEnd(k)));
+                    }
+
+                    text.Append(e.Conflict ? "  overlaps" : "").Append('\n');
+                }
+
+                return text.ToString();
+            },
+            Controls =
+            [
+                new DemoAction("Split at 13:00", () => timeline.Split(order.Id, schedule.Events[order.Id].Start.AddHours(5), TimeSpan.FromHours(3)))
+                {
+                    Title = "timeline.Split(order.Id, at, TimeSpan.FromHours(3))",
+                    Enabled = () => { _ = timeline.Revision.Value; return schedule.Events[order.Id].Splits.Count == 0; },
+                },
+                new DemoAction("Join", () => timeline.Join(order.Id)) { Title = "timeline.Join(order.Id)" },
+                .. Kit.UndoRedo(timeline),
+            ],
+        };
+    }
+
+    private static DemoInstance Buffers(DemoContext ctx)
+    {
+        // <snippet buffers>
+        var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
+        var oven = schedule.AddResource("Oven");
+        var line = schedule.AddResource("Line");
+        var a = schedule.AddEvent("Bake A", oven.Id, TimeSpan.FromHours(5), ctx.Now.AddHours(1));
+        schedule.SetBuffers(a.Id, TimeSpan.FromHours(1), TimeSpan.FromHours(2)); // pre-heat, cool down
+        var b = schedule.AddEvent("Bake B", oven.Id, TimeSpan.FromHours(5), ctx.Now.AddHours(6));
+        var pack = schedule.AddEvent("Pack A", line.Id, TimeSpan.FromHours(3));
+        schedule.AddDependency(a.Id, pack.Id);                                  // starts when Bake A ends, not its buffer
+        schedule.ScheduleAll();
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.Id + 1, DependencyMode = DependencyMode.All });
+        // timeline.SetBuffers(a.Id, TimeSpan.FromHours(2), TimeSpan.FromHours(3)); // one undo
+        // </snippet>
+        timeline.SetScale(20);
+        _ = b;
+        var p = ctx.Probe;
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = Kit.Status(timeline),
+            Log = () =>
+            {
+                _ = timeline.Revision.Value;
+                var text = new StringBuilder();
+                foreach (var e in schedule.Events)
+                {
+                    text.Append(e.Name.PadRight(8)).Append(Kit.When(e.Start)).Append(" → ").Append(Kit.When(e.End));
+                    if (e.BufferStart != e.Start || e.BufferEnd != e.End)
+                    {
+                        text.Append("  row busy ").Append(Kit.When(e.BufferStart)).Append(" → ").Append(Kit.When(e.BufferEnd));
+                    }
+
+                    text.Append(e.Conflict ? "  overlaps" : "").Append('\n');
+                }
+
+                return text.ToString();
+            },
+            Controls =
+            [
+                Kit.Choice("Bake A buffers", [("None", 0), ("1 h + 2 h", 1), ("2 h + 3 h", 2)],
+                    () => { _ = timeline.Revision.Value; return (int)schedule.Events[a.Id].BufferBefore.TotalHours; },
+                    v => timeline.SetBuffers(a.Id, TimeSpan.FromHours(v), TimeSpan.FromHours(v == 0 ? 0 : v + 1))),
+                new DemoAction("Level", () =>
+                {
+                    timeline.Level();
+                    p.Mark("level");
+                }) { Title = "timeline.Level()" },
                 .. Kit.UndoRedo(timeline),
             ],
         };
