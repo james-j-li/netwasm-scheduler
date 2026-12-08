@@ -18,6 +18,18 @@
     <PackageReference Include="NwUi.Browser" />
     <ProjectReference Include="../Scheduling.Engine/Scheduling.Engine.csproj" />
   </ItemGroup>
+  <!-- TimelineModel.Version: the package version, written at build so an app can show it. -->
+  <Target Name="WritePackageVersion" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <PackageVersionFile>$(IntermediateOutputPath)PackageVersion.g.cs</PackageVersionFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(PackageVersionFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+      Lines="namespace Scheduling.Timeline%3B internal static class PackageVersion { public const string Value = &quot;$(Version)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(PackageVersionFile)" />
+      <FileWrites Include="$(PackageVersionFile)" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <NwUiAsset Include="timeline.mjs" Module="timeline" />
     <NwUiAsset Include="wwwroot/scheduler-timeline.css" />

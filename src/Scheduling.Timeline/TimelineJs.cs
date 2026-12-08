@@ -29,6 +29,32 @@ internal static partial class TimelineJs
     [JSImport("overviewSet", Module)]
     public static partial void OverviewSet([JSMarshalAs<JSType.Array<JSType.Number>>] double[] rects);
 
+    /// <summary>
+    /// Gives timeline.mjs the layer it owns inside the body (the drag ghost, the hover card, the drag
+    /// time) and the axis origin, "yyyy-MM-dd", to tell times from pixels.
+    /// </summary>
+    [JSImport("fxAttach", Module)]
+    public static partial void FxAttach(JSObject layer, string origin);
+
+    /// <summary>Notes where the bars on screen are, before an edit.</summary>
+    [JSImport("flipBefore", Module)]
+    public static partial void FlipBefore();
+
+    /// <summary>After the edit has rendered: each bar glides from where it was noted to where it is.</summary>
+    [JSImport("flipAfter", Module)]
+    public static partial void FlipAfter(string kind, int focus);
+
+    /// <summary>A short-lived class on the timeline for an effect: "zoom" or "critical".</summary>
+    [JSImport("fxClass", Module)]
+    public static partial void Fx(string kind);
+
+    /// <summary>A ring that pulses out of the event's bar, once it is on screen.</summary>
+    [JSImport("pulse", Module)]
+    public static partial void Pulse(int id);
+
+    [JSImport("scrollTo", Module)]
+    public static partial void ScrollTo(double left, double top, bool smooth);
+
     [JSImport("detach", Module)]
     public static partial void Detach();
 

@@ -46,6 +46,19 @@ public sealed class TimelineOptions
     /// default all take the first. A demo colours by step, an app perhaps by status or by project.
     /// </summary>
     public Func<ScheduledEvent, int> ColourOf { get; init; } = _ => 0;
+
+    /// <summary>
+    /// Where "now" is, for a line across the timeline; null (the default) draws none. An app passes
+    /// <c>() =&gt; DateTime.Now</c>, in the same wall-clock time as the schedule.
+    /// </summary>
+    public Func<DateTime>? Now { get; init; }
+
+    /// <summary>
+    /// Whether the timeline moves: bars glide to where an edit put them, Level ripples across the
+    /// screen, a zoom eases in. On by default; a reader who asks the system for reduced motion gets
+    /// none either way.
+    /// </summary>
+    public bool Animate { get; init; } = true;
 }
 
 /// <summary>
@@ -101,6 +114,9 @@ public sealed class TimelineModel
     }
 
     public Schedule Schedule { get; }
+
+    /// <summary>The component's version (the package version it was built as), for an about line.</summary>
+    public static string Version => PackageVersion.Value;
 
     public TimelineOptions Options { get; }
 
@@ -241,15 +257,35 @@ public sealed class TimelineModel
     private int Colour(ScheduledEvent e) => Options.ColourOf(e) & 3;
 
     /// <summary>Changes the zoom keeping the time at the centre of the screen where it was.</summary>
-    public void ZoomTo(int index) => TimelineJs.ScrollToLeft(SetZoom(index));
+    public void ZoomTo(int index) => ZoomTo(index, null);
 
-    /// <summary>Changes the zoom keeping the time at the centre of the screen where it was. Returns the new scrollLeft.</summary>
-    public double SetZoom(int index)
+    /// <summary>Changes the zoom keeping the time at body x <paramref name="anchorX"/> (or the centre) where it is on screen.</summary>
+    private void ZoomTo(int index, double? anchorX)
+    {
+        if (index < 0 || index >= Zooms.Length || index == ZoomIndex.Peek())
+        {
+            return;
+        }
+
+        // Before the re-render, so the bars built at the new scale are created already easing in.
+        if (Options.Animate)
+        {
+            TimelineJs.Fx("zoom");
+        }
+
+        TimelineJs.ScrollToLeft(SetZoom(index, anchorX));
+    }
+
+    /// <summary>
+    /// Changes the zoom keeping the time at body x <paramref name="anchorX"/> where it was on screen
+    /// (by default the centre of the screen). Returns the new scrollLeft.
+    /// </summary>
+    public double SetZoom(int index, double? anchorX = null)
     {
         var (left, top, width, height) = _viewport;
-        var centreX = left + (width - LabelWidth) / 2;
-        var centre = Origin + TimeSpan.FromHours(centreX / Zooms[ZoomIndex.Peek()].PxPerHour);
-        var newLeft = Math.Max(0, (centre - Origin).TotalHours * Zooms[index].PxPerHour - (width - LabelWidth) / 2);
+        var onScreen = anchorX is double a ? Math.Clamp(a - left, 0, Math.Max(0, width - LabelWidth)) : (width - LabelWidth) / 2;
+        var anchor = Origin + TimeSpan.FromHours((left + onScreen) / Zooms[ZoomIndex.Peek()].PxPerHour);
+        var newLeft = Math.Max(0, (anchor - Origin).TotalHours * Zooms[index].PxPerHour - onScreen);
 
         // Window first, at the new scale, so nothing renders at the old window's pixels.
         _viewport = (newLeft, top, width, height);
@@ -304,6 +340,7 @@ public sealed class TimelineModel
         var pph = PxPerHour;
         var critical = ShowCritical.Value;
         var selected = Selected.Value;
+        var linked = LinkedTo(selected);
         var from = Origin + TimeSpan.FromHours(w.X0 / pph);
         var to = Origin + TimeSpan.FromHours(w.X1 / pph);
 
@@ -318,7 +355,7 @@ public sealed class TimelineModel
             var classes = "bar step-" + Colour(e)
                 + (e.Conflict ? " conflict" : "")
                 + (critical ? (e.Critical ? " critical" : " noncritical") : "")
-                + (selected == e.Id ? " selected" : "");
+                + (selected == e.Id ? " selected" : linked is not null && linked.Contains(e.Id) ? " linked" : "");
             var key = string.Concat(e.Id.ToString(CultureInfo.InvariantCulture), "|", Fmt(x), "|", Fmt(y), "|", Fmt(width), "|", classes, "|", zoom.ToString(CultureInfo.InvariantCulture));
             if (!row.Bars.TryGetValue(key, out var bar))
             {
@@ -339,6 +376,75 @@ public sealed class TimelineModel
     }
 
     private int _windowCalls;
+
+    private readonly HashSet<int> _linked = new();
+    private (int Id, int Revision) _linkedFor = (-1, -1);
+
+    /// <summary>The events the selected one waits for and that wait for it: drawn picked out.</summary>
+    private HashSet<int>? LinkedTo(int? selected)
+    {
+        if (selected is not int id)
+        {
+            return null;
+        }
+
+        var key = (id, Revision.Peek());
+        if (_linkedFor != key)
+        {
+            _linked.Clear();
+            foreach (var d in Schedule.PredecessorsOf(id))
+            {
+                _linked.Add(d.From);
+            }
+
+            foreach (var d in Schedule.SuccessorsOf(id))
+            {
+                _linked.Add(d.To);
+            }
+
+            _linkedFor = key;
+        }
+
+        return _linked;
+    }
+
+    // ---- markers ----------------------------------------------------------------------------------
+
+    /// <summary>Where the project ends, in body pixels: a line that slides when an edit moves the end.</summary>
+    public int ProjectEndX
+    {
+        get
+        {
+            _ = Revision.Value;
+            _ = ZoomIndex.Value;
+            return F(X(Schedule.ProjectEnd));
+        }
+    }
+
+    public string ProjectEndLabel
+    {
+        get
+        {
+            _ = Revision.Value;
+            return "Ends " + Schedule.ProjectEnd.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>Where <see cref="TimelineOptions.Now"/> is, in body pixels; null when there is no now line or it is off the axis.</summary>
+    public int? NowX
+    {
+        get
+        {
+            _ = ZoomIndex.Value;
+            if (Options.Now is null)
+            {
+                return null;
+            }
+
+            var now = Options.Now();
+            return now < Origin || now > Horizon.Value ? null : F(X(now));
+        }
+    }
 
     /// <summary>Flags in <see cref="OverviewRects"/>; the low two bits are the step colour.</summary>
     private const int FlagConflict = 4, FlagDimmed = 8, FlagCritical = 16, FlagSelected = 32;
@@ -577,6 +683,8 @@ public sealed class TimelineModel
         var e = Schedule.Events[id];
         var shift = TimeSpan.FromMinutes(Math.Round(dx / PxPerHour * 60 / SnapMinutes) * SnapMinutes);
 
+        // Where every bar on screen is now, the dropped one where it was let go: they glide from there.
+        BeginEdit();
         var sw = Stopwatch.StartNew();
         IReadOnlyCollection<int> changed;
         string what;
@@ -597,7 +705,67 @@ public sealed class TimelineModel
             what = $"Moved “{e.Name}” to {Schedule.Resources[row].Name}";
         }
 
-        AfterEdit(changed, what, sw);
+        AfterEdit(changed, what, sw, "drop", id);
+    }
+
+    /// <summary>
+    /// Moves an event from code (a form, a command): not before <paramref name="notBefore"/>, on
+    /// <paramref name="resourceId"/>. Undoable, animated and shown like a drop.
+    /// </summary>
+    public void Move(int eventId, DateTime notBefore, int resourceId)
+    {
+        var e = Schedule.Events[eventId];
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        var changed = History.Move(eventId, notBefore, resourceId);
+        AfterEdit(changed, $"Moved “{e.Name}” to {Schedule.Resources[resourceId].Name}", sw, "edit", eventId);
+    }
+
+    /// <summary>Changes an event's work from code. Undoable, animated and shown like a resize.</summary>
+    public void SetWork(int eventId, TimeSpan work)
+    {
+        var e = Schedule.Events[eventId];
+        BeginEdit();
+        var sw = Stopwatch.StartNew();
+        var changed = History.SetWork(eventId, work);
+        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"Set “{e.Name}” to {work.TotalHours:0.##} h of work"), sw, "edit", eventId);
+    }
+
+    /// <summary>Selects an event and scrolls it into the middle of the screen, with a pulse to find it by.</summary>
+    public void Reveal(int eventId)
+    {
+        Selected.Value = eventId;
+        ScrollIntoView(Schedule.Events[eventId], centre: true);
+        TimelineJs.Pulse(eventId);
+    }
+
+    /// <summary>
+    /// Reveals the next event (after the selected one, wrapping round) whose name contains
+    /// <paramref name="text"/>, ignoring case. Returns whether there was one.
+    /// </summary>
+    public bool FindNext(string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0)
+        {
+            return false;
+        }
+
+        var events = Schedule.Events;
+        var start = (Selected.Peek() ?? -1) + 1;
+        for (var i = 0; i < events.Count; i++)
+        {
+            var e = events[(start + i) % events.Count];
+            if (e.Name.Contains(text, StringComparison.OrdinalIgnoreCase))
+            {
+                Reveal(e.Id);
+                LastAction.Value = $"Found “{e.Name}” on {Schedule.Resources[e.ResourceId].Name}. Arrow keys move it, + and - change its work.";
+                return true;
+            }
+        }
+
+        LastAction.Value = $"No event's name contains “{text}”.";
+        return false;
     }
 
     /// <summary>Delays events until none overlaps another on its resource; one undo takes it back.</summary>
@@ -606,12 +774,13 @@ public sealed class TimelineModel
         var sw = Stopwatch.StartNew();
         var endBefore = Schedule.ProjectEnd;
         var conflicts = Schedule.ConflictCount;
+        BeginEdit();
         var delayed = History.Level();
         var what = delayed.Count == 0
             ? "Nothing overlaps: nothing to level"
             : string.Create(CultureInfo.InvariantCulture,
                 $"Levelled {conflicts:N0} overlapping events by delaying {delayed.Count:N0}; the project ends {Schedule.ProjectEnd:ddd d MMM HH:mm} (was {endBefore:ddd d MMM HH:mm})");
-        AfterEdit(delayed, what, sw);
+        AfterEdit(delayed, what, sw, "level");
     }
 
     /// <summary>Undoes the last drop (Ctrl+Z).</summary>
@@ -623,8 +792,9 @@ public sealed class TimelineModel
             return;
         }
 
+        BeginEdit();
         var sw = Stopwatch.StartNew();
-        AfterEdit(History.Undo(), "Undid “" + label + "”", sw);
+        AfterEdit(History.Undo(), "Undid “" + label + "”", sw, label.StartsWith("Level", StringComparison.Ordinal) ? "level" : "undo");
     }
 
     /// <summary>Applies again the last drop undone (Ctrl+Shift+Z or Ctrl+Y).</summary>
@@ -636,14 +806,19 @@ public sealed class TimelineModel
             return;
         }
 
+        BeginEdit();
         var sw = Stopwatch.StartNew();
-        AfterEdit(History.Redo(), "Redid “" + label + "”", sw);
+        AfterEdit(History.Redo(), "Redid “" + label + "”", sw, label.StartsWith("Level", StringComparison.Ordinal) ? "level" : "undo");
     }
 
-    /// <summary>A keyboard command from timeline.mjs.</summary>
+    /// <summary>
+    /// A command from timeline.mjs: "undo", "redo", "key:&lt;key&gt;:&lt;s if Shift&gt;" while the timeline has
+    /// focus, or "zoom:&lt;+1|-1&gt;:&lt;body x&gt;" for Ctrl+wheel and pinch.
+    /// </summary>
     public void Command(string command)
     {
-        switch (command)
+        var p = command.Split(':');
+        switch (p[0])
         {
             case "undo":
                 Undo();
@@ -651,11 +826,201 @@ public sealed class TimelineModel
             case "redo":
                 Redo();
                 break;
+            case "key" when p.Length == 3:
+                Key(p[1], p[2] == "s");
+                break;
+            case "zoom" when p.Length == 3:
+                // The levels run from most detail (0) to least, so zooming in is a step down.
+                ZoomTo(ZoomIndex.Peek() - (int)Num(p[1]), Num(p[2]));
+                break;
         }
     }
 
-    /// <summary>After the engine changed events: grow the axis, lay rows out again if lanes changed, re-render.</summary>
-    private void AfterEdit(IReadOnlyCollection<int> changed, string what, Stopwatch sw)
+    // ---- the keyboard -------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Arrow keys move the selected event (Shift: further), up and down onto the next resource; + and -
+    /// change its work; [ and ] select the one before or after it on its resource; Enter brings it to
+    /// the middle of the screen; Escape lets go of it. With nothing selected, an arrow selects the first
+    /// event on screen.
+    /// </summary>
+    private void Key(string key, bool shift)
+    {
+        if (key == "Escape")
+        {
+            Selected.Value = null;
+            return;
+        }
+
+        if (Selected.Peek() is not int id)
+        {
+            if (FirstOnScreen() is { } first)
+            {
+                Selected.Value = first.Id;
+                LastAction.Value = $"Selected “{first.Name}”. Arrow keys move it, + and - change its work, [ and ] go to its neighbours.";
+            }
+
+            return;
+        }
+
+        var e = Schedule.Events[id];
+        var (fine, coarse) = ZoomIndex.Peek() switch
+        {
+            0 => (TimeSpan.FromMinutes(SnapMinutes), TimeSpan.FromHours(1)),
+            1 => (TimeSpan.FromHours(1), TimeSpan.FromDays(1)),
+            _ => (TimeSpan.FromDays(1), TimeSpan.FromDays(7)),
+        };
+        var step = shift ? coarse : fine;
+        var workStep = ZoomIndex.Peek() == 0 ? TimeSpan.FromMinutes(SnapMinutes) : TimeSpan.FromHours(1);
+        switch (key)
+        {
+            case "ArrowRight":
+                KeyMove(e, e.Start + step, e.ResourceId);
+                break;
+            case "ArrowLeft":
+                KeyMove(e, e.Start - step, e.ResourceId);
+                break;
+            case "ArrowUp" when e.ResourceId > 0:
+                KeyMove(e, e.Start, e.ResourceId - 1);
+                break;
+            case "ArrowDown" when e.ResourceId < Schedule.Resources.Count - 1:
+                KeyMove(e, e.Start, e.ResourceId + 1);
+                break;
+            case "+" or "=":
+                SetWork(id, e.Work + workStep);
+                ScrollIntoView(e, centre: false);
+                break;
+            case "-" when e.Work > TimeSpan.FromMinutes(SnapMinutes):
+                SetWork(id, TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(SnapMinutes).Ticks, (e.Work - workStep).Ticks)));
+                ScrollIntoView(e, centre: false);
+                break;
+            case "[" or "]":
+                if (Neighbour(e, key == "]") is { } next)
+                {
+                    Selected.Value = next.Id;
+                    ScrollIntoView(next, centre: false);
+                    LastAction.Value = $"Selected “{next.Name}”.";
+                }
+
+                break;
+            case "Enter":
+                Reveal(id);
+                break;
+        }
+    }
+
+    private void KeyMove(ScheduledEvent e, DateTime notBefore, int resourceId)
+    {
+        var before = (e.Start, e.ResourceId);
+        Move(e.Id, notBefore, resourceId);
+        if (resourceId == before.ResourceId && notBefore < before.Start && e.Start == before.Start)
+        {
+            // It asked to start earlier and could not: say what holds it.
+            var waitsFor = Schedule.PredecessorsOf(e.Id)
+                .Select(d => Schedule.Events[d.From])
+                .OrderByDescending(p => p.End)
+                .FirstOrDefault();
+            LastAction.Value = waitsFor is null
+                ? $"“{e.Name}” cannot start earlier: it is at the start of the project."
+                : $"“{e.Name}” cannot start earlier: it waits for “{waitsFor.Name}”.";
+        }
+
+        ScrollIntoView(e, centre: false);
+    }
+
+    /// <summary>The event before or after <paramref name="e"/> on its resource, by start.</summary>
+    private ScheduledEvent? Neighbour(ScheduledEvent e, bool after)
+    {
+        ScheduledEvent? best = null;
+        foreach (var o in Schedule.Events)
+        {
+            if (o.ResourceId != e.ResourceId || o.Id == e.Id)
+            {
+                continue;
+            }
+
+            var later = o.Start > e.Start || (o.Start == e.Start && o.Id > e.Id);
+            if (later != after)
+            {
+                continue;
+            }
+
+            if (best is null || (after ? o.Start < best.Start : o.Start > best.Start))
+            {
+                best = o;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>The earliest event in the first row on screen that has one.</summary>
+    private ScheduledEvent? FirstOnScreen()
+    {
+        var (left, top, width, height) = _viewport;
+        var from = Origin + TimeSpan.FromHours(left / PxPerHour);
+        var to = Origin + TimeSpan.FromHours((left + Math.Max(0, width - LabelWidth)) / PxPerHour);
+        var last = RowAt(top + Math.Max(0, height - HeaderHeight));
+        for (var r = RowAt(top); r <= last; r++)
+        {
+            _hits.Clear();
+            Schedule.EventsInWindow(r, from, to, _hits);
+            if (_hits.Count > 0)
+            {
+                return _hits.MinBy(h => h.Start);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Scrolls so the event is on screen: into the middle, or only as far as it takes.</summary>
+    private void ScrollIntoView(ScheduledEvent e, bool centre)
+    {
+        var (left, top, width, height) = _viewport;
+        var bodyWidth = Math.Max(0, width - LabelWidth);
+        var bodyHeight = Math.Max(0, height - HeaderHeight);
+        var x = X(e.Start);
+        var barWidth = Math.Min(Math.Max(3, X(e.End) - x), bodyWidth * 0.6);
+        var y = _rowTop[e.ResourceId];
+        var rowHeight = _rowTop[e.ResourceId + 1] - y;
+        double newLeft = left, newTop = top;
+        if (centre || x < left || x + barWidth > left + bodyWidth)
+        {
+            newLeft = Math.Max(0, centre ? x - bodyWidth / 3 : x < left ? x - 48 : x + barWidth - bodyWidth + 48);
+        }
+
+        if (centre || y < top || y + rowHeight > top + bodyHeight)
+        {
+            newTop = Math.Max(0, centre ? y - bodyHeight / 3 : y < top ? y - 8 : y + rowHeight - bodyHeight + 8);
+        }
+
+        if (newLeft != left || newTop != top)
+        {
+            TimelineJs.ScrollTo(newLeft, newTop, true);
+        }
+    }
+
+    // ---- animation --------------------------------------------------------------------------------
+
+    /// <summary>Bars are elements (not the Weeks canvas) and the app wants motion.</summary>
+    private bool Animating => Options.Animate && !OverviewMode;
+
+    /// <summary>Before an edit: timeline.mjs notes where every bar on screen is, to glide them from there.</summary>
+    private void BeginEdit()
+    {
+        if (Animating)
+        {
+            TimelineJs.FlipBefore();
+        }
+    }
+
+    /// <summary>
+    /// After the engine changed events: grow the axis, lay rows out again if lanes changed, re-render,
+    /// and let the bars glide from where they were (<paramref name="kind"/>: drop, edit, undo or level;
+    /// <paramref name="focus"/> is the event the edit was about, which lands with a spring).
+    /// </summary>
+    private void AfterEdit(IReadOnlyCollection<int> changed, string what, Stopwatch sw, string kind = "edit", int focus = -1)
     {
         var engineMs = sw.Elapsed.TotalMilliseconds;
         var horizon = AxisEnd(Schedule.ProjectEnd);
@@ -676,9 +1041,18 @@ public sealed class TimelineModel
 
         LastAction.Value = $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {engineMs:0.0} ms, re-render {totalMs - engineMs:0.0} ms.";
         TimelineJs.Report($"{{\"lastEngineMs\":{Fmt(engineMs)},\"lastRenderMs\":{Fmt(totalMs - engineMs)},\"lastChanged\":{changed.Count}}}");
+        if (Animating)
+        {
+            TimelineJs.FlipAfter(kind, focus);
+        }
     }
 
-    public void Select(string id) => Selected.Value = int.Parse(id, CultureInfo.InvariantCulture);
+    /// <summary>A click from timeline.mjs: an event id, or -1 for empty space (nothing selected).</summary>
+    public void Select(string id)
+    {
+        var value = int.Parse(id, CultureInfo.InvariantCulture);
+        Selected.Value = value < 0 ? null : value;
+    }
 
     /// <summary>
     /// Shows or hides the critical path. Showing it computes it once (a pass over every event, timed);
@@ -690,6 +1064,11 @@ public sealed class TimelineModel
         var show = !ShowCritical.Peek();
         Schedule.TrackCriticalPath = show;
         var ms = sw.Elapsed.TotalMilliseconds;
+        if (Options.Animate)
+        {
+            TimelineJs.Fx("critical");
+        }
+
         ShowCritical.Value = show;
         return ms;
     }

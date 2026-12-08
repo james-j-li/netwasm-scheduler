@@ -14,7 +14,7 @@ description: Change the netwasm-scheduler repository itself - the engine, the ti
 | `src/Scheduling.Web` | The live demo around the component (`?resources=` and `?events=` size it). |
 | `samples/Scheduling.Server` | Minimal API: `POST /schedule`. |
 | `tests/Scheduling.Engine.Tests`, `tests/Scheduling.Server.Tests` | xunit. |
-| `bench/timeline.mjs` | Playwright benchmark with 11 correctness checks. |
+| `bench/timeline.mjs` | Playwright benchmark with 20 correctness checks (drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion). It waits for animations to finish before reading positions (`settle()`). |
 | `plugin/` | This Claude Code plugin. |
 
 ## Verify
@@ -53,17 +53,27 @@ to the timeline and paste the before/after numbers in the PR. Compare runs on on
 - There is no batching of signal writes: an edit that changes layout and data would draw twice.
   Have expensive readers read only the signal written last (`Revision`).
 - No `color-mix()` in per-row CSS; integers in SVG path strings.
-- Per-frame work (pointer moves, scrolling, the canvas) stays in `timeline.mjs`; C# hears about a
-  gesture once, on drop.
+- Per-frame work (pointer moves, scrolling, the canvas, the hover card) stays in `timeline.mjs`; C#
+  hears about a gesture once, on drop.
+- Motion never delays the result: C# renders it, then `timeline.mjs` animates from the old places
+  (FLIP), with transforms and opacity. An edit made in C# calls `BeginEdit()` before the engine and
+  goes through `AfterEdit` after it, which is what animates it. Honour `still()`.
 
 ## Known next steps (README "Next")
 
 Time zones at the view edge; publishing packages (needs a licence first, the owner's decision);
 SS/FF dependencies and "must finish by" constraints; levelling priorities and ranges; creating and
-deleting events, editing dependencies, and keyboard moves. A public `TimelineModel` method for
-programmatic edits (wrapping the private `AfterEdit`) would also help apps.
+deleting events, and editing dependencies.
 
 ## Using it from blaizio-netwasm
 
-The Blaizio site pins this repository as a submodule (`external/netwasm-scheduler`). After a
-change lands here, that repository moves its pin in its own commit.
+The Blaizio site has this repository as a submodule (`external/netwasm-scheduler`) and the two
+are kept in step:
+- CI's `family` job builds the Blaizio site against every change here, so a change that breaks it
+  fails in this repository's CI.
+- After a push to the default branch, blaizio-netwasm's `scheduler-sync` workflow moves its
+  submodule to it and redeploys the site (at once if `FAMILY_SYNC_TOKEN` is set here, else within
+  six hours).
+- The .NET SDK (`global.json`), NetWasm.Sdk and the `NwUi.Browser` range must be the same in both;
+  `node tools/scheduler-sync.mjs check` in blaizio-netwasm says which differ. Upgrade them in both
+  repositories together.

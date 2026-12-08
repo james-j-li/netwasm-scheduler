@@ -20,15 +20,22 @@ public sealed class TimelineView(TimelineModel model) : Component
         // Both columns show the same rows: compute them once per change, not once per column.
         var rows = new NetWasm.UI.Reactive.Computed<IReadOnlyList<Row>>(m.VisibleRows);
         var overviewHost = Div(Class("tl-overview"), Attr("title", "Zoom in to Days or Hours to drag"));
+        // timeline.mjs owns this layer's children (the drag ghost, the hover card, the time beside a
+        // dragged bar), so NetWasm has nothing in it to disturb.
+        var fxLayer = Div(Class("tl-fx"));
         var body = Div(
             Class("tl-body"),
             Attr("data-snap-minutes", TimelineModel.SnapMinutes.ToString(CultureInfo.InvariantCulture)),
             Attr("data-px-per-hour", () => TimelineModel.Fmt(m.PxPerHour)),
             Style(() => $"width:{TimelineModel.Fmt(m.Width)}px;" + BodyStyle(m)),
+            // First, so the rows' backgrounds are under them and every bar over them.
+            Div(Class("tl-marker end"), Attr("aria-hidden", "true"), Style(() => $"transform:translateX({m.ProjectEndX}px)")),
+            Div(Class("tl-marker now"), Attr("aria-hidden", "true"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none")),
             Each(() => rows.Value, r => r.Index, RenderRowBody),
             // The Weeks-zoom canvas lives in here; timeline.mjs creates it, so this element has no children
             // of NetWasm's for it to disturb.
             overviewHost,
+            fxLayer,
             // After the rows, so a row with its own (opaque) calendar background does not hide them;
             // under the bars, which sit above them by z-index.
             SvgEl(
@@ -39,9 +46,10 @@ public sealed class TimelineView(TimelineModel model) : Component
                 SvgEl("path", Class("tl-dep selected"), Attr("d", m.SelectedDependencyPath))));
 
         var viewport = Div(
-            Class("tl-viewport"),
+            Class(m.Options.Animate ? "tl-viewport" : "tl-viewport tl-still"),
             Attr("tabindex", "0"),
-            Attr("aria-label", "Resource timeline"),
+            Attr("aria-label", "Resource timeline. Click an event, then arrow keys move it, Shift moves it further, + and - change its work, [ and ] go to its neighbours."),
+            Attr("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown + - [ ] Enter Escape Control+Z Control+Shift+Z"),
             Div(
                 Class("tl-canvas"),
                 Style(() => $"width:{TimelineModel.Fmt(TimelineModel.LabelWidth + m.Width)}px"),
@@ -50,7 +58,12 @@ public sealed class TimelineView(TimelineModel model) : Component
                 Div(
                     Class("tl-head-row"),
                     Div(Class("tl-corner"), Span("Resource"), Span(Class("tl-count"), Text(() => $"{m.Schedule.Resources.Count:N0} rows"))),
-                    Div(Class("tl-header"), Style(() => $"width:{TimelineModel.Fmt(m.Width)}px"), Each(m.VisibleTicks, t => t.Key, RenderTick))),
+                    Div(
+                        Class("tl-header"),
+                        Style(() => $"width:{TimelineModel.Fmt(m.Width)}px"),
+                        Each(m.VisibleTicks, t => t.Key, RenderTick),
+                        Span(Class("tl-flag end"), Style(() => $"transform:translateX({m.ProjectEndX}px)"), Text(() => m.ProjectEndLabel)),
+                        Span(Class("tl-flag now"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none"), "Now"))),
                 Div(
                     Class("tl-body-row"),
                     Style(() => $"height:{TimelineModel.Fmt(m.Height)}px"),
@@ -62,7 +75,9 @@ public sealed class TimelineView(TimelineModel model) : Component
             using var vp = BrowserDom.GetHandle(viewport);
             using var b = BrowserDom.GetHandle(body);
             using var host = BrowserDom.GetHandle(overviewHost);
+            using var fx = BrowserDom.GetHandle(fxLayer);
             TimelineJs.Attach(vp, b, m.OnScrollMessage, m.Drop, m.Select, m.Command);
+            TimelineJs.FxAttach(fx, m.Origin.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             TimelineJs.OverviewAttach(host, TimelineModel.LabelWidth, TimelineModel.HeaderHeight);
             TimelineJs.Mark("sched:mounted");
         });
@@ -76,15 +91,56 @@ public sealed class TimelineView(TimelineModel model) : Component
     private Node RenderBar(Bar bar)
     {
         var e = model.Schedule.Events[bar.Id];
-        var title = string.Create(CultureInfo.InvariantCulture,
-            $"{e.Name}\n{e.Start:ddd d MMM HH:mm} – {e.End:ddd d MMM HH:mm}\n{e.Work.TotalHours:0.##} h of work{(e.Conflict ? "\nOverlaps another event on this resource" : "")}");
         return Div(
             Class(bar.Classes),
             Attr("data-id", bar.Id.ToString(CultureInfo.InvariantCulture)),
-            Attr("title", title),
+            Attr("data-tip", Tip(e)),
+            Attr("aria-label", e.Name),
             Style($"left:{TimelineModel.Fmt(bar.X)}px;top:{TimelineModel.Fmt(bar.Y)}px;width:{TimelineModel.Fmt(bar.Width)}px"),
             Span(Class("bar-label"), e.Name));
     }
+
+    /// <summary>
+    /// The hover card's lines (timeline.mjs lays them out): the name, the resource, the times, the
+    /// work; then flags, "!" for a warning and "*" for the critical path.
+    /// </summary>
+    private string Tip(ScheduledEvent e)
+    {
+        var s = model.Schedule;
+        var tip = new System.Text.StringBuilder()
+            .Append(e.Name).Append('\n')
+            .Append(s.Resources[e.ResourceId].Name).Append('\n')
+            .Append(e.Start.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)).Append(" – ")
+            .Append(e.End.ToString(e.End.Date == e.Start.Date ? "HH:mm" : "ddd d MMM HH:mm", CultureInfo.InvariantCulture)).Append('\n')
+            .Append(e.Work.TotalHours.ToString("0.##", CultureInfo.InvariantCulture)).Append(" h of work");
+        var waitsFor = s.PredecessorsOf(e.Id).Count;
+        var waiting = s.SuccessorsOf(e.Id).Count;
+        if (waitsFor + waiting > 0)
+        {
+            tip.Append(" · waits for ").Append(waitsFor).Append(", ").Append(waiting).Append(" wait for it");
+        }
+
+        if (e.NotBefore is DateTime notBefore && notBefore > e.Start.AddMinutes(-1) && notBefore <= e.Start)
+        {
+            tip.Append("\nPinned: not before ").Append(notBefore.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture));
+        }
+
+        if (model.ShowCritical.Peek())
+        {
+            tip.Append(e.Critical ? "\n*On the critical path" : "\nSlack " + Slack(e.Slack));
+        }
+
+        if (e.Conflict)
+        {
+            tip.Append("\n!Overlaps another event on this resource");
+        }
+
+        return tip.ToString();
+    }
+
+    private static string Slack(TimeSpan slack) => slack.TotalHours >= 24
+        ? slack.TotalDays.ToString("0.#", CultureInfo.InvariantCulture) + " days"
+        : slack.TotalHours.ToString("0.#", CultureInfo.InvariantCulture) + " h";
 
     private Node RenderRow(Row row) => Div(
         Class("tl-row-label"),

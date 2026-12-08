@@ -26,13 +26,28 @@ public sealed class App : Component
         // The demo's jobs are four steps, created in order: colour each bar by its step.
         var m = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.Id % 4 });
         var critical = new Signal<string>("");
+        var query = "";
 
         return Div(
             Class("app"),
             Header(
                 Class("toolbar"),
                 Attr("data-chrome", "top"),
-                Div(Class("brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "demo")),
+                Div(Class("brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "v" + TimelineModel.Version)),
+                Input(
+                    Type("search"),
+                    Id("find"),
+                    Class("find"),
+                    Attr("placeholder", "Find a job, e.g. Job 42"),
+                    Attr("aria-label", "Find an event by name (Enter for the next match)"),
+                    OnInput(e => query = e.Value ?? ""),
+                    OnKeyDown(e =>
+                    {
+                        if (e.Key == "Enter")
+                        {
+                            m.FindNext(query);
+                        }
+                    })),
                 Div([Class("segmented"), Attr("role", "group"), Attr("aria-label", "Zoom"),
                     .. TimelineModel.Zooms.Select((z, i) => (Content)ZoomButton(m, z, i))]),
                 Div(
@@ -92,7 +107,8 @@ public sealed class App : Component
             Footer(
                 Class("statusbar"),
                 Attr("data-chrome", "bottom"),
-                Span(Id("last-action"), Text(() => m.LastAction.Value)),
+                // A new element per message, so each one slides in.
+                Each(() => new[] { m.LastAction.Value }, s => s, s => Span(Id("last-action"), Class("status-msg"), s)),
                 Each(() => m.Selected.Value is int id ? [id] : Array.Empty<int>(), id => id, id => Details(m, id)),
                 Credit()));
     }

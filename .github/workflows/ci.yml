@@ -33,3 +33,42 @@ jobs:
         with:
           name: packages
           path: artifacts/packages/*.nupkg
+
+  # The family: the BlaizioNw website (james-j-li/blaizio-netwasm) shows this timeline from a
+  # submodule. Build that site against this commit, so a change that would break it fails here,
+  # before it lands, and check that both use the same SDK, NetWasm.Sdk and NetWasm.UI versions.
+  family:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: james-j-li/blaizio-netwasm
+          path: family
+      # This commit, where the site's submodule would be.
+      - uses: actions/checkout@v4
+        with:
+          path: family/external/netwasm-scheduler
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: family/global.json
+      - run: node tools/scheduler-sync.mjs check
+        working-directory: family
+      - run: dotnet build site -c Release
+        working-directory: family
+
+  # After a push to the default branch, ask blaizio-netwasm to move its submodule here and redeploy
+  # its site now. Needs a FAMILY_SYNC_TOKEN secret (a fine-grained token for blaizio-netwasm with
+  # Contents: read and write); without one, its scheduled sync picks the change up within six hours.
+  notify-family:
+    needs: [build, family]
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.FAMILY_SYNC_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "No FAMILY_SYNC_TOKEN secret: blaizio-netwasm syncs on its schedule."
+            exit 0
+          fi
+          gh api repos/james-j-li/blaizio-netwasm/dispatches -f event_type=scheduler-updated -f "client_payload[sha]=$GITHUB_SHA"

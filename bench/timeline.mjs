@@ -213,6 +213,12 @@ await page.mouse.move(target.x + 10, target.y + 12);
 await page.mouse.down();
 // +1 day, and down by one single-lane row: the bar must end up inside the row under the pointer. Rows
 // grow with their lanes, so where in that row depends on which lane is free.
+// Bars glide after an edit; positions are read once every animation has finished.
+// The glide starts in the frame after the edit, so let two frames pass before asking whether it is over.
+const settle = async () => {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 5000 });
+};
 const dropY = target.y + 12 + 36;
 const rowUnder = await page.evaluate((y) => {
   const r = [...document.querySelectorAll('.tl-row-label')].map((e) => e.getBoundingClientRect()).find((r) => r.top <= y && y < r.bottom);
@@ -221,17 +227,20 @@ const rowUnder = await page.evaluate((y) => {
 await page.mouse.move(target.x + 10 + 144, dropY, { steps: 10 });
 await page.mouse.up();
 await page.waitForTimeout(150);
+const flipped = await page.evaluate(() => (window.__schedPerf.lastFlip?.moved ?? 0) >= 1);
+await settle();
 const moved = await page.evaluate((id) => { const r = document.querySelector(`.bar[data-id="${id}"]`).getBoundingClientRect(); return { x: r.left, y: r.top, bottom: r.bottom }; }, target.id);
 check(Math.abs(moved.x - target.x - 144) < 1, `a drop lands at the time it was dropped (moved ${(moved.x - target.x).toFixed(0)} px; expected 144)`);
 check(rowUnder && moved.y >= rowUnder.top && moved.bottom <= rowUnder.bottom, `a drop lands in the row it was dropped on (bar ${moved.y.toFixed(0)}-${moved.bottom.toFixed(0)}, row ${rowUnder?.top.toFixed(0)}-${rowUnder?.bottom.toFixed(0)})`);
 check(/\d+ events? changed/.test(await page.textContent('#last-action')), 'the drop is reported with what it changed');
 const barAt = (id) => page.evaluate((id) => { const b = document.querySelector(`.bar[data-id="${id}"]`); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left, y: r.top }; }, id);
 await page.keyboard.press('Control+z');
-await page.waitForTimeout(150);
+check(flipped, 'an edit animates: bars glide from where they were');
+await settle();
 const undone = await barAt(target.id);
 check(undone && Math.abs(undone.x - target.x) < 1 && Math.abs(undone.y - target.y) < 1, `Ctrl+Z puts the bar back (at ${undone?.x.toFixed(0)}, ${undone?.y.toFixed(0)}; was ${target.x.toFixed(0)}, ${target.y.toFixed(0)})`);
 await page.keyboard.press('Control+Shift+z');
-await page.waitForTimeout(150);
+await settle();
 const redone = await barAt(target.id);
 check(redone && Math.abs(redone.x - moved.x) < 1 && Math.abs(redone.y - moved.y) < 1, 'Ctrl+Shift+Z moves it again');
 
@@ -259,6 +268,80 @@ check(await overlapping() === 0, `Level leaves nothing overlapping (was ${overla
 await page.keyboard.press('Control+z');
 await page.waitForTimeout(200);
 check(await overlapping() === overlapsBefore, 'one Ctrl+Z takes the levelling back');
+await settle();
+
+// ---- the keyboard, find, the hover card, Ctrl+wheel zoom, reduced motion ------------------------------
+const selectedBar = () => page.evaluate(() => {
+  const b = document.querySelector('.bar.selected');
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { id: b.dataset.id, x: r.left, name: b.getAttribute('aria-label') };
+});
+await page.evaluate(() => document.querySelector('.tl-viewport').focus());
+await page.keyboard.press('Escape');
+await page.keyboard.press('ArrowRight'); // nothing selected: selects the first event on screen
+await page.waitForFunction(() => document.querySelector('.bar.selected'));
+const k0 = await selectedBar();
+await page.keyboard.press('ArrowRight'); // Days zoom: one hour, 6 px
+await settle();
+const k1 = await selectedBar();
+await page.keyboard.press('Shift+ArrowRight'); // a day, 144 px
+await settle();
+const k2 = await selectedBar();
+const hourMoved = k1 && k1.id === k0.id && k1.x > k0.x;
+check(hourMoved && k2.x - k1.x >= 144 - 1, `arrow keys move the selected event (→ ${(k1.x - k0.x).toFixed(0)} px, Shift+→ ${(k2.x - k1.x).toFixed(0)} px)`);
+await page.keyboard.press('Control+z');
+await page.keyboard.press('Control+z');
+await settle();
+check(Math.abs((await selectedBar()).x - k0.x) < 1, 'two Ctrl+Z take both key moves back');
+await page.keyboard.press('Escape');
+check(!(await selectedBar()), 'Escape lets go of the selection');
+
+await page.fill('#find', 'Job 777 ');
+await page.press('#find', 'Enter');
+await page.waitForFunction(() => document.querySelector('.bar.selected')?.getAttribute('aria-label')?.startsWith('Job 777 '), null, { timeout: 5000 });
+await page.waitForFunction(() => document.querySelector('.bar.tl-pulse'), null, { timeout: 5000 });
+check(true, 'find reveals the event: scrolled to, selected, pulsing');
+await settle();
+
+const hoverOn = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  const b = [...document.querySelectorAll('.bar')].find((b) => { const r = b.getBoundingClientRect(); return r.width > 40 && r.left > vp.left + 240 && r.right < vp.right - 40 && r.top > vp.top + 60 && r.bottom < vp.bottom - 40; });
+  const r = b.getBoundingClientRect();
+  return { x: r.left + Math.min(20, r.width / 2), y: r.top + 12, name: b.getAttribute('aria-label') };
+});
+await page.mouse.move(hoverOn.x, hoverOn.y, { steps: 2 });
+await page.waitForFunction(() => document.querySelector('.tl-card.open'), null, { timeout: 3000 });
+const card = await page.evaluate(() => { const c = document.querySelector('.tl-card'); return { text: c.textContent, opacity: getComputedStyle(c).opacity }; });
+await page.waitForTimeout(250);
+check(card.text.startsWith(hoverOn.name) && /h of work/.test(card.text), `hovering a bar opens its card (“${card.text.slice(0, 60)}…”)`);
+
+// Ctrl+wheel zooms in about the pointer: the time under it stays under it.
+const timeAt = (x) => page.evaluate((x) => { const b = document.querySelector('.tl-body'); return (x - b.getBoundingClientRect().left) / Number(b.dataset.pxPerHour); }, x);
+const hoursBefore = await timeAt(hoverOn.x);
+await page.keyboard.down('Control');
+await page.mouse.wheel(0, -120);
+await page.keyboard.up('Control');
+await page.waitForFunction(() => document.querySelector('[data-zoom=Hours]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 3000 });
+await page.waitForTimeout(100);
+const hoursAfter = await timeAt(hoverOn.x);
+check(Math.abs(hoursAfter - hoursBefore) < 0.25, `Ctrl+wheel zooms in about the pointer (time under it ${hoursBefore.toFixed(2)} h → ${hoursAfter.toFixed(2)} h)`);
+await zoom('Days');
+await settle();
+
+const endFlag = await page.textContent('.tl-flag.end');
+check(/^Ends \w{3} \d+ \w{3} \d\d:\d\d$/.test(endFlag), `the project end is marked (“${endFlag}”)`);
+
+// With reduced motion, nothing animates.
+await page.emulateMedia({ reducedMotion: 'reduce' });
+await page.evaluate(() => document.querySelector('.tl-viewport').focus());
+await page.keyboard.press('ArrowRight');
+await page.waitForFunction(() => document.querySelector('.bar.selected'));
+await page.keyboard.press('ArrowRight');
+await page.waitForTimeout(30);
+const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
+check(running === 0, `reduced motion: an edit animates nothing (${running} running)`);
+await page.emulateMedia({ reducedMotion: 'no-preference' });
 
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';

@@ -18,7 +18,7 @@ https://github.com/james-j-li/blaizio-netwasm (BlaizioNw buttons, Blaizio theme)
 
 Not on a NuGet feed yet. Add the repository as a git submodule and reference
 `src/Scheduling.Timeline/Scheduling.Timeline.csproj` (it brings the engine). The app needs
-`NetWasm.Sdk` 0.16.0 in `global.json`, .NET SDK 10.0.303+, and `NwUi.Browser` 0.19.x, as any
+`NetWasm.Sdk` 0.16.0 in `global.json`, .NET SDK 10.0.303+, and `NwUi.Browser` 0.20.x, as any
 NetWasm.UI app. `timeline.mjs` and `scheduler-timeline.css` are linked automatically.
 It needs no services: `new Services()` is enough, and it also works beside `AddBlaizio()`.
 
@@ -64,6 +64,18 @@ Everything a toolbar needs is on the model:
 | Critical path | `m.ToggleCritical()` (returns the ms the first computation took); state: `m.ShowCritical.Value` |
 | Status line | `Text(() => m.LastAction.Value)` describes the last edit |
 | Selection | `m.Selected.Value` is the selected event id or null: `schedule.Events[id]` |
+| Find | `m.FindNext(text)`: the next event whose name contains it, scrolled to, selected and pulsed (wire it to Enter in a search box) |
+| Version | `TimelineModel.Version` (the package version) |
+
+The user also has, with nothing to wire: the keyboard (once the timeline has focus: arrows move the
+selected event, Shift further, + and - its work, [ and ] its neighbours, Enter, Escape), Ctrl+wheel
+zoom about the pointer, a hover card, the time beside a dragged bar, and a project-end marker.
+
+## Options
+
+`TimelineOptions`: `ColourOf` (above); `Now` (a `Func<DateTime>` for a now line, none by default);
+`Animate` (true by default: bars glide after edits, Level ripples, zoom eases in; a reader's
+reduced-motion setting turns it off regardless).
 
 Reading `m.Revision.Value` inside a lambda makes it update after every edit, for example a status
 line that shows `schedule.ProjectEnd` or `schedule.ConflictCount`. Read the `History` properties in
@@ -101,13 +113,11 @@ rather than overriding sizes from outside with CSS, which breaks hit-testing.
 
 ## Changing the schedule from code
 
-Edits made by the user (drag, resize, Level, Undo, Redo) refresh the view. **There is no public
-method yet for an edit made from your own code** (a form that changes an event's work, say). The
-refresh logic is the private `AfterEdit` in `TimelineModel`. Today the reliable path is to build a
-new `TimelineModel` (and view) from the changed schedule. If an app needs live programmatic edits,
-add a public method to `TimelineModel` that goes through `History` and calls `AfterEdit`, in the
-scheduler repository, rather than poking `Revision` from outside (bumping it alone does not grow
-the axis or re-lay out rows that gained lanes).
+`m.Move(eventId, notBefore, resourceId)` and `m.SetWork(eventId, work)` are edits like a drag: they
+go through `History` (one undo each), grow the axis, lay rows out again and animate. `m.Reveal(id)`
+scrolls to an event and selects it. Do not change the `Schedule` directly under a live timeline,
+and do not poke `Revision` from outside: bumping it alone does not grow the axis or re-lay out rows
+that gained lanes. For anything else (a new project), build a new `TimelineModel` and view.
 
 ## Keeping it fast
 
@@ -121,4 +131,8 @@ What the component does, and what to keep doing if you extend it:
   the key.
 - Write whole pixels as integers in SVG path strings: formatting doubles was most of the cost of
   drawing the dependency lines.
+- Motion is FLIP and stays that way: `flipBefore()` notes where the bars on screen are, C# renders
+  the result, `flipAfter()` animates each bar from its old place with transforms (width only for a
+  resized bar). Never delay or stage the C# render for an animation, and skip everything when
+  `still()` (reduced motion or `Animate = false`).
 - Measure with `bench/timeline.mjs` (Playwright; it also checks correctness) before and after.

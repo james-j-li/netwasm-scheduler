@@ -1,0 +1,49 @@
+Timeline benchmark: 20,000 events, 15,000 dependencies, 1,000 resources
+Machine: Intel(R) Xeon(R) Processor @ 2.30GHz, 4 cores; headless Chromium 158.0.8127.88
+
+Download   .wasm 652 KB (uncompressed)
+Load       runtime started 66.6 ms · project generated + scheduled in C# 42.8 ms · timeline mounted 182.2 ms · first bars 257.0 ms after navigation
+Critical   path computed in 21.0 ms (Critical path: 4 events, computed in 21.0 ms, then kept current on every drop)
+
+Frame times (ms) while ...
+scroll down, Days (60 px/frame)    avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 21 (23.7 ms in C# in total) · bars added 176 · long tasks 0
+scroll right, Days (80 px/frame)   avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 32 (11.6 ms in C# in total) · bars added 558 · long tasks 0
+scroll diagonal, Days              avg   16.9  p50   16.7  p95   16.8  max   33.4  >33ms   0/239
+                                   C# re-renders 31 (33.8 ms in C# in total) · bars added 1062 · long tasks 0
+scroll right, Hours (120 px/frame) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 48 (12.1 ms in C# in total) · bars added 391 · long tasks 0
+scroll down, Weeks (60 px/frame)   avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 21 (5.4 ms in C# in total) · bars added 176 · long tasks 0
+drag sideways (move in time)       avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/291
+                                   drop: engine 0.6 ms + re-render 2.0 ms (avg 4.5 events changed) · whole handler 3.5 ms · to next frame 13.3 ms (max 14.4)
+drag down 3 rows (other resource)  avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/289
+                                   drop: engine 0.4 ms + re-render 2.3 ms (avg 4.4 events changed) · whole handler 3.4 ms · to next frame 13.8 ms (max 14.4)
+resize (drag right edge)           avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/288
+                                   drop: engine 0.4 ms + re-render 1.7 ms (avg 4.3 events changed) · whole handler 2.7 ms · to next frame 14.2 ms (max 14.8)
+drag with critical path shown      avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/144
+                                   drop: engine 0.3 ms + re-render 2.1 ms (avg 4.8 events changed) · whole handler 3.1 ms · to next frame 14.0 ms (max 14.3)
+
+Weeks zoom: 82 bars drawn on the canvas (last draw 0.10 ms), 0 bar elements
+
+ok   resource names stay pinned on the left after scrolling right
+ok   Weeks zoom draws its bars on a canvas (82 drawn, 0 elements)
+ok   dependency lines are drawn at Days zoom (818 path segments)
+ok   a drop lands at the time it was dropped (moved 144 px; expected 144)
+ok   a drop lands in the row it was dropped on (bar 352-376, row 318-410)
+ok   the drop is reported with what it changed
+ok   an edit animates: bars glide from where they were
+ok   Ctrl+Z puts the bar back (at 600, 324; was 600, 324)
+ok   Ctrl+Shift+Z moves it again
+ok   a selected bar scrolled under the names column stays under it (names on top)
+ok   Level leaves nothing overlapping (was 10,285; engine 68 ms, click to done 189 ms)
+ok   one Ctrl+Z takes the levelling back
+ok   arrow keys move the selected event (→ 6 px, Shift+→ 144 px)
+ok   two Ctrl+Z take both key moves back
+ok   Escape lets go of the selection
+ok   find reveals the event: scrolled to, selected, pulsing
+ok   hovering a bar opens its card (“Job 2582 · InspectElectrical 105Wed 10 Feb 11:00 – Thu 11 Fe…”)
+ok   Ctrl+wheel zooms in about the pointer (time under it 902.33 h → 902.33 h)
+ok   the project end is marked (“Ends Tue 23 Mar 15:00”)
+ok   reduced motion: an edit animates nothing (0 running)

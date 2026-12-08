@@ -23,6 +23,10 @@
   --tl-step-2: var(--chart-5, #14b8a6);
   --tl-step-3: var(--chart-3, #f97316);
   --tl-bar-text: #ffffff;
+  /* The hover card and the time beside a dragged bar. */
+  --tl-card: var(--popover, var(--tl-surface));
+  --tl-card-text: var(--popover-foreground, var(--tl-text));
+  --tl-now: var(--tl-conflict);
   color: var(--tl-text);
 }
 
@@ -96,4 +100,89 @@
 .bar.critical { outline: 2px solid var(--tl-critical); outline-offset: 1px; }
 .bar.selected { outline: 2px solid var(--tl-text); outline-offset: 1px; z-index: 2; }
 .bar.dragging { z-index: 3; opacity: 0.9; cursor: grabbing; box-shadow: 0 6px 16px rgba(20, 10, 60, 0.25); }
+/* What the selected event waits for, and what waits for it. */
+.bar.linked { outline: 2px dashed var(--tl-text); outline-offset: 1px; }
 .bar-label { overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+
+.tl-viewport:focus-visible { outline: 2px solid var(--tl-accent); outline-offset: -2px; }
+
+/* ---- markers: where the project ends, and now -------------------------------------------- */
+.tl-marker {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 0; z-index: 1; pointer-events: none;
+  border-left: 2px dashed var(--tl-accent); opacity: 0.55;
+  transition: transform 0.5s cubic-bezier(.2, .8, .2, 1);
+}
+.tl-marker.now { border-left: 2px solid var(--tl-now); opacity: 0.7; }
+.tl-flag {
+  position: absolute; left: 0; bottom: 3px; z-index: 1; pointer-events: none; white-space: nowrap;
+  font-size: 0.66rem; font-weight: 600; line-height: 1.5; padding: 0 0.4rem; border-radius: 999px;
+  color: var(--tl-surface); background: var(--tl-accent); translate: -50% 0;
+  transition: transform 0.5s cubic-bezier(.2, .8, .2, 1);
+}
+.tl-flag.now { background: var(--tl-now); }
+
+/* ---- the layer timeline.mjs owns: the drag ghost, the hover card, the drag time ----------- */
+.tl-fx { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 1; pointer-events: none; }
+.tl-ghost {
+  position: absolute; height: 24px; border-radius: 6px; pointer-events: none;
+  border: 1.5px dashed var(--tl-muted); background: transparent; opacity: 0.8;
+}
+/* Fixed, so the scroll box does not clip them; they follow the pointer and the bar. */
+.tl-card, .tl-pill {
+  position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none;
+  opacity: 0; visibility: hidden; transform: translateY(4px) scale(0.97);
+  transition: opacity 0.14s ease-out, transform 0.18s cubic-bezier(.2, .8, .2, 1), visibility 0s linear 0.18s;
+}
+.tl-card[data-side="above"] { transform: translateY(-4px) scale(0.97); transform-origin: bottom left; }
+.tl-card { transform-origin: top left; }
+.tl-card.open, .tl-pill.open { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.tl-card {
+  display: flex; flex-direction: column; gap: 0.15rem; min-width: 12rem; max-width: 20rem;
+  padding: 0.55rem 0.7rem; border-radius: 0.6rem; font-size: 0.75rem; line-height: 1.4;
+  color: var(--tl-card-text); background: var(--tl-card); border: 1px solid var(--tl-border);
+  box-shadow: 0 10px 30px -8px rgba(20, 10, 60, 0.28), 0 2px 6px rgba(20, 10, 60, 0.08);
+}
+.tl-card strong { font-size: 0.8125rem; margin-bottom: 0.1rem; }
+.tl-card span { color: var(--tl-muted); font-variant-numeric: tabular-nums; }
+.tl-card span.warn { color: var(--tl-conflict); font-weight: 600; }
+.tl-card span.crit { color: var(--tl-critical); font-weight: 600; }
+.tl-pill {
+  padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600; white-space: nowrap;
+  color: var(--tl-surface); background: var(--tl-text); box-shadow: 0 6px 18px rgba(20, 10, 60, 0.25);
+  font-variant-numeric: tabular-nums; transition-duration: 0.1s;
+}
+.tl-row-label.drop-target { background: var(--tl-weekend); box-shadow: inset 3px 0 0 var(--tl-accent); }
+
+/* ---- motion ------------------------------------------------------------------------------ */
+.bar { transition: box-shadow 0.15s ease-out, filter 0.15s ease-out; }
+.bar:hover:not(.dragging) { filter: brightness(1.06); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08), 0 3px 10px -2px rgba(20, 10, 60, 0.3); }
+.bar.conflict:hover:not(.dragging) { box-shadow: inset 0 -3px 0 var(--tl-conflict), 0 3px 10px -2px rgba(20, 10, 60, 0.3); }
+.bar.dragging { transition: none; }
+/* Selecting draws its outline in. */
+.bar.selected { animation: tl-select 0.32s cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes tl-select { from { outline-offset: 6px; outline-color: transparent; } }
+.bar.linked { animation: tl-linked 0.4s ease-out; }
+@keyframes tl-linked { from { outline-offset: 5px; outline-color: transparent; } }
+/* Found or revealed: two rings pulse out of the bar. */
+.bar.tl-pulse { animation: tl-pulse 0.75s ease-out 2; }
+@keyframes tl-pulse {
+  from { box-shadow: 0 0 0 0 var(--tl-accent); }
+  to { box-shadow: 0 0 0 14px transparent; }
+}
+/* Zooming: the bars at the new scale ease in from the left, the header fades in. */
+.tl-fx-zoom .bar { animation: tl-zoom-in 0.36s cubic-bezier(.2, .8, .2, 1) backwards; transform-origin: left center; }
+.tl-fx-zoom .tl-tick { animation: tl-fade 0.3s ease-out backwards; }
+@keyframes tl-zoom-in { from { opacity: 0; transform: scaleX(0.55); } }
+@keyframes tl-fade { from { opacity: 0; } }
+/* The critical path: everything else fades back, the path's outline draws in. */
+.tl-fx-critical .bar.noncritical { animation: tl-dim 0.45s ease-out; }
+.tl-fx-critical .bar.critical { animation: tl-select 0.45s cubic-bezier(.34, 1.56, .64, 1); }
+.tl-fx-critical .bar:not(.noncritical):not(.critical) { animation: tl-undim 0.35s ease-out; }
+@keyframes tl-dim { from { opacity: 1; } }
+@keyframes tl-undim { from { opacity: 0.28; } }
+
+/* Reduced motion, from the system or TimelineOptions.Animate = false: nothing moves by itself. */
+.tl-still *, .tl-still *::before, .tl-still *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .tl-viewport *, .tl-viewport *::before, .tl-viewport *::after { animation: none !important; transition: none !important; }
+}

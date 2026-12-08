@@ -24,7 +24,24 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 - **Dependency lines** at Days and Hours zoom. A selected event's lines are drawn on top.
 - **Critical path**, kept current through every edit.
 - **Three zoom levels.** Weeks zoom is drawn on a canvas: about a thousand bars, too small to drag,
-  but quick to scroll and still clickable.
+  but quick to scroll and still clickable. **Ctrl+wheel** (or a trackpad pinch) zooms about the
+  pointer: the time under it stays under it.
+- **The keyboard.** Click an event (or press an arrow key), then: ← → move it (an hour at Days zoom,
+  Shift for a day), ↑ ↓ move it to the resource above or below, + and − change its work, [ and ] go
+  to its neighbours on the resource, Enter brings it to the middle, Escape lets go. Every key edit
+  is one undo. If it cannot start earlier, the status line says what it waits for.
+- **Find:** type part of a name and press Enter. The next match is scrolled to, selected and pulsed.
+- **A card on hover:** resource, times, work, what it waits for, slack or the critical path, overlaps.
+  While dragging, a pill beside the pointer says when the bar would start and on which resource, the
+  target row lights up, and a dashed outline stays where the bar started.
+- **The selected event's neighbours** (what it waits for, what waits for it) are outlined, and its
+  lines are drawn over the rest.
+- **Markers:** a line where the project ends, sliding when an edit moves it; a "now" line when the
+  app passes `TimelineOptions.Now`.
+- **Motion.** After every edit each bar on screen glides from where it was to where the engine put
+  it; the edited bar lands with a spring, and shakes if it now overlaps something. After Level the
+  bars move as a wave across the screen. Zooming eases the bars in; showing the critical path fades
+  the rest back. A system setting for reduced motion (or `Animate = false`) turns all of it off.
 
 ## What is in it
 
@@ -35,7 +52,7 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 | `src/Scheduling.Web` | The demo: a generated project, plus a toolbar and a status bar around the component. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
 | `tests/` | 30 engine tests and 3 server tests (see [Tests](#tests)). |
-| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 11 correctness checks, so it cannot measure a broken page. |
+| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 20 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, and that reduced motion animates nothing. |
 
 ### How the timeline divides the work
 
@@ -47,25 +64,29 @@ component with lanes, dependency lines, the critical path, levelling and undo.
 - **JavaScript (`timeline.mjs`) does only what runs every frame.** It reports the scroll position,
   and moves a bar under the pointer while you drag it. At Weeks zoom it draws the canvas. C# hears
   about a gesture once, on drop.
+- **Motion is drawn over a result that is already right (FLIP).** Before an edit, `timeline.mjs`
+  notes where the bars on screen are; C# reschedules and renders the result; in the next frame each
+  bar is animated from where it was, with transforms only. Nothing waits for an animation, and a
+  bar that scrolls in mid-glide is simply where it belongs.
 
 ## Results
 
-Measured in headless Chromium on a 4-core 2.1 GHz Xeon container (no GPU), Release build. The raw
+Measured in headless Chromium on a 4-core 2.1–2.3 GHz Xeon container (no GPU), Release build (the 2026-12-08 run). The raw
 output is in [`bench/results/`](bench/results). A laptop with a GPU will do better; compare runs on
 one machine.
 
 | | 20,000 events, 1,000 resources | 100,000 events, 5,000 resources |
 |---|---|---|
-| WebAssembly download | 608 KB | 608 KB |
-| Generate and schedule the project, in the browser | 44 ms | 225 ms |
-| First bars on screen (from navigation) | 262 ms | 440 ms |
-| Scroll at any zoom: frames over 33 ms | 0 of 239 | 0 to 2 of 239 |
+| WebAssembly download | 652 KB | 652 KB |
+| Generate and schedule the project, in the browser | 43 ms | 122 ms |
+| First bars on screen (from navigation) | 257 ms | 291 ms |
+| Scroll at any zoom: frames over 33 ms | 0 to 1 of 239 | 0 of 239 |
 | Dragging: frames over 33 ms | 0 | 0 to 1 |
-| A drop: engine + re-render | 0.4 + 2.8 ms | 1.9 + 3.1 ms |
-| A drop, until the next frame is painted | 14 ms | 14 ms |
+| A drop: engine + re-render | 0.3 + 2.0 ms | 1.4 + 2.1 ms |
+| A drop, until the next frame is painted (bars start gliding in that frame) | 14 ms | 14 ms |
 | A drop with the critical path shown, until the next frame | 14 ms (was 27) | 14 ms (was 164) |
-| Critical path, first computation | 43 ms | 156 ms |
-| Level everything | 131 ms (10,285 overlaps) | 666 ms (51,443 overlaps) |
+| Critical path, first computation | 21 ms | 112 ms |
+| Level everything (engine; until the glide starts) | 68 ms; 189 ms (10,285 overlaps) | 440 ms; 596 ms (51,443 overlaps) |
 
 Native .NET, for comparison (the 20,000-event test):
 
@@ -117,9 +138,19 @@ var paint = schedule.AddEvent("Paint", early.Id, TimeSpan.FromHours(4));
 schedule.AddDependency(cut.Id, paint.Id);
 schedule.ScheduleAll();
 
-var timeline = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.ResourceId % 4 });
+var timeline = new TimelineModel(schedule, new TimelineOptions
+{
+    ColourOf = e => e.ResourceId % 4,
+    Now = () => DateTime.Now,   // optional: a "now" line
+});
 // In a component: new TimelineView(timeline). For a toolbar: timeline.ZoomTo(0), timeline.Undo(),
 // timeline.Level(), timeline.ShowDependencies.Value = false, timeline.Selected, timeline.LastAction...
+
+// Edits from your own code (a form, a command) are undoable and animated like a drag:
+timeline.Move(paint.Id, notBefore: projectStart.AddDays(2), resourceId: early.Id);
+timeline.SetWork(cut.Id, TimeSpan.FromHours(8));
+timeline.FindNext("Paint");      // scroll to, select and pulse the next match
+timeline.Reveal(cut.Id);         // the same for an id
 ```
 
 The view fills its container: give it a parent with a height, as the demo's `.app` does.
@@ -149,8 +180,8 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
 3. **More dependency types** (start-to-start, finish-to-finish), and **constraints** other than
    "not before" (must finish by).
 4. **Levelling options:** priorities, and levelling only a selection or a date range.
-5. **Editing beyond drag and resize:** create and delete events, edit dependencies, and keyboard
-   moves for accessibility.
+5. **Editing beyond drag, resize and the keyboard:** create and delete events, and edit
+   dependencies.
 
 ## Build with AI
 
@@ -166,6 +197,15 @@ It is listed in the BlaizioNw marketplace:
 
 Opening this repository in Claude Code offers it, from `.claude/settings.json`. When an API or a
 rule changes, change the skill in the same PR.
+
+## In the family
+
+The [BlaizioNw website](https://james-j-li.github.io/blaizio-netwasm/scheduler) shows this timeline
+live in its theme, from a submodule that always points at this repository's latest commit. CI here
+builds that site against every change (`family` in `.github/workflows/ci.yml`), so a change that
+would break it fails here first; after a push, blaizio-netwasm moves its submodule and redeploys
+(`.github/workflows/scheduler-sync.yml` there). Both must use the same .NET SDK, NetWasm.Sdk and
+NetWasm.UI versions: upgrade them in both repositories together.
 
 ## Run it
 
