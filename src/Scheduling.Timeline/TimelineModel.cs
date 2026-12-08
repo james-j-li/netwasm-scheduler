@@ -30,6 +30,11 @@ public sealed record Bar(string Key, int Id, double X, double Y, double Width, s
 
     /// <summary>A milestone: a diamond at its instant, its label beside it.</summary>
     public bool IsMilestone { get; init; }
+
+    // What else the key holds, so that an unchanged bar is found again without building its key.
+    internal string? Name { get; init; }
+
+    internal int Zoom { get; init; }
 }
 
 /// <summary>
@@ -49,7 +54,7 @@ public sealed class Row(int index, int top, int height, int lanes)
     /// <summary>How many of the resource's events overlap another (a count beside its name).</summary>
     public Signal<int> Conflicts { get; } = new(0);
 
-    internal Dictionary<string, Bar> Bars = new(), NextBars = new();
+    internal Dictionary<int, Bar> Bars = new(), NextBars = new();
 
     internal Dictionary<string, RangeBand> Ranges = new(), NextRanges = new();
 }
@@ -649,18 +654,23 @@ public sealed partial class TimelineModel
                 + (content is { CssClass: { Length: > 0 } css } ? " " + css : "");
             var done = milestone ? 0 : (int)Math.Round(e.PercentDone * 100);
             var room = milestone ? MilestoneLabelRoom(i, e) : 0;
-            // Everything visible is in the key, so that a change rebuilds the bar and nothing else does.
-            var key = string.Concat(
-                string.Concat(e.Id.ToString(CultureInfo.InvariantCulture), "|", Fmt(x), "|", Fmt(y), "|", Fmt(width), "|", classes, "|", zoom.ToString(CultureInfo.InvariantCulture), "|", e.Name),
-                done == 0 ? "" : "|d" + done.ToString(CultureInfo.InvariantCulture),
-                room == 0 ? "" : "|r" + room.ToString(CultureInfo.InvariantCulture),
-                content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge) : "");
-            if (!row.Bars.TryGetValue(key, out var bar))
+            // Everything visible is in the key, so that a change rebuilds the bar and nothing else does. The
+            // bar this row drew last time is reused when nothing about it changed, without building a key.
+            if (!row.Bars.TryGetValue(e.Id, out var bar)
+                || bar.X != x || bar.Y != y || bar.Width != width || bar.Done != done || bar.LabelRoom != room || bar.Zoom != zoom
+                || !string.Equals(bar.Classes, classes, StringComparison.Ordinal)
+                || !string.Equals(bar.Name, e.Name, StringComparison.Ordinal)
+                || !Nullable.Equals(bar.Content, content))
             {
-                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone };
+                var key = string.Concat(
+                    string.Concat(e.Id.ToString(CultureInfo.InvariantCulture), "|", Fmt(x), "|", Fmt(y), "|", Fmt(width), "|", classes, "|", zoom.ToString(CultureInfo.InvariantCulture), "|", e.Name),
+                    done == 0 ? "" : "|d" + done.ToString(CultureInfo.InvariantCulture),
+                    room == 0 ? "" : "|r" + room.ToString(CultureInfo.InvariantCulture),
+                    content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge) : "");
+                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Zoom = zoom };
             }
 
-            row.NextBars[key] = bar;
+            row.NextBars[e.Id] = bar;
             bars.Add(bar);
         }
 

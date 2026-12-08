@@ -971,7 +971,8 @@ function placeHandle() {
   if (!fx) return;
   const bar = handleBar();
   const h = fx.handle;
-  if (!bar || bar.classList.contains("dragging")) {
+  // Weeks zoom (the canvas) has no bar to link from.
+  if (!bar || bar.classList.contains("dragging") || overview?.rects?.length) {
     hideHandle();
     return;
   }
@@ -1104,9 +1105,12 @@ export function overviewAttach(host, labelWidth, headerHeight) {
     ...overviewColours(host),
   };
   drawOverview();
+  // Switching zoom: the bar the link handle was beside may be gone (Weeks draws no bar elements).
+  refreshHandle();
 }
 
 export function overviewSet(rects) {
+  if (rects.length) hideHandle();
   if (!overview) {
     overview = { rects }; // attach will pick these up
     return;

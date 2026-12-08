@@ -213,7 +213,7 @@ public sealed class App : Component
         var count = schedule.Resources.Count;
         var ranges = new List<TimeRange>
         {
-            new("maintenance", "Maintenance", day.AddDays(16), day.AddDays(18), null, RangeTone.Warning),
+            new("maintenance", "Maintenance", day.AddDays(7).AddHours(8), day.AddDays(8).AddHours(17), null, RangeTone.Warning),
             new("ship-by", "Ship by", day.AddDays(60).AddHours(17), day.AddDays(60).AddHours(17), null, RangeTone.Danger),
             new("training", "Training", day.AddDays(2).AddHours(8), day.AddDays(4).AddHours(17), 0, RangeTone.Accent),
         };

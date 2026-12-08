@@ -187,6 +187,16 @@ const criticalText = await page.textContent('.critical-note');
 const criticalMs = Number(/computed in ([\d.]+) ms/.exec(criticalText)?.[1]);
 await gesture('drag with critical path shown', 220, 0, 'move', 4);
 
+/**
+ * Find scrolls smoothly, and a smooth scroll can pause and go on: arm() before pressing Enter, then
+ * scrolled() waits for its scrollend before a check aims at a bar.
+ */
+const arm = () => page.evaluate(() => {
+  window.__scrollEnded = false;
+  document.querySelector('.tl-viewport').addEventListener('scrollend', () => { window.__scrollEnded = true; }, { once: true });
+});
+const scrolled = () => page.waitForFunction(() => window.__scrollEnded, null, { timeout: 4000 }).catch(() => {});
+
 // ---- correctness checks (the benchmark fails rather than measure a broken page) ----------------------
 const checks = [];
 const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
@@ -304,12 +314,14 @@ check(Math.abs((await selectedBar()).x - k0.x) < 1, 'two Ctrl+Z take both key mo
 await page.keyboard.press('Escape');
 check(!(await selectedBar()), 'Escape lets go of the selection');
 
+await arm();
 await page.fill('#find', 'Job 777 ');
 await page.press('#find', 'Enter');
 await page.waitForFunction(() => document.querySelector('.bar.selected')?.getAttribute('aria-label')?.startsWith('Job 777 '), null, { timeout: 5000 });
 await page.waitForFunction(() => document.querySelector('.bar.tl-pulse'), null, { timeout: 5000 });
 check(true, 'find reveals the event: scrolled to, selected, pulsing');
 await settle();
+await scrolled();
 
 const hoverOn = await page.evaluate(() => {
   const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
@@ -376,10 +388,12 @@ const barBox = (id) => page.evaluate((id) => { const b = document.querySelector(
 
 // Focus mode: selecting draws the event's chain; hovering another draws its chain too.
 await page.mouse.move(5, 5);
+await arm();
 await page.fill('#find', 'Job 777 · Build');
 await page.press('#find', 'Enter');
 await page.waitForFunction(() => document.querySelector('.bar.selected')?.getAttribute('aria-label') === 'Job 777 · Build', null, { timeout: 5000 });
 await settle();
+await scrolled();
 const chain = await pathSegments('.tl-dep.selected');
 const other = await page.evaluate(() => {
   const vp = document.querySelector('.tl-viewport').getBoundingClientRect();

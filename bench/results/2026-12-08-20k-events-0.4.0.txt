@@ -1,0 +1,88 @@
+Timeline benchmark: 20,050 events, 15,050 dependencies, 1,000 resources
+Machine: Intel(R) Xeon(R) Processor @ 2.30GHz, 4 cores; headless Chromium 158.0.8127.88
+
+Download   .wasm 1006 KB (uncompressed)
+Load       runtime started 60.6 ms · project generated + scheduled in C# 100.9 ms · timeline mounted 268.6 ms · first bars 345.2 ms after navigation
+Critical   path computed in 22.3 ms (Critical path: 4 events, computed in 22.3 ms, then kept current on every drop)
+
+Frame times (ms) while ...
+scroll down, Days (60 px/frame)    avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 21 (15.1 ms in C# in total) · bars added 176 · long tasks 0
+scroll right, Days (80 px/frame)   avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 32 (9.4 ms in C# in total) · bars added 543 · long tasks 0
+scroll diagonal, Days              avg   16.8  p50   16.7  p95   16.8  max   33.4  >33ms   0/239
+                                   C# re-renders 32 (21.1 ms in C# in total) · bars added 1064 · long tasks 0
+scroll right, Hours (120 px/frame) avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 48 (10.5 ms in C# in total) · bars added 377 · long tasks 0
+scroll down, Weeks (60 px/frame)   avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 21 (7.0 ms in C# in total) · bars added 176 · long tasks 0
+drag sideways (move in time)       avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/302
+                                   drop: engine 0.6 ms + re-render 1.3 ms (avg 4.8 events changed) · whole handler 2.9 ms · to next frame 10.9 ms (max 12.4)
+drag down 3 rows (other resource)  avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/302
+                                   drop: engine 0.5 ms + re-render 1.6 ms (avg 4.5 events changed) · whole handler 3.1 ms · to next frame 11.6 ms (max 12.4)
+resize (drag right edge)           avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/293
+                                   drop: engine 0.5 ms + re-render 1.3 ms (avg 3.6 events changed) · whole handler 2.9 ms · to next frame 12.2 ms (max 13.1)
+drag with critical path shown      avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/149
+                                   drop: engine 0.5 ms + re-render 2.0 ms (avg 5.0 events changed) · whole handler 3.4 ms · to next frame 10.7 ms (max 12.0)
+rich: scroll down, Days            avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 21 (16.7 ms in C# in total) · bars added 176 · long tasks 0
+rich: scroll right, Days           avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 32 (11.9 ms in C# in total) · bars added 579 · long tasks 0
+rich: scroll diagonal, Days        avg   17.2  p50   16.7  p95   16.8  max   33.4  >33ms   0/239
+                                   C# re-renders 32 (25.1 ms in C# in total) · bars added 1103 · long tasks 0
+rich: drag sideways                avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/225
+                                   drop: engine 0.5 ms + re-render 1.6 ms (avg 5.8 events changed) · whole handler 3.4 ms · to next frame 11.1 ms (max 13.0)
+rich: drag down 3 rows             avg   16.8  p50   16.7  p95   16.7  max   33.3  >33ms   0/224
+                                   drop: engine 0.5 ms + re-render 1.3 ms (avg 3.5 events changed) · whole handler 2.8 ms · to next frame 12.8 ms (max 15.6)
+rich: drag a 500-bar selection     avg   16.9  p50   16.7  p95   16.8  max   33.4  >33ms   1/158
+                                   drop: 500 events moved as one edit · whole handler 14.6 ms (max 16.3)
+
+Weeks zoom: 82 bars drawn on the canvas (last draw 0.10 ms), 0 bar elements
+
+ok   resource names stay pinned on the left after scrolling right
+ok   Weeks zoom draws its bars on a canvas (82 drawn, 0 elements)
+ok   dependency lines: none by default with nothing selected or hovered (0), every line on screen in All mode at Days zoom (818 path segments)
+ok   a drop lands at the time it was dropped (moved 144 px; expected 144)
+ok   a drop lands in the row it was dropped on (bar 379-403, row 345-437)
+ok   the drop is reported with what it changed
+ok   an edit animates: bars glide from where they were
+ok   Ctrl+Z puts the bar back (at 600, 351; was 600, 351)
+ok   Ctrl+Shift+Z moves it again
+ok   a selected bar scrolled under the names column stays under it (names on top)
+ok   Level leaves nothing overlapping (was 10,281; engine 81 ms, click to done 218 ms)
+ok   one Ctrl+Z takes the levelling back
+ok   arrow keys move the selected event (→ 6 px, Shift+→ 144 px)
+ok   two Ctrl+Z take both key moves back
+ok   Escape lets go of the selection
+ok   find reveals the event: scrolled to, selected, pulsing
+ok   hovering a bar opens its card (“Job 2582 · InspectElectrical 105Wed 13 Jan 11:00 – Thu 14 Ja…”)
+ok   Ctrl+wheel zooms in about the pointer (time under it 902.33 h → 902.33 h)
+ok   the project end is marked (“Ends Tue 23 Feb 15:00”)
+ok   reduced motion: an edit animates nothing (0 running)
+ok   Focus lines: the selected event's chain (3 links) and the hovered event's (3)
+ok   a drag across empty space creates an event there, selected (New event on Electrical 003; 20,050 → 20,051 events)
+ok   F2 renames in place: Enter keeps the new name
+ok   Delete removes the event; Ctrl+Z brings it back (same id), two more take the rename and the create back
+ok   dragging the left edge moves the start and keeps the end (start +120 px, end 0.0 px)
+ok   read-only: dragging, Delete and F2 change nothing; selecting still works
+ok   the CanEdit veto refuses an edit: the bar stays and shakes (“Not allowed: moving “Job 1405 · Build” to QA 001.…”)
+ok   right-click calls OnContextMenu for the bar and the browser's menu stays shut (“Job 4268 · Finish”; its Rename opens the text box)
+ok   Shift+Enter calls OnEditRequest (the demo's editor opens for “Job 4268 · Finish”)
+ok   density: Compact, Default and Comfortable rows (first heights 51 / 64 / 79 px)
+ok   two events made for the link checks (20051, 20052 on Machining 004 and Packing 004)
+ok   dragging the link handle onto another event links them (guide shown, target outlined, 15,050 → 15,051 dependencies: “Linked: “New event” waits for “New event”: 1 event…”)
+ok   a link that would loop is refused while dragging (“Would loop”, outlined as refused)
+ok   a click on a line selects it (drawn thicker, lag chip shown); Delete unlinks (15,051 → 15,050), Ctrl+Z links again
+ok   the progress grip sets percent done in 5% steps (60%), “.” adds 5% (65%), two Ctrl+Z take both back
+ok   Alt+click makes a milestone (a 14px diamond, selected); dragging moves it (144 px) without resizing it
+ok   Shift+drag draws a band and selects the bars in it (3 selected: “3 events selected. Drag one or use the a…”)
+ok   dragging one of 3 selected bars moves them all (144 px: “Moved 3 events: 6 events changed. Engine…”); one Ctrl+Z puts every one back
+ok   Ctrl+click selects two linked events; Ctrl+C, Ctrl+V pastes 2 events with their 1 link, selected; one Ctrl+Z takes the paste back
+ok   Edit changes name, work and progress at once (14 → 678 px, 40% done); one Ctrl+Z takes all three back
+ok   undo takes the link and both events back (20,050 events, 15,050 dependencies)
+ok   time ranges drawn: a band across every row, a deadline line, a range on one resource's row, header labels (Maintenance, Ship by); the Ranges button hides them
+ok   a pinch with two fingers zooms in (6 → 40 px per hour)
+ok   the rich run starts with 500 events selected (SelectMany)
+ok   the BarContent hook draws every bar's content (145 of 145 bars, 25 with a badge)
+ok   dragging one bar of the selection moves all 500 (each drop one undo step)
+ok   200 extra time ranges on the page while scrolling (7 drawn on screen)
