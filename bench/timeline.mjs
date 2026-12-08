@@ -101,6 +101,7 @@ const scrollAct = async ([dx, dy, n]) => {
 };
 
 const results = {};
+const lines0 = []; // extra report lines (minimap, summary, histograms)
 async function scrollRun(name, dx, dy, n = 240, from = [0, 0]) {
   // Every run starts at a fixed place inside the data, not wherever the previous run stopped.
   await page.evaluate(([l, t]) => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = l; vp.scrollTop = t; }, from);
@@ -216,7 +217,7 @@ const names = await page.evaluate(() => {
 check(names.left !== undefined && Math.abs(names.left - names.vpLeft) < 2, 'resource names stay pinned on the left after scrolling right');
 check(weeksBars.dom === 0 && weeksBars.canvas > 50, `Weeks zoom draws its bars on a canvas (${weeksBars.canvas} drawn, ${weeksBars.dom} elements)`);
 check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws milestones as diamonds and progress as a darker part (${weeksBars.diamonds} diamonds and ${weeksBars.done} progress fills drawn while scrolling)`);
-const WASM_BUDGET_KB = 1024;
+const WASM_BUDGET_KB = 915; // 0.5.0: 888 KB after the size work (hand-written formatting, wasm-opt switches), plus 3%
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);
@@ -348,10 +349,12 @@ const hoursBefore = await timeAt(hoverOn.x);
 await page.keyboard.down('Control');
 await page.mouse.wheel(0, -120);
 await page.keyboard.up('Control');
-await page.waitForFunction(() => document.querySelector('[data-zoom=Hours]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 3000 });
+await page.waitForFunction(() => Number(document.querySelector('.tl-body').dataset.pxPerHour) > 6, null, { timeout: 3000 });
 await page.waitForTimeout(100);
 const hoursAfter = await timeAt(hoverOn.x);
-check(Math.abs(hoursAfter - hoursBefore) < 0.25, `Ctrl+wheel zooms in about the pointer (time under it ${hoursBefore.toFixed(2)} h → ${hoursAfter.toFixed(2)} h)`);
+const wheelScale = await page.evaluate(() => ({ pph: Number(document.querySelector('.tl-body').dataset.pxPerHour), pressed: document.querySelectorAll('[data-zoom][aria-pressed=true]').length }));
+check(Math.abs(hoursAfter - hoursBefore) * wheelScale.pph < 1.5 && Math.abs(wheelScale.pph - 6 * Math.pow(1.15, 1.2)) < 0.05 && wheelScale.pressed === 0,
+  `Ctrl+wheel zooms smoothly about the pointer: one notch x1.18 (6 → ${wheelScale.pph.toFixed(2)} px/h, between presets), the time under it stays within a pixel (${hoursBefore.toFixed(2)} h → ${hoursAfter.toFixed(2)} h)`);
 await zoom('Days');
 await settle();
 
@@ -870,6 +873,312 @@ const pphAfter = await page.evaluate(() => Number(document.querySelector('.tl-bo
 check(pphAfter > pphBefore, `a pinch with two fingers zooms in (${pphBefore} → ${pphAfter} px per hour)`);
 await zoom('Days');
 
+// ---- navigation: the continuous scale, presets, Fit, snap, a drag between presets, the zoom sweep ----
+const MIN_SCALE = 0.055, MAX_SCALE = 480, SPAN = Math.log(MAX_SCALE / MIN_SCALE);
+const pph = () => page.evaluate(() => Number(document.querySelector('.tl-body').dataset.pxPerHour));
+/** The slider: a whole step 0..1000 on a log scale; returns the scale it stands for. */
+const slide = async (v) => {
+  await page.evaluate((v) => { const s = document.querySelector('#zoom-slider'); s.value = String(v); s.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+  await page.waitForTimeout(150);
+  return MIN_SCALE * Math.exp((v / 1000) * SPAN);
+};
+const sliderFor = (scale) => Math.round((1000 * Math.log(scale / MIN_SCALE)) / SPAN);
+// The rule (TimelineModel.UnitsAt): the finest unit whose tick is 40 px (an hour and finer) or 48 px wide.
+const UNITS = [['5 min', 5 / 60, 40], ['15 min', 0.25, 40], ['hour', 1, 40], ['3 h', 3, 40], ['6 h', 6, 40], ['day', 24, 48], ['week', 168, 48], ['month', 730.5, 48], ['quarter', 2191.5, 48], ['year', 8766, 48]];
+const unitFor = (scale) => UNITS.find(([, h, min]) => h * scale >= min - 1e-6)?.[0] ?? 'year';
+/** The minor unit the header shows: from its labels and how wide its ticks are. */
+const shownUnit = () => page.evaluate(() => {
+  const p = Number(document.querySelector('.tl-body').dataset.pxPerHour);
+  const ticks = [...document.querySelectorAll('.tl-tick:not(.major)')];
+  const t = ticks[Math.floor(ticks.length / 2)];
+  if (!t) return null;
+  const label = t.textContent, hours = parseFloat(t.style.width) / p;
+  if (/^\d\d:\d\d$/.test(label)) return Math.abs(hours - 5 / 60) < 0.01 ? '5 min' : '15 min';
+  if (/^\d\d$/.test(label)) return hours < 2 ? 'hour' : hours < 4 ? '3 h' : '6 h';
+  if (/^\w{3} \d{1,2}$/.test(label)) return 'day';
+  if (/^(\d+ \w{3}|W\d+)$/.test(label)) return 'week';
+  if (/^Q\d/.test(label)) return 'quarter';
+  if (/^\w{3}( \d{4})?$/.test(label)) return 'month';
+  if (/^\d{4}$/.test(label)) return 'year';
+  return label;
+});
+const unitChecks = [];
+for (const target of [480, 120, 30, 40, 8, 3, 0.9, 0.3, 0.12, 0.056]) {
+  const v = sliderFor(target);
+  const scale = await slide(v);
+  const shown = await shownUnit();
+  unitChecks.push({ scale: scale.toFixed(3), want: unitFor(scale), shown, actual: (await pph()).toFixed(3) });
+}
+check(unitChecks.every((u) => u.want === u.shown && Math.abs(Number(u.actual) - Number(u.scale)) < 0.002),
+  `the header's unit follows the scale by rule (${unitChecks.map((u) => `${u.actual}: ${u.shown}/${u.want}`).join(', ')})`);
+
+// Presets land on their scale and say so; between them, none is pressed.
+const presetScales = { Hours: 40, Days: 6, Weeks: 1.25, Months: 0.165, Quarters: 0.055 };
+const presetSeen = [];
+for (const [name, scale] of Object.entries(presetScales)) {
+  await page.click(`[data-zoom=${name}]`);
+  await page.waitForTimeout(250);
+  const pressed = await page.evaluate(() => [...document.querySelectorAll('[data-zoom][aria-pressed=true]')].map((b) => b.dataset.zoom).join());
+  presetSeen.push({ name, ok: Math.abs((await pph()) - scale) < 1e-9 && pressed === name, unit: await shownUnit() });
+}
+check(presetSeen.every((p) => p.ok) && presetSeen.map((p) => p.unit).join() === 'hour,day,week,month,quarter',
+  `the five presets land on their scales (${presetSeen.map((p) => `${p.name}: ${p.unit}`).join(', ')})`);
+
+// Fit: the whole project across the screen.
+await page.click('[data-zoom=Days]');
+await page.waitForTimeout(200);
+await page.click('#zoom-fit');
+await page.waitForTimeout(600);
+const fit = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport');
+  const p = Number(document.querySelector('.tl-body').dataset.pxPerHour);
+  const grid = parseFloat(vp.style.getPropertyValue('--tl-grid-width'));
+  const end = new DOMMatrix(getComputedStyle(document.querySelector('.tl-marker.end')).transform).m41;
+  return { p, left: vp.scrollLeft, right: vp.scrollLeft + vp.clientWidth - grid, end, start: 8 * p, pressed: document.querySelectorAll('[data-zoom][aria-pressed=true]').length };
+});
+check(fit.start >= fit.left - 1 && fit.end <= fit.right + 1 && fit.end - fit.start > 0.85 * (fit.right - fit.left) && fit.pressed === 0,
+  `Fit glides to the whole project: ${fit.p.toFixed(3)} px/h, start ${fit.start.toFixed(0)} and end ${fit.end.toFixed(0)} inside ${fit.left.toFixed(0)}-${fit.right.toFixed(0)}`);
+
+// Snap follows the scale: 5 minutes when an hour is 120 px or more, 15 at Days and Hours.
+const snapAt = async (v) => { await slide(v); return page.evaluate(() => document.querySelector('.tl-body').dataset.snapMinutes); };
+const snaps = [await snapAt(sliderFor(150)), await snapAt(sliderFor(40)), await snapAt(sliderFor(7))];
+await page.click('[data-zoom=Days]');
+await page.waitForTimeout(200);
+check(snaps.join() === '5,15,15', `drag snap follows the scale (150 px/h: ${snaps[0]} min, 40: ${snaps[1]}, 7: ${snaps[2]})`);
+
+// A drag between presets lands where it was dropped: a day later, 24 hours' worth of pixels at this scale.
+const oddScale = await slide(sliderFor(9.3));
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 1800; vp.scrollLeft = 600; });
+await page.waitForTimeout(300);
+const oddBar = await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  const b = [...document.querySelectorAll('.bar:not(.milestone)')].find((b) => { const r = b.getBoundingClientRect(); return r.width > 16 && r.left > vp.left + 260 && r.right < vp.right - 260 && r.top > vp.top + 100 && r.bottom < vp.bottom - 100 ; });
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { id: b.dataset.id, x: r.left, y: r.top + r.height / 2 };
+});
+let oddMoved = null;
+if (oddBar) {
+  const day = 24 * oddScale;
+  await page.mouse.move(oddBar.x + 10, oddBar.y);
+  await page.mouse.down();
+  await page.mouse.move(oddBar.x + 10 + day, oddBar.y, { steps: 20 });
+  await page.mouse.up();
+  await settle();
+  oddMoved = { dx: (await barBox(oddBar.id)).x - oddBar.x, want: day };
+  await page.keyboard.press('Control+z');
+  await settle();
+}
+check(oddMoved && Math.abs(oddMoved.dx - oddMoved.want) < 1.5, `a drag at ${oddScale.toFixed(2)} px/h (between presets) lands a day later (${oddMoved?.dx.toFixed(1)} px; expected ${oddMoved?.want.toFixed(1)})`);
+
+/** A continuous Ctrl+wheel zoom: one wheel event a frame, out from Hours to Quarters, then back in. */
+const sweepAct = async ([frames, delta]) => {
+  const vp = document.querySelector('.tl-viewport');
+  const r = vp.getBoundingClientRect();
+  const at = { clientX: r.left + r.width * 0.6, clientY: r.top + r.height / 2 };
+  for (let i = 0; i < 2 * frames; i++) {
+    await new Promise((res) => requestAnimationFrame(res));
+    vp.dispatchEvent(new WheelEvent('wheel', { deltaY: i < frames ? delta : -delta, ctrlKey: true, bubbles: true, cancelable: true, ...at }));
+  }
+};
+await page.click('[data-zoom=Hours]');
+await page.waitForTimeout(300);
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 600; });
+await page.waitForTimeout(200);
+const sweepFrames = 90;
+// x1.15 per 100 of delta: Hours (40) to Quarters (0.055) is a factor of 727.
+const sweepDelta = (100 * Math.log(40 / 0.055)) / Math.log(1.15) / sweepFrames;
+const sweepStart = await pph();
+const sweep = await frames(sweepAct, [sweepFrames, sweepDelta]);
+await page.waitForTimeout(200);
+results['zoom sweep: Hours → Quarters → Hours (wheel every frame)'] = { ...stats(sweep.times), longTasks: sweep.longTasks, added: sweep.added, rerenders: sweep.rerenders, csharpMs: sweep.csharpMs };
+const sweepEnd = await pph();
+check(stats(sweep.times).over33 === 0 && Math.abs(sweepEnd - sweepStart) / sweepStart < 0.05,
+  `a continuous zoom sweep from Hours to Quarters and back paints every frame in time (${stats(sweep.times).over33} of ${sweep.times.length} frames over 33 ms; ${sweepStart} → ${sweepEnd.toFixed(2)} px/h)`);
+await page.click('[data-zoom=Days]');
+await page.waitForTimeout(300);
+
+// ---- the minimap: the frame is the visible window; drag it, drag its edge, click, keys ------------
+await page.click('#toggle-minimap');
+await page.waitForSelector('.tl-minimap-frame', { state: 'visible' });
+await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = 1500; vp.scrollTop = 800; });
+await page.waitForTimeout(400);
+const miniState = () => page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport');
+  const body = document.querySelector('.tl-body');
+  const strip = document.querySelector('.tl-minimap').getBoundingClientRect();
+  const frame = document.querySelector('.tl-minimap-frame').getBoundingClientRect();
+  const grid = parseFloat(vp.style.getPropertyValue('--tl-grid-width'));
+  const total = parseFloat(body.style.width);
+  const visible = vp.clientWidth - grid;
+  return {
+    left: vp.scrollLeft, visible, total, pph: Number(body.dataset.pxPerHour),
+    strip: { x: strip.left, y: strip.top, w: strip.width, h: strip.height },
+    frame: { x: frame.left - strip.left, w: frame.width },
+    want: { x: (vp.scrollLeft / total) * strip.width, w: (visible / total) * strip.width },
+    text: document.querySelector('.tl-minimap-frame').getAttribute('aria-valuetext'),
+    perf: { ms: window.__schedPerf.minimapMs, buckets: window.__schedPerf.minimapBuckets, max: window.__schedPerf.minimapMax, drawMs: window.__schedPerf.minimapDrawMs },
+  };
+});
+const m0 = await miniState();
+check(Math.abs(m0.frame.x - m0.want.x) < 1.5 && Math.abs(m0.frame.w - Math.max(8, m0.want.w)) < 1.5 && m0.perf.buckets === Math.floor(m0.strip.w) && m0.perf.max > 0 && /–/.test(m0.text),
+  `the minimap shows the whole axis (${m0.perf.buckets} columns, density in ${m0.perf.ms?.toFixed(2)} ms) and its frame is the visible window (${m0.frame.x.toFixed(0)}+${m0.frame.w.toFixed(0)} px for ${m0.want.x.toFixed(0)}+${m0.want.w.toFixed(0)}; “${m0.text}”)`);
+// Dragging the frame pans.
+const fy = m0.strip.y + m0.strip.h / 2;
+const fx0 = m0.strip.x + m0.frame.x + m0.frame.w / 2;
+await page.mouse.move(fx0, fy);
+await page.mouse.down();
+await page.mouse.move(fx0 + 120, fy, { steps: 10 });
+await page.mouse.up();
+await page.waitForTimeout(300);
+const m1 = await miniState();
+const panWant = m0.left + (120 * m0.total) / m0.strip.w;
+check(Math.abs(m1.left - panWant) < 0.02 * m0.total / m0.strip.w * 120 + 2 && Math.abs(m1.frame.x - m1.want.x) < 1.5,
+  `dragging the minimap's frame 120 px pans the timeline (${m0.left} → ${m1.left}; expected ${panWant.toFixed(0)})`);
+// Dragging its right edge zooms out: the window grows, its left edge stays.
+const ex = m1.strip.x + m1.frame.x + m1.frame.w - 1;
+const leftHours = m1.left / m1.pph;
+await page.mouse.move(ex, fy);
+await page.mouse.down();
+await page.mouse.move(ex + 80, fy, { steps: 8 });
+await page.mouse.up();
+await page.waitForTimeout(400);
+const m2 = await miniState();
+const spanWant = (m1.frame.w + 80) / m1.strip.w * (m1.total / m1.pph);
+check(m2.pph < m1.pph && Math.abs(m2.left / m2.pph - leftHours) < 0.5 && Math.abs(m2.visible / m2.pph - spanWant) / spanWant < 0.05,
+  `dragging the frame's right edge zooms out to match (${m1.pph} → ${m2.pph.toFixed(3)} px/h; ${(m2.visible / m2.pph).toFixed(0)} h visible, expected ${spanWant.toFixed(0)}; left edge kept)`);
+// A click elsewhere centres the view there.
+const clickX = m2.strip.w * 0.7;
+await page.mouse.click(m2.strip.x + clickX, fy);
+await page.waitForTimeout(300);
+const m3 = await miniState();
+const centreHours = (m3.left + m3.visible / 2) / m3.pph;
+const clickHours = (clickX / m3.strip.w) * (m3.total / m3.pph);
+check(Math.abs(centreHours - clickHours) < (m3.visible / m3.pph) * 0.02 + 0.5, `a click on the minimap centres the view there (${centreHours.toFixed(1)} h for ${clickHours.toFixed(1)} h)`);
+// The frame is a slider: Right pans by a tenth of the screen, Shift+Right by half.
+await page.focus('.tl-minimap-frame');
+await page.keyboard.press('ArrowRight');
+await page.waitForTimeout(150);
+const m4 = await miniState();
+await page.keyboard.press('Shift+ArrowLeft');
+await page.waitForTimeout(150);
+const m5 = await miniState();
+const role = await page.evaluate(() => document.querySelector('.tl-minimap-frame').getAttribute('role'));
+check(role === 'slider' && Math.abs(m4.left - m3.left - m3.visible * 0.1) < 2 && Math.abs(m4.left - m5.left - m3.visible * 0.5) < 2,
+  `the frame is a slider: → pans ${(m4.left - m3.left).toFixed(0)} px, Shift+← ${(m4.left - m5.left).toFixed(0)} px (a tenth and half of ${m3.visible} px)`);
+await page.click('[data-zoom=Days]');
+await page.waitForTimeout(300);
+await scrollRun('minimap: scroll diagonal, Days', 40, 50, 240, [0, 2000]);
+lines0.push(`Minimap    density of ${m0.perf.buckets} columns over ${load.perf.events.toLocaleString('en')} events in ${m0.perf.ms?.toFixed(2)} ms (C#), drawn in ${m0.perf.drawMs?.toFixed(2)} ms`);
+check(m0.perf.ms < 5, `the minimap's density takes under 5 ms (${m0.perf.ms?.toFixed(2)} ms for ${load.perf.events.toLocaleString('en')} events)`);
+await page.click('#toggle-minimap');
+await page.waitForTimeout(200);
+
+// ---- the summary row, the histograms, the Load sort, the pane's edge down the grid ----------------------
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&summary=events&grid=1`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+// The summary row against an independent count: one row left by the filter, its bars counted per cell.
+await page.fill('#filter-rows', 'QA 00');
+await page.waitForTimeout(600);
+const sumCheck = await page.evaluate(() => {
+  const rows = document.querySelectorAll('.tl-labels > [role=row]:not(.tl-group-label)').length;
+  const vp = document.querySelector('.tl-viewport');
+  const grid = parseFloat(vp.style.getPropertyValue('--tl-grid-width')) || 220;
+  const left = vp.scrollLeft, right = left + vp.clientWidth - grid;
+  const cells = Array.from(window.__schedPerf.summaryCells ?? []);
+  const bars = [...document.querySelectorAll('.tl-body .bar:not(.milestone)')].map((b) => ({ x: parseFloat(b.style.left), w: parseFloat(b.style.width) })).filter((b) => b.w > 0);
+  let compared = 0, wrong = 0, total = 0;
+  for (let i = 0; i < cells.length; i += 3) {
+    const x = cells[i], w = cells[i + 1], v = cells[i + 2];
+    if (x < left || x + w > right) continue;
+    const n = bars.filter((b) => b.x < x + w - 0.5 && b.x + b.w > x + 0.5).length;
+    compared++; total += v;
+    if (n !== v) wrong++;
+  }
+  return { rows, compared, wrong, total, bars: bars.length, shown: window.__schedPerf.summaryCellsShown, label: document.querySelector('.tl-foot-row:not(.off) .tl-foot-corner')?.innerText.trim() };
+});
+check(sumCheck.compared >= 5 && sumCheck.wrong === 0 && sumCheck.total >= 10,
+  `the summary row counts the events in each day cell (${sumCheck.compared} cells on screen, ${sumCheck.total} events, ${sumCheck.wrong} differ from a count of the ${sumCheck.bars} bars in ${sumCheck.rows} rows; “${sumCheck.label}”)`);
+await page.fill('#filter-rows', '');
+await page.waitForTimeout(600);
+
+// A histogram: the toggle on a row's name, the row grows by it, H on the focused row takes it away.
+await page.evaluate(() => { document.querySelector('.tl-viewport').scrollTop = 0; });
+await page.waitForTimeout(200);
+const rowHeight = (key) => page.evaluate((k) => document.querySelector(`.tl-labels > [role=row][data-key="${k}"]`)?.getBoundingClientRect().height, key);
+const firstKey = await page.evaluate(() => document.querySelector('.tl-labels > [role=row]:not(.tl-group-label)').dataset.key);
+const h0 = await rowHeight(firstKey);
+const toggle = page.locator(`.tl-labels > [role=row][data-key="${firstKey}"] .tl-hist-toggle`);
+const toggleW0 = await toggle.evaluate((e) => e.getBoundingClientRect().width);
+await page.hover(`.tl-labels > [role=row][data-key="${firstKey}"] .tl-row-name`);
+await toggle.click();
+await page.waitForTimeout(500);
+const h1 = await rowHeight(firstKey);
+const hist1 = await page.evaluate(() => ({ strips: window.__schedPerf.histStripsDrawn, pressed: document.querySelector('.tl-hist-toggle.on')?.getAttribute('aria-pressed') }));
+check(toggleW0 === 0 && h1 - h0 >= 20 && hist1.strips === 1 && hist1.pressed === 'true',
+  `a row's histogram toggle (no room taken while off) adds a strip under it (${h0} → ${h1} px, ${hist1.strips} strip drawn)`);
+await page.click(`.tl-labels > [role=row][data-key="${firstKey}"] .tl-cell.c1`);
+await page.keyboard.press('h');
+await page.waitForTimeout(500);
+const h2 = await rowHeight(firstKey);
+check(h2 === h0, `H on the focused row takes its histogram away again (${h1} → ${h2} px)`);
+// Fifty at once: the part over capacity shows in the conflict colour somewhere.
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&grid=1&minimap=1&summary=events&hist=50`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+await page.waitForTimeout(400);
+let overSeen = 0;
+for (let i = 0; i < 6 && !overSeen; i++) {
+  await page.evaluate((t) => { document.querySelector('.tl-viewport').scrollTop = t; }, i * 700);
+  await page.waitForTimeout(400);
+  overSeen = await page.evaluate(() => window.__schedPerf.histOverDrawn ?? 0);
+}
+const aux50 = await page.evaluate(() => ({ ms: window.__schedPerf.auxMs, draw: window.__schedPerf.auxDrawMs, strips: window.__schedPerf.histStripsDrawn }));
+check(overSeen > 0, `with 50 histograms, booked time over capacity shows in the conflict colour (${overSeen} buckets on screen; ${aux50.strips} strips drawn)`);
+check(aux50.ms < 16, `the summary row and 50 histograms are worked out in ${aux50.ms?.toFixed(1)} ms (C#, after the frame; under 16) and drawn in ${aux50.draw?.toFixed(2)} ms`);
+await scrollRun('minimap + summary + 50 histograms: scroll diagonal, Days', 40, 50, 240, [0, 0]);
+check(results['minimap + summary + 50 histograms: scroll diagonal, Days'].over33 === 0,
+  `scrolling with the minimap, the summary row and 50 histograms paints every frame in time (${results['minimap + summary + 50 histograms: scroll diagonal, Days'].over33} over 33 ms)`);
+lines0.push(`Summary    the summary row and 50 histograms in ${aux50.ms?.toFixed(2)} ms (C#), drawn in ${aux50.draw?.toFixed(2)} ms`);
+
+// The Load column sorts (by booked over available time in the window), both ways.
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&grid=1`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await zoom('Days');
+const loadHead = '.tl-col-head[data-col=load]';
+const loads = () => page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+  return [...document.querySelectorAll('.tl-labels > [role=row]:not(.tl-group-label)')]
+    .map((el) => ({ el, r: el.getBoundingClientRect() }))
+    .filter(({ r }) => r.top >= vp.top + 52 && r.bottom <= vp.bottom)
+    .sort((a, b) => a.r.top - b.r.top)
+    .map(({ el }) => parseInt(el.querySelector('.tl-load-pct')?.innerText ?? '', 10));
+});
+await page.click(`${loadHead} .tl-sort`);
+await page.waitForTimeout(300);
+const loadAsc = await loads();
+await page.click(`${loadHead} .tl-sort`);
+await page.waitForTimeout(300);
+const loadDesc = await loads();
+await page.click(`${loadHead} .tl-sort`);
+await page.waitForTimeout(300);
+check(loadAsc.length > 3 && loadAsc.every((v, i) => i === 0 || loadAsc[i - 1] <= v) && loadDesc.every((v, i) => i === 0 || loadDesc[i - 1] >= v) && loadDesc[0] > loadAsc[0],
+  `the Load column sorts by load (${loadAsc.slice(0, 4).join('%, ')}% … / ${loadDesc.slice(0, 4).join('%, ')}% …)`);
+
+// The pane's edge runs the grid's whole height: dragged half way down, it still resizes the pane.
+const paneW0 = await page.evaluate(() => document.querySelector('.tl-labels').getBoundingClientRect().width);
+const paneEdge = await page.locator('.tl-labels > .tl-pane-resize').boundingBox();
+const paneVp = await page.locator('.tl-viewport').boundingBox();
+const midY = paneVp.y + paneVp.height / 2;
+await page.mouse.move(paneEdge.x + paneEdge.width / 2, midY);
+await page.mouse.down();
+await page.mouse.move(paneEdge.x + paneEdge.width / 2 + 50, midY, { steps: 10 });
+await page.mouse.up();
+await page.waitForTimeout(300);
+const paneW1 = await page.evaluate(() => document.querySelector('.tl-labels').getBoundingClientRect().width);
+check(paneEdge.y < midY && paneEdge.y + paneEdge.height > midY && Math.abs(paneW1 - paneW0 - 50) <= 1, `the pane's edge runs down the grid (${paneEdge.height.toFixed(0)} px) and resizes it from half way down (${paneW0.toFixed(0)} → ${paneW1.toFixed(0)} px)`);
+
 // ---- rich load: 200 time ranges, a 500-bar selection and the BarContent hook, then scroll and drag ----
 await page.goto(`${base}/?resources=${resources}&events=${perResource}&ranges=200&select=500&content=1`);
 await page.waitForSelector('.bar', { timeout: 120000 });
@@ -1179,6 +1488,7 @@ lines.push('');
 lines.push(`Download   .wasm ${(wasmSize / 1024).toFixed(0)} KB (uncompressed)`);
 lines.push(`Load       runtime started ${ms(load.boot)} ms · project generated + scheduled in C# ${ms(load.perf.createMs)} ms · timeline mounted ${ms(load.mounted)} ms · first bars ${ms(load.firstBar)} ms after navigation`);
 lines.push(`Critical   path computed in ${ms(criticalMs)} ms (${criticalText.trim()})`);
+lines.push(...lines0);
 lines.push(`Grid       sort of ${resources.toLocaleString('en')} rows ${ms(sortMs)} ms in C# (longest of three) · fold of a ${Math.ceil(resources / 8).toLocaleString('en')}-row group: rows rebuilt in ${ms(foldFrames.rowsMs)} ms, handler ${ms(foldFrames.handler)} ms`);
 lines.push('');
 lines.push('Frame times (ms) while ...');

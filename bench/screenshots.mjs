@@ -1,5 +1,5 @@
 // Retakes docs/*.png (1440x860 at deviceScaleFactor 2): Days with ranges, progress and a milestone made by
-// Alt+click, then Hours and Weeks.  OUT=docs node bench/screenshots.mjs artifacts/web
+// Alt+click, then Hours and Weeks; the grid; Months with the minimap, the summary row and histograms.  OUT=docs node bench/screenshots.mjs artifacts/web
 import { createServer } from 'node:http';
 import { readFile, stat, readdir } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -26,7 +26,7 @@ const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2 });
 const page = await ctx.newPage();
 const out = process.env.OUT ?? '/tmp/shots';
-const zoom = async (n) => { await page.click(`button:has-text("${n}")`); await page.waitForTimeout(600); };
+const zoom = async (n) => { await page.click(`[data-zoom=${n}]`); await page.waitForTimeout(600); };
 await page.goto(`${base}/?resources=${resources}&events=${perResource}`);
 await page.waitForSelector('.bar', { timeout: 120000 });
 await page.waitForTimeout(500);
@@ -71,4 +71,12 @@ await page.waitForTimeout(400);
 await page.mouse.move(5, 5);
 await page.waitForTimeout(600);
 await page.screenshot({ path: `${out}/timeline-grid.png` });
+// 0.5 navigation: Months, the whole project, with the minimap, the summary row and two histograms.
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&zoom=Months&minimap=1&summary=events&hist=2`);
+await page.waitForSelector('.tl-minimap-frame', { timeout: 120000 });
+await page.waitForTimeout(500);
+await page.evaluate(() => { const v = document.querySelector('.tl-viewport'); v.scrollLeft = 0; v.scrollTop = 0; });
+await page.mouse.move(5, 5);
+await page.waitForTimeout(900);
+await page.screenshot({ path: `${out}/timeline-months.png` });
 await browser.close(); server.close();

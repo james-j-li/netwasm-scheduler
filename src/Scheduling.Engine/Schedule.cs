@@ -1108,6 +1108,158 @@ public sealed class Schedule
         return new ResourceLoad(booked, calendar.WorkBetween(from, to));
     }
 
+    /// <summary>
+    /// The load of <paramref name="resourceId"/> in <paramref name="count"/> buckets of <paramref name="bucket"/>
+    /// each from <paramref name="from"/>: <paramref name="booked"/>[i] gets the working time its events book in
+    /// bucket i and <paramref name="available"/>[i] (if given) the calendar's working time there, exactly as
+    /// <see cref="LoadOf"/> would give for each bucket. One sweep over the resource's events in start order.
+    /// The arrays need <paramref name="count"/> entries; they are overwritten.
+    /// </summary>
+    public void LoadSeries(int resourceId, DateTime from, TimeSpan bucket, int count, TimeSpan[] booked, TimeSpan[]? available = null) =>
+        LoadSeries(resourceId, UniformEdges(from, bucket, count), count, booked, available);
+
+    /// <summary>
+    /// <see cref="LoadSeries(int, DateTime, TimeSpan, int, TimeSpan[], TimeSpan[])"/> over buckets of any
+    /// length: bucket i runs from <paramref name="edges"/>[i] to <paramref name="edges"/>[i + 1] (ascending;
+    /// <paramref name="count"/> + 1 edges), so months and quarters can be buckets too.
+    /// </summary>
+    public void LoadSeries(int resourceId, IReadOnlyList<DateTime> edges, int count, TimeSpan[] booked, TimeSpan[]? available = null)
+    {
+        Array.Clear(booked, 0, count);
+        if (available is not null)
+        {
+            Array.Clear(available, 0, count);
+        }
+
+        AddLoadSeries(resourceId, edges, count, booked, available, null);
+    }
+
+    /// <summary>
+    /// The load of several resources added up (all of them, or those <paramref name="include"/> says yes to: a
+    /// group, the rows a filter leaves), per bucket as in
+    /// <see cref="LoadSeries(int, IReadOnlyList{DateTime}, int, TimeSpan[], TimeSpan[])"/>. The working time of
+    /// each calendar is worked out once, however many resources share it.
+    /// </summary>
+    public void LoadSeries(Func<Resource, bool>? include, IReadOnlyList<DateTime> edges, int count, TimeSpan[] booked, TimeSpan[]? available = null)
+    {
+        Array.Clear(booked, 0, count);
+        if (available is not null)
+        {
+            Array.Clear(available, 0, count);
+        }
+
+        var perCalendar = available is null ? null : new Dictionary<WorkCalendar, TimeSpan[]>();
+        foreach (var r in _resources)
+        {
+            if (include is null || include(r))
+            {
+                AddLoadSeries(r.Id, edges, count, booked, available, perCalendar);
+            }
+        }
+    }
+
+    /// <summary>The load of several resources added up, in buckets of equal length (see the overload with edges).</summary>
+    public void LoadSeries(Func<Resource, bool>? include, DateTime from, TimeSpan bucket, int count, TimeSpan[] booked, TimeSpan[]? available = null) =>
+        LoadSeries(include, UniformEdges(from, bucket, count), count, booked, available);
+
+    private static DateTime[] UniformEdges(DateTime from, TimeSpan bucket, int count)
+    {
+        if (bucket <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(bucket), "A bucket needs a length.");
+        }
+
+        var edges = new DateTime[count + 1];
+        for (var i = 0; i <= count; i++)
+        {
+            edges[i] = from + TimeSpan.FromTicks(bucket.Ticks * i);
+        }
+
+        return edges;
+    }
+
+    private void AddLoadSeries(int resourceId, IReadOnlyList<DateTime> edges, int count, TimeSpan[] booked, TimeSpan[]? available, Dictionary<WorkCalendar, TimeSpan[]>? perCalendar)
+    {
+        if (count <= 0)
+        {
+            return;
+        }
+
+        var calendar = _resources[resourceId].Calendar ?? Calendar;
+        if (available is not null)
+        {
+            if (perCalendar is null || !perCalendar.TryGetValue(calendar, out var avail))
+            {
+                avail = new TimeSpan[count];
+                for (var i = 0; i < count; i++)
+                {
+                    avail[i] = edges[i + 1] > edges[i] ? calendar.WorkBetween(edges[i], edges[i + 1]) : TimeSpan.Zero;
+                }
+
+                perCalendar?.Add(calendar, avail);
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                available[i] += avail[i];
+            }
+        }
+
+        // The first event that can reach the first bucket, by search (as EventsInWindow); then in start order,
+        // each event adds its working time to the buckets it covers.
+        var from = edges[0];
+        var to = edges[count];
+        var list = _byResource[resourceId];
+        var earliest = from - _longestOnResource[resourceId];
+        int lo = 0, hi = list.Count;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) >> 1;
+            if (list[mid].Start < earliest)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        for (var i = lo; i < list.Count && list[i].Start < to; i++)
+        {
+            var e = list[i];
+            if (e.End <= from || e.End <= e.Start)
+            {
+                continue;
+            }
+
+            // The first bucket it touches, by search; then along while it lasts.
+            int a = 0, z = count - 1;
+            while (a < z)
+            {
+                var mid = (a + z) >> 1;
+                if (edges[mid + 1] <= e.Start)
+                {
+                    a = mid + 1;
+                }
+                else
+                {
+                    z = mid;
+                }
+            }
+
+            for (var b = a; b < count && edges[b] < e.End; b++)
+            {
+                var s = e.Start > edges[b] ? e.Start : edges[b];
+                var t = e.End < edges[b + 1] ? e.End : edges[b + 1];
+                if (t > s)
+                {
+                    booked[b] += calendar.WorkBetween(s, t);
+                }
+            }
+        }
+    }
+
     // ---- internals --------------------------------------------------------------------------------
 
     private void Forward(ScheduledEvent e)

@@ -12,13 +12,21 @@ public sealed record Zoom(string Name, double PxPerHour, TickUnit Minor, TickUni
     public override string ToString() => Name;
 }
 
-public enum TickUnit { Hour, Day, Week, Month }
+/// <summary>
+/// A unit of the time header. The first four are the units of 0.4 (their values are kept); the rest came
+/// with the continuous scale of 0.5. From finest to coarsest: FiveMinutes, QuarterHour, Hour, ThreeHours,
+/// SixHours, Day, Week, Month, Quarter, Year.
+/// </summary>
+public enum TickUnit { Hour, Day, Week, Month, FiveMinutes, QuarterHour, ThreeHours, SixHours, Quarter, Year }
 
 /// <summary>The rendered window: rows [RowStart, RowEnd) and body pixels [X0, X1). Quantized, so equal most frames.</summary>
 public readonly record struct RenderWindow(int RowStart, int RowEnd, double X0, double X1)
 {
     /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
     public override string ToString() => "RenderWindow";
+
+    /// <summary>The scale (px an hour) the window was worked out at: a zoom changes the window even where its pixels do not.</summary>
+    public double Scale { get; init; }
 }
 
 /// <summary>
@@ -42,13 +50,29 @@ public sealed record Bar(string Key, int Id, double X, double Y, double Width, s
     /// <summary>A milestone: a diamond at its instant, its label beside it.</summary>
     public bool IsMilestone { get; init; }
 
+    /// <summary>Its left edge in body pixels. A zoom moves a bar without rebuilding it: this changes, the key does not.</summary>
+    public double X { get; internal set; } = X;
+
+    /// <summary>Its width in pixels (changes with the zoom, like <see cref="X"/>).</summary>
+    public double Width { get; internal set; } = Width;
+
+    // Touched when X or Width changed on this kept instance: the element's style follows.
+    internal Signal<int> Moved { get; } = new(0);
+
     // What else the key holds, so that an unchanged bar is found again without building its key.
     internal string? Name { get; init; }
 
-    internal int Zoom { get; init; }
-
     /// <summary>Its height in pixels when a Pack or Overlap layout sets one; 0 takes the density's bar height.</summary>
     public int Height { get; init; }
+
+    // Its BarContent badge shows (the bar is 90 px or wider).
+    internal bool HasBadge { get; init; }
+
+    // When it starts and ends (ticks): a bar is kept through a zoom, never through an edit of its times, which
+    // rebuilds it (its hover card, its glide from the old place).
+    internal long Start { get; init; }
+
+    internal long End { get; init; }
 }
 
 /// <summary>
@@ -244,7 +268,7 @@ public sealed class TimelineOptions
     /// <summary>
     /// Where "now" is, for a line across the timeline, today's column and <see cref="TimelineModel.GoToToday"/>;
     /// null (the default) draws no line and takes today from the clock. An app passes
-    /// <c>() =&gt; DateTime.Now</c>, in the same wall-clock time as the schedule.
+    /// <c>() =&gt; DateTime.Now</c> or <see cref="TimelineModel.LocalNow"/> (the same, smaller), in the same wall-clock time as the schedule.
     /// </summary>
     public Func<DateTime>? Now { get; init; }
 
@@ -331,6 +355,18 @@ public sealed class TimelineOptions
 
     /// <summary>How rows place overlapping events (start value of <see cref="TimelineModel.EventLayout"/>): Stack by default.</summary>
     public EventLayout Layout { get; init; } = EventLayout.Stack;
+
+    /// <summary>
+    /// A strip under the timeline with the whole axis on it, how busy each moment is, and the visible window as
+    /// a frame to drag (start value of <see cref="TimelineModel.ShowMinimap"/>). Off by default.
+    /// </summary>
+    public bool Minimap { get; init; }
+
+    /// <summary>
+    /// A row pinned at the foot of the timeline (above the minimap) with a count per header tick across the
+    /// screen: events running, or working hours booked (start value of <see cref="TimelineModel.SummaryMode"/>). Off by default.
+    /// </summary>
+    public SummaryMode Summary { get; init; }
 }
 
 /// <summary>
@@ -352,13 +388,6 @@ public sealed partial class TimelineModel
     // nothing, so most scroll reports cost a comparison and no DOM work.
     private const int RowChunk = 16;
     private const double XChunk = 600;
-
-    public static readonly Zoom[] Zooms =
-    [
-        new("Hours", 40, TickUnit.Hour, TickUnit.Day),
-        new("Days", 6, TickUnit.Day, TickUnit.Week),
-        new("Weeks", 1.25, TickUnit.Week, TickUnit.Month),
-    ];
 
     private readonly List<ScheduledEvent> _hits = new();
 
@@ -392,6 +421,8 @@ public sealed partial class TimelineModel
         BarStyle = new Signal<BarStyle>(Options.BarStyle);
         Zebra = new Signal<bool>(Options.Zebra);
         DependencyMode = new Signal<DependencyMode>(Options.DependencyMode);
+        ShowMinimap = new Signal<bool>(Options.Minimap);
+        SummaryMode = new Signal<SummaryMode>(Options.Summary);
         _metrics = MetricsOf(Options.Density);
         GroupBy = new Signal<Func<Resource, string>?>(Options.GroupBy);
         ParentOf = new Signal<Func<Resource, int?>?>(Options.ParentOf);
@@ -415,8 +446,6 @@ public sealed partial class TimelineModel
     public DateTime Origin { get; }
 
     public Signal<DateTime> Horizon { get; }
-
-    public Signal<int> ZoomIndex { get; } = new(1);
 
     public Signal<RenderWindow> Rendered { get; } = new(default);
 
@@ -460,10 +489,6 @@ public sealed partial class TimelineModel
     public Signal<bool> Zebra { get; }
 
     public Signal<string> LastAction { get; } = new("Drag a bar to move it (up and down changes the resource), drag its edges to change its start or its work, drag on empty space to add an event.");
-
-    public Zoom Zoom => Zooms[ZoomIndex.Value];
-
-    public double PxPerHour => Zoom.PxPerHour;
 
     public double Width => (Horizon.Value - Origin).TotalHours * PxPerHour;
 
@@ -561,10 +586,11 @@ public sealed partial class TimelineModel
         Revision.Value = Revision.Peek() + 1;
     }
 
-    public double X(DateTime t) => (t - Origin).TotalHours * PxPerHour;
+    /// <summary>A time's x in body pixels at the current scale.</summary>
+    public double X(DateTime t) => (t - Origin).TotalHours * _pph;
 
     /// <summary>The time at body x.</summary>
-    public DateTime TimeAt(double x) => Origin + TimeSpan.FromHours(x / PxPerHour);
+    public DateTime TimeAt(double x) => Origin + TimeSpan.FromTicks((long)(x / _pph * TimeSpan.TicksPerHour));
 
     // ---- the rendered window ----------------------------------------------------------------------
 
@@ -593,7 +619,7 @@ public sealed partial class TimelineModel
         var x0 = Math.Max(0, (xChunk - 1) * XChunk);
         var x1 = (xChunk + 2 + Math.Floor(visibleX / XChunk)) * XChunk;
 
-        var window = new RenderWindow(rowStart, rowEnd, x0, x1);
+        var window = new RenderWindow(rowStart, rowEnd, x0, x1) { Scale = _pph };
         if (window != Rendered.Peek())
         {
             Rendered.Value = window;
@@ -601,46 +627,6 @@ public sealed partial class TimelineModel
     }
 
     private int Colour(ScheduledEvent e) => Options.ColourOf(e) & 7;
-
-    /// <summary>Changes the zoom keeping the time at the centre of the screen where it was.</summary>
-    public void ZoomTo(int index) => ZoomTo(index, null);
-
-    /// <summary>Changes the zoom keeping the time at body x <paramref name="anchorX"/> (or the centre) where it is on screen.</summary>
-    private void ZoomTo(int index, double? anchorX)
-    {
-        if (index < 0 || index >= Zooms.Length || index == ZoomIndex.Peek())
-        {
-            return;
-        }
-
-        // Before the re-render, so the bars built at the new scale are created already easing in.
-        if (Options.Animate)
-        {
-            TimelineJs.Fx("zoom");
-        }
-
-        TimelineJs.ScrollToLeft(SetZoom(index, anchorX));
-    }
-
-    /// <summary>
-    /// Changes the zoom keeping the time at body x <paramref name="anchorX"/> where it was on screen
-    /// (by default the centre of the screen). Returns the new scrollLeft.
-    /// </summary>
-    public double SetZoom(int index, double? anchorX = null)
-    {
-        var (left, top, width, height) = _viewport;
-        var grid = GridWidth.Peek();
-        var onScreen = anchorX is double a ? Math.Clamp(a - left, 0, Math.Max(0, width - grid)) : (width - grid) / 2;
-        var anchor = Origin + TimeSpan.FromHours((left + onScreen) / Zooms[ZoomIndex.Peek()].PxPerHour);
-        var newLeft = Math.Max(0, (anchor - Origin).TotalHours * Zooms[index].PxPerHour - onScreen);
-
-        // Window first, at the new scale, so nothing renders at the old window's pixels.
-        _viewport = (newLeft, top, width, height);
-        ZoomIndex.Value = index;
-        Rendered.Value = default;
-        OnScroll(newLeft, top, width, height);
-        return newLeft;
-    }
 
     /// <summary>Scrolls the time axis so that <paramref name="time"/> is a third of the way across the screen.</summary>
     public void GoTo(DateTime time)
@@ -656,11 +642,18 @@ public sealed partial class TimelineModel
         var now = Now();
         GoTo(now);
         LastAction.Value = now < Origin || now > Horizon.Peek()
-            ? $"Today ({now.ToString("ddd d MMM", CultureInfo.InvariantCulture)}) is outside this schedule."
-            : $"Today, {now.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)}.";
+            ? $"Today ({TimeText.Date(now)}) is outside this schedule."
+            : $"Today, {TimeText.DateAndTime(now)}.";
     }
 
-    private DateTime Now() => Options.Now?.Invoke() ?? DateTime.Now;
+    private DateTime Now() => Options.Now?.Invoke() ?? LocalNow();
+
+    /// <summary>
+    /// The browser's local wall-clock time, as <c>DateTime.Now</c> gives it but read from the page: the
+    /// time zone code and data that <c>DateTime.Now</c> brings into the WebAssembly download stay out.
+    /// Pass it as <see cref="TimelineOptions.Now"/>.
+    /// </summary>
+    public static DateTime LocalNow() => new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified).AddMilliseconds(Math.Floor(TimelineJs.LocalNowMs()));
 
     // ---- what is on screen ------------------------------------------------------------------------
 
@@ -687,7 +680,7 @@ public sealed partial class TimelineModel
     /// Zoomed out to Weeks, about a thousand bars are on screen, too small to drag or read: they are
     /// drawn on a canvas (<see cref="OverviewRects"/>) instead of being elements.
     /// </summary>
-    public bool OverviewMode => Zoom.PxPerHour < 6;
+    public bool OverviewMode => _pph < CanvasBelow;
 
     /// <summary>The bars of one row inside the rendered window, y relative to the row.</summary>
     public IReadOnlyList<Bar> BarsIn(Row row)
@@ -695,7 +688,6 @@ public sealed partial class TimelineModel
         var sw = Stopwatch.StartNew();
         var w = Rendered.Value;
         _ = Revision.Value;
-        var zoom = ZoomIndex.Value;
         if (OverviewMode || row.Kind != RowKind.Resource)
         {
             row.Bars.Clear();
@@ -714,7 +706,7 @@ public sealed partial class TimelineModel
             return last;
         }
 
-        var pph = PxPerHour;
+        var pph = _pph;
         var critical = ShowCritical.Value;
         var selected = Selected.Value;
         _ = Selection.Value;
@@ -724,8 +716,8 @@ public sealed partial class TimelineModel
         var sel = selected is int sid && !Schedule.Events[sid].IsRemoved && Schedule.Events[sid].ResourceId == row.Index && Schedule.Events[sid].Conflict
             ? Schedule.Events[sid]
             : null;
-        var from = Origin + TimeSpan.FromHours(w.X0 / pph);
-        var to = Origin + TimeSpan.FromHours(w.X1 / pph);
+        var from = TimeAt(w.X0);
+        var to = TimeAt(w.X1);
         var contentOf = Options.BarContent;
         var eventFilter = EventFilter.Value;
         var dim = FilterMode.Value == Timeline.FilterMode.Dim;
@@ -780,21 +772,30 @@ public sealed partial class TimelineModel
 
             var done = milestone ? 0 : (int)Math.Round(e.PercentDone * 100);
             var room = milestone ? MilestoneLabelRoom(i, e) : 0;
-            // Everything visible is in the key, so that a change rebuilds the bar and nothing else does. The
-            // bar this row drew last time is reused when nothing about it changed, without building a key.
+            // Everything visible is in the key, so that a change rebuilds the bar and nothing else does; except
+            // where it is and how wide (a zoom moves every bar): those change on the kept bar, whose element
+            // follows. The bar this row drew last time is reused when nothing else changed, without a key.
+            var badge = content is { Badge: { Length: > 0 } } && width >= 90;
             if (!row.Bars.TryGetValue(e.Id, out var bar)
-                || bar.X != x || bar.Y != y || bar.Height != height || bar.Width != width || bar.Done != done || bar.LabelRoom != room || bar.Zoom != zoom
+                || bar.Start != e.Start.Ticks || bar.End != e.End.Ticks
+                || bar.Y != y || bar.Height != height || bar.Done != done || bar.LabelRoom != room || bar.HasBadge != badge
                 || !string.Equals(bar.Classes, classes, StringComparison.Ordinal)
                 || !string.Equals(bar.Name, e.Name, StringComparison.Ordinal)
                 || !Nullable.Equals(bar.Content, content))
             {
                 var key = string.Concat(
-                    string.Concat(e.Id.ToString(CultureInfo.InvariantCulture), "|", Fmt(x), "|", Fmt(y), "|", Fmt(width), "|", classes, "|", zoom.ToString(CultureInfo.InvariantCulture), "|", e.Name),
-                    done == 0 ? "" : "|d" + done.ToString(CultureInfo.InvariantCulture),
-                    room == 0 ? "" : "|r" + room.ToString(CultureInfo.InvariantCulture),
-                    content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge) : "",
-                    height == 0 ? "" : "|h" + height.ToString(CultureInfo.InvariantCulture));
-                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Zoom = zoom, Height = height };
+                    string.Concat(TimeText.Int(e.Id), "|", TimeText.Int(e.Start.Ticks / TimeSpan.TicksPerMinute), "|", TimeText.Int((e.End - e.Start).Ticks / TimeSpan.TicksPerMinute), "|", Fmt(y), "|", classes, "|", e.Name),
+                    done == 0 ? "" : "|d" + TimeText.Int(done),
+                    room == 0 ? "" : "|r" + TimeText.Int(room),
+                    content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge, badge ? "\u0001b" : "") : "",
+                    height == 0 ? "" : "|h" + TimeText.Int(height));
+                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge, Start = e.Start.Ticks, End = e.End.Ticks };
+            }
+            else if (bar.X != x || bar.Width != width)
+            {
+                bar.X = x;
+                bar.Width = width;
+                bar.Moved.Value = bar.Moved.Peek() + 1;
             }
 
             row.NextBars[e.Id] = bar;
@@ -911,7 +912,7 @@ public sealed partial class TimelineModel
         get
         {
             _ = Revision.Value;
-            _ = ZoomIndex.Value;
+            _ = Scale.Value;
             return F(X(Schedule.ProjectEnd));
         }
     }
@@ -921,7 +922,7 @@ public sealed partial class TimelineModel
         get
         {
             _ = Revision.Value;
-            return "Ends " + Schedule.ProjectEnd.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture);
+            return "Ends " + TimeText.DateAndTime(Schedule.ProjectEnd);
         }
     }
 
@@ -930,7 +931,7 @@ public sealed partial class TimelineModel
     {
         get
         {
-            _ = ZoomIndex.Value;
+            _ = Scale.Value;
             if (Options.Now is null)
             {
                 return null;
@@ -946,13 +947,12 @@ public sealed partial class TimelineModel
     {
         get
         {
-            _ = ZoomIndex.Value;
+            _ = Scale.Value;
             var today = Now().Date;
-            return today < Origin || today >= Horizon.Value ? null : (F(X(today)), F(24 * PxPerHour));
+            return today < Origin || today >= Horizon.Value ? null : (F(X(today)), F(24 * _pph));
         }
     }
 
-    /// <summary>Flags in <see cref="OverviewRects"/>; the low three bits are the step colour.</summary>
     /// <summary>
     /// Flags in <see cref="OverviewRects"/>: the low three bits are the step colour, then these; from bit 8
     /// up, how much of it is done in whole percent (drawn as a darker left part).
@@ -960,15 +960,15 @@ public sealed partial class TimelineModel
     private const int FlagConflict = 8, FlagDimmed = 16, FlagCritical = 32, FlagSelected = 64, FlagMilestone = 128, DoneShift = 8;
 
     /// <summary>
-    /// The rendered window's bars for the canvas, five numbers each: x, y (body pixels), width, flags,
-    /// event id. Empty unless <see cref="OverviewMode"/>.
+    /// The rendered window's bars for the canvas, six numbers each: x, y (body pixels), width, height
+    /// (0: the density's bar height; set by the Pack and Overlap layouts), flags, event id. Empty unless
+    /// <see cref="OverviewMode"/>. Bars under a pixel wide stay in (the canvas merges them per pixel).
     /// </summary>
     public double[] OverviewRects()
     {
         var sw = Stopwatch.StartNew();
         var w = Rendered.Value;
         _ = Revision.Value;
-        _ = ZoomIndex.Value;
         var critical = ShowCritical.Value;
         var selected = Selected.Value;
         if (!OverviewMode)
@@ -976,10 +976,10 @@ public sealed partial class TimelineModel
             return Array.Empty<double>();
         }
 
-        var pph = PxPerHour;
-        var from = Origin + TimeSpan.FromHours(w.X0 / pph);
-        var to = Origin + TimeSpan.FromHours(w.X1 / pph);
-        var rects = new List<double>(5 * 1024);
+        var pph = _pph;
+        var from = TimeAt(w.X0);
+        var to = TimeAt(w.X1);
+        var rects = new List<double>(6 * 1024);
         _ = RowList.Value;
         var eventFilter = EventFilter.Value;
         var dim = FilterMode.Value == Timeline.FilterMode.Dim;
@@ -1009,9 +1009,15 @@ public sealed partial class TimelineModel
                     | (critical ? (e.Critical ? FlagCritical : FlagDimmed) : filtered ? FlagDimmed : 0)
                     | (selected == e.Id ? FlagSelected : 0)
                     | (e.IsMilestone ? FlagMilestone : (int)Math.Round(e.PercentDone * 100) << DoneShift);
-                rects.Add(Math.Round(X(e.Start)));
-                rects.Add(_rowTop[v] + BarY(e.Lane, lanes, layout).Y);
-                rects.Add(e.IsMilestone ? 0 : Math.Max(2, Math.Round((e.End - e.Start).TotalHours * pph)));
+                var (y, height) = BarY(e.Lane, lanes, layout);
+                var width = (e.End - e.Start).TotalHours * pph;
+                // Whole pixels, two at least, down to Weeks (1 px an hour or more); further out the true
+                // place and width, to a quarter pixel (the canvas adds up the bars that share a pixel).
+                var coarse = pph >= 1;
+                rects.Add(coarse ? Math.Round(X(e.Start)) : Math.Round(X(e.Start) * 4) / 4);
+                rects.Add(_rowTop[v] + y);
+                rects.Add(e.IsMilestone ? 0 : coarse ? Math.Max(2, Math.Round(width)) : Math.Round(width * 4) / 4);
+                rects.Add(height);
                 rects.Add(flags);
                 rects.Add(e.Id);
             }
@@ -1023,64 +1029,6 @@ public sealed partial class TimelineModel
         return result;
     }
     private double _barsMs;
-
-    public IReadOnlyList<Tick> VisibleTicks()
-    {
-        var w = Rendered.Value;
-        var zoom = Zoom;
-        var pph = zoom.PxPerHour;
-        var from = Origin + TimeSpan.FromHours(w.X0 / pph);
-        var to = Origin + TimeSpan.FromHours(w.X1 / pph);
-        var today = Now().Date;
-        var ticks = new List<Tick>();
-        AddTicks(ticks, zoom.Major, true, from, to, pph, today);
-        AddTicks(ticks, zoom.Minor, false, from, to, pph, today);
-        (_ticks, _nextTicks) = (_nextTicks, _ticks);
-        _nextTicks.Clear();
-        return ticks;
-    }
-
-    private void AddTicks(List<Tick> ticks, TickUnit unit, bool major, DateTime from, DateTime to, double pph, DateTime today)
-    {
-        for (var t = Floor(from, unit); t < to; t = Next(t, unit))
-        {
-            var next = Next(t, unit);
-            var x = (t - Origin).TotalHours * pph;
-            var label = unit switch
-            {
-                TickUnit.Hour => t.ToString("HH", CultureInfo.InvariantCulture),
-                TickUnit.Day => t.ToString(major ? "dddd d MMMM" : "ddd d", CultureInfo.InvariantCulture),
-                TickUnit.Week => (major ? "Week of " : "") + t.ToString("d MMM", CultureInfo.InvariantCulture),
-                _ => t.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
-            };
-            var isToday = unit == TickUnit.Day && t == today;
-            var weekend = unit == TickUnit.Day && !Schedule.Calendar.IsWorkingDayOfWeek(t.DayOfWeek);
-            var key = (major ? "M" : "m") + t.Ticks.ToString(CultureInfo.InvariantCulture) + "|" + ZoomIndex.Peek() + (isToday ? "|today" : "");
-            if (!_ticks.TryGetValue(key, out var tick))
-            {
-                tick = new Tick(key, x, (next - t).TotalHours * pph, label, major, isToday, weekend);
-            }
-
-            _nextTicks[key] = tick;
-            ticks.Add(tick);
-        }
-    }
-
-    private static DateTime Floor(DateTime t, TickUnit unit) => unit switch
-    {
-        TickUnit.Hour => new DateTime(t.Year, t.Month, t.Day, t.Hour, 0, 0),
-        TickUnit.Day => t.Date,
-        TickUnit.Week => t.Date.AddDays(-(((int)t.DayOfWeek + 6) % 7)),
-        _ => new DateTime(t.Year, t.Month, 1),
-    };
-
-    private static DateTime Next(DateTime t, TickUnit unit) => unit switch
-    {
-        TickUnit.Hour => t.AddHours(1),
-        TickUnit.Day => t.AddDays(1),
-        TickUnit.Week => t.AddDays(7),
-        _ => t.AddMonths(1),
-    };
 
     // ---- dependency lines -------------------------------------------------------------------------
 
@@ -1112,8 +1060,8 @@ public sealed partial class TimelineModel
             return Hovered.Value is int hovered && hovered != Selected.Value ? ChainPath(hovered, _drawnMain) : "";
         }
 
-        var from = Origin + TimeSpan.FromHours(w.X0 / PxPerHour);
-        var to = Origin + TimeSpan.FromHours(w.X1 / PxPerHour);
+        var from = TimeAt(w.X0);
+        var to = TimeAt(w.X1);
         _visible.Clear();
         _ = EventFilter.Value;
         _ = FilterMode.Value;
@@ -1158,6 +1106,7 @@ public sealed partial class TimelineModel
     {
         _ = Revision.Value;
         _ = RowList.Value;
+        _ = Scale.Value;
         _drawnSelected.Clear();
         if (Selected.Value is not int id || !DependenciesDrawn)
         {
@@ -1211,7 +1160,7 @@ public sealed partial class TimelineModel
     /// and the zoom is Days or Hours: at Weeks zoom about a thousand bars are on screen and their lines are
     /// a grey wash that costs frames to repaint.
     /// </summary>
-    public bool DependenciesDrawn => ShowDependencies.Value && DependencyMode.Value != Timeline.DependencyMode.Off && Zoom.PxPerHour >= 6;
+    public bool DependenciesDrawn => ShowDependencies.Value && DependencyMode.Value != Timeline.DependencyMode.Off && _pph >= CanvasBelow;
 
     /// <summary>The middle of an event's bar in body pixels; -1 when its row is not shown.</summary>
     private int MiddleY(ScheduledEvent e)
@@ -1407,7 +1356,7 @@ public sealed partial class TimelineModel
     public void Drop(string message)
     {
         var p = message.Split(',');
-        var id = int.Parse(p[0], CultureInfo.InvariantCulture);
+        var id = TimeText.ParseInt(p[0]);
         if (!Live(id))
         {
             return;
@@ -1416,7 +1365,8 @@ public sealed partial class TimelineModel
         var dx = Num(p[2]);
         var dy = Num(p[3]);
         var e = Schedule.Events[id];
-        var shift = TimeSpan.FromMinutes(Math.Round(dx / PxPerHour * 60 / SnapMinutes) * SnapMinutes);
+        var snap = Snap;
+        var shift = TimeSpan.FromMinutes(Math.Round(dx / _pph * 60 / snap) * snap);
         switch (p[1])
         {
             case "resize":
@@ -1442,8 +1392,12 @@ public sealed partial class TimelineModel
         }
     }
 
-    private static TimeSpan SnapWork(TimeSpan work) =>
-        TimeSpan.FromMinutes(Math.Max(SnapMinutes, Math.Round(work.TotalMinutes / SnapMinutes) * SnapMinutes));
+    /// <summary>Work in whole snap steps (5 or 15 minutes at the current scale), one at least.</summary>
+    private TimeSpan SnapWork(TimeSpan work)
+    {
+        var snap = Math.Min(Snap, SnapMinutes);
+        return TimeSpan.FromMinutes(Math.Max(snap, Math.Round(work.TotalMinutes / snap) * snap));
+    }
 
     /// <summary>
     /// Moves an event from code (a form, a command): not before <paramref name="notBefore"/>, on
@@ -1486,7 +1440,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.SetWork(eventId, work);
-        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"{what} {work.TotalHours:0.##} h of work"), sw, kind, eventId);
+        AfterEdit(changed, what + " " + TimeText.Num(work.TotalHours) + " h of work", sw, kind, eventId);
         return true;
     }
 
@@ -1520,7 +1474,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.Update(eventId, start, e.ResourceId, work, "Resize start of " + e.Name);
-        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"“{e.Name}” starts {e.Start:ddd d MMM HH:mm}, {work.TotalHours:0.##} h of work"), sw, kind, eventId);
+        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"“{e.Name}” starts {TimeText.DateAndTime(e.Start)}, {TimeText.Num(work.TotalHours)} h of work"), sw, kind, eventId);
         return true;
     }
 
@@ -1543,8 +1497,8 @@ public sealed partial class TimelineModel
         var sw = Stopwatch.StartNew();
         var e = History.AddEvent(name, resourceId, work, start);
         AfterEdit(new[] { e.Id }, work == TimeSpan.Zero
-            ? string.Create(CultureInfo.InvariantCulture, $"Added the milestone “{name}” on {Schedule.Resources[resourceId].Name}, {e.Start:ddd d MMM HH:mm} (F2 renames it)")
-            : string.Create(CultureInfo.InvariantCulture, $"Added “{name}” on {Schedule.Resources[resourceId].Name}, {e.Start:ddd d MMM HH:mm}, {work.TotalHours:0.##} h (F2 renames it)"), sw, "edit", e.Id);
+            ? string.Create(CultureInfo.InvariantCulture, $"Added the milestone “{name}” on {Schedule.Resources[resourceId].Name}, {TimeText.DateAndTime(e.Start)} (F2 renames it)")
+            : string.Create(CultureInfo.InvariantCulture, $"Added “{name}” on {Schedule.Resources[resourceId].Name}, {TimeText.DateAndTime(e.Start)}, {TimeText.Num(work.TotalHours)} h (F2 renames it)"), sw, "edit", e.Id);
         SelectOnly(e.Id);
         return e.Id;
     }
@@ -1709,7 +1663,7 @@ public sealed partial class TimelineModel
         var what = delayed.Count == 0
             ? "Nothing overlaps: nothing to level"
             : string.Create(CultureInfo.InvariantCulture,
-                $"Levelled {conflicts:N0} overlapping events by delaying {delayed.Count:N0}; the project ends {Schedule.ProjectEnd:ddd d MMM HH:mm} (was {endBefore:ddd d MMM HH:mm})");
+                $"Levelled {TimeText.Thousands(conflicts)} overlapping events by delaying {TimeText.Thousands(delayed.Count)}; the project ends {TimeText.DateAndTime(Schedule.ProjectEnd)} (was {TimeText.DateAndTime(endBefore)})");
         AfterEdit(delayed, what, sw, "level");
     }
 
@@ -1738,7 +1692,8 @@ public sealed partial class TimelineModel
 
     /// <summary>
     /// A command from timeline.mjs: "undo", "redo", "key:&lt;key&gt;:&lt;s if Shift&gt;" while the timeline has
-    /// focus, "zoom:&lt;+1|-1&gt;:&lt;body x&gt;" for Ctrl+wheel and pinch, "create:&lt;x0&gt;:&lt;x1&gt;:&lt;y&gt;" for a
+    /// focus, "zoomby:&lt;factor&gt;:&lt;body x&gt;" for Ctrl+wheel, pinch, Ctrl+= and Ctrl+-, "fit" for Ctrl+0,
+    /// "glide:&lt;px an hour&gt;:&lt;hours at the left edge&gt;" for each frame of a glide, "create:&lt;x0&gt;:&lt;x1&gt;:&lt;y&gt;" for a
     /// drag on empty space, "milestone:&lt;x&gt;:&lt;y&gt;" for Alt+click there, "menu:&lt;id|-1&gt;:&lt;body x&gt;:&lt;body y&gt;:&lt;client x&gt;:&lt;client y&gt;",
     /// "dblclick:&lt;id&gt;", "rename:&lt;id&gt;:&lt;name&gt;", "hover:&lt;id|-1&gt;", "click:&lt;body x&gt;:&lt;body y&gt;:&lt;client x&gt;:&lt;client y&gt;:&lt;clicks&gt;"
     /// on empty space (a dependency line there is selected), "band:&lt;x0&gt;:&lt;y0&gt;:&lt;x1&gt;:&lt;y1&gt;:&lt;a if adding&gt;" for a
@@ -1750,7 +1705,7 @@ public sealed partial class TimelineModel
         if (command.StartsWith("rename:", StringComparison.Ordinal))
         {
             var colon = command.IndexOf(':', 7);
-            if (colon > 7 && int.TryParse(command.AsSpan(7, colon - 7), NumberStyles.Integer, CultureInfo.InvariantCulture, out var renameId))
+            if (colon > 7 && TimeText.TryInt(command.AsSpan(7, colon - 7), out var renameId))
             {
                 RenameCore(renameId, command[(colon + 1)..], fromUi: true);
             }
@@ -1780,8 +1735,32 @@ public sealed partial class TimelineModel
                 Key(p[1], p[2] == "s");
                 break;
             case "zoom" when p.Length == 3:
-                // The levels run from most detail (0) to least, so zooming in is a step down.
+                // 0.4's steps between levels (most detail is 0, so zooming in is a step down).
                 ZoomTo(ZoomIndex.Peek() - (int)Num(p[1]), Num(p[2]));
+                break;
+            case "zoomby" when p.Length == 3:
+                // Ctrl+wheel, pinch, Ctrl+= and Ctrl+-: a factor about a body x, at most once a frame.
+                SetScale(_pph * Num(p[1]), Num(p[2]));
+                break;
+            case "glide" when p.Length == 3:
+                GlideTo(Num(p[1]), Num(p[2]));
+                break;
+            case "fit":
+                ZoomToFit();
+                break;
+            case "minimap":
+                SendMinimap(p.Length == 2 ? (int)Num(p[1]) : 0);
+                break;
+            case "aux":
+                SendAux();
+                break;
+            case "hist" when p.Length == 2:
+                // H on a focused grid row, or its toggle: the row key is the resource id.
+                if (TimeText.TryInt(p[1], out var histRow) && histRow >= 0)
+                {
+                    ToggleHistogram(histRow);
+                }
+
                 break;
             case "create" when p.Length == 4:
                 CreateByDrag(Num(p[1]), Num(p[2]), Num(p[3]));
@@ -1790,10 +1769,10 @@ public sealed partial class TimelineModel
                 CreateMilestoneAt(Num(p[1]), Num(p[2]));
                 break;
             case "menu" when p.Length == 6:
-                ContextMenu(int.Parse(p[1], CultureInfo.InvariantCulture), Num(p[2]), Num(p[3]), Num(p[4]), Num(p[5]));
+                ContextMenu(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), Num(p[5]));
                 break;
             case "dblclick" when p.Length == 2:
-                var id = int.Parse(p[1], CultureInfo.InvariantCulture);
+                var id = TimeText.ParseInt(p[1]);
                 if (!(Options.EditOnDoubleClick && RequestEdit(id)))
                 {
                     StartRename(id);
@@ -1801,7 +1780,7 @@ public sealed partial class TimelineModel
 
                 break;
             case "hover" when p.Length == 2:
-                var hovered = int.Parse(p[1], CultureInfo.InvariantCulture);
+                var hovered = TimeText.ParseInt(p[1]);
                 int? value = hovered >= 0 && Live(hovered) ? hovered : null;
                 if (Hovered.Peek() != value)
                 {
@@ -1816,13 +1795,13 @@ public sealed partial class TimelineModel
                 SelectBand(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5] == "a");
                 break;
             case "linkstart" when p.Length == 2:
-                LinkStart(int.Parse(p[1], CultureInfo.InvariantCulture));
+                LinkStart(TimeText.ParseInt(p[1]));
                 break;
             case "link" when p.Length == 3:
-                LinkCore(int.Parse(p[1], CultureInfo.InvariantCulture), int.Parse(p[2], CultureInfo.InvariantCulture), TimeSpan.Zero, fromUi: true);
+                LinkCore(TimeText.ParseInt(p[1]), TimeText.ParseInt(p[2]), TimeSpan.Zero, fromUi: true);
                 break;
             case "progress" when p.Length == 3:
-                SetPercentDoneCore(int.Parse(p[1], CultureInfo.InvariantCulture), Num(p[2]), fromUi: true);
+                SetPercentDoneCore(TimeText.ParseInt(p[1]), Num(p[2]), fromUi: true);
                 break;
             case "selectall":
                 SelectAllOnResource();
@@ -1840,7 +1819,7 @@ public sealed partial class TimelineModel
                 SetGridWidth((int)Num(p[1]));
                 break;
             case "fold" when p.Length == 2:
-                ToggleRowByKey(int.Parse(p[1], CultureInfo.InvariantCulture));
+                ToggleRowByKey(TimeText.ParseInt(p[1]));
                 break;
             case "paste" when p.Length == 3:
                 PasteAtPointer(p[1] == "none" ? null : Num(p[1]), p[1] == "none" ? null : Num(p[2]));
@@ -1856,8 +1835,7 @@ public sealed partial class TimelineModel
             return;
         }
 
-        var snap = (Func<double, DateTime>)(x => Origin + TimeSpan.FromMinutes(Math.Round(x / PxPerHour * 60 / SnapMinutes) * SnapMinutes));
-        var (a, b) = (snap(Math.Min(x0, x1)), snap(Math.Max(x0, x1)));
+        var (a, b) = (SnapTime(Math.Min(x0, x1)), SnapTime(Math.Max(x0, x1)));
         if (ResourceAt(y) is not int resource)
         {
             return;
@@ -2090,9 +2068,9 @@ public sealed partial class TimelineModel
     private ScheduledEvent? FirstOnScreen()
     {
         var (left, top, width, height) = _viewport;
-        var from = Origin + TimeSpan.FromHours(left / PxPerHour);
-        var to = Origin + TimeSpan.FromHours((left + Math.Max(0, width - GridWidth.Peek())) / PxPerHour);
-        var last = RowAt(top + Math.Max(0, height - HeaderHeight));
+        var from = TimeAt(left);
+        var to = TimeAt(left + Math.Max(0, width - GridWidth.Peek()));
+        var last = RowAt(top + Math.Max(0, height - HeaderHeight - FootHeight));
         for (var v = RowAt(top); v <= last && v < _viewRes.Length; v++)
         {
             if (_viewRes[v] < 0)
@@ -2125,7 +2103,7 @@ public sealed partial class TimelineModel
     {
         var (left, top, width, height) = _viewport;
         var bodyWidth = Math.Max(0, width - GridWidth.Peek());
-        var bodyHeight = Math.Max(0, height - HeaderHeight);
+        var bodyHeight = Math.Max(0, height - HeaderHeight - FootHeight);
         var x = X(e.Start);
         var barWidth = Math.Min(Math.Max(3, X(e.End) - x), bodyWidth * 0.6);
         var v = RowOf(e.ResourceId);
@@ -2210,7 +2188,7 @@ public sealed partial class TimelineModel
 
         var totalMs = sw.Elapsed.TotalMilliseconds;
 
-        LastAction.Value = $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {engineMs:0.0} ms, re-render {totalMs - engineMs:0.0} ms.";
+        LastAction.Value = $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {TimeText.Num(engineMs, 1)} ms, re-render {TimeText.Num(totalMs - engineMs, 1)} ms.";
         TimelineJs.Report($"{{\"lastEngineMs\":{Fmt(engineMs)},\"lastRenderMs\":{Fmt(totalMs - engineMs)},\"lastChanged\":{changed.Count}}}");
         if (Animating)
         {
@@ -2226,7 +2204,7 @@ public sealed partial class TimelineModel
     public void Select(string id)
     {
         var colon = id.IndexOf(':');
-        var value = int.Parse(colon < 0 ? id : id[..colon], CultureInfo.InvariantCulture);
+        var value = TimeText.ParseInt(colon < 0 ? id : id[..colon]);
         var modifier = colon < 0 ? "" : id[(colon + 1)..];
         _enterArmed = -1;
         if (SelectedDependency.Peek() is not null)
@@ -2279,7 +2257,7 @@ public sealed partial class TimelineModel
         return d.AddDays((8 - (int)d.DayOfWeek) % 7);
     }
 
-    private static double Num(string s) => double.Parse(s, CultureInfo.InvariantCulture);
+    private static double Num(string s) => TimeText.TryNum(s, out var v) ? v : throw new FormatException("Not a number.");
 
-    public static string Fmt(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+    public static string Fmt(double v) => TimeText.Num(v);
 }

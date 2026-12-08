@@ -138,7 +138,7 @@ public sealed class ScheduledEvent
     /// <summary>On the critical path: zero slack.</summary>
     public bool Critical { get; internal set; }
 
-    public override string ToString() => $"#{Id} {Name} r{ResourceId} {Start:yyyy-MM-dd HH:mm}-{End:yyyy-MM-dd HH:mm}";
+    public override string ToString() => "#" + Id.ToString() + " " + Name + " r" + ResourceId.ToString() + " " + Invariant.Date(Start, true) + "-" + Invariant.Date(End, true);
 }
 
 /// <summary>Finish-to-start: <see cref="To"/> starts after <see cref="From"/> finishes, plus a working-time lag.</summary>

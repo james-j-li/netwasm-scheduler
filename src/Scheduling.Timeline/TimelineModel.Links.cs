@@ -147,8 +147,8 @@ public sealed partial class TimelineModel
         }
 
         return abs.TotalHours >= 1 || abs.TotalMinutes % 60 == 0
-            ? sign + abs.TotalHours.ToString("0.##", CultureInfo.InvariantCulture) + " h"
-            : sign + abs.TotalMinutes.ToString("0", CultureInfo.InvariantCulture) + " min";
+            ? sign + TimeText.Num(abs.TotalHours) + " h"
+            : sign + TimeText.Num(abs.TotalMinutes, 0) + " min";
     }
 
     // ---- the keyboard route -------------------------------------------------------------------------------
@@ -375,8 +375,8 @@ public sealed partial class TimelineModel
     private static double DistanceToSegment(double x, double y, (int X, int Y) a, (int X, int Y) b)
     {
         // Axis-aligned segments: clamp the point onto the segment's box.
-        var cx = Math.Clamp(x, Math.Min(a.X, b.X), Math.Max(a.X, b.X));
-        var cy = Math.Clamp(y, Math.Min(a.Y, b.Y), Math.Max(a.Y, b.Y));
+        var cx = Math.Min(Math.Max(x, Math.Min(a.X, b.X)), Math.Max(a.X, b.X));
+        var cy = Math.Min(Math.Max(y, Math.Min(a.Y, b.Y)), Math.Max(a.Y, b.Y));
         return Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
     }
 
@@ -404,7 +404,7 @@ public sealed partial class TimelineModel
         get
         {
             _ = Revision.Value;
-            _ = ZoomIndex.Value;
+            _ = Scale.Value;
             _ = Layout.Value;
             if (SelectedDependency.Value is not (int from, int to) || !DependenciesDrawn || !Live(from) || !Live(to) || Schedule.LagOf(from, to) is not { } lag)
             {

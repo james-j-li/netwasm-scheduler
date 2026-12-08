@@ -83,8 +83,8 @@ public sealed partial class TimelineModel
             _ = RowList.Value;
             var all = Schedule.Resources.Count;
             return _passCount == all
-                ? all.ToString("N0", CultureInfo.InvariantCulture) + " rows"
-                : _passCount.ToString("N0", CultureInfo.InvariantCulture) + " of " + all.ToString("N0", CultureInfo.InvariantCulture) + " rows";
+                ? TimeText.Thousands(all) + " rows"
+                : TimeText.Thousands(_passCount) + " of " + TimeText.Thousands(all) + " rows";
         }
     }
 
@@ -238,7 +238,7 @@ public sealed partial class TimelineModel
         {
             var folding = !_collapsedGroups.Contains(row.GroupId);
             Fold(g, folding);
-            LastAction.Value = (folding ? "Folded " : "Unfolded ") + g + ": " + row.Count.Peek().ToString("N0", CultureInfo.InvariantCulture) + " rows. Last fold " + Fmt(LastFoldMs) + " ms.";
+            LastAction.Value = (folding ? "Folded " : "Unfolded ") + g + ": " + TimeText.Thousands(row.Count.Peek()) + " rows. Last fold " + Fmt(LastFoldMs) + " ms.";
         }
         else if (row.HasChildren)
         {
@@ -610,12 +610,38 @@ public sealed partial class TimelineModel
         }
 
         // One key per resource, computed once: the comparisons read arrays.
-        if (column.Kind == ColumnKind.Number)
+        if (column.Kind == ColumnKind.Load)
+        {
+            // Booked over available on screen (the visible part of the rendered window); booked time with
+            // none available sorts above every ratio, nothing at all below.
+            var keys = new double[n];
+            var w = Rendered.Peek();
+            var left = Math.Max(w.X0, _viewport.Left);
+            var right = Math.Min(w.X1, _viewport.Left + Math.Max(0, _viewport.Width - GridWidth.Peek()));
+            if (right <= left)
+            {
+                (left, right) = (w.X0, Math.Max(w.X1, w.X0 + 1));
+            }
+
+            var (from, to) = (TimeAt(left), TimeAt(right));
+            for (var i = 0; i < n; i++)
+            {
+                var load = Schedule.LoadOf(i, from, to);
+                keys[i] = load.Available.Ticks > 0 ? load.Ratio : load.Booked.Ticks > 0 ? double.MaxValue : -1;
+            }
+
+            Array.Sort(order, (a, b) =>
+            {
+                var c = keys[a].CompareTo(keys[b]);
+                return c != 0 ? sign * c : a.CompareTo(b);
+            });
+        }
+        else if (column.Kind == ColumnKind.Number)
         {
             var keys = new double[n];
             for (var i = 0; i < n; i++)
             {
-                keys[i] = double.TryParse(CellText(column, resources[i]), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NegativeInfinity;
+                keys[i] = TimeText.TryNum(CellText(column, resources[i]), out var v) ? v : double.NegativeInfinity;
             }
 
             Array.Sort(order, (a, b) =>
@@ -670,7 +696,8 @@ public sealed partial class TimelineModel
 
     /// <summary>A resource row's height in the current layout: Stack grows with the lanes, Pack and Overlap keep one row.</summary>
     private int ResourceRowHeight(Resource r) =>
-        _eventLayout == Timeline.EventLayout.Stack ? _metrics.Row + (r.LaneCount - 1) * _metrics.Lane : _metrics.Row;
+        (_eventLayout == Timeline.EventLayout.Stack ? _metrics.Row + (r.LaneCount - 1) * _metrics.Lane : _metrics.Row)
+        + (_histograms.Count > 0 && _histograms.Contains(r.Id) ? HistogramHeight : 0);
 
     /// <summary>Row tops as prefix sums over the view rows.</summary>
     private void LayoutRows()
@@ -784,7 +811,7 @@ public sealed partial class TimelineModel
     private void RebuildRows(bool animate)
     {
         var sw = Stopwatch.StartNew();
-        var flip = animate && Options.Animate && Zooms[ZoomIndex.Peek()].PxPerHour >= 6;
+        var flip = animate && Options.Animate && _pph >= CanvasBelow;
         if (flip)
         {
             TimelineJs.FlipRows(true);
@@ -815,7 +842,7 @@ public sealed partial class TimelineModel
             return resourceId;
         }
 
-        return _resOrder[Math.Clamp(pos + steps, 0, _resOrder.Length - 1)];
+        return _resOrder[Math.Min(Math.Max(pos + steps, 0), _resOrder.Length - 1)];
     }
 
     /// <summary>A resource's place among the resource rows, or -1 without a row.</summary>

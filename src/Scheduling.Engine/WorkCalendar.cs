@@ -185,7 +185,7 @@ public sealed class WorkCalendar
             }
         }
 
-        throw new InvalidOperationException("No working day within a year of " + day.ToString("yyyy-MM-dd"));
+        throw new InvalidOperationException("No working day within a year of " + Invariant.Date(day));
     }
 
     private DateTime PreviousWorkingDay(DateTime day)
@@ -199,7 +199,7 @@ public sealed class WorkCalendar
             }
         }
 
-        throw new InvalidOperationException("No working day within a year of " + day.ToString("yyyy-MM-dd"));
+        throw new InvalidOperationException("No working day within a year of " + Invariant.Date(day));
     }
 
     private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;

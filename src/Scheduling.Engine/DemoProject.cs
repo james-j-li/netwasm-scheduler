@@ -32,7 +32,7 @@ public static class DemoProject
                 "Logistics" => SixDays,
                 _ => null,
             };
-            schedule.AddResource($"{crew} {r / Crews.Length + 1:000}", calendar);
+            schedule.AddResource(crew + " " + Invariant.Pad(r / Crews.Length + 1, 3), calendar);
         }
 
         var jobs = resources * eventsPerResource / stepsPerJob;

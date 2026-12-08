@@ -164,11 +164,11 @@ public sealed partial class TimelineModel
         // The track is 100% wide at full load; past it, the over part takes the end of the track.
         if (ratio <= 1)
         {
-            return (pct, 0, pct.ToString(CultureInfo.InvariantCulture) + "%");
+            return (pct, 0, TimeText.Int(pct) + "%");
         }
 
         var over = (int)Math.Round(100 * (ratio - 1) / ratio);
-        return (100 - over, over, pct.ToString(CultureInfo.InvariantCulture) + "%");
+        return (100 - over, over, TimeText.Int(pct) + "%");
     }
 
     // ---- group load strips --------------------------------------------------------------------------
@@ -204,7 +204,7 @@ public sealed partial class TimelineModel
         }
 
         // Cell boundaries: one per minor tick (at most 400).
-        var unit = Zoom.Minor;
+        var unit = MinorUnit;
         var from = Floor(TimeAt(w.X0), unit);
         var to = TimeAt(w.X1);
         var edges = new DateTime[401];
@@ -297,7 +297,7 @@ public sealed partial class TimelineModel
             }
 
             shaded |= level > 0;
-            sb.Append(level == 0 ? ",transparent " : level == 5 ? ",var(--tl-load-over) " : ",var(--tl-load-" + level.ToString(CultureInfo.InvariantCulture) + ") ")
+            sb.Append(level == 0 ? ",transparent " : level == 5 ? ",var(--tl-load-over) " : ",var(--tl-load-" + TimeText.Int(level) + ") ")
                 .Append(a).Append("px ").Append(F(X(edges[i + 1])) - x0).Append("px");
         }
 

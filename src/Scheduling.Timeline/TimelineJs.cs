@@ -82,9 +82,49 @@ internal static partial class TimelineJs
     [JSImport("clientPoint", Module)]
     public static partial string ClientPoint(double x, double y);
 
+    /// <summary>The browser's wall-clock time now, as milliseconds since 1970-01-01 00:00 in local time.</summary>
+    [JSImport("localNow", Module)]
+    public static partial double LocalNowMs();
+
     /// <summary>Sends <paramref name="command"/> back (to <see cref="TimelineModel.Command"/>) once the next frame is painted.</summary>
     [JSImport("afterPaint", Module)]
     public static partial void AfterPaint(string command);
+
+    /// <summary>
+    /// Glides over <paramref name="ms"/> to <paramref name="scale"/> px an hour with <paramref name="leftHours"/>
+    /// hours after the origin at the left edge: each frame sends "glide:&lt;scale&gt;:&lt;left hours&gt;" (one
+    /// step, the last, under reduced motion).
+    /// </summary>
+    [JSImport("glide", Module)]
+    public static partial void Glide(double scale, double leftHours, int ms);
+
+    /// <summary>Gives timeline.mjs the minimap's host element: it builds the canvas and the frame inside.</summary>
+    [JSImport("minimapAttach", Module)]
+    public static partial void MinimapAttach(JSObject host);
+
+    /// <summary>
+    /// The minimap's picture: per bucket two numbers (events running, of them over-booked), the axis length,
+    /// now and the project end in hours from the origin (now -1: none), and the ranges (start, end, tone).
+    /// </summary>
+    [JSImport("minimapSet", Module)]
+    public static partial void MinimapSet(
+        [JSMarshalAs<JSType.Array<JSType.Number>>] double[] density,
+        double axisHours,
+        double nowHours,
+        double endHours,
+        [JSMarshalAs<JSType.Array<JSType.Number>>] double[] ranges);
+
+    /// <summary>Gives timeline.mjs the summary row's strip and the histograms' layer (over the body): it builds a canvas in each.</summary>
+    [JSImport("auxAttach", Module)]
+    public static partial void AuxAttach(JSObject summary, JSObject histograms);
+
+    /// <summary>The summary row's cells: x, width (body pixels) and value each; <paramref name="hours"/> 1 when the values are hours.</summary>
+    [JSImport("summarySet", Module)]
+    public static partial void SummarySet([JSMarshalAs<JSType.Array<JSType.Number>>] double[] cells, int hours);
+
+    /// <summary>The histograms on screen: per row top, height, bucket count, then x, width, booked and available hours per bucket.</summary>
+    [JSImport("histogramSet", Module)]
+    public static partial void HistogramSet([JSMarshalAs<JSType.Array<JSType.Number>>] double[] strips);
 
     [JSImport("scrollTo", Module)]
     public static partial void ScrollTo(double left, double top, bool smooth);

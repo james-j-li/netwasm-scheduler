@@ -1,6 +1,6 @@
 ---
 name: scheduler-timeline
-description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (zoom, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
+description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
 ---
 
 # The timeline component
@@ -66,7 +66,10 @@ Everything a toolbar needs is on the model:
 
 | Control | Code |
 |---|---|
-| Zoom buttons | `TimelineModel.Zooms` (index 0 Hours, 1 Days (the default), 2 Weeks, drawn on a canvas); `m.ZoomTo(i)`; current: `m.ZoomIndex.Value` |
+| Zoom (0.5: continuous) | `m.Scale` (a `Signal<double>`, px an hour, `TimelineModel.MinScale` 0.055 to `MaxScale` 480; default 6, Days) and `m.SetScale(pph, anchorX?)` for a slider (log scale reads best). Presets: `TimelineModel.Presets` (Hours 40, Days 6, Weeks 1.25, Months 0.165, Quarters 0.055), `m.ZoomToPreset("Months")` or `(i)`, current `m.Preset.Value` (null between presets). `m.ZoomToFit()` (the project), `m.ZoomToSelection()`, `m.ZoomToRange(from, to)` glide there in 200 ms. Older API kept: `TimelineModel.Zooms` (Hours, Days, Weeks), `m.ZoomTo(i)`, `m.ZoomIndex.Value` (the nearest of the three), `m.Zoom`. Below `TimelineModel.CanvasBelow` (6 px/h) bars are drawn on a canvas. `TimelineModel.UnitsAt(pph)` gives the header's units; `m.SnapStepMinutes` the drag snap (5 / 15 / 60) |
+| Minimap | `TimelineOptions.Minimap = true` or `m.SetMinimap(bool)`; state `m.ShowMinimap.Value`. Density, ranges, now and the end over the whole axis; the frame is a slider (drag, edge-drag zooms, click centres, ← → Home End + −). Tokens `--tl-minimap-bg`, `-fill`, `-over`, `-frame` |
+| Summary row | `TimelineOptions.Summary = SummaryMode.Events / Hours` or `m.SetSummary(mode)`; state `m.SummaryMode.Value`. A number per header tick over the rows and events the filters leave. `m.SummaryCells(mode)` for your own use |
+| Histograms | Per row: `m.ShowHistogram(resourceId, bool)`, `m.ToggleHistogram(id)`, `m.ShowAllHistograms(bool)`, `m.HasHistogram(id)`, `m.HistogramCount`; the user has the icon on the row's name and H on a focused grid row. Booked against capacity per tick, the excess in `--tl-conflict`; the row grows by `m.HistogramHeight` |
 | Today / go to a date | `m.GoToToday()` (needs `Now`; otherwise the project start), `m.GoTo(DateTime)` (scrolls, keeps the zoom) |
 | Undo / Redo | `m.Undo()`, `m.Redo()`; enabled when `m.History.CanUndo` / `CanRedo`; tooltip `m.History.NextUndo` |
 | Level | `m.Level()` (one undo step) |
@@ -90,7 +93,7 @@ or Backspace delete (the selected line, if one is), Enter twice or Shift+Enter a
 editor (Enter on a selected line asks `OnDependencyRequest`), the Menu key or Shift+F10 the host's
 menu, Ctrl+A selects every event on the primary's resource, Ctrl+C / Ctrl+X / Ctrl+V copy, cut and
 paste (at the pointer's time and row), Escape cancels linking, lets go of a line, then of the
-selection), Ctrl+wheel or a two-finger pinch zoom about the pointer, panning, a hover card (with
+selection), Ctrl+wheel, Ctrl+= / Ctrl+- or a two-finger pinch zoom about the pointer (Ctrl+0 fits), panning, a hover card (with
 "60% done"), the time beside a dragged bar, a today column and a project-end marker.
 
 The pointer: Ctrl/Cmd+click toggles a bar in the selection, Shift+click selects the run between the
@@ -140,7 +143,8 @@ them, and render the menu or editor elsewhere in your page.
 ## Options
 
 `TimelineOptions`: `ColourOf` (above); `Now` (a `Func<DateTime>` for the now line and the today
-column, none by default); `Animate` (true by default: bars glide after edits, Level ripples, zoom
+column, none by default; pass `TimelineModel.LocalNow`, which reads the page's clock: `DateTime.Now`
+works but brings time zone code into the download); `Minimap`, `Summary` (above, off by default); `Animate` (true by default: bars glide after edits, Level ripples, zoom
 eases in; a reader's reduced-motion setting turns it off regardless); `ReadOnly`; `CanEdit`,
 `OnContextMenu`, `OnEditRequest`, `EditOnDoubleClick`, `OnDependencyRequest` (above); `BarContent`
 (below); `Density` (`Default`); `BarStyle`

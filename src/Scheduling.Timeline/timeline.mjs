@@ -28,6 +28,7 @@ let hoverTimer = 0;
 let hoverSent = null;
 let pointerAt = null; // the last pointer position over the body (body pixels), for paste
 let linkInfo = null; // while a link is drawn: { loop: Set, linked: Set } from C#
+let zoomByHook = null; // attach's zoomBy(factor, clientX), for the minimap's keys
 const coarse = globalThis.matchMedia?.("(pointer: coarse)");
 
 export function search() {
@@ -55,6 +56,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     perf.scrolls++;
     lastTop = viewport.scrollTop;
     drawOverview();
+    minimapPlace();
+    drawAux();
     hideCard();
     onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight}`);
   };
@@ -132,7 +135,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
         clearTimeout(longPress);
         if (drag) onCancel();
         const t = touchPoint();
-        pinch = { d0: t.d, quiet: 0 };
+        pinch = { d0: t.d };
         return;
       }
       if (touches.size > 2) return;
@@ -251,14 +254,12 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch) {
       if (touches.size < 2) return;
-      // One zoom level per step of the fingers' distance, about their midpoint, like Ctrl+wheel.
+      // The scale follows the fingers' distance, about their midpoint, like Ctrl+wheel (once a frame).
       const t = touchPoint();
-      const now = performance.now();
       const ratio = t.d / Math.max(1, pinch.d0);
-      if (now > pinch.quiet && (ratio > 1.35 || ratio < 0.74)) {
+      if (Math.abs(ratio - 1) > 0.01) {
         pinch.d0 = t.d;
-        pinch.quiet = now + 280;
-        onCommand(`zoom:${ratio > 1 ? 1 : -1}:${(t.x - body.getBoundingClientRect().left).toFixed(1)}`);
+        zoomBy(ratio, t.x);
       }
       return;
     }
@@ -447,6 +448,16 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
         return;
       }
       if (!viewport.contains(document.activeElement)) return;
+      // Ctrl+= and Ctrl+- zoom about the middle, Ctrl+0 fits the project: the timeline's, not the page's.
+      if (key === "=" || key === "+" || key === "-" || key === "0") {
+        e.preventDefault();
+        hideCard();
+        const v = body.getBoundingClientRect(), vp = viewport.getBoundingClientRect();
+        const grid = parseFloat(viewport.style.getPropertyValue("--tl-grid-width")) || 220;
+        if (key === "0") onCommand("fit");
+        else zoomBy(key === "-" ? 1 / 1.5 : 1.5, (Math.max(v.left, vp.left + grid) + vp.right) / 2);
+        return;
+      }
       const clip = { a: "selectall", c: "copy", x: "cut", v: "paste" }[key];
       if (!clip) return;
       e.preventDefault();
@@ -509,19 +520,38 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     e.stopPropagation();
   };
   // ---- Ctrl+wheel and pinch zoom, about the pointer -------------------------------------------
-  let wheel = 0, wheelQuiet = 0;
+  // The scale changes smoothly: x1.15 per wheel notch (100 px of delta), multiplied up over a frame and
+  // sent to C# once per frame with the pointer's place, which stays at the same time.
+  let zoomFrame = 0, zoomFactor = 1, zoomX = 0, zoomQuiet = 0;
+  const zoomBy = (factor, clientX) => {
+    zoomFactor *= factor;
+    zoomX = clientX;
+    viewport.classList.add("tl-zooming");
+    clearTimeout(zoomQuiet);
+    zoomQuiet = setTimeout(() => viewport.classList.remove("tl-zooming"), 180);
+    if (zoomFrame) return;
+    zoomFrame = requestAnimationFrame(() => {
+      zoomFrame = 0;
+      const f = zoomFactor;
+      zoomFactor = 1;
+      if (Math.abs(f - 1) < 1e-4) return;
+      const x = zoomX - body.getBoundingClientRect().left;
+      perf.zoomSteps = (perf.zoomSteps ?? 0) + 1;
+      const t0 = performance.now();
+      onCommand(`zoomby:${f.toFixed(6)}:${x.toFixed(1)}`);
+      const dt = performance.now() - t0;
+      perf.zoomMsMax = Math.max(perf.zoomMsMax ?? 0, dt);
+      perf.zoomMsTotal = (perf.zoomMsTotal ?? 0) + dt;
+      refreshHandle();
+    });
+  };
+  zoomByHook = zoomBy;
   const onWheel = (e) => {
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault(); // the page's own zoom
-    const now = performance.now();
-    if (now < wheelQuiet) return;
-    wheel += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    if (Math.abs(wheel) < 40) return;
-    const dir = wheel < 0 ? 1 : -1;
-    wheel = 0;
-    wheelQuiet = now + 280; // one level per gesture, not one per wheel event
-    const x = e.clientX - body.getBoundingClientRect().left;
-    onCommand(`zoom:${dir}:${x.toFixed(1)}`);
+    hideCard();
+    const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 300 : e.deltaY;
+    zoomBy(Math.pow(1.15, -Math.max(-300, Math.min(300, delta)) / 100), e.clientX);
   };
 
   // ---- the selected event's lines draw themselves in ------------------------------------------
@@ -646,6 +676,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       case "ArrowLeft": if (expanded === "true") onCommand(`fold:${row.dataset.key}`); break;
       case "ArrowRight": if (expanded === "false") onCommand(`fold:${row.dataset.key}`); break;
       case "Enter": case " ": if (expanded) onCommand(`fold:${row.dataset.key}`); break;
+      case "h": case "H": if (row.classList.contains("tl-row-label")) onCommand(`hist:${row.dataset.key}`); break;
       default: handled = false;
     }
     if (handled) {
@@ -698,6 +729,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     body.removeEventListener("contextmenu", onContext);
     body.removeEventListener("mousedown", onMouseDown);
     viewport.removeEventListener("wheel", onWheel);
+    cancelAnimationFrame(zoomFrame);
+    clearTimeout(zoomQuiet);
+    cancelAnimationFrame(glideFrame);
     viewport.removeEventListener("blur", onBlur);
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("keyup", onKeyUp);
@@ -717,6 +751,9 @@ export function detach() {
   pointerAt = null;
   linkInfo = null;
   overview = null;
+  mini = null;
+  aux = null;
+  zoomByHook = null;
   fx = null;
   snapshot = null;
 }
@@ -973,6 +1010,11 @@ export function renameStart(id, name) {
 }
 
 /** Hands a command back to C# after the next frame has been painted (a big edit's off-screen catch-up). */
+export function localNow() {
+  const now = new Date();
+  return now.getTime() - now.getTimezoneOffset() * 60000;
+}
+
 export function afterPaint(cmd) {
   const send = command;
   requestAnimationFrame(() => setTimeout(() => { if (send && send === command) send(cmd); }, 0));
@@ -1267,7 +1309,8 @@ function band(d, p) {
 // Zoomed out, a thousand bars are too small to drag or read, and as elements they cost frames while
 // scrolling. C# hands over one flat array per change of the rendered window (x, y, width, flags, id per
 // bar, in body pixels); this keeps one canvas over the visible part of the body and redraws it on each
-// scroll, which for a thousand rectangles is well under a millisecond.
+// scroll, which for a thousand rectangles is well under a millisecond. Six numbers per bar: x, y, width,
+// height (0: the density's), flags, id.
 
 let overview = null;
 let currentBody = null;
@@ -1346,12 +1389,29 @@ function drawOverview() {
   ctx.clearRect(0, 0, o.canvas.width, o.canvas.height);
   ctx.setTransform(dpr, 0, 0, dpr, -left * dpr, -top * dpr);
   const r = o.rects;
-  const bh = Number(currentBody?.dataset.barHeight) || 24;
-  let drawn = 0, diamonds = 0, done = 0;
-  for (let i = 0; i < r.length; i += 5) {
-    const x = r[i], y = r[i + 1], bw = r[i + 2], flags = r[i + 3];
+  const barHeight = Number(currentBody?.dataset.barHeight) || 24;
+  let drawn = 0, diamonds = 0, done = 0, merged = 0;
+  // Bars under a pixel wide (far out) are not drawn one by one: each adds to its pixel column in its lane,
+  // and the columns are drawn once, darker where more bars share them. The work stays O(pixels).
+  const columns = o.columns ?? (o.columns = new Map());
+  columns.clear();
+  for (let i = 0; i < r.length; i += 6) {
+    const x = r[i], y = r[i + 1], bw = r[i + 2], bh = r[i + 3] || barHeight, flags = r[i + 4];
     if (x - bh > left + w || x + bw + bh < left || y > top + h || y + bh < top) continue;
     drawn++;
+    if (bw < 1 && !(flags & FLAG_MILESTONE)) {
+      const key = y * 64 + bh;
+      let lane = columns.get(key);
+      if (!lane) columns.set(key, (lane = { y, bh, count: new Float32Array(Math.ceil(w) + 2), colour: new Uint8Array(Math.ceil(w) + 2) }));
+      // The share of each pixel the bar covers, so a pixel full of short bars reads as full.
+      const px = Math.floor(x - left), at = px + 1;
+      if (at >= 0 && at < lane.count.length) {
+        lane.count[at] += Math.max(bw, 0.05);
+        lane.colour[at] = flags & 7 | (flags & FLAG_CONFLICT ? 8 : 0) | (flags & FLAG_DIM ? 16 : 0);
+      }
+      merged++;
+      continue;
+    }
     ctx.globalAlpha = flags & FLAG_DIM ? 0.28 : 1;
     ctx.fillStyle = o.steps[flags & 7];
     if (flags & FLAG_MILESTONE) {
@@ -1385,7 +1445,7 @@ function drawOverview() {
     if (flags & FLAG_CONFLICT && bw >= 4) {
       // A small notch at the top-right corner, as on the bars.
       ctx.fillStyle = o.conflict;
-      const n = Math.min(6, bw);
+      const n = Math.min(6, bw, bh);
       ctx.beginPath();
       ctx.moveTo(x + bw - n, y);
       ctx.lineTo(x + bw, y);
@@ -1399,6 +1459,19 @@ function drawOverview() {
       ctx.strokeRect(x - 1, y - 1, bw + 2, bh + 2);
     }
   }
+  for (const lane of columns.values()) {
+    const { count, colour } = lane;
+    for (let i = 0; i < count.length; i++) {
+      const c = count[i];
+      if (!c) continue;
+      const flags = colour[i];
+      ctx.globalAlpha = (flags & 16 ? 0.28 : 1) * Math.min(1, 0.45 + 0.55 * c);
+      ctx.fillStyle = flags & 8 ? o.conflict : o.steps[flags & 7];
+      ctx.fillRect(left + i - 1, lane.y, 1, lane.bh);
+    }
+  }
+  ctx.globalAlpha = 1;
+  perf.overviewMerged = merged;
   perf.overviewBars = drawn;
   perf.overviewDiamondsSeen = (perf.overviewDiamondsSeen ?? 0) + diamonds;
   perf.overviewDoneSeen = (perf.overviewDoneSeen ?? 0) + done;
@@ -1410,9 +1483,10 @@ function overviewHit(e) {
   const b = currentBody.getBoundingClientRect();
   const x = e.clientX - b.left, y = e.clientY - b.top;
   const r = overview.rects;
-  for (let i = r.length - 5; i >= 0; i -= 5) {
-    const half = r[i + 3] & FLAG_MILESTONE ? 6 : 0;
-    if (x >= r[i] - half && x <= r[i] + Math.max(r[i + 2], 4) + half && y >= r[i + 1] && y <= r[i + 1] + (Number(currentBody.dataset.barHeight) || 24)) return r[i + 4];
+  const barHeight = Number(currentBody.dataset.barHeight) || 24;
+  for (let i = r.length - 6; i >= 0; i -= 6) {
+    const half = r[i + 4] & FLAG_MILESTONE ? 6 : 0;
+    if (x >= r[i] - half && x <= r[i] + Math.max(r[i + 2], 4) + half && y >= r[i + 1] && y <= r[i + 1] + (r[i + 3] || barHeight)) return r[i + 5];
   }
   return null;
 }
@@ -1420,4 +1494,436 @@ function overviewHit(e) {
 /** After a zoom: keep the same moment in the middle of the screen. */
 export function scrollToLeft(left) {
   if (current) current.scrollLeft = left;
+  minimapPlace();
+}
+
+/**
+ * A glide to a scale and a left edge (ZoomToFit, ZoomToRange): one step a frame for `ms`, the scale eased on
+ * a log scale so each frame zooms by the same factor, the left edge in hours eased with it. C# renders
+ * each step ("glide:<px an hour>:<left hours>"); under reduced motion there is one step, the last.
+ */
+let glideFrame = 0;
+export function glide(scale, leftHours, ms) {
+  const vp = current, body = currentBody, send = command;
+  if (!vp || !body || !send) return;
+  cancelAnimationFrame(glideFrame);
+  const s0 = Number(body.dataset.pxPerHour) || scale;
+  const l0 = vp.scrollLeft / s0;
+  const t0 = performance.now();
+  const duration = still() ? 0 : ms;
+  vp.classList.add("tl-zooming");
+  const step = (t) => {
+    if (send !== command) return;
+    const k = duration > 0 ? Math.min(1, (t - t0) / duration) : 1;
+    const e = 1 - Math.pow(1 - k, 3);
+    const s = k >= 1 ? scale : s0 * Math.pow(scale / s0, e);
+    const l = k >= 1 ? leftHours : l0 + (leftHours - l0) * e;
+    send(`glide:${s}:${l}`);
+    if (k < 1) glideFrame = requestAnimationFrame(step);
+    else { glideFrame = 0; vp.classList.remove("tl-zooming"); refreshHandle(); }
+  };
+  glideFrame = requestAnimationFrame(step);
+}
+
+// ---- the minimap --------------------------------------------------------------------------------------
+//
+// A strip under the timeline with the whole axis on one canvas: per pixel, how many events run then
+// (C# works the numbers out once per change of the schedule, debounced to a frame), the over-booked
+// part on top in the conflict colour, the ranges as tints, hairlines for now and the end. The visible
+// window is a frame over it: dragging the frame pans (scrollLeft, per frame, here), dragging an edge
+// zooms (C# hears once a frame), a click elsewhere centres the view there, the wheel pans; the frame is a
+// slider for the keyboard (Left and Right pan, Shift further, + and - zoom).
+
+let mini = null;
+
+/** The --tl-* colours the minimap draws with, read when it draws (rarely), so a theme switch is followed. */
+function minimapColours(host) {
+  const css = getComputedStyle(host);
+  const colour = (name) => css.getPropertyValue(name).trim();
+  return {
+    bg: colour("--tl-minimap-bg"),
+    fill: colour("--tl-minimap-fill"),
+    over: colour("--tl-minimap-over"),
+    now: colour("--tl-now"),
+    end: colour("--tl-accent"),
+    ranges: ["neutral", "accent", "warning", "danger"].map((t) => colour(`--tl-range-${t}-hatch`)),
+  };
+}
+
+export function minimapAttach(host) {
+  const vp = current, body = currentBody;
+  if (!vp || !body) return;
+  const canvas = document.createElement("canvas");
+  const frame = document.createElement("div");
+  frame.className = "tl-minimap-frame";
+  frame.tabIndex = 0;
+  frame.setAttribute("role", "slider");
+  frame.setAttribute("aria-label", "Visible time: Left and Right pan, Shift further, + and - zoom");
+  frame.setAttribute("aria-valuemin", "0");
+  frame.setAttribute("aria-valuemax", "100");
+  const left = document.createElement("span");
+  left.className = "tl-minimap-edge left";
+  const right = document.createElement("span");
+  right.className = "tl-minimap-edge right";
+  frame.append(left, right);
+  host.replaceChildren(canvas, frame);
+  mini = { host, canvas, ctx: canvas.getContext("2d"), frame, w: 0, h: 0, data: mini?.data ?? null, axis: 1, now: -1, end: -1, ranges: [], drag: null, frameId: 0 };
+
+  const geometry = () => {
+    const grid = parseFloat(vp.style.getPropertyValue("--tl-grid-width")) || 220;
+    const total = parseFloat(body.style.width) || body.offsetWidth || 1;
+    const visible = Math.max(1, vp.clientWidth - grid);
+    return { total, visible, pph: Number(body.dataset.pxPerHour) || 1 };
+  };
+  const stripX = (e) => e.clientX - host.getBoundingClientRect().left;
+  const panTo = (scrollLeft) => { vp.scrollLeft = Math.max(0, scrollLeft); };
+  const onDown = (e) => {
+    if (e.button !== 0 || !mini) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const g = geometry();
+    const x = stripX(e);
+    const edge = e.target.closest?.(".tl-minimap-edge");
+    if (!frame.contains(e.target)) {
+      // Elsewhere on the strip: the view centres there, and the drag goes on from there.
+      panTo((x / mini.w) * g.total - g.visible / 2);
+    }
+    frame.focus({ preventScroll: true });
+    mini.drag = { mode: edge ? (edge.classList.contains("left") ? "left" : "right") : "pan", x, left: vp.scrollLeft, g, pointer: e.pointerId, next: null };
+    host.setPointerCapture(e.pointerId);
+    host.classList.add("dragging");
+  };
+  const apply = () => {
+    mini.frameId = 0;
+    const d = mini?.drag;
+    if (!d || d.next === null) return;
+    const dx = d.next - d.x;
+    d.next = null;
+    const g = d.g;
+    if (d.mode === "pan") {
+      panTo(d.left + (dx * g.total) / mini.w);
+      return;
+    }
+    // An edge: the window [t0, t1] in hours, the other edge kept; the scale that makes it the visible width.
+    const hoursPerPx = g.total / g.pph / mini.w;
+    let t0 = d.left / g.pph, t1 = (d.left + g.visible) / g.pph;
+    if (d.mode === "left") t0 = Math.min(t1 - g.visible / 480, t0 + dx * hoursPerPx);
+    else t1 = Math.max(t0 + g.visible / 480, t1 + dx * hoursPerPx);
+    const scale = Math.max(0.055, Math.min(480, g.visible / Math.max(1e-6, t1 - t0)));
+    // The left edge keeps the right one where it is; the right edge keeps the left.
+    if (d.mode === "left") t0 = Math.max(0, t1 - g.visible / scale);
+    perf.minimapZooms = (perf.minimapZooms ?? 0) + 1;
+    command?.(`glide:${scale}:${t0}`);
+  };
+  const onMove = (e) => {
+    const d = mini?.drag;
+    if (!d || e.pointerId !== d.pointer) return;
+    d.next = stripX(e);
+    if (!mini.frameId) mini.frameId = requestAnimationFrame(apply);
+  };
+  const onUp = (e) => {
+    const d = mini?.drag;
+    if (!d || e.pointerId !== d.pointer) return;
+    if (d.next !== null) { cancelAnimationFrame(mini.frameId); apply(); }
+    mini.drag = null;
+    host.classList.remove("dragging");
+    refreshHandle();
+  };
+  const onWheel = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const g = geometry();
+    const delta = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode === 1 ? 33 : 1);
+    panTo(vp.scrollLeft + (delta / 100) * g.visible * 0.15);
+  };
+  const onKey = (e) => {
+    const g = geometry();
+    let handled = true;
+    switch (e.key) {
+      case "ArrowLeft": panTo(vp.scrollLeft - g.visible * (e.shiftKey ? 0.5 : 0.1)); break;
+      case "ArrowRight": panTo(vp.scrollLeft + g.visible * (e.shiftKey ? 0.5 : 0.1)); break;
+      case "Home": panTo(0); break;
+      case "End": panTo(g.total); break;
+      case "+": case "=": case "-": {
+        const r = vp.getBoundingClientRect();
+        zoomByHook?.(e.key === "-" ? 1 / 1.5 : 1.5, r.right - g.visible / 2);
+        break;
+      }
+      default: handled = false;
+    }
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+  host.addEventListener("pointerdown", onDown);
+  host.addEventListener("pointermove", onMove);
+  host.addEventListener("pointerup", onUp);
+  host.addEventListener("pointercancel", onUp);
+  host.addEventListener("wheel", onWheel, { passive: false });
+  frame.addEventListener("keydown", onKey);
+  detachers.push(() => {
+    host.removeEventListener("pointerdown", onDown);
+    host.removeEventListener("pointermove", onMove);
+    host.removeEventListener("pointerup", onUp);
+    host.removeEventListener("pointercancel", onUp);
+    host.removeEventListener("wheel", onWheel);
+    frame.removeEventListener("keydown", onKey);
+  });
+  minimapPlace();
+}
+
+/** From C#: the density (running, over-booked per bucket), the axis length, now and the end (hours), the ranges. */
+export function minimapSet(density, axisHours, nowHours, endHours, ranges) {
+  if (!mini) return;
+  Object.assign(mini, { data: density, axis: Math.max(1e-6, axisHours), now: nowHours, end: endHours, ranges });
+  minimapDraw();
+  minimapPlace();
+}
+
+/** Sizes the strip to the visible body (asking C# for a density of that width) and moves the frame over the visible window. */
+function minimapPlace() {
+  const m = mini, vp = current, body = currentBody;
+  if (!m || !vp || !body || !m.host.isConnected || m.host.offsetParent === null) return;
+  const grid = parseFloat(vp.style.getPropertyValue("--tl-grid-width")) || 220;
+  const w = Math.max(0, Math.floor(vp.clientWidth - grid));
+  if (w !== m.w) {
+    m.w = w;
+    m.host.style.width = `${w}px`;
+    command?.(`minimap:${w}`);
+    minimapDraw();
+  }
+  const total = parseFloat(body.style.width) || body.offsetWidth || 1;
+  const visible = Math.max(1, vp.clientWidth - grid);
+  const x = (vp.scrollLeft / total) * w;
+  const fw = Math.max(8, Math.min(w, (visible / total) * w));
+  m.frame.style.transform = `translateX(${Math.round(Math.min(x, w - fw))}px)`;
+  m.frame.style.width = `${Math.round(fw)}px`;
+  const pph = Number(body.dataset.pxPerHour) || 1;
+  const at = (px) => timeFormat.format(new Date((fx?.origin ?? 0) + (px / pph) * 3600e3)).replace(",", "");
+  const text = `${at(vp.scrollLeft)} – ${at(vp.scrollLeft + visible)}`;
+  if (m.frame.getAttribute("aria-valuetext") !== text) {
+    m.frame.setAttribute("aria-valuetext", text);
+    m.frame.setAttribute("aria-valuenow", String(Math.round((100 * vp.scrollLeft) / Math.max(1, total - visible))));
+  }
+  perf.minimapFrame = { x: Math.round(x), w: Math.round(fw), strip: w, text };
+}
+
+/** Draws the density, the ranges, now and the end: when the data, the size or the theme changes, never per frame. */
+function minimapDraw() {
+  const m = mini;
+  if (!m?.ctx || !m.data || !m.w) return;
+  const t0 = performance.now();
+  const dpr = devicePixelRatio || 1;
+  const w = m.w, h = m.host.clientHeight || 56;
+  if (m.canvas.width !== Math.round(w * dpr) || m.canvas.height !== Math.round(h * dpr)) {
+    m.canvas.width = Math.round(w * dpr);
+    m.canvas.height = Math.round(h * dpr);
+    m.canvas.style.width = `${w}px`;
+    m.canvas.style.height = `${h}px`;
+  }
+  const c = minimapColours(m.host);
+  const ctx = m.ctx;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = c.bg;
+  ctx.fillRect(0, 0, w, h);
+  const px = (hours) => (hours / m.axis) * w;
+  for (let i = 0; i + 2 < m.ranges.length; i += 3) {
+    const x0 = px(m.ranges[i]), x1 = px(m.ranges[i + 1]);
+    ctx.fillStyle = c.ranges[m.ranges[i + 2] & 3];
+    ctx.fillRect(Math.floor(x0), 0, Math.max(1, Math.round(x1 - x0)), h);
+  }
+  const d = m.data, n = d.length / 2;
+  let max = 1;
+  for (let i = 0; i < d.length; i += 2) if (d[i] > max) max = d[i];
+  const top = 6, room = h - top - 4, cw = w / n;
+  for (let i = 0; i < n; i++) {
+    const running = d[2 * i], over = d[2 * i + 1];
+    if (!running) continue;
+    const hr = Math.max(1, Math.round((running / max) * room)), ho = Math.round((over / max) * room);
+    const x = Math.floor(i * cw), width = Math.max(1, Math.floor((i + 1) * cw) - x);
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = c.fill;
+    ctx.fillRect(x, h - 4 - hr + ho, width, hr - ho);
+    if (ho > 0) {
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = c.over;
+      ctx.fillRect(x, h - 4 - hr, width, ho);
+    }
+  }
+  ctx.globalAlpha = 1;
+  for (const [hours, colour] of [[m.end, c.end], [m.now, c.now]]) {
+    if (hours < 0 || hours > m.axis) continue;
+    ctx.fillStyle = colour;
+    ctx.fillRect(Math.round(px(hours)), 0, 1, h);
+  }
+  perf.minimapDrawMs = performance.now() - t0;
+  perf.minimapMax = max;
+}
+
+// ---- the summary row and the histograms -----------------------------------------------------------------
+//
+// C# works out the numbers once per change of the window or the schedule (after the frame); this draws
+// them on two canvases kept over what is visible, again on each scroll: the summary row (one cell per
+// header tick: the number, or a small bar where a cell is under 28 px) and the histograms (per row with
+// one, per bucket: booked time against capacity, a hairline at capacity, the part above it in the
+// conflict colour). A few hundred rectangles a frame.
+
+let aux = null;
+
+function auxColours(host) {
+  const css = getComputedStyle(host);
+  const colour = (name) => css.getPropertyValue(name).trim();
+  return { fill: colour("--tl-load-fill"), over: colour("--tl-conflict"), text: colour("--tl-text"), muted: colour("--tl-muted"), grid: colour("--tl-grid"), track: colour("--tl-load-track") };
+}
+
+function auxCanvas(host) {
+  const canvas = document.createElement("canvas");
+  host.replaceChildren(canvas);
+  return { host, canvas, ctx: canvas.getContext("2d") };
+}
+
+export function auxAttach(summaryHost, histHost) {
+  aux = { summary: auxCanvas(summaryHost), hist: auxCanvas(histHost), cells: aux?.cells ?? [], hours: 0, strips: aux?.strips ?? [], colours: null };
+  drawAux();
+}
+
+export function summarySet(cells, hours) {
+  if (!aux) return;
+  aux.cells = cells;
+  aux.hours = hours;
+  perf.summaryCells = cells;
+  aux.colours = null;
+  drawAux();
+}
+
+export function histogramSet(strips) {
+  if (!aux) return;
+  aux.strips = strips;
+  aux.colours = null;
+  drawAux();
+}
+
+/** Sizes a canvas to w x h CSS pixels (device pixels inside); returns the context with the scale set. */
+function fit(c, w, h) {
+  const dpr = devicePixelRatio || 1;
+  if (c.canvas.width !== Math.round(w * dpr) || c.canvas.height !== Math.round(h * dpr)) {
+    c.canvas.width = Math.round(w * dpr);
+    c.canvas.height = Math.round(h * dpr);
+    c.canvas.style.width = `${w}px`;
+    c.canvas.style.height = `${h}px`;
+  }
+  c.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.ctx.clearRect(0, 0, w, h);
+  return c.ctx;
+}
+
+function drawAux() {
+  const a = aux, vp = current;
+  if (!a || !vp) return;
+  const t0 = performance.now();
+  const grid = parseFloat(vp.style.getPropertyValue("--tl-grid-width")) || 220;
+  const w = Math.max(0, Math.floor(vp.clientWidth - grid));
+  const left = vp.scrollLeft, top = vp.scrollTop;
+  if (!a.colours && (a.cells.length || a.strips.length)) a.colours = auxColours(a.summary.host);
+  const c = a.colours;
+
+  // The summary row: cells in body pixels, drawn shifted by the scroll.
+  const s = a.summary;
+  if (a.cells.length && s.host.offsetParent !== null) {
+    const h = s.host.clientHeight || 30;
+    s.host.style.width = `${w}px`;
+    const ctx = fit(s, w, h);
+    let max = 0;
+    for (let i = 0; i < a.cells.length; i += 3) {
+      const x = a.cells[i] - left, cw = a.cells[i + 1];
+      if (x + cw >= 0 && x <= w && a.cells[i + 2] > max) max = a.cells[i + 2];
+    }
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    let shown = 0;
+    for (let i = 0; i < a.cells.length; i += 3) {
+      const x = a.cells[i] - left, cw = a.cells[i + 1], v = a.cells[i + 2];
+      if (x + cw < 0 || x > w) continue;
+      shown++;
+      ctx.fillStyle = c.grid;
+      ctx.fillRect(Math.round(x), 0, 1, h);
+      if (!v) continue;
+      if (cw >= 28) {
+        ctx.fillStyle = c.text;
+        const text = a.hours ? (v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10)) : String(Math.round(v));
+        ctx.fillText(text, Math.round(x + cw / 2), h / 2 + 0.5, cw - 4);
+      } else if (max > 0) {
+        const bh = Math.max(1, Math.round((v / max) * (h - 8)));
+        ctx.fillStyle = c.fill;
+        ctx.fillRect(Math.round(x) + 1, h - 4 - bh, Math.max(1, Math.round(cw) - 2), bh);
+      }
+    }
+    perf.summaryCellsShown = shown;
+  }
+
+  // The histograms: one canvas over the visible body (it moves with the scroll, like the Weeks canvas).
+  const hc = a.hist;
+  if (!a.strips.length) {
+    hc.host.style.display = "none";
+  } else {
+    const head = 52;
+    const h = Math.max(0, vp.clientHeight - head);
+    hc.host.style.display = "block";
+    hc.host.style.transform = `translate(${left}px, ${top}px)`;
+    hc.host.style.width = `${w}px`;
+    hc.host.style.height = `${h}px`;
+    const ctx = fit(hc, w, h);
+    ctx.translate(-left, -top);
+    const r = a.strips;
+    let strips = 0, over = 0;
+    for (let i = 0; i < r.length; ) {
+      const y = r[i], sh = r[i + 1], n = r[i + 2];
+      const first = i + 3;
+      i = first + 4 * n;
+      if (y > top + h || y + sh < top) continue;
+      strips++;
+      // The scale: the larger of the busiest bucket and a third more than the largest capacity on screen.
+      let scale = 0;
+      for (let j = first; j < i; j += 4) {
+        if (r[j] + r[j + 1] < left || r[j] > left + w) continue;
+        scale = Math.max(scale, r[j + 2], r[j + 3] * 1.33);
+      }
+      if (scale <= 0) continue;
+      const room = sh - 6, base = y + sh - 3;
+      ctx.fillStyle = c.track;
+      ctx.globalAlpha = 0.6;
+      ctx.fillRect(left, y + 2, w, sh - 4);
+      ctx.globalAlpha = 1;
+      for (let j = first; j < i; j += 4) {
+        const x = r[j], bw = r[j + 1], booked = r[j + 2], cap = r[j + 3];
+        if (x + bw < left || x > left + w) continue;
+        const pad = bw >= 6 ? 1 : 0;
+        const within = Math.min(booked, cap), above = Math.max(0, booked - cap);
+        const hb = Math.round((within / scale) * room), ho = Math.round((above / scale) * room);
+        if (hb > 0) {
+          ctx.fillStyle = c.fill;
+          ctx.globalAlpha = 0.75;
+          ctx.fillRect(x + pad, base - hb, Math.max(1, bw - 2 * pad), hb);
+        }
+        if (ho > 0) {
+          ctx.fillStyle = c.over;
+          ctx.globalAlpha = 0.9;
+          ctx.fillRect(x + pad, base - hb - ho, Math.max(1, bw - 2 * pad), ho);
+          over++;
+        }
+        if (cap > 0) {
+          ctx.globalAlpha = 0.7;
+          ctx.fillStyle = c.text;
+          ctx.fillRect(x, base - Math.round((cap / scale) * room), bw, 1);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    perf.histStripsDrawn = strips;
+    perf.histOverDrawn = over;
+  }
+  perf.auxDrawMs = performance.now() - t0;
 }

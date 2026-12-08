@@ -17,7 +17,7 @@ public sealed class TimelineView(TimelineModel model) : Component
     private static int s_instances;
 
     // Element ids for aria-activedescendant, unique per timeline on the page.
-    private readonly string _ids = "tl" + Interlocked.Increment(ref s_instances).ToString(CultureInfo.InvariantCulture);
+    private readonly string _ids = "tl" + TimeText.Int(Interlocked.Increment(ref s_instances));
 
     protected override Node Build()
     {
@@ -28,10 +28,16 @@ public sealed class TimelineView(TimelineModel model) : Component
         // timeline.mjs owns this layer's children (the drag ghost, the hover card, the time beside a
         // dragged bar), so NetWasm has nothing in it to disturb.
         var fxLayer = Div(Class("tl-fx"), Attr("aria-hidden", "true"));
+        // The minimap's strip: timeline.mjs owns its canvas and its frame.
+        var minimapHost = Div(Class("tl-minimap"));
+        // The summary row's strip and the histograms' layer over the body: timeline.mjs draws in both.
+        var summaryHost = Div(Class("tl-summary"));
+        var histHost = Div(Class("tl-hist"), Attr("aria-hidden", "true"));
         var body = Div(
             Class("tl-body"),
-            Attr("data-snap-minutes", TimelineModel.SnapMinutes.ToString(CultureInfo.InvariantCulture)),
-            Attr("data-px-per-hour", () => TimelineModel.Fmt(m.PxPerHour)),
+            Attr("data-snap-minutes", () => TimeText.Int(m.SnapStepMinutes)),
+            // Exact (the round trip format): times are worked out from it in timeline.mjs.
+            Attr("data-px-per-hour", () => TimeText.Num(m.PxPerHour, 9)),
             // What timeline.mjs needs to draw a new bar while it is dragged out, and to know whether it may.
             Attr("data-bar-height", () => Px(m, d => d.Bar)),
             Attr("data-bar-top", () => Px(m, d => d.Padding)),
@@ -48,6 +54,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             // The Weeks-zoom canvas lives in here; timeline.mjs creates it, so this element has no children
             // of NetWasm's for it to disturb.
             overviewHost,
+            histHost,
             fxLayer,
             // After the rows, so a row with its own (opaque) calendar background does not hide them;
             // under the bars, which sit above them by z-index.
@@ -104,9 +111,22 @@ public sealed class TimelineView(TimelineModel model) : Component
                         Attr("role", "treegrid"),
                         Attr("aria-label", "Resources"),
                         Attr("tabindex", "0"),
-                        Attr("aria-rowcount", () => { _ = m.RowList.Value; return m.RowCount.ToString(CultureInfo.InvariantCulture); }),
+                        Attr("aria-rowcount", () => { _ = m.RowList.Value; return TimeText.Int(m.RowCount); }),
+                        // The pane's edge, the whole height of the grid (the header has its own piece).
+                        Span(Class("tl-pane-resize"), Attr("aria-hidden", "true"), Attr("title", "Drag to resize the grid")),
                         Each(() => rows.Value, r => r.Key, RenderRow)),
-                    body)));
+                    body),
+                // The foot, pinned to the bottom: the summary row and the minimap, each with its label under the grid.
+                Div(
+                    Class(() => m.ShowMinimap.Value || m.SummaryMode.Value != SummaryMode.Off ? "tl-foot" : "tl-foot off"),
+                    Div(
+                        Class(() => m.SummaryMode.Value == SummaryMode.Off ? "tl-foot-row tl-summary-row off" : "tl-foot-row tl-summary-row"),
+                        Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), Text(() => m.SummaryMode.Value == SummaryMode.Hours ? "Booked hours" : "Events")),
+                        summaryHost),
+                    Div(
+                        Class(() => m.ShowMinimap.Value ? "tl-foot-row tl-minimap-row" : "tl-foot-row tl-minimap-row off"),
+                        Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), "Overview"),
+                        minimapHost))));
 
         OnMount(() =>
         {
@@ -115,13 +135,51 @@ public sealed class TimelineView(TimelineModel model) : Component
             using var host = BrowserDom.GetHandle(overviewHost);
             using var fx = BrowserDom.GetHandle(fxLayer);
             TimelineJs.Attach(vp, b, m.OnScrollMessage, m.Drop, m.Select, m.Command);
-            TimelineJs.FxAttach(fx, m.Origin.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            TimelineJs.FxAttach(fx, TimeText.Iso(m.Origin));
             TimelineJs.OverviewAttach(host, m.GridWidth.Peek(), TimelineModel.HeaderHeight);
+            using var mini = BrowserDom.GetHandle(minimapHost);
+            TimelineJs.MinimapAttach(mini);
+            using var summary = BrowserDom.GetHandle(summaryHost);
+            using var hist = BrowserDom.GetHandle(histHost);
+            TimelineJs.AuxAttach(summary, hist);
+            m.QueueAfterMount();
             TimelineJs.Mark("sched:mounted");
         });
         // The canvas gets the window's bars whenever they change (in Weeks zoom; otherwise none, which
         // hides it). Before the canvas exists, timeline.mjs keeps them for when it does.
         _ = new Effect(() => TimelineJs.OverviewSet(m.OverviewRects()));
+        // The minimap's density follows the schedule (worked out after the next frame, once).
+        _ = new Effect(() =>
+        {
+            _ = m.Revision.Value;
+            _ = m.Horizon.Value;
+            _ = m.Ranges.Value;
+            _ = m.ShowRanges.Value;
+            if (m.ShowMinimap.Value)
+            {
+                m.QueueMinimap();
+            }
+        });
+        // The summary row and the histograms follow the window, the schedule, the rows and the filters.
+        _ = new Effect(() =>
+        {
+            _ = m.Rendered.Value;
+            _ = m.Revision.Value;
+            _ = m.RowList.Value;
+            _ = m.Layout.Value;
+            _ = m.Histograms.Value;
+            _ = m.EventFilter.Value;
+            _ = m.FilterMode.Value;
+            if (m.SummaryMode.Value != SummaryMode.Off || m.HistogramCount > 0)
+            {
+                m.QueueAux();
+            }
+            else
+            {
+                TimelineJs.SummarySet([], 0);
+                TimelineJs.HistogramSet([]);
+            }
+        });
         OnCleanup(TimelineJs.Detach);
         return viewport;
     }
@@ -142,9 +200,9 @@ public sealed class TimelineView(TimelineModel model) : Component
     }
 
     private static string Px(TimelineModel m, Func<RowMetrics, int> size) =>
-        size(TimelineModel.MetricsOf(m.Density.Value)).ToString(CultureInfo.InvariantCulture);
+        TimeText.Int(size(TimelineModel.MetricsOf(m.Density.Value)));
 
-    private string BarId(int id) => _ids + "-e" + id.ToString(CultureInfo.InvariantCulture);
+    private string BarId(int id) => _ids + "-e" + TimeText.Int(id);
 
     private Node RenderBar(Bar bar)
     {
@@ -157,20 +215,30 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("id", BarId(bar.Id)),
             Attr("role", "button"),
             Attr("aria-current", bar.Classes.Contains(" selected", StringComparison.Ordinal) ? "true" : "false"),
-            Attr("data-id", bar.Id.ToString(CultureInfo.InvariantCulture)),
+            Attr("data-id", TimeText.Int(bar.Id)),
             Attr("data-tip", Tip(e)),
             Attr("aria-label", e.Name),
         };
         if (bar.IsMilestone)
         {
             // A diamond at its instant, the label beside it up to the next bar.
-            parts.Add(Style($"left:{TimelineModel.Fmt(bar.X)}px;top:{TimelineModel.Fmt(bar.Y)}px"));
+            parts.Add(Style(() =>
+            {
+                _ = bar.Moved.Value;
+                return "left:" + TimelineModel.Fmt(bar.X) + "px;top:" + TimelineModel.Fmt(bar.Y) + "px";
+            }));
             parts.Add(Span(Class("tl-diamond")));
             parts.Add(Span(Class("bar-label"), Style($"max-width:{bar.LabelRoom}px"), label));
             return Div([.. parts]);
         }
 
-        parts.Add(Style($"left:{TimelineModel.Fmt(bar.X)}px;top:{TimelineModel.Fmt(bar.Y)}px;width:{TimelineModel.Fmt(bar.Width)}px" + (bar.Height > 0 ? $";height:{bar.Height}px" : "")));
+        // A zoom moves the kept bar (bar.Moved): only this attribute changes.
+        var height = bar.Height > 0 ? ";height:" + TimeText.Int(bar.Height) + "px" : "";
+        parts.Add(Style(() =>
+        {
+            _ = bar.Moved.Value;
+            return "left:" + TimelineModel.Fmt(bar.X) + "px;top:" + TimelineModel.Fmt(bar.Y) + "px;width:" + TimelineModel.Fmt(bar.Width) + "px" + height;
+        }));
         if (bar.Done > 0)
         {
             parts.Add(Span(Class("bar-done"), Style($"width:{bar.Done}%")));
@@ -185,7 +253,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         parts.Add(content is { Detail: { Length: > 0 } detail }
             ? Span(Class("bar-text"), Span(Class("bar-label"), label), Span(Class("bar-detail"), detail))
             : Span(Class("bar-label"), label));
-        if (content is { Badge: { Length: > 0 } badge } && bar.Width >= 90)
+        if (content is { Badge: { Length: > 0 } badge } && bar.HasBadge)
         {
             parts.Add(Span(Class("bar-badge"), badge));
         }
@@ -213,8 +281,8 @@ public sealed class TimelineView(TimelineModel model) : Component
         Span(Class("tl-row-range-label"), b.Range.Name));
 
     private static string RangeTitle(TimeRange r) => r.IsDeadline
-        ? $"{r.Name}: {r.Start.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)}"
-        : $"{r.Name}: {r.Start.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)} – {r.End.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)}";
+        ? $"{r.Name}: {TimeText.DateAndTime(r.Start)}"
+        : $"{r.Name}: {TimeText.DateAndTime(r.Start)} – {TimeText.DateAndTime(r.End)}";
 
     /// <summary>
     /// The hover card's lines (timeline.mjs lays them out): the name, the resource, the times, the
@@ -226,12 +294,12 @@ public sealed class TimelineView(TimelineModel model) : Component
         var tip = new System.Text.StringBuilder()
             .Append(e.Name).Append('\n')
             .Append(s.Resources[e.ResourceId].Name).Append('\n')
-            .Append(e.Start.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)).Append(" – ")
-            .Append(e.End.ToString(e.End.Date == e.Start.Date ? "HH:mm" : "ddd d MMM HH:mm", CultureInfo.InvariantCulture)).Append('\n')
-            .Append(e.IsMilestone ? "Milestone" : e.Work.TotalHours.ToString("0.##", CultureInfo.InvariantCulture) + " h of work");
+            .Append(TimeText.DateAndTime(e.Start)).Append(" – ")
+            .Append((e.End.Date == e.Start.Date ? TimeText.Clock(e.End) : TimeText.DateAndTime(e.End))).Append('\n')
+            .Append(e.IsMilestone ? "Milestone" : TimeText.Num(e.Work.TotalHours) + " h of work");
         if (e.PercentDone > 0 && !e.IsMilestone)
         {
-            tip.Append(" · ").Append((e.PercentDone * 100).ToString("0", CultureInfo.InvariantCulture)).Append("% done");
+            tip.Append(" · ").Append(TimeText.Num((e.PercentDone * 100), 0)).Append("% done");
         }
 
         var waitsFor = s.PredecessorsOf(e.Id).Count;
@@ -243,7 +311,7 @@ public sealed class TimelineView(TimelineModel model) : Component
 
         if (e.NotBefore is DateTime notBefore && notBefore > e.Start.AddMinutes(-1) && notBefore <= e.Start)
         {
-            tip.Append("\nPinned: not before ").Append(notBefore.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture));
+            tip.Append("\nPinned: not before ").Append(TimeText.DateAndTime(notBefore));
         }
 
         if (model.ShowCritical.Peek())
@@ -260,8 +328,8 @@ public sealed class TimelineView(TimelineModel model) : Component
     }
 
     private static string Slack(TimeSpan slack) => slack.TotalHours >= 24
-        ? slack.TotalDays.ToString("0.#", CultureInfo.InvariantCulture) + " days"
-        : slack.TotalHours.ToString("0.#", CultureInfo.InvariantCulture) + " h";
+        ? TimeText.Num(slack.TotalDays, 1) + " days"
+        : TimeText.Num(slack.TotalHours, 1) + " h";
 
     /// <summary>The grid's widths, for the stylesheet: the pane, and each column (--tl-col-0, --tl-col-1, ...).</summary>
     private static string GridStyle(TimelineModel m)
@@ -288,8 +356,8 @@ public sealed class TimelineView(TimelineModel model) : Component
                 Class(CellClass(column, i, m.Columns.Count, "tl-col-head")),
                 Attr("role", "columnheader"),
                 Attr("data-col", id),
-                Attr("data-index", i.ToString(CultureInfo.InvariantCulture)),
-                Attr("data-min", column.MinWidth.ToString(CultureInfo.InvariantCulture)),
+                Attr("data-index", TimeText.Int(i)),
+                Attr("data-min", TimeText.Int(column.MinWidth)),
             };
             if (column.CanSort && m.Options.Columns is not null)
             {
@@ -321,7 +389,7 @@ public sealed class TimelineView(TimelineModel model) : Component
     }
 
     private static string CellClass(TimelineColumn column, int index, int count, string kind) =>
-        kind + " c" + index.ToString(CultureInfo.InvariantCulture)
+        kind + " c" + TimeText.Int(index)
         + (index == count - 1 ? " last" : "")
         + column.EffectiveAlign switch { ColumnAlign.End => " end", ColumnAlign.Center => " center", _ => "" };
 
@@ -336,11 +404,11 @@ public sealed class TimelineView(TimelineModel model) : Component
         var parts = new List<Content>(columns.Count + 4)
         {
             Class(() => row.Position.Value % 2 == 1 ? "tl-row-label odd" : "tl-row-label"),
-            Attr("data-key", row.Key.ToString(CultureInfo.InvariantCulture)),
+            Attr("data-key", TimeText.Int(row.Key)),
             Attr("role", "row"),
             Attr("tabindex", "-1"),
-            Attr("aria-rowindex", () => (row.Position.Value + 1).ToString(CultureInfo.InvariantCulture)),
-            Attr("aria-level", (row.Level + 1).ToString(CultureInfo.InvariantCulture)),
+            Attr("aria-rowindex", () => TimeText.Int((row.Position.Value + 1))),
+            Attr("aria-level", TimeText.Int((row.Level + 1))),
             Attr("aria-expanded", row.HasChildren ? () => row.Expanded.Value == 1 ? "true" : "false" : () => null),
             Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
         };
@@ -366,10 +434,11 @@ public sealed class TimelineView(TimelineModel model) : Component
                     Chevron(row),
                     Span(Class("tl-row-name"), column.Value is null ? resource.Name : Text(() => Value(m, column, resource))),
                     CalendarTag(resource.Calendar),
+                    HistogramToggle(resource.Id),
                     Span(
                         Class(() => row.Conflicts.Value > 0 ? "tl-conflicts" : "tl-conflicts none"),
                         Attr("title", () => row.Conflicts.Value > 0 ? $"{row.Conflicts.Value} of its events overlap another" : null),
-                        Text(() => row.Conflicts.Value > 0 ? row.Conflicts.Value.ToString(CultureInfo.InvariantCulture) : "")),
+                        Text(() => row.Conflicts.Value > 0 ? TimeText.Int(row.Conflicts.Value) : "")),
                     Span(
                         Class("tl-lanes"),
                         Attr("title", () => row.Lanes.Value > 1 ? $"Up to {row.Lanes.Value} events overlap here; they are stacked in {row.Lanes.Value} lanes" : null),
@@ -390,13 +459,14 @@ public sealed class TimelineView(TimelineModel model) : Component
                     Style(row.Level > 0 ? $"padding-left:calc(0.75rem + {16 * row.Level}px)" : ""),
                     Chevron(row),
                     Span(
-                        Class(() => { _ = m.GridRevision.Value; return "tl-avatar step-" + ((column.Colour?.Invoke(resource) ?? NameColour(resource.Name)) & 7).ToString(CultureInfo.InvariantCulture); }),
+                        Class(() => { _ = m.GridRevision.Value; return "tl-avatar step-" + TimeText.Int(((column.Colour?.Invoke(resource) ?? NameColour(resource.Name)) & 7)); }),
                         Attr("aria-hidden", "true"),
                         Text(() => Initials(Value(m, column, resource)))),
                     Span(
                         Class("tl-avatar-text"),
                         Span(Class("tl-row-name"), Text(() => Value(m, column, resource))),
-                        column.Detail is { } detail ? Span(Class("tl-avatar-detail"), Text(() => { _ = m.GridRevision.Value; return detail(resource) ?? ""; })) : Text("")));
+                        column.Detail is { } detail ? Span(Class("tl-avatar-detail"), Text(() => { _ = m.GridRevision.Value; return detail(resource) ?? ""; })) : Text("")),
+                    HistogramToggle(resource.Id));
             case ColumnKind.Load:
                 return Div(
                     Class(cls + " tl-cell-load"),
@@ -421,8 +491,8 @@ public sealed class TimelineView(TimelineModel model) : Component
     private static string LoadTitle(TimelineModel m, int resourceId)
     {
         var load = m.LoadIn(resourceId);
-        return load.Booked.TotalHours.ToString("0.#", CultureInfo.InvariantCulture) + " h booked of "
-            + load.Available.TotalHours.ToString("0.#", CultureInfo.InvariantCulture) + " h available on screen";
+        return TimeText.Num(load.Booked.TotalHours, 1) + " h booked of "
+            + TimeText.Num(load.Available.TotalHours, 1) + " h available on screen";
     }
 
     private static string Tone(RangeTone tone) => tone switch
@@ -460,6 +530,17 @@ public sealed class TimelineView(TimelineModel model) : Component
         return h & 7;
     }
 
+    /// <summary>The small bars button that shows the row's histogram (H on the focused row does the same): seen on hover, focus, and while on.</summary>
+    private Node HistogramToggle(int resourceId) => Button(
+        Type("button"),
+        Class(() => { _ = model.Histograms.Value; return model.HasHistogram(resourceId) ? "tl-hist-toggle on" : "tl-hist-toggle"; }),
+        Attr("tabindex", "-1"),
+        Attr("aria-pressed", () => { _ = model.Histograms.Value; return model.HasHistogram(resourceId) ? "true" : "false"; }),
+        Attr("aria-label", "Histogram (H)"),
+        Attr("title", "Booked time against capacity under this row (H)"),
+        OnClick(() => model.ToggleHistogram(resourceId)),
+        Span(Class("tl-hist-glyph"), Attr("aria-hidden", "true")));
+
     /// <summary>A tree row's fold button (nothing on a leaf).</summary>
     private Content Chevron(Row row)
     {
@@ -479,10 +560,10 @@ public sealed class TimelineView(TimelineModel model) : Component
     /// <summary>A group's header in the grid: a chevron, the name and how many resources it has.</summary>
     private Node RenderGroupLabel(Row row) => Div(
         Class("tl-group-label"),
-        Attr("data-key", row.Key.ToString(CultureInfo.InvariantCulture)),
+        Attr("data-key", TimeText.Int(row.Key)),
         Attr("role", "row"),
         Attr("tabindex", "-1"),
-        Attr("aria-rowindex", () => (row.Position.Value + 1).ToString(CultureInfo.InvariantCulture)),
+        Attr("aria-rowindex", () => TimeText.Int((row.Position.Value + 1))),
         Attr("aria-level", "1"),
         Attr("aria-expanded", () => row.Expanded.Value == 1 ? "true" : "false"),
         Attr("aria-label", (row.Group!.Length == 0 ? "(none)" : row.Group) + ", group"),
@@ -494,7 +575,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("aria-label", () => row.Expanded.Value == 1 ? "Fold " + row.Group : "Unfold " + row.Group),
             OnClick(() => model.ToggleRow(row))),
         Span(Class("tl-group-name"), row.Group!.Length == 0 ? "(none)" : row.Group),
-        Span(Class("tl-group-count"), Text(() => row.Count.Value.ToString("N0", CultureInfo.InvariantCulture))));
+        Span(Class("tl-group-count"), Text(() => TimeText.Thousands(row.Count.Value))));
 
     /// <summary>"06–14" (and "Sat" for a sixth day) beside a resource that keeps its own hours.</summary>
     private static Content CalendarTag(WorkCalendar? calendar)
@@ -505,7 +586,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         }
 
         // "06–14" when the hours are whole, which they usually are; the days only when not Monday to Friday.
-        static string Two(int v) => (v < 10 ? "0" : "") + v.ToString(CultureInfo.InvariantCulture);
+        static string Two(int v) => (v < 10 ? "0" : "") + TimeText.Int(v);
         static string Clock(TimeSpan t) => t.Minutes == 0 ? Two(t.Hours) : Two(t.Hours) + ":" + Two(t.Minutes);
         static string Full(TimeSpan t) => Two(t.Hours) + ":" + Two(t.Minutes);
         var hours = Clock(calendar.DayStart) + "–" + Clock(calendar.DayEnd);
@@ -516,8 +597,8 @@ public sealed class TimelineView(TimelineModel model) : Component
         }
 
         var standardWeek = weekdays == 5 && !calendar.IsWorkingDayOfWeek(DayOfWeek.Saturday) && !calendar.IsWorkingDayOfWeek(DayOfWeek.Sunday);
-        var extra = standardWeek ? "" : " · " + weekdays.ToString(CultureInfo.InvariantCulture) + "d";
-        return Span(Class("tl-cal"), Attr("title", "Its own calendar: " + Full(calendar.DayStart) + "–" + Full(calendar.DayEnd) + ", " + weekdays.ToString(CultureInfo.InvariantCulture) + " days a week"), hours + extra);
+        var extra = standardWeek ? "" : " · " + TimeText.Int(weekdays) + "d";
+        return Span(Class("tl-cal"), Attr("title", "Its own calendar: " + Full(calendar.DayStart) + "–" + Full(calendar.DayEnd) + ", " + TimeText.Int(weekdays) + " days a week"), hours + extra);
     }
 
     /// <summary>A row across the body: its line, and its bars. It moves when a row above it grows; its bars do not change.</summary>
@@ -527,7 +608,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         {
             return Div(
                 Class("tl-row tl-group-row"),
-                Attr("data-key", row.Key.ToString(CultureInfo.InvariantCulture)),
+                Attr("data-key", TimeText.Int(row.Key)),
                 Attr("aria-hidden", "true"),
                 Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
                 Div(Class("tl-group-load"), Style(() => model.GroupLoadStyle(row))));
@@ -540,8 +621,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             Class(() => row.Position.Value % 2 == 1 ? classes + " odd" : classes),
             Attr("role", "group"),
             Attr("aria-label", model.Schedule.Resources[row.Index].Name),
-            Attr("data-row", row.Index.ToString(CultureInfo.InvariantCulture)),
-            Attr("data-key", row.Key.ToString(CultureInfo.InvariantCulture)),
+            Attr("data-row", TimeText.Int(row.Index)),
+            Attr("data-key", TimeText.Int(row.Key)),
             Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"
                 + (calendar is null ? "" : ";" + CalendarBackground(model, calendar))),
             Each(() => model.RangesIn(row), b => b.Key, RenderRowRange),
@@ -558,7 +639,10 @@ public sealed class TimelineView(TimelineModel model) : Component
 
     /// <summary>
     /// A calendar's nights and days off as gradients, so they cost no elements at any size: one layer
-    /// for the week (each non-working day shaded), one for the hours outside the working day.
+    /// for the week (each non-working day shaded), one for the hours outside the working day. Each is one
+    /// period of a plain gradient in a tile one pixel high, repeated: the browser draws a tile that small
+    /// at once, so a zoom (a new tile every frame) costs nothing, where a repeating gradient over the whole
+    /// body cost hundreds of milliseconds a frame.
     /// </summary>
     private static string CalendarBackground(TimelineModel m, WorkCalendar calendar)
     {
@@ -566,23 +650,33 @@ public sealed class TimelineView(TimelineModel model) : Component
         var day = 24 * pph;
         var f = (Func<double, string>)TimelineModel.Fmt;
 
+        // Days off only while a day is 6 px or wider, nights while it is 60 px or wider: further out
+        // the stripes would be finer than the screen can draw.
+        if (day < 6)
+        {
+            return "background-image:none";
+        }
+
         // The week starts at x = 0 on m.Origin's weekday, so the stops run from that day.
-        var stops = new List<string>();
+        var image = new System.Text.StringBuilder("background-image:linear-gradient(to right");
         for (var i = 0; i < 7; i++)
         {
             var weekday = m.Origin.AddDays(i);
-            var colour = calendar.IsWorkingDayOfWeek(weekday.DayOfWeek) ? "transparent" : "var(--tl-weekend)";
-            stops.Add($"{colour} {f(i * day)}px {f((i + 1) * day)}px");
+            image.Append(calendar.IsWorkingDayOfWeek(weekday.DayOfWeek) ? ",transparent " : ",var(--tl-weekend) ")
+                .Append(f(i * day)).Append("px ").Append(f((i + 1) * day)).Append("px");
         }
 
-        var layers = new List<string> { $"repeating-linear-gradient(to right, {string.Join(", ", stops)})" };
-        if (pph >= 3)
+        image.Append(')');
+        var size = ";background-size:" + f(7 * day) + "px 1px";
+        if (day >= 60)
         {
             var open = calendar.DayStart.TotalHours * pph;
             var close = calendar.DayEnd.TotalHours * pph;
-            layers.Add($"repeating-linear-gradient(to right, var(--tl-night) 0 {f(open)}px, transparent {f(open)}px {f(close)}px, var(--tl-night) {f(close)}px {f(day)}px)");
+            image.Append(",linear-gradient(to right,var(--tl-night) 0 ").Append(f(open)).Append("px,transparent ")
+                .Append(f(open)).Append("px ").Append(f(close)).Append("px,var(--tl-night) ").Append(f(close)).Append("px ").Append(f(day)).Append("px)");
+            size += "," + f(day) + "px 1px";
         }
 
-        return $"background-image:{string.Join(",", layers)}";
+        return image.Append(size).ToString();
     }
 }
