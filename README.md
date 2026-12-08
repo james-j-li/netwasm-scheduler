@@ -181,6 +181,8 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Milestones](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=milestones) | `milestones` |
 |  | [Several at once](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=multi-select) | `multi-select` |
 |  | [Copy, cut and paste](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=clipboard) | `clipboard` |
+| Work | [Several resources on one event](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assignments) | `assignments` |
+|  | [Effort-driven work](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=effort-driven) | `effort-driven` |
 | Engine | [Working calendars](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendars) | `calendars` |
 |  | [Working hours and breaks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=work-hours) | `work-hours` |
 |  | [Holidays and exceptions](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=holidays) | `holidays` |

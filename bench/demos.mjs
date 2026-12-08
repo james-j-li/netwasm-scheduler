@@ -307,6 +307,50 @@ check(hatched[0] > 0 && hatched[1] > 0 && await tick(1), `Engine (holidays): a h
 await page.click('[data-control="work-saturday"]');
 check(await tick(2) && !!(await page.$('[data-demo-box] .tl-row-worked')), 'Engine (holidays): working the Saturday ticks its step and draws the worked day');
 
+// Work (assignments): hovering Lift beams outlines its bars on the other rows; its Crane bar dragged along moves all
+// three; its bar on Ben dropped on Dana moves only that one.
+await open('assignments');
+const liftBars = () => page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar[aria-label="Lift beams"]')].map((b) => {
+  const r = b.getBoundingClientRect();
+  return { row: b.dataset.row ?? 'p', x: Math.round(r.left), y: r.top + r.height / 2, cx: r.left + Math.min(30, r.width / 2) };
+}));
+let lift = await liftBars();
+await page.mouse.move(lift[0].cx, lift[0].y);
+const outlined = await page.waitForFunction(() => document.querySelectorAll('[data-demo-box] .bar.sibling').length === 2, null, { timeout: 3000 }).then(() => true, () => false);
+check(lift.length === 3 && outlined && await tick(1), `Work (assignments): Lift beams has a bar on each of its three rows (${lift.length}), and hovering one outlines the other two and ticks its step`);
+const craneBar = lift.find((b) => b.row === '2');
+await page.mouse.move(craneBar.cx, craneBar.y);
+await page.mouse.down();
+await page.mouse.move(craneBar.cx + 30, craneBar.y, { steps: 5 });
+await page.mouse.move(craneBar.cx + (await dayPx()) / 2, craneBar.y, { steps: 5 });
+await page.mouse.up();
+await settle();
+const moved = await liftBars();
+check(await tick(2) && moved.length === 3 && moved.every((b) => b.x === moved[0].x) && moved[0].x > lift[0].x, `Work (assignments): dragging its Crane bar along moves all three bars together (${lift[0].x} → ${moved.map((b) => b.x).join(', ')}) and ticks its step`);
+const benBar = moved.find((b) => b.row === '1');
+const danaY = await page.evaluate(() => { const l = [...document.querySelectorAll('[data-demo-box] .tl-row-label')].find((x) => x.innerText.includes('Dana')).getBoundingClientRect(); return l.top + l.height / 2; });
+await page.mouse.move(benBar.cx, benBar.y);
+await page.mouse.down();
+await page.mouse.move(benBar.cx, benBar.y + 20, { steps: 5 });
+await page.mouse.move(benBar.cx, danaY, { steps: 5 });
+await page.mouse.up();
+await settle();
+const rows = (await liftBars()).map((b) => b.row).sort().join(',');
+check(await tick(3) && rows === '2,3,p', `Work (assignments): its bar on Ben dropped on Dana moves only that one (rows ${rows}) and ticks its step`);
+
+// Work (effort-driven): Jon helps, then half time, then effort-driven off.
+await open('effort-driven');
+const wiringWidth = async () => (await bar('Wiring'))?.right - (await bar('Wiring'))?.left;
+const w0 = await wiringWidth();
+await page.click('[data-control="jon-helps"]');
+await settle();
+const w1 = await wiringWidth();
+check(await tick(1) && w1 < w0 * 0.75, `Work (effort-driven): with Jon full time the wiring bar is about half as long (${Math.round(w0)} → ${Math.round(w1)} px) and its step ticks`);
+await page.click('[data-control="jon"] [data-option="Half time"]');
+check(await tick(2), 'Work (effort-driven): Jon at half time ticks its step');
+await page.click('[data-control="effort-driven"]');
+check(await tick(3) && (await page.$$('[data-demo-box] .bar[aria-label="Wiring"]')).length === 2, 'Work (effort-driven): switching effort-driven off ticks its step, the wiring still on both rows');
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------

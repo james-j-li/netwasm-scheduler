@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Scheduling;
 
@@ -70,6 +71,7 @@ public sealed class ScheduledEvent
         Name = name;
         ResourceId = resourceId;
         Work = work;
+        Span = work;
         if (notBefore is not null)
         {
             Constraint = ConstraintType.StartNoEarlierThan;
@@ -155,14 +157,200 @@ public sealed class ScheduledEvent
     /// </summary>
     public WorkCalendar? Calendar { get; internal set; }
 
+    /// <summary>
+    /// How much of its primary resource (<see cref="ResourceId"/>) it takes while it runs: 1 is full time, 0.5 half
+    /// (<see cref="Schedule.SetUnits"/>). Two events of 0.5 at once on one row do not overlap.
+    /// </summary>
+    public double Units { get; internal set; } = 1;
+
+    // The assignments after the primary one (null: none), with each one's lane and overlap on its row.
+    internal Assignment[]? Extra;
+    internal int[]? ExtraLane;
+    internal bool[]? ExtraConflict;
+
+    // The primary row's own overlap flag (Conflict is this or any other row's).
+    internal bool PrimaryConflict;
+
+    /// <summary>
+    /// Every resource it is assigned to, the primary one (<see cref="ResourceId"/>, <see cref="Units"/>) first
+    /// (<see cref="Schedule.AddAssignment"/>). It has a bar on each of their rows and counts in each one's overlaps and load.
+    /// </summary>
+    public IReadOnlyList<Assignment> Assignments
+    {
+        get
+        {
+            var n = Extra?.Length ?? 0;
+            var all = new Assignment[n + 1];
+            all[0] = new Assignment(ResourceId, Units);
+            for (var i = 0; i < n; i++)
+            {
+                all[i + 1] = Extra![i];
+            }
+
+            return all;
+        }
+    }
+
+    /// <summary>How many resources it is assigned to (1 with none but the primary).</summary>
+    public int AssignmentCount => 1 + (Extra?.Length ?? 0);
+
+    /// <summary>Its units on every resource added up.</summary>
+    public double TotalUnits => TotalOf(Units, Extra);
+
+    internal static double TotalOf(double units, Assignment[]? extra)
+    {
+        if (extra is not null)
+        {
+            foreach (var a in extra)
+            {
+                units += a.Units;
+            }
+        }
+
+        return units;
+    }
+
+    // Which assignment is on a row: -1 the primary, 0.. the others, -2 none.
+    internal int SlotOn(int resourceId)
+    {
+        if (resourceId == ResourceId)
+        {
+            return -1;
+        }
+
+        if (Extra is { } extra)
+        {
+            for (var i = 0; i < extra.Length; i++)
+            {
+                if (extra[i].ResourceId == resourceId)
+                {
+                    return i;
+                }
+            }
+        }
+
+        return -2;
+    }
+
+    /// <summary>Whether it is assigned to <paramref name="resourceId"/>, primary or not.</summary>
+    public bool IsAssignedTo(int resourceId) => SlotOn(resourceId) != -2;
+
+    /// <summary>Its units on <paramref name="resourceId"/> (0 if it is not assigned there).</summary>
+    public double UnitsOn(int resourceId)
+    {
+        var slot = SlotOn(resourceId);
+        return slot == -1 ? Units : slot >= 0 ? Extra![slot].Units : 0;
+    }
+
+    /// <summary>Its lane on <paramref name="resourceId"/>'s row (as <see cref="Lane"/> is on the primary's).</summary>
+    public int LaneOn(int resourceId)
+    {
+        var slot = SlotOn(resourceId);
+        return slot >= 0 ? ExtraLane![slot] : Lane;
+    }
+
+    /// <summary>Whether it overlaps something on <paramref name="resourceId"/>'s row (more than full time there, counting units).</summary>
+    public bool ConflictOn(int resourceId)
+    {
+        var slot = SlotOn(resourceId);
+        return slot >= 0 ? ExtraConflict![slot] : slot == -1 && PrimaryConflict;
+    }
+
+    /// <summary>
+    /// Effort-driven (<see cref="Schedule.SetEffortDriven"/>; off by default): <see cref="Work"/> is effort shared by
+    /// its resources, so it runs for Work over <see cref="TotalUnits"/>: a second full-time resource halves it.
+    /// </summary>
+    public bool EffortDriven { get; internal set; }
+
+    /// <summary>
+    /// The working time it runs, gaps of a split left out: <see cref="Work"/>, or Work over
+    /// <see cref="TotalUnits"/> when <see cref="EffortDriven"/> (to the minute, at least one).
+    /// </summary>
+    public TimeSpan Duration => DurationOf(Work, EffortDriven, Units, Extra);
+
+    internal static TimeSpan DurationOf(TimeSpan work, bool effortDriven, double units, Assignment[]? extra)
+    {
+        if (!effortDriven || work <= TimeSpan.Zero)
+        {
+            return work;
+        }
+
+        var minutes = Math.Round(work.TotalMinutes / TotalOf(units, extra));
+        return TimeSpan.FromMinutes(minutes < 1 ? 1 : minutes);
+    }
+
+    internal EventSplit[]? SplitList;
+
+    /// <summary>
+    /// Where it stops and starts again (<see cref="Schedule.Split"/>), in order: each a point in its
+    /// <see cref="Duration"/> and the working time it pauses there. The pauses are free time on its rows.
+    /// </summary>
+    public IReadOnlyList<EventSplit> Splits => SplitList ?? (IReadOnlyList<EventSplit>)Array.Empty<EventSplit>();
+
+    /// <summary>Working time kept free before it on its rows (set-up; <see cref="Schedule.SetBuffers"/>): counts for overlaps, not links.</summary>
+    public TimeSpan BufferBefore { get; internal set; }
+
+    /// <summary>Working time kept free after it on its rows (clean-up): counts for overlaps, not links.</summary>
+    public TimeSpan BufferAfter { get; internal set; }
+
+    /// <summary>
+    /// From 0 to 1,000, 500 by default (<see cref="Schedule.SetPriority"/>): levelling with
+    /// <see cref="LevelOptions.RespectPriority"/> books a higher one first, so it keeps its place.
+    /// </summary>
+    public int Priority { get; internal set; } = 500;
+
+    // Working time from Start to End: the duration and the split pauses.
+    internal TimeSpan Span;
+
+    internal void UpdateSpan() => Span = SpanOf(Duration, SplitList);
+
+    // The duration and the pauses inside it (a pause at or past the end, after the duration shrank, counts for nothing).
+    internal static TimeSpan SpanOf(TimeSpan duration, EventSplit[]? splits)
+    {
+        var span = duration;
+        if (splits is not null)
+        {
+            foreach (var s in splits)
+            {
+                if (s.Offset > TimeSpan.Zero && s.Offset < duration)
+                {
+                    span += s.Gap;
+                }
+            }
+        }
+
+        return span;
+    }
+
     // ---- computed by the engine -------------------------------------------------------------------
 
     public DateTime Start { get; internal set; }
 
     public DateTime End { get; internal set; }
 
-    /// <summary>Overlaps another event on the same resource. The engine flags; it does not level.</summary>
+    /// <summary>
+    /// Overlaps another event on one of its resources (more than full time there, counting units). The engine
+    /// flags; it does not level. <see cref="ConflictOn"/> tells which row.
+    /// </summary>
     public bool Conflict { get; internal set; }
+
+    /// <summary>Where its set-up buffer starts (<see cref="Start"/> with none): what its rows keep busy, with <see cref="BufferEnd"/>.</summary>
+    public DateTime BufferStart { get; internal set; }
+
+    /// <summary>Where its clean-up buffer ends (<see cref="End"/> with none).</summary>
+    public DateTime BufferEnd { get; internal set; }
+
+    // Split: start and end of each part, in pairs (null: one part, Start to End).
+    internal DateTime[]? Parts;
+
+    /// <summary>How many parts it runs in: 1, or one more than its <see cref="Splits"/>.</summary>
+    public int SegmentCount => Parts is null ? 1 : Parts.Length / 2;
+
+    /// <summary>Where part <paramref name="index"/> starts (part 0 at <see cref="Start"/>).</summary>
+    public DateTime SegmentStart(int index) => Parts is null ? Start : Parts[index * 2];
+
+    /// <summary>Where part <paramref name="index"/> ends (the last at <see cref="End"/>).</summary>
+    public DateTime SegmentEnd(int index) => Parts is null ? End : Parts[index * 2 + 1];
 
     /// <summary>
     /// Its lane on the resource, from 0: events in one lane never overlap. Assigned in start order, each
@@ -195,6 +383,42 @@ public sealed class ScheduledEvent
     internal DateTime EarlyEnd;
 
     public override string ToString() => "#" + Id.ToString() + " " + Name + " r" + ResourceId.ToString() + " " + Invariant.Date(Start, true) + "-" + Invariant.Date(End, true);
+}
+
+/// <summary>One resource an event is assigned to, and how much of it the event takes (1 is full time).</summary>
+public sealed class Assignment
+{
+    public Assignment(int resourceId, double units = 1)
+    {
+        if (!(units > 0 && units <= 100))
+        {
+            throw new ArgumentOutOfRangeException(nameof(units), "Units are above 0 and at most 100.");
+        }
+
+        ResourceId = resourceId;
+        Units = units;
+    }
+
+    public int ResourceId { get; }
+
+    /// <summary>1 is full time, 0.5 half; above 1 is more than one (a crew of two).</summary>
+    public double Units { get; }
+}
+
+/// <summary>A pause in an event (<see cref="ScheduledEvent.Splits"/>): after <see cref="Offset"/> of its duration it stops for <see cref="Gap"/> of working time.</summary>
+public sealed class EventSplit
+{
+    public EventSplit(TimeSpan offset, TimeSpan gap)
+    {
+        Offset = offset;
+        Gap = gap;
+    }
+
+    /// <summary>How much of its duration is done when it pauses (working time from its start, earlier pauses left out).</summary>
+    public TimeSpan Offset { get; }
+
+    /// <summary>How long it pauses, in working time.</summary>
+    public TimeSpan Gap { get; }
 }
 
 /// <summary>
@@ -327,10 +551,74 @@ internal sealed class EventInputs
     /// <summary>Its own calendar (null: its resource's).</summary>
     public WorkCalendar? Calendar { get; private set; }
 
+    /// <summary>Units on the primary resource.</summary>
+    public double Units { get; private set; } = 1;
+
+    /// <summary>The other assignments (null: none).</summary>
+    public Assignment[]? Extra { get; private set; }
+
+    public bool EffortDriven { get; private set; }
+
+    public EventSplit[]? Splits { get; private set; }
+
+    public TimeSpan BufferBefore { get; private set; }
+
+    public TimeSpan BufferAfter { get; private set; }
+
+    public int Priority { get; private set; } = 500;
+
     public static EventInputs Of(ScheduledEvent e) => new(e.ResourceId, e.Work, e.Constraint, e.ConstraintDate, e.Deadline, e.PinnedStart)
     {
         Calendar = e.Calendar,
+        Units = e.Units,
+        Extra = e.Extra,
+        EffortDriven = e.EffortDriven,
+        Splits = e.SplitList,
+        BufferBefore = e.BufferBefore,
+        BufferAfter = e.BufferAfter,
+        Priority = e.Priority,
     };
+
+    /// <summary>The working time from start to end these inputs give (duration and pauses).</summary>
+    public TimeSpan Span => ScheduledEvent.SpanOf(ScheduledEvent.DurationOf(Work, EffortDriven, Units, Extra), Splits);
+
+    public EventInputs WithAssignments(int resourceId, double units, Assignment[]? extra)
+    {
+        var c = Copy();
+        c.ResourceId = resourceId;
+        c.Units = units;
+        c.Extra = extra is { Length: > 0 } ? extra : null;
+        return c;
+    }
+
+    public EventInputs WithEffortDriven(bool on)
+    {
+        var c = Copy();
+        c.EffortDriven = on;
+        return c;
+    }
+
+    public EventInputs WithSplits(EventSplit[]? splits)
+    {
+        var c = Copy();
+        c.Splits = splits is { Length: > 0 } ? splits : null;
+        return c;
+    }
+
+    public EventInputs WithBuffers(TimeSpan before, TimeSpan after)
+    {
+        var c = Copy();
+        c.BufferBefore = before;
+        c.BufferAfter = after;
+        return c;
+    }
+
+    public EventInputs WithPriority(int priority)
+    {
+        var c = Copy();
+        c.Priority = priority;
+        return c;
+    }
 
     private EventInputs Copy() => (EventInputs)MemberwiseClone();
 
@@ -370,4 +658,71 @@ internal sealed class EventInputs
         c.Calendar = calendar;
         return c;
     }
+}
+
+/// <summary>What <see cref="Schedule.Level(LevelOptions)"/> may do. Every member is optional: none levels as <see cref="Schedule.Level()"/> does, with priorities.</summary>
+public sealed class LevelOptions
+{
+    /// <summary>Only events that start at or after this may move (the others stay and are worked around).</summary>
+    public DateTime? From { get; set; }
+
+    /// <summary>Only events that start before this may move.</summary>
+    public DateTime? To { get; set; }
+
+    /// <summary>Only events on these resources (on any of their rows) may move; null: all.</summary>
+    public IEnumerable<int>? Resources { get; set; }
+
+    /// <summary>Only these events may move; null: all.</summary>
+    public IEnumerable<int>? Events { get; set; }
+
+    /// <summary>Book the higher <see cref="ScheduledEvent.Priority"/> first, so it keeps its place (on by default).</summary>
+    public bool RespectPriority { get; set; } = true;
+
+    /// <summary>An event may be split around what is in the way when that ends it sooner (parts of an hour at least; not an event with buffers or splits of its own).</summary>
+    public bool AllowSplits { get; set; }
+
+    /// <summary>No event is delayed more than this working time; one that would be stays where it is, overlapping.</summary>
+    public TimeSpan? MaxDelay { get; set; }
+}
+
+/// <summary>What levelling did (<see cref="Schedule.Level(LevelOptions)"/>).</summary>
+public sealed class LevelResult
+{
+    internal LevelResult(IReadOnlyList<int> delayed, IReadOnlyList<LevelMove> moves)
+    {
+        Delayed = delayed;
+        Moves = moves;
+    }
+
+    /// <summary>The events it delayed or split (each now starts no earlier than its new start).</summary>
+    public IReadOnlyList<int> Delayed { get; }
+
+    /// <summary>Every event that moved or was split, those that followed a delayed one included, in id order.</summary>
+    public IReadOnlyList<LevelMove> Moves { get; }
+}
+
+/// <summary>One event levelling moved: from where to where.</summary>
+public sealed class LevelMove
+{
+    internal LevelMove(int eventId, DateTime from, DateTime to, bool split)
+    {
+        EventId = eventId;
+        From = from;
+        To = to;
+        Split = split;
+    }
+
+    public int EventId { get; }
+
+    /// <summary>Its start before.</summary>
+    public DateTime From { get; }
+
+    /// <summary>Its start after.</summary>
+    public DateTime To { get; }
+
+    /// <summary>How much later it starts (calendar time).</summary>
+    public TimeSpan Delay => To - From;
+
+    /// <summary>Levelling split it around what was in the way.</summary>
+    public bool Split { get; }
 }

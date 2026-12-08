@@ -45,6 +45,47 @@ public static class ProjectScheduler
             {
                 schedule.SetCalendar(added.Id, CalendarFrom(own));
             }
+
+            if (e.Units != 1)
+            {
+                schedule.SetUnits(added.Id, e.Resource, e.Units);
+            }
+
+            foreach (var a in e.Assignments ?? [])
+            {
+                if ((uint)a.Resource >= (uint)request.Resources.Count)
+                {
+                    throw new ArgumentException($"Event \"{e.Name}\" is assigned to resource {a.Resource}; there are {request.Resources.Count}.");
+                }
+
+                schedule.AddAssignment(added.Id, a.Resource, a.Units);
+            }
+
+            if (e.EffortDriven)
+            {
+                schedule.SetEffortDriven(added.Id, true);
+            }
+
+            if (e.Splits is { Count: > 0 } splits)
+            {
+                var list = new EventSplit[splits.Count];
+                for (var i = 0; i < list.Length; i++)
+                {
+                    list[i] = new EventSplit(TimeSpan.FromHours(splits[i].OffsetHours), TimeSpan.FromHours(splits[i].GapHours));
+                }
+
+                schedule.SetSplits(added.Id, list);
+            }
+
+            if (e.BufferBeforeHours != 0 || e.BufferAfterHours != 0)
+            {
+                schedule.SetBuffers(added.Id, TimeSpan.FromHours(e.BufferBeforeHours), TimeSpan.FromHours(e.BufferAfterHours));
+            }
+
+            if (e.Priority != 500)
+            {
+                schedule.SetPriority(added.Id, e.Priority);
+            }
         }
 
         foreach (var d in request.Dependencies ?? [])
@@ -59,7 +100,30 @@ public static class ProjectScheduler
         }
 
         schedule.ScheduleAll();
-        IReadOnlyList<int> delayed = request.Level ? schedule.Level() : [];
+        IReadOnlyList<int> delayed = [];
+        List<LevelMoveDto>? moves = null;
+        if (request.Level)
+        {
+            var result = schedule.Level(request.LevelOptions is { } o
+                ? new LevelOptions
+                {
+                    From = o.From,
+                    To = o.To,
+                    Resources = o.Resources,
+                    Events = o.Events,
+                    RespectPriority = o.RespectPriority,
+                    AllowSplits = o.AllowSplits,
+                    MaxDelay = o.MaxDelayHours is { } most ? TimeSpan.FromHours(most) : null,
+                }
+                : null);
+            delayed = result.Delayed;
+            moves = new List<LevelMoveDto>(result.Moves.Count);
+            foreach (var m in result.Moves)
+            {
+                moves.Add(new LevelMoveDto(m.EventId, m.From, m.To, m.Delay.TotalHours, m.Split));
+            }
+        }
+
         schedule.ComputeCriticalPath();
 
         var links = new List<LinkDto>();
@@ -75,13 +139,52 @@ public static class ProjectScheduler
             schedule.ProjectEnd,
             schedule.ConflictCount,
             delayed,
-            schedule.Events.Select(e => new ScheduledEventDto(
-                e.Id, e.Name, e.ResourceId, e.Start, e.End, e.Lane, e.Conflict, e.Critical, e.Slack.TotalHours, e.PercentDone, e.IsMilestone,
-                e.Constraint, e.ConstraintDate, e.ConstraintViolated, e.Deadline, e.MissesDeadline, e.IsPinned,
-                e.Calendar is null ? null : CalendarTo(e.Calendar))).ToList(),
+            schedule.Events.Select(Result).ToList(),
             schedule.FirstStart,
             schedule.Direction,
-            links);
+            links,
+            moves);
+    }
+
+    private static ScheduledEventDto Result(ScheduledEvent e)
+    {
+        List<AssignmentDto>? others = null;
+        if (e.AssignmentCount > 1)
+        {
+            others = new List<AssignmentDto>();
+            foreach (var a in e.Assignments)
+            {
+                if (a.ResourceId != e.ResourceId)
+                {
+                    others.Add(new AssignmentDto(a.ResourceId, a.Units, e.LaneOn(a.ResourceId), e.ConflictOn(a.ResourceId)));
+                }
+            }
+        }
+
+        List<SplitDto>? splits = null;
+        List<SegmentDto>? segments = null;
+        if (e.Splits.Count > 0)
+        {
+            splits = new List<SplitDto>();
+            foreach (var s in e.Splits)
+            {
+                splits.Add(new SplitDto(s.Offset.TotalHours, s.Gap.TotalHours));
+            }
+
+            segments = new List<SegmentDto>();
+            for (var k = 0; k < e.SegmentCount; k++)
+            {
+                segments.Add(new SegmentDto(e.SegmentStart(k), e.SegmentEnd(k)));
+            }
+        }
+
+        var buffered = e.BufferBefore > TimeSpan.Zero || e.BufferAfter > TimeSpan.Zero;
+        return new ScheduledEventDto(
+            e.Id, e.Name, e.ResourceId, e.Start, e.End, e.Lane, e.Conflict, e.Critical, e.Slack.TotalHours, e.PercentDone, e.IsMilestone,
+            e.Constraint, e.ConstraintDate, e.ConstraintViolated, e.Deadline, e.MissesDeadline, e.IsPinned,
+            e.Calendar is null ? null : CalendarTo(e.Calendar),
+            e.Units, others, e.EffortDriven, e.Duration.TotalHours, splits, segments,
+            e.BufferBefore.TotalHours, e.BufferAfter.TotalHours, buffered ? e.BufferStart : null, buffered ? e.BufferEnd : null, e.Priority);
     }
 
     private static WorkCalendar CalendarFrom(CalendarDto? dto)

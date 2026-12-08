@@ -207,7 +207,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       body.setPointerCapture(e.pointerId);
       return;
     }
-    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+    const split = bar.classList.contains("split") && !readOnly();
+    if (e.ctrlKey || e.metaKey || (e.shiftKey && !split)) {
       e.preventDefault();
       onSelect(`${bar.dataset.id}:${e.shiftKey ? "s" : "c"}`);
       refreshHandle();
@@ -223,7 +224,10 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     const milestone = bar.classList.contains("milestone");
     const zone = edgeZone();
     const edge = milestone ? 0 : rect.width >= 20 + zone ? zone - 2 : 0;
-    const mode = milestone ? "move" : e.clientX > rect.right - zone ? "resize" : e.clientX < rect.left + edge ? "start" : "move";
+    let mode = milestone ? "move" : e.clientX > rect.right - zone ? "resize" : e.clientX < rect.left + edge ? "start" : "move";
+    // A split event: a part after the first moves on its own (the pause before it changes); Shift moves the whole.
+    const seg = split && mode === "move" && !e.shiftKey ? e.target.closest?.(".tl-seg") : null;
+    if (seg && seg.dataset.seg !== "0") mode = "seg";
     // A selected bar among several: the others on screen move with it.
     let others = [];
     if (mode === "move" && bar.classList.contains("selected")) {
@@ -234,10 +238,18 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
         return r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom;
       });
     }
+    // An event on several rows: its other bars go along in time while one is dragged.
+    const siblings = bar.classList.contains("multi") && (mode === "move" || mode === "resize" || mode === "start")
+      ? [...body.querySelectorAll(`.bar[data-id="${bar.dataset.id}"]`)].filter((b) => b !== bar)
+      : [];
     drag = {
       bar,
       id: bar.dataset.id,
+      key: bar.dataset.row ? `${bar.dataset.id}@${bar.dataset.row}` : bar.dataset.id,
       mode,
+      seg: mode === "seg" ? seg : null,
+      shiftClick: e.shiftKey,
+      siblings,
       others,
       x: e.clientX,
       y: e.clientY,
@@ -310,20 +322,29 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     }
     drag.dx = snap(rawX);
     drag.alt = e.altKey; // Alt held: the drop pins the bar where it lands
-    if (drag.mode === "move") {
+    if (drag.mode === "seg") {
+      // One part of a split event: along its row only; on the part before it, the two join.
+      drag.seg.style.transform = `translateX(${drag.dx}px)`;
+      for (const later of drag.bar.querySelectorAll(".tl-seg")) {
+        if (Number(later.dataset.seg) > Number(drag.seg.dataset.seg)) later.style.transform = `translateX(${drag.dx}px)`;
+      }
+    } else if (drag.mode === "move") {
       // Rows differ in height (they grow with their lanes), so vertical movement is free and C# finds
       // the row under the bar on drop.
       drag.dy = rawY;
       const t = `translate(${drag.dx}px, ${drag.dy}px)`;
       drag.bar.style.transform = t;
       for (const o of drag.others) o.style.transform = t;
+      for (const o of drag.siblings) o.style.transform = `translateX(${drag.dx}px)`;
       dropTarget(drag, e.clientY);
     } else if (drag.mode === "start") {
       drag.dx = Math.min(drag.dx, drag.width - 4);
       drag.bar.style.transform = `translateX(${drag.dx}px)`;
       drag.bar.style.width = `${Math.max(4, drag.width - drag.dx)}px`;
+      for (const o of drag.siblings) { o.style.transform = drag.bar.style.transform; o.style.width = drag.bar.style.width; }
     } else {
       drag.bar.style.width = `${Math.max(4, drag.width + drag.dx)}px`;
+      for (const o of drag.siblings) o.style.width = drag.bar.style.width;
     }
     dragTime(drag, e);
   };
@@ -341,6 +362,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     d.bar.classList.remove("dragging");
     d.bar.style.transform = "";
     d.bar.style.width = d.bar.classList.contains("milestone") ? "" : `${d.width}px`;
+    for (const o of d.siblings ?? []) if (o.isConnected) { o.style.transform = ""; o.style.width = `${d.width}px`; }
+    if (d.seg) for (const p of d.bar.querySelectorAll(".tl-seg")) p.style.transform = "";
   };
 
   const onUp = (e) => {
@@ -389,6 +412,11 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       return;
     }
     if (!d.moved) {
+      if (d.shiftClick) {
+        onSelect(`${d.id}:s`);
+        refreshHandle();
+        return;
+      }
       onSelect(d.id);
       refreshHandle();
       // Two clicks on one bar in quick succession: a double-click (counted here, because selecting
@@ -403,7 +431,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       return;
     }
     const t0 = performance.now();
-    onDrop(`${d.id},${d.mode},${d.dx},${d.dy}${d.mode === "move" && (e.altKey || d.alt) ? ",pin" : ""}`);
+    onDrop(`${d.key},${d.mode === "seg" ? "seg" + d.seg.dataset.seg : d.mode},${d.dx},${d.dy}${d.mode === "move" && (e.altKey || d.alt) ? ",pin" : ""}`);
     const t1 = performance.now();
     reset(d);
     refreshHandle();
@@ -903,6 +931,9 @@ export function flipRows(before) {
   });
 }
 
+/** A bar's place in the FLIP snapshot: its event, and the row for an event's bar on another of its rows. */
+const barKey = (el) => (el.dataset.row ? `${el.dataset.id}@${el.dataset.row}` : el.dataset.id);
+
 /** Where every bar on screen is, before an edit (body pixels, so a scroll in between does not matter). */
 export function flipBefore() {
   snapshot = null;
@@ -913,7 +944,7 @@ export function flipBefore() {
   for (const el of currentBody.querySelectorAll(".bar")) {
     const r = el.getBoundingClientRect();
     if (r.right < v.left || r.left > v.right || r.bottom < v.top || r.top > v.bottom) continue;
-    snapshot.set(el.dataset.id, { x: r.left - b.left, y: r.top - b.top, w: r.width });
+    snapshot.set(barKey(el), { x: r.left - b.left, y: r.top - b.top, w: r.width });
   }
 }
 
@@ -940,7 +971,7 @@ export function flipAfter(kind, focus) {
       const r = el.getBoundingClientRect();
       if (r.right < v.left || r.left > v.right || r.bottom < v.top || r.top > v.bottom) continue;
       const id = el.dataset.id;
-      const old = before.get(id);
+      const old = before.get(barKey(el));
       if (!old) {
         el.animate([{ opacity: 0, transform: "scale(.9)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: GLIDE, fill: "backwards" });
         appeared++;
@@ -961,7 +992,7 @@ export function flipAfter(kind, focus) {
       deps.animate([{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }], { duration: kind === "level" ? 700 : 460, easing: "ease-out" });
     }
     if (focus >= 0) {
-      const el = body.querySelector(`.bar[data-id="${focus}"]`);
+      const el = body.querySelector(`.bar:not(.assist)[data-id="${focus}"]`);
       // Landed on top of something: a shake, then the corner notch says what.
       if (el?.classList.contains("conflict")) shakeBar(el, 440);
     }
@@ -988,7 +1019,7 @@ export function pulse(id) {
   if (!body || still()) return;
   let tries = 0;
   const find = () => {
-    const el = body.querySelector(`.bar[data-id="${id}"]`);
+    const el = body.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
     if (!el) {
       if (++tries < 60) requestAnimationFrame(find);
       return;
@@ -1009,13 +1040,13 @@ function shakeBar(el, delay = 0) {
 
 /** The bar shakes: an edit of it was refused. */
 export function shake(id) {
-  const el = currentBody?.querySelector(`.bar[data-id="${id}"]`);
+  const el = currentBody?.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
   if (el && !still()) shakeBar(el);
 }
 
 /** "left,top,width,height" of a bar in client pixels, or "" when it is not rendered. */
 export function barRect(id) {
-  const el = currentBody?.querySelector(`.bar[data-id="${id}"]`);
+  const el = currentBody?.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
   if (!el) return "";
   const r = el.getBoundingClientRect();
   return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}`;
@@ -1032,7 +1063,7 @@ export function renameStart(id, name) {
   fx.layer.querySelector(".tl-rename")?.remove();
   let tries = 0;
   const open = () => {
-    const bar = body.querySelector(`.bar[data-id="${id}"]`);
+    const bar = body.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
     if (!bar) {
       if (++tries < 60) requestAnimationFrame(open);
       return;
@@ -1113,16 +1144,19 @@ function drawIn(path) {
 
 // ---- the hover card ---------------------------------------------------------------------------------
 
-/** In Focus mode C# draws the hovered event's chain: tell it which event that is, once the pointer rests a moment. */
+/**
+ * Tell C# which event is hovered (its Hovered signal), once the pointer rests a moment: in Focus mode it draws that
+ * event's chain, so soon; otherwise only the host reads it, so after the rest the hover card waits for.
+ */
 function hoverLines(bar) {
   clearTimeout(hoverTimer);
   const id = bar?.dataset.id ?? null;
   if (id === hoverSent || !command) return;
-  if (currentBody?.dataset.deps !== "focus" && hoverSent === null) return;
+  const focus = currentBody?.dataset.deps === "focus";
   hoverTimer = setTimeout(() => {
     hoverSent = id;
     command?.(`hover:${id ?? -1}`);
-  }, id ? 60 : 160);
+  }, focus ? (id ? 60 : 160) : 400);
 }
 
 function hover(e) {
@@ -1130,7 +1164,9 @@ function hover(e) {
   if (e.target === fx.handle || e.target === fx.handleStart) return; // moving onto a handle keeps the bar it belongs to
   const bar = e.target.closest?.(".bar");
   if (bar === fx.hovered) return;
+  siblingsOf(fx.hovered, false);
   fx.hovered = bar;
+  siblingsOf(bar, true);
   hoverLines(bar);
   placeHandle();
   clearTimeout(cardTimer);
@@ -1141,6 +1177,14 @@ function hover(e) {
   // At once if a card is already open (moving along a row), after a short rest otherwise.
   const open = fx.card.classList.contains("open");
   cardTimer = setTimeout(() => showCard(bar), open ? 0 : 380);
+}
+
+/** An event on several rows: hovering one of its bars outlines the others. */
+function siblingsOf(bar, on) {
+  if (!bar?.classList.contains("multi") || !currentBody) return;
+  for (const b of currentBody.querySelectorAll(`.bar[data-id="${bar.dataset.id}"]`)) {
+    if (b !== bar) b.classList.toggle("sibling", on);
+  }
 }
 
 function showCard(bar) {
@@ -1171,6 +1215,7 @@ function showCard(bar) {
 function hideCard() {
   clearTimeout(cardTimer);
   if (!fx) return;
+  siblingsOf(fx.hovered, false);
   fx.hovered = null;
   fx.card.classList.remove("open");
 }
@@ -1228,10 +1273,10 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "nu
 function dragTime(d, e) {
   if (!fx) return;
   const pph = Number(currentBody.dataset.pxPerHour);
-  const x = d.mode === "resize" ? d.left + Math.max(4, d.width + d.dx) : d.left + d.dx;
+  const x = d.mode === "resize" ? d.left + Math.max(4, d.width + d.dx) : d.mode === "seg" ? d.left + d.seg.offsetLeft + d.dx : d.left + d.dx;
   const when = timeFormat.format(new Date(fx.origin + (x / pph) * 3600e3)).replace(",", "");
   const where = d.mode === "move" ? d.target?.querySelector(".tl-row-name")?.textContent : null;
-  fx.pill.textContent = d.mode === "move" ? `${d.alt ? "Pin at" : "Not before"} ${when}${where ? " · " + where : ""}` : d.mode === "start" ? `Starts ${when}, same end` : `Ends ${when}`;
+  fx.pill.textContent = d.mode === "seg" ? `Part ${Number(d.seg.dataset.seg) + 1} starts ${when}` : d.mode === "move" ? `${d.alt ? "Pin at" : "Not before"} ${when}${where ? " · " + where : ""}` : d.mode === "start" ? `Starts ${when}, same end` : `Ends ${when}`;
   fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
   fx.pill.style.top = `${Math.round(e.clientY + 18)}px`;
   fx.pill.classList.add("open");

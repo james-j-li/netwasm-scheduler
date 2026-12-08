@@ -19,6 +19,7 @@ public static class DemoCatalog
     public const string Links = "Links";
     public const string Rules = "Rules";
     public const string RichEvents = "Rich events";
+    public const string Work = "Work";
     public const string Engine = "Engine";
     public const string Grid = "Grid";
     public const string Navigation = "Navigation";
@@ -26,7 +27,7 @@ public static class DemoCatalog
     private static FeatureDemo[]? s_all;
 
     /// <summary>The groups, in order.</summary>
-    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Engine, Grid, Navigation];
+    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation];
 
     /// <summary>Every demo, in order: by group, then as the group lists them.</summary>
     public static IReadOnlyList<FeatureDemo> All => s_all ??=
@@ -36,6 +37,7 @@ public static class DemoCatalog
         .. LinkDemos.All(),
         .. RuleDemos.All(),
         .. RichDemos.All(),
+        .. WorkDemos.All(),
         .. EngineDemos.All(),
         .. GridDemos.All(),
         .. NavigationDemos.All(),
@@ -63,6 +65,7 @@ public static class DemoCatalog
         Links => "Dependencies: drawing them, the four link types, selecting one, loops refused, and the critical path.",
         Rules => "Dates the engine schedules by: constraints, deadlines, pinned events, backward from a deadline and as late as possible.",
         RichEvents => "More than a bar: time ranges, progress, milestones, several events at once and the clipboard.",
+        Work => "Who does the work and how: several resources on one event, effort shared between them, events split into parts, buffers.",
         Engine => "The scheduling engine underneath: calendars, levelling, the change log and the same code on a server.",
         Grid => "The resource grid on the left: columns, filters, groups, a tree and how overlaps are laid out.",
         Navigation => "Getting around a big schedule: zoom, the minimap, the summary row, histograms and find.",

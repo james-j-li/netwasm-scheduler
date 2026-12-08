@@ -217,13 +217,18 @@ public sealed class TimelineView(TimelineModel model) : Component
         var parts = new List<Content>
         {
             Class(bar.Classes),
-            Attr("id", BarId(bar.Id)),
+            Attr("id", e.ResourceId == bar.Row || bar.Row < 0 ? BarId(bar.Id) : BarId(bar.Id) + "-r" + TimeText.Int(bar.Row)),
             Attr("role", "button"),
             Attr("aria-current", bar.Classes.Contains(" selected", StringComparison.Ordinal) ? "true" : "false"),
             Attr("data-id", TimeText.Int(bar.Id)),
             Attr("data-tip", Tip(e)),
             Attr("aria-label", e.Name),
         };
+        if (e.ResourceId != bar.Row && bar.Row >= 0)
+        {
+            parts.Add(Attr("data-row", TimeText.Int(bar.Row)));
+        }
+
         if (bar.IsMilestone)
         {
             // A diamond at its instant, the label beside it up to the next bar.
@@ -244,9 +249,33 @@ public sealed class TimelineView(TimelineModel model) : Component
             _ = bar.Moved.Value;
             return "left:" + TimelineModel.Fmt(bar.X) + "px;top:" + TimelineModel.Fmt(bar.Y) + "px;width:" + TimelineModel.Fmt(bar.Width) + "px" + height;
         }));
-        if (bar.Done > 0)
+        if (bar.Parts is { } pieces)
+        {
+            // A split event: its parts as bars of their own, a dotted line through the pauses.
+            parts.Add(Span(Class("tl-seg-line")));
+            for (var k = 0; k < pieces.Length; k++)
+            {
+                parts.Add(Span(Class("tl-seg"), Attr("data-seg", TimeText.Int(k)), Style(pieces[k])));
+            }
+        }
+        else if (bar.Done > 0)
         {
             parts.Add(Span(Class("bar-done"), Style($"width:{bar.Done}%")));
+        }
+
+        if (bar.BufferBefore is { } b)
+        {
+            parts.Add(Span(Class("tl-buf before"), Style(b)));
+        }
+
+        if (bar.BufferAfter is { } a)
+        {
+            parts.Add(Span(Class("tl-buf after"), Style(a)));
+        }
+
+        if (bar.Units != 100)
+        {
+            parts.Add(Span(Class("bar-units"), TimeText.Int(bar.Units) + "%"));
         }
 
         if (bar.Classes.Contains(" primary", StringComparison.Ordinal))
@@ -375,6 +404,14 @@ public sealed class TimelineView(TimelineModel model) : Component
                 tip.Append(": missed by ").Append(Slack(s.CalendarOf(e).WorkBetween(deadline, e.End)));
             }
         }
+
+        // Its other resources, effort, parts, buffers and priority: one line, for what it has.
+        var more = e.AssignmentCount > 1 ? "\nWith " + TimeText.Int(e.AssignmentCount - 1) + " more resource" + (e.AssignmentCount > 2 ? "s" : "") : "";
+        more += e.EffortDriven ? (more.Length > 0 ? ", effort-driven" : "\nEffort-driven") : "";
+        more += e.SegmentCount > 1 ? (more.Length > 0 ? ", " : "\n") + "in " + TimeText.Int(e.SegmentCount) + " parts" : "";
+        more += e.BufferStart != e.Start || e.BufferEnd != e.End ? (more.Length > 0 ? ", " : "\n") + "buffers" : "";
+        more += e.Priority != 500 ? (more.Length > 0 ? ", " : "\n") + "priority " + TimeText.Int(e.Priority) : "";
+        tip.Append(more);
 
         if (e.Calendar is { } own)
         {

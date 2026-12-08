@@ -76,6 +76,27 @@ public sealed record Bar(string Key, int Id, double X, double Y, double Width, s
 
     // Its pin, constraint and deadline marks, as text (null: none): a change rebuilds the bar.
     internal string? Marks { get; init; }
+
+    /// <summary>
+    /// The resource row it is drawn on. An event on several resources has a bar on each; the one on its primary
+    /// resource carries the selection, the others have the class "assist".
+    /// </summary>
+    public int Row { get; init; } = -1;
+
+    /// <summary>A split event's parts: the style of each (left and width in percent of the bar; null: one piece).</summary>
+    public string[]? Parts { get; init; }
+
+    /// <summary>The style of its set-up buffer's tail, in percent of the bar (null: none).</summary>
+    public string? BufferBefore { get; init; }
+
+    /// <summary>The style of its clean-up buffer's tail (null: none).</summary>
+    public string? BufferAfter { get; init; }
+
+    /// <summary>Its units on this row in whole percent (100: full time).</summary>
+    public int Units { get; init; } = 100;
+
+    // Parts, buffers and units as text (null: none of them): a change rebuilds the bar.
+    internal string? Shape { get; init; }
 }
 
 /// <summary>
@@ -740,7 +761,7 @@ public sealed partial class TimelineModel
         var linkFrom = LinkingFrom.Value;
         var linked = LinkedTo(selected);
         // Bars that overlap the selected one get a full red outline; elsewhere a conflict is a corner notch.
-        var sel = selected is int sid && !Schedule.Events[sid].IsRemoved && Schedule.Events[sid].ResourceId == row.Index && Schedule.Events[sid].Conflict
+        var sel = selected is int sid && !Schedule.Events[sid].IsRemoved && Schedule.Events[sid].ConflictOn(row.Index)
             ? Schedule.Events[sid]
             : null;
         var from = TimeAt(w.X0);
@@ -766,18 +787,27 @@ public sealed partial class TimelineModel
             var milestone = e.IsMilestone;
             var x = milestone ? F(X(e.Start)) - MilestoneHalf : X(e.Start);
             var width = milestone ? 2 * MilestoneHalf : Math.Max(3, (e.End - e.Start).TotalHours * pph);
-            var (y, height) = BarY(e.Lane, lanes, layout);
+            var assist = e.ResourceId != row.Index;
+            var lane = assist ? e.LaneOn(row.Index) : e.Lane;
+            var (y, height) = BarY(lane, lanes, layout);
             BarContent? content = contentOf is null ? null : contentOf(e);
             var inSelection = IsSelected(e.Id);
+            string[]? parts = null;
+            string? before = null, after = null;
+            var units = 100;
+            var shape = milestone ? null : ShapeOf(e, row.Index, out parts, out before, out after, out units);
             var classes = (milestone ? "bar milestone step-" : "bar step-") + Colour(e)
-                + (e.Conflict ? " conflict" : "")
-                + (sel is not null && e.Id != sel.Id && e.Start < sel.End && sel.Start < e.End ? " overlap" : "")
+                + (assist ? " assist" : "")
+                + (e.AssignmentCount > 1 ? " multi" : "")
+                + (shape is null ? "" : (parts is null ? "" : " split") + (before is not null || after is not null ? " buffered" : "") + (units != 100 ? " part" : ""))
+                + (e.ConflictOn(row.Index) ? " conflict" : "")
+                + (sel is not null && e.Id != sel.Id && e.BufferStart < sel.BufferEnd && sel.BufferStart < e.BufferEnd ? " overlap" : "")
                 + (critical ? (e.Critical ? " critical" : " noncritical") : "")
-                + (inSelection ? (selected == e.Id ? " selected primary" : " selected") : linked is not null && linked.Contains(e.Id) ? " linked" : "")
+                + (inSelection ? (selected == e.Id && !assist ? " selected primary" : " selected") : linked is not null && linked.Contains(e.Id) ? " linked" : "")
                 + (linkFrom == e.Id ? " link-from" : "")
                 + (filtered ? " filtered" : "")
                 + (e.IsPinned || e.Deadline is not null || e.ConstraintDate is not null && e.Constraint != ConstraintType.StartNoEarlierThan ? " marked" : "")
-                + (layout == Timeline.EventLayout.Stack ? "" : LayoutClass(e.Lane, lanes, layout, height))
+                + (layout == Timeline.EventLayout.Stack ? "" : LayoutClass(lane, lanes, layout, height))
                 + (content is { CssClass: { Length: > 0 } css } ? " " + css : "");
             if (deferring && (x + width < visLeft || x > visRight))
             {
@@ -811,6 +841,7 @@ public sealed partial class TimelineModel
                 || !string.Equals(bar.Classes, classes, StringComparison.Ordinal)
                 || !string.Equals(bar.Name, e.Name, StringComparison.Ordinal)
                 || !string.Equals(bar.Marks, marks, StringComparison.Ordinal)
+                || !string.Equals(bar.Shape, shape, StringComparison.Ordinal)
                 || !Nullable.Equals(bar.Content, content))
             {
                 var key = string.Concat(
@@ -819,8 +850,12 @@ public sealed partial class TimelineModel
                     room == 0 ? "" : "|r" + TimeText.Int(room),
                     content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge, badge ? "\u0001b" : "") : "",
                     height == 0 ? "" : "|h" + TimeText.Int(height))
-                    + (marks is null ? "" : "|m" + marks);
-                bar = new Bar(key, e.Id, x, y, width, classes) { Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge, Start = e.Start.Ticks, End = e.End.Ticks, Marks = marks };
+                    + (marks is null ? "" : "|m" + marks) + (shape is null ? "" : "|s" + shape) + (assist ? "|@" + TimeText.Int(row.Index) : "");
+                bar = new Bar(key, e.Id, x, y, width, classes)
+                {
+                    Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge,
+                    Start = e.Start.Ticks, End = e.End.Ticks, Marks = marks, Row = row.Index, Shape = shape, Parts = parts, BufferBefore = before, BufferAfter = after, Units = units,
+                };
             }
             else if (bar.X != x || bar.Width != width)
             {
@@ -842,6 +877,52 @@ public sealed partial class TimelineModel
         TimelineJs.Report($"{{\"barsCalls\":{_windowCalls},\"barsMsTotal\":{Fmt(_barsMs)}}}");
         return bars;
     }
+
+    /// <summary>
+    /// A bar's parts (a split event) and buffers as the styles of their elements, in percent of the bar (so a zoom keeps
+    /// them), and its units on a row; their text is the key's. Null when it has none (one piece, no buffers, full time).
+    /// </summary>
+    private static string? ShapeOf(ScheduledEvent e, int row, out string[]? parts, out string? before, out string? after, out int units)
+    {
+        parts = null;
+        before = after = null;
+        units = (int)Math.Round(e.UnitsOn(row) * 100);
+        var count = e.SegmentCount;
+        if (count == 1 && e.BufferStart == e.Start && e.BufferEnd == e.End && units == 100)
+        {
+            return null;
+        }
+
+        var span = Math.Max(1, (e.End - e.Start).TotalMinutes) / 100;
+        var text = TimeText.Int(units);
+        if (count > 1)
+        {
+            parts = new string[count];
+            for (var k = 0; k < count; k++)
+            {
+                parts[k] = "left:" + Pct((e.SegmentStart(k) - e.Start).TotalMinutes / span) + "%;width:" + Pct((e.SegmentEnd(k) - e.SegmentStart(k)).TotalMinutes / span) + "%";
+                text += "|" + parts[k];
+            }
+        }
+
+        if (e.BufferStart != e.Start)
+        {
+            var w = Pct((e.Start - e.BufferStart).TotalMinutes / span);
+            before = "width:" + w + "%;left:-" + w + "%";
+            text += "|b" + before;
+        }
+
+        if (e.BufferEnd != e.End)
+        {
+            after = "width:" + Pct((e.BufferEnd - e.End).TotalMinutes / span) + "%";
+            text += "|a" + after;
+        }
+
+        return text;
+    }
+
+    /// <summary>A percentage to a hundredth.</summary>
+    private static string Pct(double v) => TimeText.Num(Math.Round(v * 100) / 100);
 
     /// <summary>What a bar's marks show, as text: its pin and the links it breaks, its constraint, its deadline.</summary>
     private string MarksOf(ScheduledEvent e)
@@ -1091,11 +1172,11 @@ public sealed partial class TimelineModel
                 }
 
                 var flags = Colour(e)
-                    | (e.Conflict ? FlagConflict : 0)
+                    | (e.ConflictOn(r) ? FlagConflict : 0)
                     | (critical ? (e.Critical ? FlagCritical : FlagDimmed) : filtered ? FlagDimmed : 0)
                     | (selected == e.Id ? FlagSelected : 0)
                     | (e.IsMilestone ? FlagMilestone : (int)Math.Round(e.PercentDone * 100) << DoneShift);
-                var (y, height) = BarY(e.Lane, lanes, layout);
+                var (y, height) = BarY(e.LaneOn(r), lanes, layout);
                 var width = (e.End - e.Start).TotalHours * pph;
                 // Whole pixels, two at least, down to Weeks (1 px an hour or more); further out the true
                 // place and width, to a quarter pixel (the canvas adds up the bars that share a pixel).
@@ -1293,15 +1374,18 @@ public sealed partial class TimelineModel
     public bool DependenciesDrawn => ShowDependencies.Value && DependencyMode.Value != Timeline.DependencyMode.Off && _pph >= CanvasBelow;
 
     /// <summary>The middle of an event's bar in body pixels; -1 when its row is not shown.</summary>
-    private int MiddleY(ScheduledEvent e)
+    private int MiddleY(ScheduledEvent e) => MiddleY(e, e.ResourceId);
+
+    /// <summary>The middle of an event's bar on one of its rows, in body pixels; -1 when that row is not shown.</summary>
+    private int MiddleY(ScheduledEvent e, int resourceId)
     {
-        var v = RowOf(e.ResourceId);
+        var v = RowOf(resourceId);
         if (v < 0)
         {
             return -1;
         }
 
-        var (y, height) = BarY(e.Lane, Schedule.Resources[e.ResourceId].LaneCount, _eventLayout);
+        var (y, height) = BarY(e.LaneOn(resourceId), Schedule.Resources[resourceId].LaneCount, _eventLayout);
         return _rowTop[v] + y + (height == 0 ? _metrics.Bar : height) / 2;
     }
 
@@ -1538,7 +1622,9 @@ public sealed partial class TimelineModel
     public void Drop(string message)
     {
         var p = message.Split(',');
-        var id = TimeText.ParseInt(p[0]);
+        // "id@row": the bar on another of the event's rows than its primary one.
+        var at = p[0].IndexOf('@');
+        var id = TimeText.ParseInt(at < 0 ? p[0] : p[0].Substring(0, at));
         if (!Live(id))
         {
             return;
@@ -1549,10 +1635,23 @@ public sealed partial class TimelineModel
         var e = Schedule.Events[id];
         var snap = Snap;
         var shift = TimeSpan.FromMinutes(Math.Round(dx / _pph * 60 / snap) * snap);
+        var onRow = at < 0 ? e.ResourceId : TimeText.ParseInt(p[0].Substring(at + 1));
+        if (p[1].StartsWith("seg", StringComparison.Ordinal) && TimeText.ParseInt(p[1].Substring(3)) is var part and > 0)
+        {
+            MovePart(e, part, shift);
+            return;
+        }
+
+        if (onRow != e.ResourceId && e.IsAssignedTo(onRow) && p[1] == "move")
+        {
+            DropAssist(e, onRow, shift, dy);
+            return;
+        }
+
         switch (p[1])
         {
             case "resize":
-                SetWorkCore(id, SnapWork(Schedule.CalendarOf(e).WorkBetween(e.Start, e.End + shift)), fromUi: true, "drop", $"Resized “{e.Name}” to");
+                SetWorkCore(id, SnapWork(WorkFor(e, Schedule.CalendarOf(e).WorkBetween(e.Start, e.End + shift))), fromUi: true, "drop", $"Resized “{e.Name}” to");
                 break;
             case "start":
                 SetStartCore(id, e.Start + shift, fromUi: true, "drop");
@@ -1603,6 +1702,12 @@ public sealed partial class TimelineModel
         var e = Schedule.Events[eventId];
         if (!Live(eventId) || !Allowed(new EditRequest(EditKind.Move, eventId, resourceId, notBefore ?? e.Start, e.Work, e.Name), fromUi))
         {
+            return false;
+        }
+
+        if (resourceId != e.ResourceId && e.IsAssignedTo(resourceId))
+        {
+            Refuse(eventId, $"“{e.Name}” is on {Schedule.Resources[resourceId].Name} already");
             return false;
         }
 
@@ -1761,7 +1866,7 @@ public sealed partial class TimelineModel
         }
 
         var calendar = Schedule.CalendarOf(e);
-        var work = SnapWork(calendar.WorkBetween(calendar.NextWorkingInstant(start), e.End));
+        var work = SnapWork(WorkFor(e, calendar.WorkBetween(calendar.NextWorkingInstant(start), e.End)));
         if (!Allowed(new EditRequest(EditKind.ResizeStart, eventId, e.ResourceId, start, work, e.Name), fromUi))
         {
             return false;

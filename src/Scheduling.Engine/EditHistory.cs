@@ -249,6 +249,81 @@ public sealed class EditHistory
         return Record(new Single("Calendar of " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).WithCalendar(calendar)));
     }
 
+    /// <summary><see cref="Schedule.AddAssignment"/>, remembered.</summary>
+    public IReadOnlyCollection<int> AddAssignment(int eventId, int resourceId, double units = 1)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Assign " + Schedule.Resources[resourceId].Name + " to " + e.Name, eventId, Inputs.Of(e), Schedule.WithAssignment(e, resourceId, units)));
+    }
+
+    /// <summary><see cref="Schedule.RemoveAssignment"/>, remembered.</summary>
+    public IReadOnlyCollection<int> RemoveAssignment(int eventId, int resourceId)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Take " + Schedule.Resources[resourceId].Name + " off " + e.Name, eventId, Inputs.Of(e), Schedule.WithoutAssignment(e, resourceId)));
+    }
+
+    /// <summary><see cref="Schedule.SetUnits"/>, remembered.</summary>
+    public IReadOnlyCollection<int> SetUnits(int eventId, int resourceId, double units)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Units of " + e.Name, eventId, Inputs.Of(e), Schedule.WithUnits(e, resourceId, units)));
+    }
+
+    /// <summary><see cref="Schedule.Reassign"/>, remembered.</summary>
+    public IReadOnlyCollection<int> Reassign(int eventId, int fromResourceId, int toResourceId) => Reassign(eventId, fromResourceId, toResourceId, null);
+
+    /// <summary>
+    /// <see cref="Schedule.Reassign"/> and, with <paramref name="notBefore"/>, a move of the whole event there (as
+    /// <see cref="Move(int, DateTime?, int)"/>): one of its bars dragged along and onto another row. One edit.
+    /// </summary>
+    public IReadOnlyCollection<int> Reassign(int eventId, int fromResourceId, int toResourceId, DateTime? notBefore)
+    {
+        var e = Schedule.Events[eventId];
+        var after = Schedule.Reassigned(e, fromResourceId, toResourceId);
+        return Record(new Single((fromResourceId == toResourceId ? "Move " : "Reassign ") + e.Name, eventId, Inputs.Of(e), notBefore is null ? after : Schedule.Moved(after, e, notBefore)));
+    }
+
+    /// <summary><see cref="Schedule.SetEffortDriven"/>, remembered.</summary>
+    public IReadOnlyCollection<int> SetEffortDriven(int eventId, bool effortDriven)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single((effortDriven ? "Effort-driven " : "Fixed duration ") + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).WithEffortDriven(effortDriven)));
+    }
+
+    /// <summary><see cref="Schedule.Split"/>, remembered.</summary>
+    public IReadOnlyCollection<int> Split(int eventId, DateTime at, TimeSpan gap)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Split " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).WithSplits(Schedule.SplitAt(e, at, gap))));
+    }
+
+    /// <summary><see cref="Schedule.SetSplits"/>, remembered.</summary>
+    public IReadOnlyCollection<int> SetSplits(int eventId, IReadOnlyList<EventSplit>? splits, string? label = null)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single(label ?? "Split " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).WithSplits(Schedule.NormalSplits(splits))));
+    }
+
+    /// <summary><see cref="Schedule.SetBuffers"/>, remembered.</summary>
+    public IReadOnlyCollection<int> SetBuffers(int eventId, TimeSpan before, TimeSpan after)
+    {
+        if (before < TimeSpan.Zero || after < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(before), "A buffer cannot be negative.");
+        }
+
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Buffers of " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).WithBuffers(before, after)));
+    }
+
+    /// <summary><see cref="Schedule.SetPriority"/>, remembered.</summary>
+    public IReadOnlyCollection<int> SetPriority(int eventId, int priority)
+    {
+        var e = Schedule.Events[eventId];
+        return Record(new Single("Priority of " + e.Name, eventId, Inputs.Of(e), Inputs.Of(e).WithPriority(Schedule.CheckPriority(priority))));
+    }
+
     /// <summary><see cref="Schedule.Unpin"/>, remembered.</summary>
     public IReadOnlyCollection<int> Unpin(int eventId)
     {
@@ -382,7 +457,10 @@ public sealed class EditHistory
     /// <see cref="Schedule.Level"/>, remembered as one edit: one undo takes every delay it added away.
     /// </summary>
     /// <returns>Ids of the events it delayed.</returns>
-    public IReadOnlyList<int> Level()
+    public IReadOnlyList<int> Level() => Level(null).Delayed;
+
+    /// <summary><see cref="Schedule.Level(LevelOptions)"/>, remembered as one edit.</summary>
+    public LevelResult Level(LevelOptions? options)
     {
         var before = new Inputs[Schedule.Events.Count];
         foreach (var e in Schedule.Events)
@@ -390,10 +468,11 @@ public sealed class EditHistory
             before[e.Id] = Inputs.Of(e);
         }
 
-        var delayed = Schedule.Level();
+        var result = Schedule.Level(options);
+        var delayed = result.Delayed;
         if (delayed.Count == 0)
         {
-            return delayed;
+            return result;
         }
 
         var changes = new List<(int, Inputs, Inputs)>(delayed.Count);
@@ -403,7 +482,7 @@ public sealed class EditHistory
         }
 
         Push(new Bulk("Level resources", changes));
-        return delayed;
+        return result;
     }
 
     /// <summary>Puts back what the last edit (or batch) replaced. Returns the events that changed (empty if nothing to undo).</summary>
