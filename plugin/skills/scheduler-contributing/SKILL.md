@@ -90,8 +90,14 @@ to the timeline and paste the before/after numbers in the PR. Compare runs on on
 
 Time zones at the view edge; publishing packages (the owner's decision); SS/FF dependencies and
 "must finish by" constraints; levelling priorities and ranges; ranges drawn by the user and ranges
-the engine schedules around; milestone diamonds and progress on the Weeks canvas; the WebAssembly
-size (1,006 KB in 0.4.0, up from 777 KB) and the 500-event group drop's occasional long frame.
+the engine schedules around; continuous zoom and a minimap; a summary row and a resource histogram;
+the WebAssembly size (1,005 KB in 0.5.0: trims took 0.4's 1,006 KB to 905 KB, the grid added about
+100 KB; the bench fails above 1,024 KB).
+
+Rows are a view (0.5): every y <-> resource mapping goes through the row list in
+`TimelineModel.Rows.cs` (`RowOf`, `ResourceAt`, `ResourceSteps`, `PositionOf`). A new feature that
+turns a position into a resource, or moves "one row down", must use them, never resource ids as
+row numbers. The demo's default view has four columns; the bench's main runs use `?grid=0`.
 
 ## Using it from blaizio-netwasm
 
