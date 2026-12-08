@@ -505,35 +505,105 @@ public sealed class EditHistory
     private IReadOnlyCollection<int> ApplyInputs(int eventId, Inputs inputs) =>
         Schedule.Update(eventId, inputs.NotBefore, inputs.ResourceId, inputs.Work);
 
-    private readonly record struct Inputs(int ResourceId, TimeSpan Work, DateTime? NotBefore)
+    // Plain classes, not records: records bring value equality, hashing and printing that nothing here
+    // uses, and in WebAssembly each of those is code in the download.
+    private readonly struct Inputs
     {
+        public Inputs(int resourceId, TimeSpan work, DateTime? notBefore)
+        {
+            ResourceId = resourceId;
+            Work = work;
+            NotBefore = notBefore;
+        }
+
+        public int ResourceId { get; }
+
+        public TimeSpan Work { get; }
+
+        public DateTime? NotBefore { get; }
+
         public static Inputs Of(ScheduledEvent e) => new(e.ResourceId, e.Work, e.NotBefore);
     }
 
-    private abstract record Edit(string Label);
-
-    private sealed record Single(string Label, int EventId, Inputs Before, Inputs After) : Edit(Label);
-
-    private sealed record Bulk(string Label, List<(int EventId, Inputs Before, Inputs After)> Changes) : Edit(Label);
-
-    private sealed record Group(string Label, List<Edit> Edits) : Edit(Label);
-
-    private sealed record Many(string Label, List<(int EventId, Inputs Before, Inputs After)> Changes) : Edit(Label);
-
-    private sealed record Added(string Label, int EventId) : Edit(Label)
+    private abstract class Edit(string label)
     {
+        public string Label { get; } = label;
+    }
+
+    private sealed class Single(string label, int eventId, Inputs before, Inputs after) : Edit(label)
+    {
+        public int EventId { get; } = eventId;
+
+        public Inputs Before { get; } = before;
+
+        public Inputs After { get; } = after;
+    }
+
+    private sealed class Bulk(string label, List<(int EventId, Inputs Before, Inputs After)> changes) : Edit(label)
+    {
+        public List<(int EventId, Inputs Before, Inputs After)> Changes { get; } = changes;
+    }
+
+    private sealed class Group(string label, List<Edit> edits) : Edit(label)
+    {
+        public List<Edit> Edits { get; } = edits;
+    }
+
+    private sealed class Many(string label, List<(int EventId, Inputs Before, Inputs After)> changes) : Edit(label)
+    {
+        public List<(int EventId, Inputs Before, Inputs After)> Changes { get; } = changes;
+    }
+
+    private sealed class Added(string label, int eventId) : Edit(label)
+    {
+        public int EventId { get; } = eventId;
+
         public IReadOnlyList<Dependency> Dependencies { get; set; } = Array.Empty<Dependency>();
     }
 
-    private sealed record Removed(string Label, int EventId, IReadOnlyList<Dependency> Dependencies) : Edit(Label);
+    private sealed class Removed(string label, int eventId, IReadOnlyList<Dependency> dependencies) : Edit(label)
+    {
+        public int EventId { get; } = eventId;
 
-    private sealed record Renamed(string Label, int EventId, string Before, string After) : Edit(Label);
+        public IReadOnlyList<Dependency> Dependencies { get; } = dependencies;
+    }
 
-    private sealed record Progressed(string Label, int EventId, double Before, double After) : Edit(Label);
+    private sealed class Renamed(string label, int eventId, string before, string after) : Edit(label)
+    {
+        public int EventId { get; } = eventId;
 
-    private sealed record Linked(string Label, Dependency Dependency) : Edit(Label);
+        public string Before { get; } = before;
 
-    private sealed record Unlinked(string Label, List<Dependency> Dependencies) : Edit(Label);
+        public string After { get; } = after;
+    }
 
-    private sealed record LagChanged(string Label, int From, int To, TimeSpan Before, TimeSpan After) : Edit(Label);
+    private sealed class Progressed(string label, int eventId, double before, double after) : Edit(label)
+    {
+        public int EventId { get; } = eventId;
+
+        public double Before { get; } = before;
+
+        public double After { get; } = after;
+    }
+
+    private sealed class Linked(string label, Dependency dependency) : Edit(label)
+    {
+        public Dependency Dependency { get; } = dependency;
+    }
+
+    private sealed class Unlinked(string label, List<Dependency> dependencies) : Edit(label)
+    {
+        public List<Dependency> Dependencies { get; } = dependencies;
+    }
+
+    private sealed class LagChanged(string label, int from, int to, TimeSpan before, TimeSpan after) : Edit(label)
+    {
+        public int From { get; } = from;
+
+        public int To { get; } = to;
+
+        public TimeSpan Before { get; } = before;
+
+        public TimeSpan After { get; } = after;
+    }
 }

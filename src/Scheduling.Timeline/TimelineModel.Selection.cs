@@ -73,6 +73,17 @@ public sealed partial class TimelineModel
         return ids;
     }
 
+    private static int? MaxOf(HashSet<int> set)
+    {
+        int? max = null;
+        foreach (var id in set)
+        {
+            max = max is int m && m > id ? m : id;
+        }
+
+        return max;
+    }
+
     /// <summary>Selects one event alone (or nothing).</summary>
     private void SelectOnly(int? id)
     {
@@ -154,7 +165,7 @@ public sealed partial class TimelineModel
         {
             if (primary == id)
             {
-                primary = set.Count > 0 ? set.Max() : null;
+                primary = MaxOf(set);
             }
         }
         else
@@ -236,16 +247,31 @@ public sealed partial class TimelineModel
         var from = TimeAt(left - MilestoneHalf);
         var to = TimeAt(right + MilestoneHalf);
         var m = _metrics;
-        for (var r = RowAt(top); r <= RowAt(bottom) && r < Schedule.Resources.Count; r++)
+        var layout = _eventLayout;
+        for (var v = RowAt(top); v <= RowAt(bottom) && v < _viewRes.Length; v++)
         {
+            var r = _viewRes[v];
+            if (r < 0)
+            {
+                continue;
+            }
+
+            var lanes = Schedule.Resources[r].LaneCount;
             _hits.Clear();
             Schedule.EventsInWindow(r, from, to, _hits);
             foreach (var e in _hits)
             {
-                var barTop = _rowTop[r] + m.Padding + e.Lane * m.Lane;
+                // Events the filter hides or dims are not picked.
+                if (!PassesEventFilter(e))
+                {
+                    continue;
+                }
+
+                var (y, height) = BarY(e.Lane, lanes, layout);
+                var barTop = _rowTop[v] + y;
                 var x = X(e.Start);
                 var (l, rr) = e.IsMilestone ? (x - MilestoneHalf, x + MilestoneHalf) : (x, Math.Max(x + 3, X(e.End)));
-                if (barTop < bottom && barTop + m.Bar > top && l < right && rr > left && set.Add(e.Id))
+                if (barTop < bottom && barTop + (height == 0 ? m.Bar : height) > top && l < right && rr > left && set.Add(e.Id))
                 {
                     last = e.Id;
                 }
@@ -262,10 +288,21 @@ public sealed partial class TimelineModel
     /// <summary>After an edit that removed events (a delete, an undone add): nothing removed stays selected, hovered or linked.</summary>
     private void ForgetRemoved()
     {
-        if (_multi.Peek() is { } multi && multi.Any(id => !Live(id)))
+        var kept = new HashSet<int>();
+        if (_multi.Peek() is { } multi)
         {
-            var kept = new HashSet<int>(multi.Where(Live));
-            int? primary = Selected.Peek() is int p && kept.Contains(p) ? p : kept.Count > 0 ? kept.Max() : null;
+            foreach (var id in multi)
+            {
+                if (Live(id))
+                {
+                    kept.Add(id);
+                }
+            }
+        }
+
+        if (_multi.Peek() is { } all && kept.Count < all.Count)
+        {
+            int? primary = Selected.Peek() is int p && kept.Contains(p) ? p : MaxOf(kept);
             SetSelection(kept, primary);
         }
         else if (Selected.Peek() is int id && !Live(id))
@@ -304,20 +341,31 @@ public sealed partial class TimelineModel
             return false;
         }
 
-        var minRow = ids.Min(id => Schedule.Events[id].ResourceId);
-        var maxRow = ids.Max(id => Schedule.Events[id].ResourceId);
-        rows = Math.Clamp(rows, -minRow, Schedule.Resources.Count - 1 - maxRow);
-        var moves = new List<(int Id, DateTime NotBefore, int Resource)>(ids.Count);
+        // Rows are counted among the resource rows on screen, in their view order (headers skipped);
+        // an event whose row is hidden stays on its resource.
+        int minRow = int.MaxValue, maxRow = 0;
+        foreach (var id in ids)
+        {
+            var pos = PositionOf(Schedule.Events[id].ResourceId);
+            if (pos >= 0)
+            {
+                minRow = Math.Min(minRow, pos);
+                maxRow = Math.Max(maxRow, pos);
+            }
+        }
+
+        rows = minRow == int.MaxValue ? 0 : Math.Clamp(rows, -minRow, _resOrder.Length - 1 - maxRow);
+        var moves = new List<(int Id, DateTime? NotBefore, int Resource)>(ids.Count);
         foreach (var id in ids)
         {
             var e = Schedule.Events[id];
-            moves.Add((id, e.Start + shift, e.ResourceId + rows));
+            moves.Add((id, e.Start + shift, ResourceSteps(e.ResourceId, rows)));
         }
 
         foreach (var (id, notBefore, resource) in moves)
         {
             var e = Schedule.Events[id];
-            if (!Allowed(new EditRequest(EditKind.Move, id, resource, notBefore, e.Work, e.Name), fromUi: true))
+            if (!Allowed(new EditRequest(EditKind.Move, id, resource, notBefore ?? e.Start, e.Work, e.Name), fromUi: true))
             {
                 return false;
             }
@@ -326,7 +374,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         // One propagation for the whole group, and one undo step.
-        var changed = History.MoveMany(moves.Select(m => (m.Id, (DateTime?)m.NotBefore, m.Resource)));
+        var changed = History.MoveMany(moves);
         AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"Moved {moves.Count} events"), sw, kind, focus);
         return true;
     }
@@ -374,7 +422,38 @@ public sealed partial class TimelineModel
 
     // ---- the clipboard (the timeline's own, not the system's) ---------------------------------------------
 
-    private sealed record Clip(List<(int Source, string Name, int RowOffset, TimeSpan Offset, TimeSpan Work, double Done)> Events, List<(int From, int To, TimeSpan Lag)> Links, int Resource, DateTime Earliest, int Primary);
+    private sealed class ClipEvent(int source, string name, int rowOffset, TimeSpan offset, TimeSpan work, double done)
+    {
+        public int Source { get; } = source;
+
+        public string Name { get; } = name;
+
+        public int RowOffset { get; } = rowOffset;
+
+        public TimeSpan Offset { get; } = offset;
+
+        public TimeSpan Work { get; } = work;
+
+        public double Done { get; } = done;
+
+        // Where a paste puts it.
+        public int Resource { get; set; }
+
+        public DateTime NotBefore { get; set; }
+    }
+
+    private sealed class Clip(List<ClipEvent> events, List<Dependency> links, int resource, DateTime earliest, int primary)
+    {
+        public List<ClipEvent> Events { get; } = events;
+
+        public List<Dependency> Links { get; } = links;
+
+        public int Resource { get; } = resource;
+
+        public DateTime Earliest { get; } = earliest;
+
+        public int Primary { get; } = primary;
+    }
 
     private Clip? _clipboard;
 
@@ -395,19 +474,27 @@ public sealed partial class TimelineModel
         }
 
         var primary = Schedule.Events[ids[^1]];
-        var earliest = ids.Min(id => Schedule.Events[id].Start);
+        var earliest = DateTime.MaxValue;
+        foreach (var id in ids)
+        {
+            earliest = Schedule.Events[id].Start < earliest ? Schedule.Events[id].Start : earliest;
+        }
+
         var inside = new HashSet<int>(ids);
-        var events = new List<(int, string, int, TimeSpan, TimeSpan, double)>(ids.Count);
-        var links = new List<(int, int, TimeSpan)>();
+        var events = new List<ClipEvent>(ids.Count);
+        var links = new List<Dependency>();
         foreach (var id in ids)
         {
             var e = Schedule.Events[id];
-            events.Add((id, e.Name, e.ResourceId - primary.ResourceId, e.Start - earliest, e.Work, e.PercentDone));
+            var rowOffset = PositionOf(e.ResourceId) >= 0 && PositionOf(primary.ResourceId) >= 0
+                ? PositionOf(e.ResourceId) - PositionOf(primary.ResourceId)
+                : e.ResourceId - primary.ResourceId;
+            events.Add(new ClipEvent(id, e.Name, rowOffset, e.Start - earliest, e.Work, e.PercentDone));
             foreach (var d in Schedule.SuccessorsOf(id))
             {
                 if (inside.Contains(d.To))
                 {
-                    links.Add((d.From, d.To, d.Lag));
+                    links.Add(d);
                 }
             }
         }
@@ -457,7 +544,18 @@ public sealed partial class TimelineModel
 
         if (x is double bx && y is double by && !OverviewMode)
         {
-            PasteCore(RowAt(by), SnapTime(bx), fromUi: true);
+            // Over a group header: onto the first resource below it.
+            var v = RowAt(by);
+            while (v < _viewRes.Length && _viewRes[v] < 0)
+            {
+                v++;
+            }
+
+            if (v < _viewRes.Length)
+            {
+                PasteCore(_viewRes[v], SnapTime(bx), fromUi: true);
+            }
+
             return;
         }
 
@@ -484,10 +582,13 @@ public sealed partial class TimelineModel
         }
 
         var last = Schedule.Resources.Count - 1;
-        var placed = clip.Events.Select(c => (c, Resource: Math.Clamp(resourceId + c.RowOffset, 0, last), NotBefore: start + c.Offset)).ToList();
-        foreach (var (c, resource, notBefore) in placed)
+        var placed = clip.Events;
+        foreach (var c in placed)
         {
-            if (!Allowed(new EditRequest(EditKind.Create, null, resource, notBefore, c.Work, c.Name), fromUi))
+            // Rows apart as they were on screen (among the rows shown), else by resource order.
+            c.Resource = PositionOf(resourceId) >= 0 ? ResourceSteps(resourceId, c.RowOffset) : Math.Clamp(resourceId + c.RowOffset, 0, last);
+            c.NotBefore = start + c.Offset;
+            if (!Allowed(new EditRequest(EditKind.Create, null, c.Resource, c.NotBefore, c.Work, c.Name), fromUi))
             {
                 return Array.Empty<int>();
             }
@@ -499,9 +600,9 @@ public sealed partial class TimelineModel
         var changed = new HashSet<int>();
         using (History.Batch(string.Create(CultureInfo.InvariantCulture, $"Paste {placed.Count} event{(placed.Count == 1 ? "" : "s")}")))
         {
-            foreach (var (c, resource, notBefore) in placed)
+            foreach (var c in placed)
             {
-                var e = History.AddEvent(c.Name, resource, c.Work, notBefore);
+                var e = History.AddEvent(c.Name, c.Resource, c.Work, c.NotBefore);
                 if (c.Done > 0)
                 {
                     History.SetPercentDone(e.Id, c.Done);
@@ -511,13 +612,18 @@ public sealed partial class TimelineModel
                 changed.Add(e.Id);
             }
 
-            foreach (var (from, to, lag) in clip.Links)
+            foreach (var d in clip.Links)
             {
-                changed.UnionWith(History.AddDependency(map[from], map[to], lag));
+                changed.UnionWith(History.AddDependency(map[d.From], map[d.To], d.Lag));
             }
         }
 
-        var ids = placed.Select(p => map[p.c.Source]).ToList();
+        var ids = new List<int>(placed.Count);
+        foreach (var c in placed)
+        {
+            ids.Add(map[c.Source]);
+        }
+
         SetSelection(new HashSet<int>(ids), map[clip.Primary]);
         AfterEdit(changed, string.Create(CultureInfo.InvariantCulture,
             $"Pasted {ids.Count} event{(ids.Count == 1 ? "" : "s")}{(clip.Links.Count > 0 ? $" and {clip.Links.Count} link{(clip.Links.Count == 1 ? "" : "s")}" : "")} on {Schedule.Resources[Math.Clamp(resourceId, 0, last)].Name} (one Ctrl+Z takes {(ids.Count == 1 ? "it" : "them")} away)"), sw, "edit", map[clip.Primary]);
@@ -562,7 +668,10 @@ public sealed partial class TimelineModel
             return;
         }
 
-        CreateCore(RowAt(y), SnapTime(x), TimeSpan.Zero, "Milestone", fromUi: true);
+        if (ResourceAt(y) is int resource)
+        {
+            CreateCore(resource, SnapTime(x), TimeSpan.Zero, "Milestone", fromUi: true);
+        }
     }
 
     /// <summary>

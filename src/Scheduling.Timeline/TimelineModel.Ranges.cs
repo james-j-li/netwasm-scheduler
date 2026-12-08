@@ -52,7 +52,15 @@ public sealed partial class TimelineModel
     /// <summary>Takes away the range with this id. Returns whether there was one.</summary>
     public bool RemoveRange(string id)
     {
-        var list = Ranges.Peek().Where(r => r.Id != id).ToList();
+        var list = new List<TimeRange>();
+        foreach (var r in Ranges.Peek())
+        {
+            if (r.Id != id)
+            {
+                list.Add(r);
+            }
+        }
+
         if (list.Count == Ranges.Peek().Count)
         {
             return false;
@@ -63,7 +71,7 @@ public sealed partial class TimelineModel
     }
 
     /// <summary>Replaces every range.</summary>
-    public void SetRanges(IEnumerable<TimeRange> ranges) => Ranges.Value = ranges.ToList();
+    public void SetRanges(IEnumerable<TimeRange> ranges) => Ranges.Value = new List<TimeRange>(ranges);
 
     /// <summary>Whether ranges of this tone are drawn (all are, by default).</summary>
     public bool IsToneVisible(RangeTone tone) => (_hiddenTones.Value & (1 << (int)tone)) == 0;

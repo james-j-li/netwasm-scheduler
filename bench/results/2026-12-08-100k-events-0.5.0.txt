@@ -1,0 +1,112 @@
+Timeline benchmark: 100,050 events, 75,050 dependencies, 5,000 resources
+Machine: Intel(R) Xeon(R) Processor @ 2.30GHz, 4 cores; headless Chromium 158.0.8127.88
+
+Download   .wasm 1005 KB (uncompressed)
+Load       runtime started 62.6 ms · project generated + scheduled in C# 291.8 ms · timeline mounted 460.9 ms · first bars 577.9 ms after navigation
+Critical   path computed in 194.4 ms (Critical path: 4 events, computed in 194.4 ms, then kept current on every drop)
+Grid       sort of 5,000 rows 3.3 ms in C# (longest of three) · fold of a 625-row group: rows rebuilt in 1.1 ms, handler 12.1 ms
+
+Frame times (ms) while ...
+scroll down, Days (60 px/frame)    avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 20 (16.1 ms in C# in total) · bars added 176 · long tasks 0
+scroll right, Days (80 px/frame)   avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 32 (10.4 ms in C# in total) · bars added 543 · long tasks 0
+scroll diagonal, Days              avg   16.7  p50   16.7  p95   16.7  max   33.3  >33ms   0/239
+                                   C# re-renders 34 (23.0 ms in C# in total) · bars added 1061 · long tasks 0
+scroll right, Hours (120 px/frame) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 48 (15.1 ms in C# in total) · bars added 398 · long tasks 0
+scroll down, Weeks (60 px/frame)   avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 20 (7.7 ms in C# in total) · bars added 176 · long tasks 0
+drag sideways (move in time)       avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/298
+                                   drop: engine 2.0 ms + re-render 1.5 ms (avg 5.8 events changed) · whole handler 4.5 ms · to next frame 11.4 ms (max 13.6)
+drag down 3 rows (other resource)  avg   16.7  p50   16.7  p95   16.7  max   33.3  >33ms   0/296
+                                   drop: engine 2.0 ms + re-render 1.5 ms (avg 4.1 events changed) · whole handler 4.4 ms · to next frame 11.9 ms (max 15.2)
+resize (drag right edge)           avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/295
+                                   drop: engine 2.1 ms + re-render 1.2 ms (avg 4.3 events changed) · whole handler 4.3 ms · to next frame 11.0 ms (max 12.5)
+drag with critical path shown      avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/151
+                                   drop: engine 2.2 ms + re-render 4.2 ms (avg 8.0 events changed) · whole handler 7.3 ms · to next frame 13.3 ms (max 14.0)
+rich: scroll down, Days            avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 20 (11.2 ms in C# in total) · bars added 176 · long tasks 0
+rich: scroll right, Days           avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 32 (9.7 ms in C# in total) · bars added 619 · long tasks 0
+rich: scroll diagonal, Days        avg   17.1  p50   16.7  p95   16.8  max   33.3  >33ms   0/239
+                                   C# re-renders 34 (22.0 ms in C# in total) · bars added 1168 · long tasks 0
+rich: drag sideways                avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/228
+                                   drop: engine 2.1 ms + re-render 2.7 ms (avg 5.7 events changed) · whole handler 5.8 ms · to next frame 11.9 ms (max 13.8)
+rich: drag down 3 rows             avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/225
+                                   drop: engine 1.9 ms + re-render 2.3 ms (avg 4.5 events changed) · whole handler 5.1 ms · to next frame 12.3 ms (max 15.9)
+rich: drag a 500-bar selection     avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/160
+                                   drop: 500 events moved as one edit · whole handler 13.5 ms (max 14.5)
+grid: fold a group                 avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/27
+grid: drag a row down (grouped, sorted, filtered) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/49
+grid: scroll down (grouped, filtered, 4 columns) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 20 (9.4 ms in C# in total) · bars added 178 · long tasks 0
+grid: scroll diagonal (grouped, filtered) avg   17.0  p50   16.7  p95   16.8  max   33.4  >33ms   0/239
+                                   C# re-renders 32 (19.5 ms in C# in total) · bars added 1065 · long tasks 0
+
+Weeks zoom: 78 bars drawn on the canvas (last draw 0.20 ms), 0 bar elements
+
+ok   resource names stay pinned on the left after scrolling right
+ok   Weeks zoom draws its bars on a canvas (78 drawn, 0 elements)
+ok   the Weeks canvas draws milestones as diamonds and progress as a darker part (27 diamonds and 2168 progress fills drawn while scrolling)
+ok   the WebAssembly download is within its budget (1005 KB of 1024 KB)
+ok   dependency lines: none by default with nothing selected or hovered (0), every line on screen in All mode at Days zoom (1006 path segments)
+ok   a drop lands at the time it was dropped (moved 144 px; expected 144)
+ok   a drop lands in the row it was dropped on (bar 414-438, row 380-444)
+ok   the drop is reported with what it changed
+ok   an edit animates: bars glide from where they were
+ok   Ctrl+Z puts the bar back (at 726, 386; was 726, 386)
+ok   Ctrl+Shift+Z moves it again
+ok   a selected bar scrolled under the names column stays under it (names on top)
+ok   Level leaves nothing overlapping (was 51,449; engine 351 ms, click to done 498 ms)
+ok   one Ctrl+Z takes the levelling back
+ok   arrow keys move the selected event (→ 6 px, Shift+→ 144 px)
+ok   two Ctrl+Z take both key moves back
+ok   Escape lets go of the selection
+ok   find reveals the event: scrolled to, selected, pulsing
+ok   hovering a bar opens its card (“Job 10433 · PrepareQA 230Thu 14 Jan 10:00 – Fri 15 Jan 17:00…”)
+ok   Ctrl+wheel zooms in about the pointer (time under it 925.33 h → 925.33 h)
+ok   the project end is marked (“Ends Wed 24 Feb 10:00”)
+ok   reduced motion: an edit animates nothing (0 running)
+ok   Focus lines: the selected event's chain (3 links) and the hovered event's (3)
+ok   a drag across empty space creates an event there, selected (New event on Paint 003; 100,050 → 100,051 events)
+ok   F2 renames in place: Enter keeps the new name
+ok   Delete removes the event; Ctrl+Z brings it back (same id), two more take the rename and the create back
+ok   dragging the left edge moves the start and keeps the end (start +102 px, end 0.0 px)
+ok   read-only: dragging, Delete and F2 change nothing; selecting still works
+ok   the CanEdit veto refuses an edit: the bar stays and shakes (“Not allowed: moving “Job 11988 · Build” to QA 001.…”)
+ok   right-click calls OnContextMenu for the bar and the browser's menu stays shut (“Job 19322 · Finish”; its Rename opens the text box)
+ok   Shift+Enter calls OnEditRequest (the demo's editor opens for “Job 19322 · Finish”)
+ok   density: Compact, Default and Comfortable rows (first heights 51 / 64 / 79 px)
+ok   two events made for the link checks (100051, 100052 on Logistics 004 and Machining 004)
+ok   dragging the link handle onto another event links them (guide shown, target outlined, 75,050 → 75,051 dependencies: “Linked: “New event” waits for “New event”: 1 event…”)
+ok   a link that would loop is refused while dragging (“Would loop”, outlined as refused)
+ok   a click on a line selects it (drawn thicker, lag chip shown); Delete unlinks (75,051 → 75,050), Ctrl+Z links again
+ok   the progress grip sets percent done in 5% steps (60%), “.” adds 5% (65%), two Ctrl+Z take both back
+ok   a milestone's link dot clears its ringed diamond and its label starts after the dot (diamond to 855, dot 858-870, label from 873)
+ok   Alt+click makes a milestone (a 14px diamond, selected); dragging moves it (144 px) without resizing it
+ok   Shift+drag draws a band and selects the bars in it (2 selected of 2 it touches: “2 events selected. Drag one or use the a…”)
+ok   dragging one of 2 selected bars moves them all (144 px: “Moved 2 events: 8 events changed. Engine…”); one Ctrl+Z puts every one back
+ok   Ctrl+click selects two linked events; Ctrl+C, Ctrl+V pastes 2 events with their 1 link, selected; one Ctrl+Z takes the paste back
+ok   Edit changes name, work and progress at once (14 → 312 px, 40% done); one Ctrl+Z takes all three back
+ok   undo takes the link and both events back (100,050 events, 75,050 dependencies)
+ok   time ranges drawn: a band across every row, a deadline line, a range on one resource's row, header labels (Maintenance, Ship by); the Ranges button hides them
+ok   a pinch with two fingers zooms in (6 → 40 px per hour)
+ok   the rich run starts with 500 events selected (SelectMany)
+ok   the BarContent hook draws every bar's content (86 of 86 bars, 21 with a badge)
+ok   dragging one bar of the selection moves all 500 (each drop one undo step)
+ok   200 extra time ranges on the page while scrolling (7 drawn on screen)
+ok   a header click sorts ascending, descending, then off, with the arrow and aria-sort (Apprentice, Apprentice, Apprentice … / Technician, Technician, Technician …)
+ok   sorting 5,000 rows takes 3.3 ms in C# (under 16)
+ok   dragging a header's edge resizes its column and its cells (104 → 144 px; the pane 510 → 550 px)
+ok   dragging the pane's edge resizes it between 120 px and 60% of the viewport (120 and 864 px; the time header follows)
+ok   the row filter leaves the QA crews and the corner says "625 of 5,000 rows"
+ok   Dim draws 21 finished events at 25%, and the rubber band picks 3 others but none of them
+ok   Hide draws no finished event at all
+ok   Pack and Overlap keep rows one row high (36 and 36 px; 130 packed bars, 130 too thin for a label, 36 layered); Stack grows them again
+ok   Load cells show booked over available time on screen (4%, 0%, 0%, 22% …)
+ok   grouping puts a header over each department (Assembly 625); folding it leaves the next header under it
+ok   folding a group of 625 rows paints in one frame (handler 12.1 ms, rows 1.1 ms, longest frame 16.8 ms)
+ok   the grid is a tree grid with one tab stop: Right unfolds, Down moves, Left folds, Enter toggles (["1:false","1:true","2:null","1:false","1:true"])
+ok   dragging a bar one row down while grouped, sorted and filtered moves it to the resource shown there (264 → 304, not 265)
+ok   a tree indents children (levels 1, 2, 2 …) and a chevron folds them (then 1, 1, 2 …)

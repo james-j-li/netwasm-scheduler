@@ -211,12 +211,58 @@ Do not use `color-mix()`, filters or large shadows in these tokens or on per-row
 elements: computed per row, `color-mix()` cost up to a quarter of a second per frame while dragging
 in Chromium without a GPU. Use plain colours.
 
+## The resource grid, filters, groups and layouts (0.5)
+
+```csharp
+var m = new TimelineModel(schedule, new TimelineOptions
+{
+    Columns =                                    // null: 0.4's one Name column, "Resource", 220 px
+    [
+        TimelineColumn.Name("Crew", 190),        // name, calendar, conflicts, lanes; a chevron in a tree
+        new() { Id = "role", Header = "Role", Width = 110, Kind = ColumnKind.Text, Value = r => ((Crew)r.Tag!).Role },
+        new() { Id = "hours", Header = "Hours", Kind = ColumnKind.Number, Value = r => ... },   // right, tabular
+        new() { Id = "status", Header = "Status", Kind = ColumnKind.Badge, Value = ..., Tone = r => RangeTone.Warning },
+        new() { Id = "who", Header = "Lead", Kind = ColumnKind.Avatar, Value = ..., Detail = ..., Colour = r => 3 },
+        new() { Id = "load", Header = "Load", Kind = ColumnKind.Load, Sortable = false },
+    ],
+    GroupBy = r => ((Crew)r.Tag!).Department,    // header rows: chevron, name, count, load strip
+    ParentOf = r => ...,                         // a tree (wins over GroupBy); null at the top
+    Layout = EventLayout.Stack,                  // Pack: thinner lanes in one row; Overlap: offset 4 px
+});
+```
+
+- `TimelineColumn`: `Id`, `Header`, `Width`, `MinWidth`, `Kind`, `Value` (a cheap read; cells are
+  rebuilt only when the text changes; call `m.RefreshGrid()` after the data behind it changes),
+  `Sortable`, `Compare` (a `Comparison<Resource>`), `Align`. Up to 12 columns get width variables.
+- Sort: `m.Sort(id, SortDirection.Ascending|Descending|None)`; `m.SortColumn`, `m.SortDirection`
+  signals; a header click cycles asc, desc, off (`aria-sort`, an arrow).
+- Widths: `m.SetColumnWidth(id, px)`, `m.ColumnWidth(id)`, `m.GridWidth` (signal), `m.SetGridWidth(px)`
+  (120 px to 60% of the viewport). Dragging a header's edge or the pane's edge does it per frame in
+  JS (`--tl-col-N`, `--tl-grid-width`) and tells C# once.
+- Filters: `m.ResourceFilter.Value = r => ...`, `m.FilterResources("text")` (name and Text, Badge,
+  Avatar values), `m.EventFilter.Value = e => ...` with `m.FilterMode.Value = FilterMode.Hide|Dim`
+  (Dim: 25%, not picked by the rubber band). `m.CountText` is "120 of 1,000 rows". Hidden events are
+  left out of Find, the rubber band and [ ]; engine results are unaffected.
+- Groups and tree: `m.SetGroupBy(f)`, `m.ParentOf.Value = f`, `Collapse(name|resourceId)`,
+  `Expand`, `CollapseAll`, `ExpandAll`, `IsCollapsed`. Groups sort by name; sorting sorts members or
+  siblings. A header is 28 px at Default density, scaled with it.
+- Mapping: rows are a view. `RowTop(resourceId)` is -1 for a hidden resource; `RowAt(y)` is a view
+  row; `ResourceAt(y)` is null on a header; `RowOf`, `HasRow`, `ResourceOfRow`, `RowCount`. Never
+  compute a resource from `y / RowHeight`.
+- `m.SetLayout(EventLayout.Pack)`; `m.EventLayout` signal. `Bar.Height` is set in Pack and Overlap.
+- Tokens: `--tl-group`, `--tl-badge-{neutral,accent,warning,danger}[-text]`, `--tl-load-track`,
+  `--tl-load-fill`, `--tl-load-1`..`--tl-load-4`, `--tl-load-over`, `--tl-dim-alpha`,
+  `--tl-layer-alpha`. Classes: `.tl-col-head`, `.tl-cell`, `.tl-badge`, `.tl-avatar`, `.tl-load-*`,
+  `.tl-group-label`, `.tl-group-row`, `.tl-chevron`, `.bar.filtered`, `.bar.packed(.thin)`,
+  `.bar.layered.l1/.l2`.
+
 ## Fixed layout
 
 Row sizes come from the density: `m.Metrics` (`RowMetrics(Row, Lane, Bar, Padding)`) and
 `TimelineModel.MetricsOf(density)`: Compact 28/23/20/4, Default 36/28/24/6, Comfortable 44/35/30/7.
 The constants `RowHeight` (36) and `LaneHeight` (28) are the Default density's. `HeaderHeight`
-(52), `LabelWidth` (220) and `SnapMinutes` (15) are fixed. Change sizes with `SetDensity`, never
+(52) and `SnapMinutes` (15) are fixed; `LabelWidth` (220) is only the default grid width now (read
+`m.GridWidth`). Change sizes with `SetDensity`, never
 with CSS from outside, which breaks hit-testing.
 
 ## Changing the schedule from code
@@ -262,7 +308,9 @@ that gained lanes. For anything else (a new project), build a new `TimelineModel
 
 The viewport is `role="application"` with an `aria-label`, `aria-keyshortcuts` and
 `aria-activedescendant` (the selected bar). Bars are `role="button"` with their name, times and
-state; rows are labelled groups; decorative layers are `aria-hidden`. Put your toolbar's own
+state; rows are labelled groups; decorative layers are `aria-hidden`. The grid is a `treegrid` with
+one tab stop: rows (`aria-rowindex`, `aria-level`, `aria-expanded`) take a roving focus; ↑ ↓ move,
+← folds, → unfolds, Enter or Space toggles, Home goes to the top. Put your toolbar's own
 labels on your buttons, and give your menu `role="menu"` / `menuitem`.
 
 ## Keeping it fast
@@ -283,4 +331,8 @@ What the component does, and what to keep doing if you extend it:
   `still()` (reduced motion or `Animate = false`).
 - Ranges, progress and bar content are drawn with the rows and kept by key like the bars; the bench
   scrolls and drags with 200 ranges, a 500-event selection and `BarContent` at 0 frames over 33 ms.
+- The row list is rebuilt only when a filter, the sort, the groups, a fold or the resource set
+  changes (arrays, one sort over precomputed keys: 3 ms for 5,000 rows). Rows stay cached by key and
+  glide to their new places with `flipRows`. Load cells and group load strips compute only for rows
+  on screen, again per chunk or edit; a strip is one gradient element, not one per cell.
 - Measure with `bench/timeline.mjs` (Playwright; it also checks correctness) before and after.

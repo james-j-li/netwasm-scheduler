@@ -36,6 +36,10 @@ internal static partial class TimelineJs
     [JSImport("fxAttach", Module)]
     public static partial void FxAttach(JSObject layer, string origin);
 
+    /// <summary>Rows glide to new places (a sort, a fold): before (true) notes where each row on screen is, after (false) moves them from there.</summary>
+    [JSImport("flipRows", Module)]
+    public static partial void FlipRows(bool before);
+
     /// <summary>Notes where the bars on screen are, before an edit.</summary>
     [JSImport("flipBefore", Module)]
     public static partial void FlipBefore();
@@ -77,6 +81,10 @@ internal static partial class TimelineJs
     /// <summary>"x,y" in client pixels of a point in body pixels.</summary>
     [JSImport("clientPoint", Module)]
     public static partial string ClientPoint(double x, double y);
+
+    /// <summary>Sends <paramref name="command"/> back (to <see cref="TimelineModel.Command"/>) once the next frame is painted.</summary>
+    [JSImport("afterPaint", Module)]
+    public static partial void AfterPaint(string command);
 
     [JSImport("scrollTo", Module)]
     public static partial void ScrollTo(double left, double top, bool smooth);

@@ -24,6 +24,12 @@ public sealed class Resource
     public WorkCalendar? Calendar { get; }
 
     /// <summary>
+    /// The host's own data for this resource (a department, a person record, an avatar colour): the engine
+    /// never reads it. A timeline's columns, filter and grouping can (see TimelineColumn in the timeline).
+    /// </summary>
+    public object? Tag { get; set; }
+
+    /// <summary>
     /// How many lanes its events need so that none overlaps another in the same lane: 1 when nothing
     /// overlaps (and when it has no events). What a timeline needs to give the row its height.
     /// </summary>
@@ -34,6 +40,22 @@ public sealed class Resource
     /// the resource's name). Kept current by every edit, like <see cref="Schedule.ConflictCount"/>.
     /// </summary>
     public int ConflictCount { get; internal set; }
+}
+
+/// <summary>
+/// Work booked on a resource over a range (<see cref="Schedule.LoadOf"/>) and the working time its
+/// calendar has there. <see cref="Ratio"/> above 1 is over-booked.
+/// </summary>
+public readonly struct ResourceLoad(TimeSpan booked, TimeSpan available)
+{
+    /// <summary>The working time of every event's part inside the range, overlaps counted once per event.</summary>
+    public TimeSpan Booked { get; } = booked;
+
+    /// <summary>The resource calendar's working time in the range.</summary>
+    public TimeSpan Available { get; } = available;
+
+    /// <summary>Booked over available: 0 with no working time.</summary>
+    public double Ratio => Available.Ticks > 0 ? (double)Booked.Ticks / Available.Ticks : 0;
 }
 
 /// <summary>

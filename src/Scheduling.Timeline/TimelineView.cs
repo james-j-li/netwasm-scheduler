@@ -44,7 +44,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             Each(m.GlobalRanges, b => b.Key, RenderBand),
             Div(Class("tl-marker end"), Attr("aria-hidden", "true"), Style(() => $"transform:translateX({m.ProjectEndX}px)")),
             Div(Class("tl-marker now"), Attr("aria-hidden", "true"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none")),
-            Each(() => rows.Value, r => r.Index, RenderRowBody),
+            Each(() => rows.Value, r => r.Key, RenderRowBody),
             // The Weeks-zoom canvas lives in here; timeline.mjs creates it, so this element has no children
             // of NetWasm's for it to disturb.
             overviewHost,
@@ -68,7 +68,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         var viewport = Div(
             Class(() => ViewportClasses(m)),
             // The row and bar sizes, for the stylesheet: set from the density, not to be overridden.
-            Style(() => $"--tl-row-height:{Px(m, d => d.Row)}px;--tl-bar-height:{Px(m, d => d.Bar)}px"),
+            Style(() => $"--tl-row-height:{Px(m, d => d.Row)}px;--tl-bar-height:{Px(m, d => d.Bar)}px;--tl-group-height:{Px(m, d => (int)Math.Round(28.0 * d.Row / TimelineModel.RowHeight))}px" + GridStyle(m)),
             Attr("tabindex", "0"),
             Attr("role", "application"),
             Attr("aria-roledescription", "resource timeline"),
@@ -80,15 +80,15 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("data-menu", m.Options.OnContextMenu is null ? "false" : "true"),
             Div(
                 Class("tl-canvas"),
-                Style(() => $"width:{TimelineModel.Fmt(TimelineModel.LabelWidth + m.Width)}px"),
+                Style(() => $"width:{TimelineModel.Fmt(m.GridWidth.Value + m.Width)}px"),
                 // Two full-width rows, each with a sticky-left cell. (Not one grid: a sticky grid item
                 // cannot leave its own grid cell, so the names scrolled away once you scrolled right.)
                 Div(
                     Class("tl-head-row"),
-                    Attr("aria-hidden", "true"),
-                    Div(Class("tl-corner"), Span("Resource"), Span(Class("tl-count"), Text(() => $"{m.Schedule.Resources.Count:N0} rows"))),
+                    Div([Class(m.Columns.Count > 1 ? "tl-corner tl-columns" : "tl-corner"), Attr("role", "row"), .. HeaderCells(m)]),
                     Div(
                         Class("tl-header"),
+                        Attr("aria-hidden", "true"),
                         Style(() => $"width:{TimelineModel.Fmt(m.Width)}px"),
                         Each(m.VisibleTicks, t => t.Key, RenderTick),
                         Each(m.RangeLabels, b => b.Key, RenderRangeLabel),
@@ -97,7 +97,15 @@ public sealed class TimelineView(TimelineModel model) : Component
                 Div(
                     Class("tl-body-row"),
                     Style(() => $"height:{TimelineModel.Fmt(m.Height)}px"),
-                    Div(Class("tl-labels"), Attr("aria-hidden", "true"), Each(() => rows.Value, r => r.Index, RenderRow)),
+                    // The grid: a tree grid of rows (a group header or a resource), one tab stop; arrows move
+                    // between rows, Left and Right fold and unfold, Enter toggles (timeline.mjs).
+                    Div(
+                        Class("tl-labels"),
+                        Attr("role", "treegrid"),
+                        Attr("aria-label", "Resources"),
+                        Attr("tabindex", "0"),
+                        Attr("aria-rowcount", () => { _ = m.RowList.Value; return m.RowCount.ToString(CultureInfo.InvariantCulture); }),
+                        Each(() => rows.Value, r => r.Key, RenderRow)),
                     body)));
 
         OnMount(() =>
@@ -108,7 +116,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             using var fx = BrowserDom.GetHandle(fxLayer);
             TimelineJs.Attach(vp, b, m.OnScrollMessage, m.Drop, m.Select, m.Command);
             TimelineJs.FxAttach(fx, m.Origin.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            TimelineJs.OverviewAttach(host, TimelineModel.LabelWidth, TimelineModel.HeaderHeight);
+            TimelineJs.OverviewAttach(host, m.GridWidth.Peek(), TimelineModel.HeaderHeight);
             TimelineJs.Mark("sched:mounted");
         });
         // The canvas gets the window's bars whenever they change (in Weeks zoom; otherwise none, which
@@ -162,7 +170,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             return Div([.. parts]);
         }
 
-        parts.Add(Style($"left:{TimelineModel.Fmt(bar.X)}px;top:{TimelineModel.Fmt(bar.Y)}px;width:{TimelineModel.Fmt(bar.Width)}px"));
+        parts.Add(Style($"left:{TimelineModel.Fmt(bar.X)}px;top:{TimelineModel.Fmt(bar.Y)}px;width:{TimelineModel.Fmt(bar.Width)}px" + (bar.Height > 0 ? $";height:{bar.Height}px" : "")));
         if (bar.Done > 0)
         {
             parts.Add(Span(Class("bar-done"), Style($"width:{bar.Done}%")));
@@ -255,19 +263,238 @@ public sealed class TimelineView(TimelineModel model) : Component
         ? slack.TotalDays.ToString("0.#", CultureInfo.InvariantCulture) + " days"
         : slack.TotalHours.ToString("0.#", CultureInfo.InvariantCulture) + " h";
 
-    private Node RenderRow(Row row) => Div(
-        Class(row.Index % 2 == 1 ? "tl-row-label odd" : "tl-row-label"),
+    /// <summary>The grid's widths, for the stylesheet: the pane, and each column (--tl-col-0, --tl-col-1, ...).</summary>
+    private static string GridStyle(TimelineModel m)
+    {
+        var sb = new System.Text.StringBuilder(";--tl-grid-width:").Append(m.GridWidth.Value).Append("px");
+        for (var i = 0; i < m.Columns.Count; i++)
+        {
+            sb.Append(";--tl-col-").Append(i).Append(':').Append(m.ColumnWidth(m.Columns[i].Id).Value).Append("px");
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>The header row of the grid: each column's name (a sort button when it sorts), its resize grip, the row count in the first.</summary>
+    private Content[] HeaderCells(TimelineModel m)
+    {
+        var cells = new List<Content>(m.Columns.Count + 1);
+        for (var i = 0; i < m.Columns.Count; i++)
+        {
+            var column = m.Columns[i];
+            var id = column.Id;
+            var parts = new List<Content>
+            {
+                Class(CellClass(column, i, m.Columns.Count, "tl-col-head")),
+                Attr("role", "columnheader"),
+                Attr("data-col", id),
+                Attr("data-index", i.ToString(CultureInfo.InvariantCulture)),
+                Attr("data-min", column.MinWidth.ToString(CultureInfo.InvariantCulture)),
+            };
+            if (column.CanSort && m.Options.Columns is not null)
+            {
+                parts.Add(Attr("aria-sort", () => m.SortColumn.Value != id ? "none" : m.SortDirection.Value == SortDirection.Descending ? "descending" : "ascending"));
+                parts.Add(Button(
+                    Type("button"),
+                    Class("tl-sort"),
+                    Attr("title", "Sort by " + column.Header),
+                    OnClick(() => m.CycleSort(id)),
+                    Span(Class("tl-col-title"), column.Header),
+                    Span(Class("tl-sort-arrow"), Attr("aria-hidden", "true"), Text(() => m.SortColumn.Value != id ? "" : m.SortDirection.Value == SortDirection.Descending ? "↓" : "↑"))));
+            }
+            else
+            {
+                parts.Add(Span(Class("tl-col-title"), column.Header));
+            }
+
+            if (i == 0)
+            {
+                parts.Add(Span(Class("tl-count"), Text(() => m.CountText)));
+            }
+
+            parts.Add(Span(Class("tl-col-resize"), Attr("aria-hidden", "true"), Attr("title", "Drag to resize the column")));
+            cells.Add(Div([.. parts]));
+        }
+
+        cells.Add(Span(Class("tl-pane-resize"), Attr("aria-hidden", "true"), Attr("title", "Drag to resize the grid")));
+        return [.. cells];
+    }
+
+    private static string CellClass(TimelineColumn column, int index, int count, string kind) =>
+        kind + " c" + index.ToString(CultureInfo.InvariantCulture)
+        + (index == count - 1 ? " last" : "")
+        + column.EffectiveAlign switch { ColumnAlign.End => " end", ColumnAlign.Center => " center", _ => "" };
+
+    private Node RenderRow(Row row) => row.Kind == RowKind.Group ? RenderGroupLabel(row) : RenderResourceLabel(row);
+
+    /// <summary>A resource's cells in the grid.</summary>
+    private Node RenderResourceLabel(Row row)
+    {
+        var m = model;
+        var resource = m.Schedule.Resources[row.Index];
+        var columns = m.Columns;
+        var parts = new List<Content>(columns.Count + 4)
+        {
+            Class(() => row.Position.Value % 2 == 1 ? "tl-row-label odd" : "tl-row-label"),
+            Attr("data-key", row.Key.ToString(CultureInfo.InvariantCulture)),
+            Attr("role", "row"),
+            Attr("tabindex", "-1"),
+            Attr("aria-rowindex", () => (row.Position.Value + 1).ToString(CultureInfo.InvariantCulture)),
+            Attr("aria-level", (row.Level + 1).ToString(CultureInfo.InvariantCulture)),
+            Attr("aria-expanded", row.HasChildren ? () => row.Expanded.Value == 1 ? "true" : "false" : () => null),
+            Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
+        };
+        for (var i = 0; i < columns.Count; i++)
+        {
+            parts.Add(RenderCell(row, resource, columns[i], i, columns.Count));
+        }
+
+        return Div([.. parts]);
+    }
+
+    private Node RenderCell(Row row, Resource resource, TimelineColumn column, int index, int count)
+    {
+        var m = model;
+        var cls = CellClass(column, index, count, "tl-cell");
+        switch (column.Kind)
+        {
+            case ColumnKind.Name:
+                return Div(
+                    Class(cls + " tl-cell-name"),
+                    Attr("role", "gridcell"),
+                    Style(row.Level > 0 ? $"padding-left:calc(0.75rem + {16 * row.Level}px)" : ""),
+                    Chevron(row),
+                    Span(Class("tl-row-name"), column.Value is null ? resource.Name : Text(() => Value(m, column, resource))),
+                    CalendarTag(resource.Calendar),
+                    Span(
+                        Class(() => row.Conflicts.Value > 0 ? "tl-conflicts" : "tl-conflicts none"),
+                        Attr("title", () => row.Conflicts.Value > 0 ? $"{row.Conflicts.Value} of its events overlap another" : null),
+                        Text(() => row.Conflicts.Value > 0 ? row.Conflicts.Value.ToString(CultureInfo.InvariantCulture) : "")),
+                    Span(
+                        Class("tl-lanes"),
+                        Attr("title", () => row.Lanes.Value > 1 ? $"Up to {row.Lanes.Value} events overlap here; they are stacked in {row.Lanes.Value} lanes" : null),
+                        Text(() => row.Lanes.Value > 1 ? $"×{row.Lanes.Value}" : "")));
+            case ColumnKind.Number:
+                return Div(Class(cls + " tl-cell-number"), Attr("role", "gridcell"), Text(() => Value(m, column, resource)));
+            case ColumnKind.Badge:
+                return Div(
+                    Class(cls),
+                    Attr("role", "gridcell"),
+                    Span(
+                        Class(() => { _ = m.GridRevision.Value; return "tl-badge" + Tone(column.Tone?.Invoke(resource) ?? RangeTone.Neutral); }),
+                        Text(() => Value(m, column, resource))));
+            case ColumnKind.Avatar:
+                return Div(
+                    Class(cls + " tl-cell-avatar"),
+                    Attr("role", "gridcell"),
+                    Style(row.Level > 0 ? $"padding-left:calc(0.75rem + {16 * row.Level}px)" : ""),
+                    Chevron(row),
+                    Span(
+                        Class(() => { _ = m.GridRevision.Value; return "tl-avatar step-" + ((column.Colour?.Invoke(resource) ?? NameColour(resource.Name)) & 7).ToString(CultureInfo.InvariantCulture); }),
+                        Attr("aria-hidden", "true"),
+                        Text(() => Initials(Value(m, column, resource)))),
+                    Span(
+                        Class("tl-avatar-text"),
+                        Span(Class("tl-row-name"), Text(() => Value(m, column, resource))),
+                        column.Detail is { } detail ? Span(Class("tl-avatar-detail"), Text(() => { _ = m.GridRevision.Value; return detail(resource) ?? ""; })) : Text("")));
+            case ColumnKind.Load:
+                return Div(
+                    Class(cls + " tl-cell-load"),
+                    Attr("role", "gridcell"),
+                    Attr("title", () => LoadTitle(m, resource.Id)),
+                    Span(
+                        Class("tl-load-track"),
+                        Span(Class("tl-load-fill"), Style(() => $"width:{m.LoadCell(resource.Id).Fill}%")),
+                        Span(Class("tl-load-over"), Style(() => m.LoadCell(resource.Id).Over is var o and > 0 ? $"width:{o}%" : "display:none"))),
+                    Span(Class(() => m.LoadCell(resource.Id).Over > 0 ? "tl-load-pct over" : "tl-load-pct"), Text(() => m.LoadCell(resource.Id).Label)));
+            default:
+                return Div(Class(cls + " tl-cell-text"), Attr("role", "gridcell"), Text(() => Value(m, column, resource)));
+        }
+    }
+
+    private static string Value(TimelineModel m, TimelineColumn column, Resource resource)
+    {
+        _ = m.GridRevision.Value;
+        return TimelineModel.CellText(column, resource);
+    }
+
+    private static string LoadTitle(TimelineModel m, int resourceId)
+    {
+        var load = m.LoadIn(resourceId);
+        return load.Booked.TotalHours.ToString("0.#", CultureInfo.InvariantCulture) + " h booked of "
+            + load.Available.TotalHours.ToString("0.#", CultureInfo.InvariantCulture) + " h available on screen";
+    }
+
+    private static string Tone(RangeTone tone) => tone switch
+    {
+        RangeTone.Accent => " accent",
+        RangeTone.Warning => " warning",
+        RangeTone.Danger => " danger",
+        _ => "",
+    };
+
+    /// <summary>"Ada Lovelace" is AL, "crew" is CR.</summary>
+    private static string Initials(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0)
+        {
+            return "";
+        }
+
+        var space = name.LastIndexOf(' ');
+        var second = space > 0 && space + 1 < name.Length ? name[space + 1] : name.Length > 1 ? name[1] : '\0';
+        return second == '\0'
+            ? char.ToUpperInvariant(name[0]).ToString()
+            : string.Concat(char.ToUpperInvariant(name[0]).ToString(), char.ToUpperInvariant(second).ToString());
+    }
+
+    private static int NameColour(string name)
+    {
+        var h = 0;
+        foreach (var c in name)
+        {
+            h = (h * 31) + c;
+        }
+
+        return h & 7;
+    }
+
+    /// <summary>A tree row's fold button (nothing on a leaf).</summary>
+    private Content Chevron(Row row)
+    {
+        if (!row.HasChildren)
+        {
+            return model.ParentOf.Peek() is null ? Text("") : Span(Class("tl-chevron leaf"), Attr("aria-hidden", "true"));
+        }
+
+        return Button(
+            Type("button"),
+            Class(() => row.Expanded.Value == 1 ? "tl-chevron open" : "tl-chevron"),
+            Attr("tabindex", "-1"),
+            Attr("aria-label", () => row.Expanded.Value == 1 ? "Fold" : "Unfold"),
+            OnClick(() => model.ToggleRow(row)));
+    }
+
+    /// <summary>A group's header in the grid: a chevron, the name and how many resources it has.</summary>
+    private Node RenderGroupLabel(Row row) => Div(
+        Class("tl-group-label"),
+        Attr("data-key", row.Key.ToString(CultureInfo.InvariantCulture)),
+        Attr("role", "row"),
+        Attr("tabindex", "-1"),
+        Attr("aria-rowindex", () => (row.Position.Value + 1).ToString(CultureInfo.InvariantCulture)),
+        Attr("aria-level", "1"),
+        Attr("aria-expanded", () => row.Expanded.Value == 1 ? "true" : "false"),
+        Attr("aria-label", (row.Group!.Length == 0 ? "(none)" : row.Group) + ", group"),
         Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
-        Span(Class("tl-row-name"), model.Schedule.Resources[row.Index].Name),
-        CalendarTag(model.Schedule.Resources[row.Index].Calendar),
-        Span(
-            Class(() => row.Conflicts.Value > 0 ? "tl-conflicts" : "tl-conflicts none"),
-            Attr("title", () => row.Conflicts.Value > 0 ? $"{row.Conflicts.Value} of its events overlap another" : null),
-            Text(() => row.Conflicts.Value > 0 ? row.Conflicts.Value.ToString(CultureInfo.InvariantCulture) : "")),
-        Span(
-            Class("tl-lanes"),
-            Attr("title", () => row.Lanes.Value > 1 ? $"Up to {row.Lanes.Value} events overlap here; they are stacked in {row.Lanes.Value} lanes" : null),
-            Text(() => row.Lanes.Value > 1 ? $"×{row.Lanes.Value}" : "")));
+        Button(
+            Type("button"),
+            Class(() => row.Expanded.Value == 1 ? "tl-chevron open" : "tl-chevron"),
+            Attr("tabindex", "-1"),
+            Attr("aria-label", () => row.Expanded.Value == 1 ? "Fold " + row.Group : "Unfold " + row.Group),
+            OnClick(() => model.ToggleRow(row))),
+        Span(Class("tl-group-name"), row.Group!.Length == 0 ? "(none)" : row.Group),
+        Span(Class("tl-group-count"), Text(() => row.Count.Value.ToString("N0", CultureInfo.InvariantCulture))));
 
     /// <summary>"06–14" (and "Sat" for a sixth day) beside a resource that keeps its own hours.</summary>
     private static Content CalendarTag(WorkCalendar? calendar)
@@ -278,24 +505,43 @@ public sealed class TimelineView(TimelineModel model) : Component
         }
 
         // "06–14" when the hours are whole, which they usually are; the days only when not Monday to Friday.
-        static string Clock(TimeSpan t) => t.Minutes == 0 ? $"{t.Hours:00}" : $"{t.Hours:00}:{t.Minutes:00}";
-        var hours = $"{Clock(calendar.DayStart)}–{Clock(calendar.DayEnd)}";
-        var weekdays = Enum.GetValues<DayOfWeek>().Count(calendar.IsWorkingDayOfWeek);
+        static string Two(int v) => (v < 10 ? "0" : "") + v.ToString(CultureInfo.InvariantCulture);
+        static string Clock(TimeSpan t) => t.Minutes == 0 ? Two(t.Hours) : Two(t.Hours) + ":" + Two(t.Minutes);
+        static string Full(TimeSpan t) => Two(t.Hours) + ":" + Two(t.Minutes);
+        var hours = Clock(calendar.DayStart) + "–" + Clock(calendar.DayEnd);
+        var weekdays = 0;
+        for (var d = DayOfWeek.Sunday; d <= DayOfWeek.Saturday; d++)
+        {
+            weekdays += calendar.IsWorkingDayOfWeek(d) ? 1 : 0;
+        }
+
         var standardWeek = weekdays == 5 && !calendar.IsWorkingDayOfWeek(DayOfWeek.Saturday) && !calendar.IsWorkingDayOfWeek(DayOfWeek.Sunday);
-        var extra = standardWeek ? "" : $" · {weekdays}d";
-        return Span(Class("tl-cal"), Attr("title", $"Its own calendar: {calendar.DayStart:hh\\:mm}–{calendar.DayEnd:hh\\:mm}, {weekdays} days a week"), hours + extra);
+        var extra = standardWeek ? "" : " · " + weekdays.ToString(CultureInfo.InvariantCulture) + "d";
+        return Span(Class("tl-cal"), Attr("title", "Its own calendar: " + Full(calendar.DayStart) + "–" + Full(calendar.DayEnd) + ", " + weekdays.ToString(CultureInfo.InvariantCulture) + " days a week"), hours + extra);
     }
 
     /// <summary>A row across the body: its line, and its bars. It moves when a row above it grows; its bars do not change.</summary>
     private Node RenderRowBody(Row row)
     {
+        if (row.Kind == RowKind.Group)
+        {
+            return Div(
+                Class("tl-row tl-group-row"),
+                Attr("data-key", row.Key.ToString(CultureInfo.InvariantCulture)),
+                Attr("aria-hidden", "true"),
+                Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
+                Div(Class("tl-group-load"), Style(() => model.GroupLoadStyle(row))));
+        }
+
         // A resource on its own calendar covers the standard background with its own.
         var calendar = model.Schedule.Resources[row.Index].Calendar;
+        var classes = calendar is null ? "tl-row" : "tl-row own-calendar";
         return Div(
-            Class((calendar is null ? "tl-row" : "tl-row own-calendar") + (row.Index % 2 == 1 ? " odd" : "")),
+            Class(() => row.Position.Value % 2 == 1 ? classes + " odd" : classes),
             Attr("role", "group"),
             Attr("aria-label", model.Schedule.Resources[row.Index].Name),
             Attr("data-row", row.Index.ToString(CultureInfo.InvariantCulture)),
+            Attr("data-key", row.Key.ToString(CultureInfo.InvariantCulture)),
             Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"
                 + (calendar is null ? "" : ";" + CalendarBackground(model, calendar))),
             Each(() => model.RangesIn(row), b => b.Key, RenderRowRange),

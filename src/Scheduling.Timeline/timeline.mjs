@@ -50,8 +50,10 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   command = onCommand;
 
   // ---- scrolling ------------------------------------------------------------------------------
+  let lastTop = viewport.scrollTop;
   const send = () => {
     perf.scrolls++;
+    lastTop = viewport.scrollTop;
     drawOverview();
     hideCard();
     onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight}`);
@@ -533,6 +535,138 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   if (selectedPath) lines.observe(selectedPath, { attributes: true, attributeFilter: ["d"] });
 
   const leave = () => { hideCard(); hoverLines(null); pointerAt = null; refreshHandle(); };
+
+  // ---- the resource grid ----------------------------------------------------------------------
+  // A row's hover covers both panes: the grid's cells and the row across the body. Dragging a column
+  // header's right edge resizes the column, the pane's edge the pane: per frame through CSS variables,
+  // and C# hears once, on release.
+  let hoverKey = null;
+  const rowOver = (e) => {
+    const el = e.target.closest?.(".tl-row-label, .tl-row:not(.tl-group-row)");
+    const key = el?.dataset.key ?? null;
+    if (key === hoverKey) return;
+    for (const old of viewport.querySelectorAll(".hover[data-key]")) old.classList.remove("hover");
+    hoverKey = key;
+    if (key !== null) for (const twin of viewport.querySelectorAll(`[data-key="${key}"]:not(.tl-group-label):not(.tl-group-row)`)) twin.classList.add("hover");
+  };
+  const rowOut = (e) => { if (!viewport.contains(e.relatedTarget)) rowOver({ target: viewport }); };
+  const gridDown = (e) => {
+    const grip = e.target.closest?.(".tl-col-resize, .tl-pane-resize");
+    if (!grip || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const head = grip.closest(".tl-col-head");
+    const style = viewport.style;
+    const px = (name, fallback) => parseFloat(style.getPropertyValue(name)) || fallback;
+    const g = {
+      x: e.clientX,
+      grid: px("--tl-grid-width", 220),
+      col: head ? px(`--tl-col-${head.dataset.index}`, head.offsetWidth) : 0,
+      min: head ? Number(head.dataset.min) || 48 : 120,
+      max: Math.max(120, Math.floor(viewport.clientWidth * 0.6)),
+      frame: 0, w: 0, gw: 0,
+    };
+    viewport.classList.add("tl-resizing");
+    grip.setPointerCapture(e.pointerId);
+    const move = (m) => {
+      const dx = m.clientX - g.x;
+      cancelAnimationFrame(g.frame);
+      g.frame = requestAnimationFrame(() => {
+        if (head) {
+          g.w = Math.round(Math.max(g.min, g.col + dx));
+          g.gw = Math.round(Math.min(g.max, Math.max(120, g.grid + g.w - g.col)));
+          style.setProperty(`--tl-col-${head.dataset.index}`, `${g.w}px`);
+        } else {
+          g.gw = Math.round(Math.min(g.max, Math.max(120, g.grid + dx)));
+        }
+        style.setProperty("--tl-grid-width", `${g.gw}px`);
+        perf.gridResizeFrames = (perf.gridResizeFrames ?? 0) + 1;
+      });
+    };
+    const up = () => {
+      cancelAnimationFrame(g.frame);
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+      viewport.classList.remove("tl-resizing");
+      if (head && g.w) onCommand(`colwidth:${head.dataset.col}:${g.w}`);
+      else if (!head && g.gw) onCommand(`gridwidth:${g.gw}`);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  };
+  // The grid's keyboard: one tab stop (the pane), then a roving focus on its rows.
+  const rowsOf = () => [...viewport.querySelectorAll(".tl-labels > [role=row]")];
+  const indexOf = (el) => Number(el.getAttribute("aria-rowindex"));
+  const focusRow = (el) => {
+    if (!el) return;
+    for (const r of viewport.querySelectorAll(".tl-labels > .focused")) r.classList.remove("focused");
+    el.classList.add("focused");
+    el.focus({ preventScroll: true });
+    const v = viewport.getBoundingClientRect(), r = el.getBoundingClientRect();
+    const head = 52;
+    if (r.top < v.top + head) viewport.scrollTop -= v.top + head - r.top;
+    else if (r.bottom > v.bottom) viewport.scrollTop += r.bottom - v.bottom;
+  };
+  const gridFocus = (e) => {
+    const pane = e.target.closest?.(".tl-labels");
+    if (!pane || e.target !== pane) return;
+    // The pane itself took focus (Tab): the browser may have scrolled to show it; put that back, and
+    // hand the focus to the first row on screen.
+    if (viewport.scrollTop !== lastTop) viewport.scrollTop = lastTop;
+    const top = viewport.getBoundingClientRect().top + 52;
+    const first = rowsOf().filter((r) => r.getBoundingClientRect().bottom > top).sort((a, b) => indexOf(a) - indexOf(b))[0];
+    if (first) { pane.setAttribute("tabindex", "-1"); focusRow(first); }
+  };
+  const gridBlur = (e) => {
+    const pane = viewport.querySelector(".tl-labels");
+    if (pane && !pane.contains(e.relatedTarget)) {
+      pane.setAttribute("tabindex", "0");
+      for (const r of pane.querySelectorAll(".focused")) r.classList.remove("focused");
+    }
+  };
+  const gridKey = (e) => {
+    const row = e.target.closest?.(".tl-labels > [role=row]");
+    if (!row || e.target !== row || e.altKey || e.ctrlKey || e.metaKey) return;
+    const expanded = row.getAttribute("aria-expanded");
+    const go = (delta) => {
+      const want = indexOf(row) + delta;
+      const next = rowsOf().find((r) => indexOf(r) === want);
+      if (next) { focusRow(next); return; }
+      // Past the rendered window: scroll a row's height, then look again once it has rendered.
+      viewport.scrollTop += delta * row.offsetHeight;
+      requestAnimationFrame(() => requestAnimationFrame(() => focusRow(rowsOf().find((r) => indexOf(r) === want))));
+    };
+    let handled = true;
+    switch (e.key) {
+      case "ArrowDown": go(1); break;
+      case "ArrowUp": go(-1); break;
+      case "Home": viewport.scrollTop = 0; requestAnimationFrame(() => requestAnimationFrame(() => focusRow(rowsOf().find((r) => indexOf(r) === 1)))); break;
+      case "ArrowLeft": if (expanded === "true") onCommand(`fold:${row.dataset.key}`); break;
+      case "ArrowRight": if (expanded === "false") onCommand(`fold:${row.dataset.key}`); break;
+      case "Enter": case " ": if (expanded) onCommand(`fold:${row.dataset.key}`); break;
+      default: handled = false;
+    }
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+      // A fold re-renders the rows: keep the focus on the same row (by key) once it has.
+      const key = row.dataset.key;
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown" && e.key !== "Home") requestAnimationFrame(() => focusRow(viewport.querySelector(`.tl-labels > [data-key="${key}"]`)));
+    }
+  };
+  const gridClick = (e) => {
+    const row = e.target.closest?.(".tl-labels > [role=row]");
+    if (row && !e.target.closest(".tl-chevron")) focusRow(row);
+  };
+  viewport.addEventListener("focusin", gridFocus);
+  viewport.addEventListener("focusout", gridBlur);
+  viewport.addEventListener("keydown", gridKey);
+  viewport.addEventListener("click", gridClick);
+  viewport.addEventListener("pointerover", rowOver);
+  viewport.addEventListener("pointerout", rowOut);
+  viewport.addEventListener("pointerdown", gridDown);
   body.addEventListener("pointerdown", onDown);
   body.addEventListener("pointermove", onMove);
   body.addEventListener("pointerup", onUp);
@@ -547,6 +681,13 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 
   detachers.push(() => {
     viewport.removeEventListener("scroll", send);
+    viewport.removeEventListener("pointerover", rowOver);
+    viewport.removeEventListener("focusin", gridFocus);
+    viewport.removeEventListener("focusout", gridBlur);
+    viewport.removeEventListener("keydown", gridKey);
+    viewport.removeEventListener("click", gridClick);
+    viewport.removeEventListener("pointerout", rowOut);
+    viewport.removeEventListener("pointerdown", gridDown);
     resize.disconnect();
     lines.disconnect();
     body.removeEventListener("pointerdown", onDown);
@@ -618,6 +759,51 @@ export function fxAttach(layer, origin) {
   layer.replaceChildren(card, pill, handle, guide, box);
   const [y, m, d] = origin.split("-").map(Number);
   fx = { layer, card, pill, handle, guide, line, box, ghost: null, origin: Date.UTC(y, m - 1, d), hovered: null };
+}
+
+/**
+ * Rows moving to new places (a sort, a fold, a filter): before, note where each row on screen is by its
+ * key; after (C# has rendered), each row still there glides from its old place, rows new to the screen
+ * fade in. Transforms only, so the compositor animates them.
+ */
+let rowSnapshot = null;
+export function flipRows(before) {
+  if (before) {
+    rowSnapshot = null;
+    if (!current || still()) return;
+    const v = current.getBoundingClientRect();
+    rowSnapshot = new Map();
+    for (const el of current.querySelectorAll(".tl-row[data-key], .tl-row-label, .tl-group-label")) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom < v.top || r.top > v.bottom) continue;
+      rowSnapshot.set(`${el.classList.contains("tl-row") ? "b" : "l"}${el.dataset.key}`, r.top);
+    }
+    return;
+  }
+  const old = rowSnapshot;
+  rowSnapshot = null;
+  if (!old || !current) return;
+  const vp = current;
+  requestAnimationFrame(() => {
+    if (!vp.isConnected) return;
+    const t0 = performance.now();
+    const v = vp.getBoundingClientRect();
+    let moved = 0, appeared = 0;
+    for (const el of vp.querySelectorAll(".tl-row[data-key], .tl-row-label, .tl-group-label")) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom < v.top || r.top > v.bottom) continue;
+      const was = old.get(`${el.classList.contains("tl-row") ? "b" : "l"}${el.dataset.key}`);
+      if (was === undefined) {
+        if (++appeared <= MAX_ANIMATED) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out", fill: "backwards" });
+        continue;
+      }
+      const dy = was - r.top;
+      if (Math.abs(dy) < 0.5) continue;
+      if (++moved > MAX_ANIMATED) break;
+      el.animate([{ transform: `translateY(${Math.round(dy)}px)` }, { transform: "none" }], { duration: 260, easing: GLIDE });
+    }
+    perf.lastRowFlip = { moved, appeared, ms: performance.now() - t0 };
+  });
 }
 
 /** Where every bar on screen is, before an edit (body pixels, so a scroll in between does not matter). */
@@ -784,6 +970,12 @@ export function renameStart(id, name) {
     input.select();
   };
   requestAnimationFrame(open);
+}
+
+/** Hands a command back to C# after the next frame has been painted (a big edit's off-screen catch-up). */
+export function afterPaint(cmd) {
+  const send = command;
+  requestAnimationFrame(() => setTimeout(() => { if (send && send === command) send(cmd); }, 0));
 }
 
 export function scrollTo(left, top, smooth) {
@@ -977,7 +1169,8 @@ function placeHandle() {
     return;
   }
   const row = bar.offsetParent;
-  const x = Math.round(bar.offsetLeft + bar.offsetWidth + 7);
+  // Past a milestone's diamond and its selection ring (which reach past its 14 px box), else 7 px past the end.
+  const x = Math.round(bar.offsetLeft + bar.offsetWidth + (bar.classList.contains("milestone") ? 13 : 7));
   const y = Math.round((row?.offsetTop ?? 0) + bar.offsetTop + bar.offsetHeight / 2);
   h.style.transform = `translate(${x}px, ${y}px)`;
   h.dataset.id = bar.dataset.id;
@@ -1078,7 +1271,7 @@ function band(d, p) {
 
 let overview = null;
 let currentBody = null;
-const FLAG_CONFLICT = 8, FLAG_DIM = 16, FLAG_CRITICAL = 32, FLAG_SELECTED = 64;
+const FLAG_CONFLICT = 8, FLAG_DIM = 16, FLAG_CRITICAL = 32, FLAG_SELECTED = 64, FLAG_MILESTONE = 128, DONE_SHIFT = 8;
 
 /** The --tl-* colours as resolved on the timeline (they may come from a page theme, light or dark). */
 function overviewColours(host) {
@@ -1087,6 +1280,7 @@ function overviewColours(host) {
   return {
     steps: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => colour(`--tl-step-${i}`)),
     conflict: colour("--tl-conflict"),
+    done: colour("--tl-solid-done"),
     critical: colour("--tl-critical"),
     text: colour("--tl-ring") || colour("--tl-text"),
   };
@@ -1131,6 +1325,8 @@ function drawOverview() {
   }
   const t0 = performance.now();
   const left = vp.scrollLeft, top = vp.scrollTop;
+  // The grid pane can be resized: its width is the viewport's --tl-grid-width.
+  o.labelWidth = parseFloat(vp.style.getPropertyValue("--tl-grid-width")) || o.labelWidth;
   const w = Math.max(0, vp.clientWidth - o.labelWidth);
   const h = Math.max(0, vp.clientHeight - o.headerHeight);
   const dpr = devicePixelRatio || 1;
@@ -1151,14 +1347,41 @@ function drawOverview() {
   ctx.setTransform(dpr, 0, 0, dpr, -left * dpr, -top * dpr);
   const r = o.rects;
   const bh = Number(currentBody?.dataset.barHeight) || 24;
-  let drawn = 0;
+  let drawn = 0, diamonds = 0, done = 0;
   for (let i = 0; i < r.length; i += 5) {
     const x = r[i], y = r[i + 1], bw = r[i + 2], flags = r[i + 3];
-    if (x > left + w || x + bw < left || y > top + h || y + bh < top) continue;
+    if (x - bh > left + w || x + bw + bh < left || y > top + h || y + bh < top) continue;
     drawn++;
     ctx.globalAlpha = flags & FLAG_DIM ? 0.28 : 1;
     ctx.fillStyle = o.steps[flags & 7];
+    if (flags & FLAG_MILESTONE) {
+      // A diamond at its instant, as on the bars.
+      const s = Math.max(4, Math.round(bh * 0.32)), cy = y + bh / 2;
+      ctx.beginPath();
+      ctx.moveTo(x, cy - s);
+      ctx.lineTo(x + s, cy);
+      ctx.lineTo(x, cy + s);
+      ctx.lineTo(x - s, cy);
+      ctx.closePath();
+      ctx.fill();
+      if (flags & (FLAG_CRITICAL | FLAG_SELECTED)) {
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = flags & FLAG_SELECTED ? o.text : o.critical;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      diamonds++;
+      continue;
+    }
     ctx.fillRect(x, y, bw, bh);
+    const pct = flags >> DONE_SHIFT;
+    if (pct > 0) {
+      // How much is done: a darker left part.
+      ctx.fillStyle = o.done;
+      ctx.fillRect(x, y, Math.max(1, Math.round((bw * pct) / 100)), bh);
+      done++;
+    }
     if (flags & FLAG_CONFLICT && bw >= 4) {
       // A small notch at the top-right corner, as on the bars.
       ctx.fillStyle = o.conflict;
@@ -1177,6 +1400,8 @@ function drawOverview() {
     }
   }
   perf.overviewBars = drawn;
+  perf.overviewDiamondsSeen = (perf.overviewDiamondsSeen ?? 0) + diamonds;
+  perf.overviewDoneSeen = (perf.overviewDoneSeen ?? 0) + done;
   perf.overviewDrawMs = performance.now() - t0;
 }
 
@@ -1186,7 +1411,8 @@ function overviewHit(e) {
   const x = e.clientX - b.left, y = e.clientY - b.top;
   const r = overview.rects;
   for (let i = r.length - 5; i >= 0; i -= 5) {
-    if (x >= r[i] && x <= r[i] + Math.max(r[i + 2], 4) && y >= r[i + 1] && y <= r[i + 1] + (Number(currentBody.dataset.barHeight) || 24)) return r[i + 4];
+    const half = r[i + 3] & FLAG_MILESTONE ? 6 : 0;
+    if (x >= r[i] - half && x <= r[i] + Math.max(r[i + 2], 4) + half && y >= r[i + 1] && y <= r[i + 1] + (Number(currentBody.dataset.barHeight) || 24)) return r[i + 4];
   }
   return null;
 }

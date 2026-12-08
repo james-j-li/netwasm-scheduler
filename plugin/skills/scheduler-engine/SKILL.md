@@ -151,6 +151,11 @@ partial levelling yet.
   pass a reused `List<ScheduledEvent>`. This is what a virtualized view should call per row.
 - `SuccessorsOf(id)`, `PredecessorsOf(id)`: `Dependency` structs (`From`, `To`, `Lag`).
 - `Resource.LaneCount`, `Schedule.LayoutVersion` (changes when any lane count changes).
+- `LoadOf(resourceId, from, to)` (0.5): a `ResourceLoad` with `Booked` (the working time of every
+  event's part in the range; two overlapping events count twice), `Available` (the resource
+  calendar's working time there) and `Ratio` (above 1 is over-booked). Milestones book nothing.
+- `Resource.Tag` (0.5): the host's own object (a department, a person record). The engine never reads
+  it; a timeline's columns, filters and groups do.
 
 ## On a server
 

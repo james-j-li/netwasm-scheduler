@@ -31,7 +31,7 @@ await page.goto(`${base}/?resources=${resources}&events=${perResource}`);
 await page.waitForSelector('.bar', { timeout: 120000 });
 await page.waitForTimeout(500);
 // Days: from Thursday of this week: progress on the bars before Saturday, next week's maintenance, a crew's training.
-const thuX = async () => page.evaluate(() => { const t = [...document.querySelectorAll('.tl-header *')].find((e) => /^Thu \d+$/.test(e.textContent.trim())); const v = document.querySelector('.tl-viewport'); return t ? t.getBoundingClientRect().left - v.getBoundingClientRect().left + v.scrollLeft - 220 : 0; });
+const thuX = async () => page.evaluate(() => { const t = [...document.querySelectorAll('.tl-header *')].find((e) => /^Thu \d+$/.test(e.textContent.trim())); const v = document.querySelector('.tl-viewport'); return t ? t.getBoundingClientRect().left - v.getBoundingClientRect().left + v.scrollLeft - document.querySelector('.tl-labels').getBoundingClientRect().width : 0; });
 await page.evaluate((x) => { const v = document.querySelector('.tl-viewport'); v.scrollLeft = x; v.scrollTop = 0; }, await thuX());
 await page.waitForTimeout(400);
 // A milestone made with Alt+click on empty space in the second row, renamed; then a bar with progress selected.
@@ -45,7 +45,7 @@ await page.keyboard.press('F2'); await page.keyboard.press('Control+a'); await p
 await page.waitForTimeout(300);
 const pick = await page.evaluate(() => {
   const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
-  const on = (b) => { const r = b.getBoundingClientRect(); return r.left > vp.left + 240 && r.right < vp.right - 60 && r.top > vp.top + 70 && r.bottom < vp.bottom - 20; };
+  const on = (b) => { const r = b.getBoundingClientRect(); return r.left > document.querySelector('.tl-labels').getBoundingClientRect().right + 20 && r.right < vp.right - 60 && r.top > vp.top + 70 && r.bottom < vp.bottom - 20; };
   const b = [...document.querySelectorAll('.bar')].find((b) => on(b) && b.querySelector('.bar-done') && b.getBoundingClientRect().width > 160);
   const r = b?.getBoundingClientRect();
   return r && { x: r.left + r.width * 0.75, y: r.top + r.height / 2 };
@@ -62,4 +62,13 @@ await zoom('Weeks');
 await page.evaluate(() => { const v = document.querySelector('.tl-viewport'); v.scrollLeft = 0; v.scrollTop = 0; });
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/timeline-weeks.png` });
+// 0.5: the crews grouped by department, each header with its load strip; the second group folded.
+await page.goto(`${base}/?resources=${resources}&events=${perResource}&group=1`);
+await page.waitForSelector('.bar', { timeout: 120000 });
+await page.waitForTimeout(500);
+await page.evaluate((x) => { const v = document.querySelector('.tl-viewport'); v.scrollLeft = x; v.scrollTop = 0; }, await thuX());
+await page.waitForTimeout(400);
+await page.mouse.move(5, 5);
+await page.waitForTimeout(600);
+await page.screenshot({ path: `${out}/timeline-grid.png` });
 await browser.close(); server.close();
