@@ -224,6 +224,103 @@ public class CatalogTests
         }
     }
 
+    [Fact]
+    public void A_long_press_starts_selection_mode_and_more_long_presses_add_to_it()
+    {
+        var run = DemoCatalog.Find("multi-select-mode")!.Start(new DemoContext(Today));
+        var m = run.Model;
+        m.Command("press:0:10:10:100:100");
+        Assert.True(m.SelectionMode.Value);
+        Assert.True(run.IsDone(0));
+        m.Command("press:1:10:10:100:100");
+        m.Command("press:2:10:10:100:100");
+        Assert.Equal(3, m.Selection.Value.Count);
+        Assert.True(run.IsDone(1));
+        // Taking the last one out, or Done, ends the mode.
+        m.ClearSelection();
+        Assert.False(m.SelectionMode.Value);
+    }
+
+    [Fact]
+    public void Long_press_delays_come_from_the_options_and_change_while_running()
+    {
+        var run = DemoCatalog.Find("long-press-settings")!.Start(new DemoContext(Today));
+        var m = run.Model;
+        Assert.Equal((450, 450), m.LongPressDelays);
+        m.SetLongPressDelays(eventDelay: 800);
+        Assert.Equal((800, 450), m.LongPressDelays);
+        Assert.True(run.IsDone(0));
+        m.SetLongPressDelays(selectDelay: 20);
+        Assert.Equal((800, 100), m.LongPressDelays);   // at least 100 ms: a tap is not a long press
+    }
+
+    [Fact]
+    public void Touch_actions_stand_in_for_the_modifier_keys()
+    {
+        var run = DemoCatalog.Find("touch-gestures")!.Start(new DemoContext(Today));
+        var m = run.Model;
+        var s = run.Schedule;
+
+        // A long press on empty space: the menu, from a finger, with a milestone to add (nothing to paste yet).
+        m.Command("press:-1:4:10:200:300");
+        var empty = run.Probe.LastMenu!;
+        Assert.True(empty.Touch);
+        Assert.Null(empty.EventId);
+        Assert.Equal(TouchActions.Milestone, empty.Actions);
+        var before = s.Events.Count;
+        Assert.True(m.RunTouchAction(TouchActions.Milestone, empty));
+        Assert.Equal(before + 1, s.Events.Count);
+        Assert.True(s.Events[^1].IsMilestone);
+
+        // On a bar: copy, then paste is offered on empty space; pin arms the next drag, and one undo takes a paste back.
+        var bar = m.TouchActionsFor(0);
+        Assert.True((bar & (TouchActions.SelectSeveral | TouchActions.Copy | TouchActions.Cut | TouchActions.Delete | TouchActions.PinHere)) != 0);
+        m.SelectMany([0]);
+        Assert.True(m.RunTouchAction(TouchActions.Copy));
+        Assert.True((m.TouchActionsFor(null) & TouchActions.Paste) != 0);
+        var count = s.Events.Count;
+        Assert.True(m.RunTouchAction(TouchActions.Paste, empty));
+        Assert.Equal(count + 1, s.Events.Count);
+        m.Undo();
+        m.SelectMany([0]);
+        Assert.True(m.RunTouchAction(TouchActions.PinHere));
+        Assert.Contains("pinned", m.LastAction.Value, StringComparison.Ordinal);
+
+        // Read-only: only what changes nothing is left.
+        m.ReadOnly.Value = true;
+        Assert.Equal(TouchActions.SelectSeveral | TouchActions.Copy, m.TouchActionsFor(0));
+        Assert.Equal(TouchActions.None, m.TouchActionsFor(null));
+    }
+
+    [Fact]
+    public void A_narrow_timeline_folds_its_grid_and_keeps_popups_on_screen()
+    {
+        var run = DemoCatalog.Find("compact-grid")!.Start(new DemoContext(Today));
+        var m = run.Model;
+        var full = m.GridWidth.Value;
+        m.OnScrollMessage("0,0,360,500,360,700");
+        Assert.True(m.Compact.Value);
+        Assert.True(m.GridWidth.Value < full);
+        Assert.True(run.IsDone(0));
+        m.SetGridExpanded(true);
+        Assert.True(m.GridExpanded.Value);
+        Assert.Equal(Math.Min(full, 360 - 44), m.GridWidth.Value);
+        Assert.True(run.IsDone(1));
+        m.OnScrollMessage("0,0,1000,500,1000,700");
+        Assert.False(m.Compact.Value);
+        Assert.False(m.GridExpanded.Value);
+        Assert.Equal(full, m.GridWidth.Value);
+
+        // A menu asked for near the right edge of a 360 px window opens where 320 px fit.
+        m.OnScrollMessage("0,0,360,500,360,700");
+        var menus = DemoCatalog.Find("touch-gestures")!.Start(new DemoContext(Today));
+        menus.Model.OnScrollMessage("0,0,360,500,360,700");
+        menus.Model.Command("press:0:10:10:350:690");
+        var a = menus.Probe.LastMenu!;
+        Assert.Equal(360 - 320 - 8, a.ClientX);
+        Assert.Equal(700 - 300 - 8, a.ClientY);
+    }
+
     private static int IndexOf(IReadOnlyList<string> list, string value)
     {
         for (var i = 0; i < list.Count; i++)

@@ -293,7 +293,7 @@
 }
 
 /* The timeline places its own scroll: no scroll anchoring (it would follow a band or a row as the window re-renders). */
-.tl-viewport { flex: 1; overflow: auto; overflow-anchor: none; position: relative; outline: none; background: var(--tl-surface); }
+.tl-viewport { flex: 1; overflow: auto; overflow-anchor: none; position: relative; outline: none; background: var(--tl-surface); touch-action: pan-x pan-y; -webkit-touch-callout: none; }
 .tl-canvas { position: relative; min-width: 100%; }
 
 .tl-head-row {
@@ -441,13 +441,15 @@
 .tl-row { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--tl-grid); }
 .tl-row.own-calendar { background-color: var(--tl-surface); }
 /* One row at a time: an inset shadow paints over the row's own background (nights, a calendar) and under its bars. */
-.tl-row:hover:not(.tl-group-row) { box-shadow: inset 0 0 0 100vmax var(--tl-hover); }
+@media (hover: hover) { .tl-row:hover:not(.tl-group-row) { box-shadow: inset 0 0 0 100vmax var(--tl-hover); } }
 .tl-zebra .tl-row.odd:not(.own-calendar), .tl-zebra .tl-row-label.odd { background-color: var(--tl-zebra); }
 /* Today's column: one element behind every row. */
 .tl-today { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; background: var(--tl-today); }
 .tl-cal { font-size: 0.68rem; color: var(--tl-muted); padding: 0 0.3rem; border: 1px solid var(--tl-border); border-radius: 999px; line-height: 1.5; }
 
-.tl-body { position: relative; flex: none; height: 100%; overflow: hidden; touch-action: none; min-width: calc(100% - var(--tl-grid-width, 220px)); }
+/* 0.6.1: a finger scrolls (the browser's own scroll, with momentum, on to the page at the end); timeline.mjs takes a
+   gesture over only after a long press, on a handle, or with two fingers (pinch). */
+.tl-body { position: relative; flex: none; height: 100%; overflow: hidden; touch-action: pan-x pan-y; min-width: calc(100% - var(--tl-grid-width, 220px)); }
 /* Space held, or the middle button: the timeline pans. */
 .tl-grab .tl-body, .tl-grab .bar { cursor: grab; }
 .tl-panning .tl-body, .tl-panning .bar { cursor: grabbing; }
@@ -491,7 +493,7 @@
 /* Its name: a pill hanging from the header's bottom edge, kept beside the names column while it is on screen. */
 .tl-range-label { position: absolute; top: 100%; height: 0; pointer-events: none; }
 .tl-range-label span {
-  position: sticky; left: calc(220px + 0.4rem); display: inline-block; max-width: 16rem; overflow: hidden; text-overflow: ellipsis;
+  position: sticky; left: calc(var(--tl-grid-width, 220px) + 0.4rem); display: inline-block; max-width: 16rem; overflow: hidden; text-overflow: ellipsis;
   padding: 0 0.45rem; font-size: 0.66rem; font-weight: 600; line-height: 1.55; white-space: nowrap;
   color: var(--tl-r-text); background: var(--tl-surface); border: 1px solid var(--tl-r-hatch); border-top: 0; border-radius: 0 0 0.4rem 0.4rem;
 }
@@ -779,11 +781,57 @@
   .bar-grip { width: 24px; margin-left: -12px; }
   .bar-grip::before { left: 9px; }
   .tl-link-handle::before { inset: -8px; }
+  .tl-viewport { user-select: none; -webkit-user-select: none; }
+  /* The grid's and the minimap's edges, and the grid's small buttons: room for a finger. */
+  .tl-col-resize, .tl-pane-resize { width: 24px; }
+  .tl-col-resize, .tl-pane-resize { right: -12px; }
+  .tl-labels > .tl-pane-resize { right: 0; width: 16px; }
+  .tl-minimap-edge { width: 24px; }
+  .tl-minimap-edge.left { left: -12px; }
+  .tl-minimap-edge.right { right: -12px; }
+  .tl-chevron, .tl-hist-toggle, .tl-sort { position: relative; }
+  .tl-chevron::after, .tl-hist-toggle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; translate: -50% -50%; }
 }
+
+/* ---- touch (0.6.1) --------------------------------------------------------------------------- */
+/* The handles a finger grabs: whatever is dragged follows it at once, so the browser must not scroll there. */
+.tl-link-handle, .bar-grip, .tl-touch-grip, .tl-grid-toggle { touch-action: none; }
+/* A bar picked up by a long press: a little lift. */
+.bar.lifted { scale: 1.04; z-index: 3; box-shadow: 0 10px 24px -6px var(--tl-shadow); transition: scale 0.12s ease-out, box-shadow 0.12s ease-out; }
+/* The selected bar's resize handles: a slim pill at each end, 44 px to grab, reaching outward so the bar stays free. */
+.tl-touch-grip {
+  position: absolute; left: 0; top: 0; width: 8px; height: 22px; margin: -11px 0 0 -4px; display: none; box-sizing: border-box;
+  border-radius: 4px; background: var(--tl-surface); border: 2px solid var(--tl-accent); pointer-events: auto;
+}
+.tl-touch-grip::before { content: ""; position: absolute; top: -11px; width: 44px; height: 44px; }
+.tl-touch-grip.start::before { right: -6px; }
+.tl-touch-grip.end::before { left: -6px; }
+.tl-touch-grip.open { display: block; }
+/* The link dots for a finger: larger, above (or below) the bar, each 44 px to grab. */
+.tl-link-handle.touch { width: 14px; height: 14px; margin: -7px 0 0 -7px; box-shadow: 0 0 0 2.5px var(--tl-accent); }
+.tl-link-handle.touch.start { width: 12px; height: 12px; margin: -6px 0 0 -6px; }
+.tl-link-handle.touch::before { inset: -15px; }
+.tl-readonly .tl-touch-grip { display: none; }
+
+/* ---- the compact grid (TimelineOptions.CompactBelow) -------------------------------------------- */
+/* Narrow: the first column alone; the handle at the pane's edge shows every column over the time. */
+.tl-grid-toggle { display: none; }
+.tl-narrow .tl-grid-toggle {
+  all: unset; position: absolute; right: 0; top: 0; bottom: 0; z-index: 3; width: 26px; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; color: var(--tl-muted); background: var(--tl-surface); border-left: 1px solid var(--tl-grid);
+}
+.tl-narrow .tl-grid-toggle::before { content: ""; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; rotate: -45deg; translate: -1px 0; }
+.tl-narrow.tl-grid-open .tl-grid-toggle::before { rotate: 135deg; translate: 2px 0; }
+.tl-narrow .tl-grid-toggle::after { content: ""; position: absolute; right: 0; top: 4px; width: 44px; height: 44px; }
+.tl-narrow .tl-grid-toggle:focus-visible { outline: 2px solid var(--tl-ring); outline-offset: -2px; }
+.tl-narrow:not(.tl-grid-open) .tl-col-head:not(.c0), .tl-narrow:not(.tl-grid-open) .tl-labels .tl-cell:not(.c0),
+.tl-narrow .tl-count, .tl-narrow:not(.tl-grid-open) .tl-lanes, .tl-narrow .tl-pane-resize, .tl-narrow:not(.tl-grid-open) .tl-col-resize { display: none; }
+.tl-narrow:not(.tl-grid-open) .tl-col-head.c0 { padding-right: 30px; }
+.tl-narrow .tl-foot-corner { padding: 0 0.4rem; overflow: hidden; white-space: nowrap; }
 
 /* ---- motion ------------------------------------------------------------------------------ */
 .bar { transition: box-shadow 0.15s ease-out; }
-.bar:hover:not(.dragging):not(.milestone) { box-shadow: 0 3px 10px -2px var(--tl-shadow); }
+@media (hover: hover) { .bar:hover:not(.dragging):not(.milestone) { box-shadow: 0 3px 10px -2px var(--tl-shadow); } }
 .bar.dragging { transition: none; }
 /* Selecting draws its outline in (the primary bar only: a group of hundreds would replay it on every rebuild). */
 .bar.selected.primary { animation: tl-select 0.32s cubic-bezier(.34, 1.56, .64, 1); }

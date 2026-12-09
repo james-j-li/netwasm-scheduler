@@ -307,5 +307,9 @@ public static class DemoOptions
             Layout = o.Layout,
             Minimap = o.Minimap,
             Summary = o.Summary,
+            LongPressDelay = o.LongPressDelay,
+            EventLongPressDelay = o.EventLongPressDelay,
+            SelectLongPressDelay = o.SelectLongPressDelay,
+            CompactBelow = o.CompactBelow,
         };
 }

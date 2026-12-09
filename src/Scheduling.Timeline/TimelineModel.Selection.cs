@@ -99,6 +99,7 @@ public sealed partial class TimelineModel
     public void ClearSelection()
     {
         LinkingFrom.Value = null;
+        SetSelectionMode(false);
         SelectOnly(null);
     }
 

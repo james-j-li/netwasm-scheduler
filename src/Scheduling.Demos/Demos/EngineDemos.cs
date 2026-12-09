@@ -13,8 +13,8 @@ internal static class EngineDemos
         new("calendars", DemoCatalog.Engine, "Working calendars",
             "Each resource can have its own hours, days and holidays: the same 16 hours of work lands differently on each, and their rows shade their own time off.",
             Calendars,
-            new DemoStep("Hover each bar: the card shows 16 h of work and a different end", (m, p) => m.Hovered.Value is not null),
-            new DemoStep("Drag one bar onto another crew's row: it takes that crew's hours", (m, p) => p.Reassigned > 0)),
+            new DemoStep("Hover each bar: the card shows 16 h of work and a different end", (m, p) => m.Hovered.Value is not null) { Touch = "Tap each bar: the card shows 16 h of work and a different end" },
+            new DemoStep("Drag one bar onto another crew's row: it takes that crew's hours", (m, p) => p.Reassigned > 0) { Touch = "Hold one bar and drag it onto another crew's row: it takes that crew's hours" }),
 
         .. CalendarDemos.All(),
 
@@ -29,14 +29,14 @@ internal static class EngineDemos
         new("change-log", DemoCatalog.Engine, "The change log",
             "Schedule.Changed raises one ChangeSet per edit, undo, redo or batch: what was added, removed and rescheduled, ready to sync to a store or a server.",
             ChangeLog,
-            new DemoStep("Drag a bar: one change set lists it and everything rescheduled after it", (m, p) => p.ChangeSets > 0 && p.Moved > 0),
-            new DemoStep("Link two bars: the link is in the set", (m, p) => p.LinksAdded > 0),
+            new DemoStep("Drag a bar: one change set lists it and everything rescheduled after it", (m, p) => p.ChangeSets > 0 && p.Moved > 0) { Touch = "Hold a bar and drag it: one change set lists it and everything rescheduled after it" },
+            new DemoStep("Link two bars: the link is in the set", (m, p) => p.LinksAdded > 0) { Touch = "Tap a bar and drag the dot at its end onto another: the link is in the set" },
             new DemoStep("Undo: an undo is a change set too", (m, p) => p.Undos > 0)),
 
         new("server", DemoCatalog.Engine, "The same engine on a server",
             "samples/Scheduling.Server schedules a project posted as JSON with this same engine; below, the project on screen as that request, and the answer.",
             ServerDemo,
-            new DemoStep("Drag a bar: its notBefore appears in the request", (m, p) => p.Moved > 0),
+            new DemoStep("Drag a bar: its notBefore appears in the request", (m, p) => p.Moved > 0) { Touch = "Hold a bar and drag it: its notBefore appears in the request" },
             new DemoStep("Ask the server to level, and compare the answer", (m, p) => p.Count("level") > 0)),
     ];
 

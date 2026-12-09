@@ -70,6 +70,12 @@ public sealed class DemoStep(string text, Func<TimelineModel, DemoProbe, bool> d
 {
     public string Text { get; } = text;
 
+    /// <summary>
+    /// 0.6.1: the same step for a finger, where <see cref="Text"/> names a key, a hover, a right-click or a modifier
+    /// ("Hold a bar, then drag it..."). Hosts show it on touch devices; null: <see cref="Text"/> fits both.
+    /// </summary>
+    public string? Touch { get; init; }
+
     public Func<TimelineModel, DemoProbe, bool> Done { get; } = done;
 
     public override string ToString() => Text;

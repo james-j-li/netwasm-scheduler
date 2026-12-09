@@ -23,7 +23,7 @@ internal static class LookDemos
         new("dependency-modes", DemoCatalog.Look, "Dependency lines",
             "Focus draws only the chains of the hovered and the selected event, All draws every line, Off none.",
             DependencyModes,
-            new DemoStep("Hover a bar: Focus draws its chain", (m, p) => m.DependencyMode.Value == DependencyMode.Focus && m.Hovered.Value is not null),
+            new DemoStep("Hover a bar: Focus draws its chain", (m, p) => m.DependencyMode.Value == DependencyMode.Focus && m.Hovered.Value is not null) { Touch = "Tap a bar: Focus draws its chain" },
             new DemoStep("Switch to All lines", (m, p) => m.DependencyMode.Value == DependencyMode.All),
             new DemoStep("Switch them off", (m, p) => m.DependencyMode.Value == DependencyMode.Off)),
 
@@ -38,7 +38,7 @@ internal static class LookDemos
             "BarContent chooses what a bar shows: a label, a second line at Comfortable density, a badge at its end and extra classes.",
             BarContentDemo,
             new DemoStep("Switch to Comfortable to see each bar's second line", (m, p) => m.Density.Value == TimelineDensity.Comfortable),
-            new DemoStep("Select a bar and press . to raise its progress: the badge follows", (m, p) => p.ProgressChanged > 0)),
+            new DemoStep("Select a bar and press . to raise its progress: the badge follows", (m, p) => p.ProgressChanged > 0) { Touch = "Tap a bar and press the . button to raise its progress: the badge follows" }),
     ];
 
     private static DemoInstance BarStyles(DemoContext ctx)
@@ -270,6 +270,7 @@ internal static class LookDemos
             Controls =
             [
                 Kit.Choice("Rows", [("Default", TimelineDensity.Default), ("Comfortable", TimelineDensity.Comfortable)], () => timeline.Density.Value, timeline.SetDensity),
+                Kit.Key(timeline, ". (more done)", "."),
                 new DemoAction("Advance ward rounds 20%", () => timeline.SetPercentDone(rounds.Id, Math.Min(1, rounds.PercentDone + 0.2))) { Title = "timeline.SetPercentDone(id, 0.6)" },
             ],
         };

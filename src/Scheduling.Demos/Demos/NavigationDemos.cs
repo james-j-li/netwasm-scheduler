@@ -10,7 +10,7 @@ internal static class NavigationDemos
         new("zoom", DemoCatalog.Navigation, "Continuous zoom",
             "One scale from five-minute ticks to a year across the screen: Ctrl+wheel or a pinch zooms about the pointer, presets and Fit glide there.",
             Zoom,
-            new DemoStep("Zoom in (Ctrl+wheel over the bars, or the slider)", (m, p) => m.Scale.Value > p.InitialScale * 1.2),
+            new DemoStep("Zoom in (Ctrl+wheel over the bars, or the slider)", (m, p) => m.Scale.Value > p.InitialScale * 1.2) { Touch = "Pinch the bars apart, double-tap empty space, or use the slider" },
             new DemoStep("Pick the Months preset", (m, p) => m.Preset.Value?.Name == "Months"),
             new DemoStep("Press Fit: the whole project across the screen", (m, p) => p.Count("fit") > 0)),
 
@@ -24,12 +24,12 @@ internal static class NavigationDemos
             "A row pinned at the foot: how many events run in each column, or how many working hours are booked there, over what the filters leave.",
             Summary,
             new DemoStep("Switch to booked hours", (m, p) => m.SummaryMode.Value == SummaryMode.Hours),
-            new DemoStep("Drag a bar: the numbers follow", (m, p) => m.SummaryMode.Value != SummaryMode.Off && p.Moved > 0)),
+            new DemoStep("Drag a bar: the numbers follow", (m, p) => m.SummaryMode.Value != SummaryMode.Off && p.Moved > 0) { Touch = "Hold a bar and drag it: the numbers follow" }),
 
         new("histograms", DemoCatalog.Navigation, "Resource histograms",
             "Under a row, its booked time against its capacity per column: a hairline at capacity, the part above it in the conflict colour.",
             Histograms,
-            new DemoStep("Show Press's histogram too: the icon beside its name (or H on its focused row)", (m, p) => m.Histograms.Value >= 0 && m.HistogramCount > 1),
+            new DemoStep("Show Press's histogram too: the icon beside its name (or H on its focused row)", (m, p) => m.Histograms.Value >= 0 && m.HistogramCount > 1) { Touch = "Tap Press's name, then the bars icon beside it: its histogram too" },
             new DemoStep("Level: the over-booked crew's red part goes", (m, p) => m.HistogramCount > 0 && m.LastAction.Value.StartsWith("Levelled", StringComparison.Ordinal))),
 
         new("find", DemoCatalog.Navigation, "Find and reveal",

@@ -11,37 +11,37 @@ internal static class LinkDemos
         new("link-drag", DemoCatalog.Links, "Link by dragging",
             "Hover or select a bar and a dot appears past its end: drag it onto another bar to make that one wait for it. From the keyboard: L, go to the other, Enter.",
             LinkDrag,
-            new DemoStep("Drag the dot at the end of Design onto Build", (m, p) => p.LinksAdded > 0),
-            new DemoStep("Select Test, press L, then ] to go to Release, then Enter", (m, p) => p.LinksAdded > 1),
-            new DemoStep("Undo a link with Ctrl+Z", (m, p) => p.LinksAdded > 0 && p.Undos > 0)),
+            new DemoStep("Drag the dot at the end of Design onto Build", (m, p) => p.LinksAdded > 0) { Touch = "Tap Design, then drag the dot at its end onto Build" },
+            new DemoStep("Select Test, press L, then ] to go to Release, then Enter", (m, p) => p.LinksAdded > 1) { Touch = "Tap Test, then press the L, ] and Enter buttons" },
+            new DemoStep("Undo a link with Ctrl+Z", (m, p) => p.LinksAdded > 0 && p.Undos > 0) { Touch = "Undo a link with the Undo button" }),
 
         new("link-types", DemoCatalog.Links, "Link types",
             "Finish to start, start to start, finish to finish and start to finish, with leads drawn dashed: drag a bar's end dot or its start dot, and drop on the other bar's left half (its start) or right half (its finish). The pill names the type.",
             LinkTypes,
-            new DemoStep("Drag the start dot of Pour onto the left half of Screed: start to start", (m, p) => Kit.Links(m.Schedule, DependencyType.StartToStart) > 1),
-            new DemoStep("Drag the end dot of Cure onto the right half of Seal: finish to finish", (m, p) => Kit.Links(m.Schedule, DependencyType.FinishToFinish) > 1),
-            new DemoStep("Click a line, then give it another type with a button", (m, p) => p.Count("type") > 0)),
+            new DemoStep("Drag the start dot of Pour onto the left half of Screed: start to start", (m, p) => Kit.Links(m.Schedule, DependencyType.StartToStart) > 1) { Touch = "Tap Pour, then drag its start dot onto the left half of Screed: start to start" },
+            new DemoStep("Drag the end dot of Cure onto the right half of Seal: finish to finish", (m, p) => Kit.Links(m.Schedule, DependencyType.FinishToFinish) > 1) { Touch = "Tap Cure, then drag its end dot onto the right half of Seal: finish to finish" },
+            new DemoStep("Click a line, then give it another type with a button", (m, p) => p.Count("type") > 0) { Touch = "Tap a line, then give it another type with a button" }),
 
         new("link-select", DemoCatalog.Links, "Select a link",
             "Click a line to select it: a chip shows its lag, Delete removes it, and a double-click (or Enter) asks the page for a lag editor (OnDependencyRequest).",
             LinkSelect,
-            new DemoStep("Click a line to select it", (m, p) => m.SelectedDependency.Value is not null),
-            new DemoStep("Double-click it (or press Enter) and give it a lag", (m, p) => p.LagsChanged > 0),
-            new DemoStep("Select a line and press Delete", (m, p) => p.LinksRemoved > 0)),
+            new DemoStep("Click a line to select it", (m, p) => m.SelectedDependency.Value is not null) { Touch = "Tap a line to select it" },
+            new DemoStep("Double-click it (or press Enter) and give it a lag", (m, p) => p.LagsChanged > 0) { Touch = "Double-tap it and give it a lag" },
+            new DemoStep("Select a line and press Delete", (m, p) => p.LinksRemoved > 0) { Touch = "Tap a line and press Delete selected" }),
 
         new("loop-refusal", DemoCatalog.Links, "Loops are refused",
             "Write → Storyboard → Shoot: making Write wait for Shoot would close a loop, so it is refused. Dragging the dot of Shoot over Write says “Would loop” and lets go.",
             LoopRefusal,
-            new DemoStep("Select Shoot and press L to start a link from the keyboard", (m, p) => m.LinkingFrom.Value is not null),
-            new DemoStep("Press ↑ twice to reach Write, then Enter: refused, and the status line names the loop", (m, p) => m.LastAction.Value.Contains("would make a loop", StringComparison.Ordinal)),
+            new DemoStep("Select Shoot and press L to start a link from the keyboard", (m, p) => m.LinkingFrom.Value is not null) { Touch = "Tap Shoot and press the L button to start a link" },
+            new DemoStep("Press ↑ twice to reach Write, then Enter: refused, and the status line names the loop", (m, p) => m.LastAction.Value.Contains("would make a loop", StringComparison.Ordinal)) { Touch = "Press ↑ twice to reach Write, then Enter: refused, and the status line names the loop" },
             new DemoStep("Try it from code with the button: Link returns false", (m, p) => p.Count("code") > 0)),
 
         new("critical-path", DemoCatalog.Links, "The critical path",
             "The chain that decides when the project ends, kept current through every edit; the hover card shows every other event's slack.",
             CriticalPath,
             new DemoStep("Turn on the critical path", (m, p) => m.ShowCritical.Value),
-            new DemoStep("Hover a bar that is not critical: the card shows its slack", (m, p) => m.ShowCritical.Value && m.Hovered.Value is int id && !m.Schedule.Events[id].Critical),
-            new DemoStep("Make Print longer than its slack: the path moves to it", (m, p) => m.ShowCritical.Value && Kit.IdOf(m.Schedule, "Print") is var id && id >= 0 && m.Schedule.Events[id].Critical)),
+            new DemoStep("Hover a bar that is not critical: the card shows its slack", (m, p) => m.ShowCritical.Value && m.Hovered.Value is int id && !m.Schedule.Events[id].Critical) { Touch = "Tap a bar that is not critical: the card shows its slack" },
+            new DemoStep("Make Print longer than its slack: the path moves to it", (m, p) => m.ShowCritical.Value && Kit.IdOf(m.Schedule, "Print") is var id && id >= 0 && m.Schedule.Events[id].Critical) { Touch = "Tap Print and drag its right handle past its slack: the path moves to it" }),
     ];
 
     private static DemoInstance LinkDrag(DemoContext ctx)
@@ -63,7 +63,11 @@ internal static class LinkDemos
         });
         // From code: timeline.Link(from, to, lag: TimeSpan.FromHours(2)) (false on a loop), timeline.Unlink(from, to).
         // </snippet>
-        return new DemoInstance(schedule, timeline) { Notes = Kit.Status(timeline), Controls = Kit.UndoRedo(timeline) };
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = Kit.Status(timeline),
+            Controls = [Kit.Key(timeline, "L", "l"), Kit.Key(timeline, "]", "]"), Kit.Key(timeline, "Enter", "Enter"), .. Kit.UndoRedo(timeline)],
+        };
     }
 
     private static DemoInstance LinkTypes(DemoContext ctx)
@@ -106,7 +110,7 @@ internal static class LinkDemos
             Controls = [Type("FS", DependencyType.FinishToStart), Type("SS", DependencyType.StartToStart), Type("FF", DependencyType.FinishToFinish), Type("SF", DependencyType.StartToFinish)],
             Log = () => timeline.SelectedDependency.Value is (int f, int t) && schedule.DependencyOf(f, t) is { } d
                 ? "DependencyOf(" + schedule.Events[f].Name + ", " + schedule.Events[t].Name + ") = { Type: " + d.Type + ", Lag: " + TimelineModel.Lag(d.Lag) + " }"
-                : "Click a line to see its type.",
+                : "Click or tap a line to see its type.",
         };
     }
 
@@ -137,7 +141,7 @@ internal static class LinkDemos
         return new DemoInstance(schedule, timeline)
         {
             Notes = Kit.Status(timeline),
-            Controls = Kit.UndoRedo(timeline),
+            Controls = [Kit.Key(timeline, "Delete selected", "Delete"), .. Kit.UndoRedo(timeline)],
             Popup = () => link.Value is { } a ? LagEditor(timeline, a, link) : null,
         };
     }
@@ -192,6 +196,7 @@ internal static class LinkDemos
             Notes = () => (said.Value.Length > 0 ? said.Value + " " : "") + timeline.LastAction.Value,
             Controls =
             [
+                Kit.Key(timeline, "L", "l"), Kit.Key(timeline, "↑", "ArrowUp"), Kit.Key(timeline, "Enter", "Enter"),
                 new DemoAction("Link(Shoot, Write) from code", () =>
                 {
                     var ok = timeline.Link(shoot.Id, write.Id);

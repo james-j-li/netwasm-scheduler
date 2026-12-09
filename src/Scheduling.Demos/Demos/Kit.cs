@@ -1,3 +1,4 @@
+using NetWasm.UI.Reactive;
 using Scheduling.Timeline;
 
 namespace Scheduling.Demos;
@@ -51,6 +52,47 @@ internal static class Kit
         new DemoAction("Undo", m.Undo) { Enabled = () => { _ = m.Revision.Value; return m.History.CanUndo; }, Title = "Ctrl+Z" },
         new DemoAction("Redo", m.Redo) { Enabled = () => { _ = m.Revision.Value; return m.History.CanRedo; }, Title = "Ctrl+Shift+Z or Ctrl+Y" },
     ];
+
+    /// <summary>
+    /// A button that presses a key in the timeline as the keyboard does (the same command, so the same edit and the same
+    /// undo), for a step that needs a key on a phone.
+    /// </summary>
+    public static DemoAction Key(TimelineModel m, string label, string key, bool shift = false) =>
+        new(label, () => m.Command("key:" + key + ":" + (shift ? "s" : ""))) { Title = "The " + key + " key, for a finger" };
+
+    /// <summary>A button that runs a touch action (<see cref="TouchActions"/>) on the selected event.</summary>
+    public static DemoAction Touch(TimelineModel m, string label, TouchActions action) =>
+        new(label, () => m.RunTouchAction(action)) { Enabled = () => m.Selected.Value is not null && !m.ReadOnly.Value, Title = "TimelineModel.RunTouchAction(TouchActions." + action + ")" };
+
+    /// <summary>The touch actions of a long press (or right-click) as a small menu: one item per action that applies there.</summary>
+    public static DemoPopup? ActionsMenu(TimelineModel m, Signal<ContextMenuArgs?> menu)
+    {
+        if (menu.Value is not { } a)
+        {
+            return null;
+        }
+
+        var items = new List<DemoControl>();
+        foreach (var (action, label) in new[]
+        {
+            (TouchActions.Milestone, "Add a milestone here"), (TouchActions.Paste, "Paste here"), (TouchActions.SelectSeveral, "Select several"),
+            (TouchActions.Rename, "Rename"), (TouchActions.Edit, "Edit…"), (TouchActions.PinHere, "Pin where I drop it next"), (TouchActions.Unpin, "Unpin"),
+            (TouchActions.MoveWhole, "Move the whole event next"), (TouchActions.Copy, "Copy"), (TouchActions.Cut, "Cut"), (TouchActions.Delete, "Delete"),
+        })
+        {
+            if ((a.Actions & action) != 0)
+            {
+                items.Add(new DemoAction(label, () =>
+                {
+                    menu.Value = null;
+                    m.RunTouchAction(action, a);
+                }));
+            }
+        }
+
+        var title = a.EventId is int id ? m.Schedule.Events[id].Name : m.Schedule.Resources[a.ResourceId].Name + ", " + When(a.Time);
+        return new DemoPopup(title, a.ClientX, a.ClientY, items, () => menu.Value = null);
+    }
 
     /// <summary>"Tue 10:00".</summary>
     public static string When(DateTime t) => TimeText.Day3(t) + " " + TimeText.Clock(t);

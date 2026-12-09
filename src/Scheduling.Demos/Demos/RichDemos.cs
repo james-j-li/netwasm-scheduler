@@ -1,3 +1,4 @@
+using NetWasm.UI.Reactive;
 using Scheduling.Timeline;
 
 namespace Scheduling.Demos;
@@ -16,29 +17,29 @@ internal static class RichDemos
         new("progress", DemoCatalog.RichEvents, "Progress",
             "The done part of a bar is filled with a mid tone of its colour; on the selected bar a grip drags it in 5% steps, and , and . change it by 5%.",
             Progress,
-            new DemoStep("Select a bar and drag the grip at the edge of its done part", (m, p) => p.Tried(EditKind.Progress) > 0 && p.ProgressChanged > 0),
-            new DemoStep("Press . until a bar is full (100%)", (m, p) => p.ProgressChanged > 0 && AnyFull(m.Schedule))),
+            new DemoStep("Select a bar and drag the grip at the edge of its done part", (m, p) => p.Tried(EditKind.Progress) > 0 && p.ProgressChanged > 0) { Touch = "Tap a bar and drag the grip at the edge of its done part" },
+            new DemoStep("Press . until a bar is full (100%)", (m, p) => p.ProgressChanged > 0 && AnyFull(m.Schedule)) { Touch = "Press the . button until a bar is full (100%)" }),
 
         new("milestones", DemoCatalog.RichEvents, "Milestones",
             "An event with no work is a milestone: a diamond at its instant. Alt+click on empty space makes one; they move like bars, and links attach to them.",
             Milestones,
-            new DemoStep("Alt+click on empty space to add a milestone", (m, p) => Kit.Milestones(m.Schedule) > 1),
-            new DemoStep("Drag a diamond to another day", (m, p) => p.LastRequest is { Kind: EditKind.Move } r && r.Work == TimeSpan.Zero && p.Moved > 0),
-            new DemoStep("Link a bar to a milestone with the dot at its end", (m, p) => p.LinksAdded > 0)),
+            new DemoStep("Alt+click on empty space to add a milestone", (m, p) => Kit.Milestones(m.Schedule) > 1) { Touch = "Hold empty space still, let go, and pick Add a milestone here" },
+            new DemoStep("Drag a diamond to another day", (m, p) => p.LastRequest is { Kind: EditKind.Move } r && r.Work == TimeSpan.Zero && p.Moved > 0) { Touch = "Hold a diamond and drag it to another day" },
+            new DemoStep("Link a bar to a milestone with the dot at its end", (m, p) => p.LinksAdded > 0) { Touch = "Tap a bar and drag the dot at its end onto a milestone" }),
 
         new("multi-select", DemoCatalog.RichEvents, "Several at once",
             "Ctrl+click adds a bar, Shift+click selects a run on a row, Shift+drag draws a band; then drag, the arrow keys or Delete act on all of them as one undo.",
             MultiSelect,
-            new DemoStep("Select two or more bars (Ctrl+click, or Shift+drag on empty space)", (m, p) => m.Selection.Value.Count >= 2),
-            new DemoStep("Drag one of them: they all move", (m, p) => p.LastChange is { } c && c.EventsUpdated.Count >= 2 && p.Tried(EditKind.Move) >= 2),
-            new DemoStep("Press Delete to delete them all, then Ctrl+Z", (m, p) => p.EventsRemoved >= 2 && p.Undos > 0)),
+            new DemoStep("Select two or more bars (Ctrl+click, or Shift+drag on empty space)", (m, p) => m.Selection.Value.Count >= 2) { Touch = "Hold a bar still and let go, then tap another (or hold empty space and drag a box)" },
+            new DemoStep("Drag one of them: they all move", (m, p) => p.LastChange is { } c && c.EventsUpdated.Count >= 2 && p.Tried(EditKind.Move) >= 2) { Touch = "Hold one of them and drag it: they all move" },
+            new DemoStep("Press Delete to delete them all, then Ctrl+Z", (m, p) => p.EventsRemoved >= 2 && p.Undos > 0) { Touch = "Press Delete selected, then Undo" }),
 
         new("clipboard", DemoCatalog.RichEvents, "Copy, cut and paste",
             "Ctrl+C copies the selected events with the links among them; Ctrl+V pastes them where the pointer is, on its row; Ctrl+X cuts.",
             Clipboard,
-            new DemoStep("Select Cut and Weld (Ctrl+click both) and press Ctrl+C", (m, p) => m.CanPaste),
-            new DemoStep("Point at an empty day and press Ctrl+V: the link comes too", (m, p) => p.EventsAdded >= 2 && p.LinksAdded >= 1),
-            new DemoStep("Select a bar and press Ctrl+X to cut it", (m, p) => m.LastAction.Value.StartsWith("Cut ", StringComparison.Ordinal))),
+            new DemoStep("Select Cut and Weld (Ctrl+click both) and press Ctrl+C", (m, p) => m.CanPaste) { Touch = "Hold Cut still and let go, tap Weld, then press Copy" },
+            new DemoStep("Point at an empty day and press Ctrl+V: the link comes too", (m, p) => p.EventsAdded >= 2 && p.LinksAdded >= 1) { Touch = "Hold an empty day still, let go and pick Paste here: the link comes too" },
+            new DemoStep("Select a bar and press Ctrl+X to cut it", (m, p) => m.LastAction.Value.StartsWith("Cut ", StringComparison.Ordinal)) { Touch = "Tap a bar and press Cut" }),
     ];
 
     private static bool AnyFull(Schedule s)
@@ -112,7 +113,7 @@ internal static class RichDemos
                 return frame.Name + " " + TimeText.Num(frame.PercentDone * 100, 0) + "% · " + roof.Name + " " + TimeText.Num(roof.PercentDone * 100, 0) + "% · "
                     + wire.Name + " " + TimeText.Num(wire.PercentDone * 100, 0) + "% done.";
             },
-            Controls = Kit.UndoRedo(timeline),
+            Controls = [Kit.Key(timeline, ". (more done)", "."), .. Kit.UndoRedo(timeline)],
         };
     }
 
@@ -127,10 +128,13 @@ internal static class RichDemos
         schedule.AddDependency(build.Id, rc.Id);
         schedule.AddEvent("Docs", dev.Id, TimeSpan.FromHours(16), ctx.Now.AddDays(3));
         schedule.ScheduleAll();
+        var menu = new Signal<ContextMenuArgs?>(null);
         var timeline = ctx.Model(schedule, new TimelineOptions
         {
             ColourOf = e => e.IsMilestone ? 6 : e.ResourceId,
             DependencyMode = DependencyMode.All,
+            // A long press on empty space (no Alt key on a phone): the menu offers a.Actions, Milestone among them.
+            OnContextMenu = a => menu.Value = a,
         });
         // From code: timeline.Create(release.Id, start.AddDays(4), TimeSpan.Zero, "Go live");
         // </snippet>
@@ -142,6 +146,7 @@ internal static class RichDemos
                 new DemoAction("Add “Go live” from code", () => timeline.Create(release.Id, ctx.Now.AddDays(4), TimeSpan.Zero, "Go live")) { Title = "timeline.Create(resource, at, TimeSpan.Zero, name)" },
                 .. Kit.UndoRedo(timeline),
             ],
+            Popup = () => Kit.ActionsMenu(timeline, menu),
         };
     }
 
@@ -180,6 +185,8 @@ internal static class RichDemos
                     timeline.SelectMany(ids);
                 }) { Title = "timeline.SelectMany(ids)" },
                 new DemoAction("Clear", timeline.ClearSelection),
+                new DemoToggle("Selection mode", () => timeline.SelectionMode.Value, timeline.SetSelectionMode) { Title = "timeline.SetSelectionMode(true): taps add and take away" },
+                Kit.Key(timeline, "Delete selected", "Delete"),
                 .. Kit.UndoRedo(timeline),
             ],
         };
@@ -196,7 +203,8 @@ internal static class RichDemos
         schedule.AddDependency(cut.Id, weld.Id);
         schedule.AddEvent("Load out", yard.Id, TimeSpan.FromHours(10), ctx.Now.AddDays(3));
         schedule.ScheduleAll();
-        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 4, DependencyMode = DependencyMode.All });
+        var menu = new Signal<ContextMenuArgs?>(null);
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId + 4, DependencyMode = DependencyMode.All, OnContextMenu = a => menu.Value = a });
         // From code: timeline.SelectMany([cut.Id, weld.Id]); timeline.Copy();
         // timeline.Paste(yard.Id, start.AddDays(2));   // the copies, linked like the originals; one undo
         // </snippet>
@@ -211,8 +219,11 @@ internal static class RichDemos
                     timeline.Copy();
                     timeline.Paste(yard.Id, ctx.Now.AddDays(1));
                 }) { Title = "SelectMany, Copy, Paste" },
+                new DemoAction("Copy", () => timeline.Command("copy")) { Title = "Ctrl+C" },
+                new DemoAction("Cut", () => timeline.Command("cut")) { Title = "Ctrl+X" },
                 .. Kit.UndoRedo(timeline),
             ],
+            Popup = () => Kit.ActionsMenu(timeline, menu),
         };
     }
 }

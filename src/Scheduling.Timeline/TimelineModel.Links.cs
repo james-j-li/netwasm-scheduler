@@ -317,7 +317,7 @@ public sealed partial class TimelineModel
             return false;
         }
 
-        hook(new DependencyRequestArgs(from, to, clientX, clientY) { Type = Schedule.DependencyOf(from, to)!.Value.Type });
+        hook(new DependencyRequestArgs(from, to, ClampX(clientX), ClampY(clientY)) { Type = Schedule.DependencyOf(from, to)!.Value.Type });
         return true;
     }
 
@@ -372,10 +372,11 @@ public sealed partial class TimelineModel
     /// A click on empty space (body pixels): a dependency line within 5 px of it (among those drawn) is
     /// selected, and a double-click on one asks the host about it; anywhere else lets go of everything.
     /// </summary>
-    private void ClickEmpty(double x, double y, double clientX, double clientY, bool twice)
+    private void ClickEmpty(double x, double y, double clientX, double clientY, bool twice, bool touch = false)
     {
         _enterArmed = -1;
-        if (HitDependency(x, y) is (int from, int to))
+        // A finger is wider than a pointer: 12 px either side of a line instead of 5.
+        if (HitDependency(x, y, touch ? 12 : 5) is (int from, int to))
         {
             ClearSelection();
             SelectedDependency.Value = (from, to);
@@ -394,10 +395,15 @@ public sealed partial class TimelineModel
 
         SelectedDependency.Value = null;
         ClearSelection();
+        if (twice && touch)
+        {
+            // A double tap on empty space (touch): one preset closer, about the finger.
+            ZoomInAt(x);
+        }
     }
 
-    /// <summary>The drawn link nearest to (x, y) within 5 px, or null.</summary>
-    private (int From, int To)? HitDependency(double x, double y)
+    /// <summary>The drawn link nearest to (x, y) within <paramref name="within"/> px, or null.</summary>
+    private (int From, int To)? HitDependency(double x, double y, double within = 5)
     {
         if (!DependenciesDrawn)
         {
@@ -405,7 +411,7 @@ public sealed partial class TimelineModel
         }
 
         (int, int)? best = null;
-        var bestDistance = 5.0;
+        var bestDistance = within;
         void Test(List<(int From, int To)> links)
         {
             foreach (var (from, to) in links)

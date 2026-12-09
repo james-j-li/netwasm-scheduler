@@ -10,6 +10,12 @@
 // The gallery is served at /demos/ and the performance demo (when its folder exists) at /, as on GitHub
 // Pages. With a screenshot directory, each demo page is saved there as <id>.png (and the index as
 // index.png); DARK=1 takes them in dark mode.
+//
+//   PHONE=1 node bench/demos.mjs artifacts/gallery [screenshot-dir]
+//
+// The phone pass (0.6.1): an iPhone 13 and a Pixel 7 (Playwright's devices), touch only through CDP touch
+// events: every demo with no errors, no sideways scroll and its timeline on screen, then one step per group
+// played with a finger. Screenshots are the iPhone's. PHONE=steps plays the steps only.
 // Needs the playwright package (NODE_PATH=$(npm root -g) if it is installed globally).
 import { createServer } from 'node:http';
 import { readFile, readdir, stat, mkdir } from 'node:fs/promises';
@@ -53,6 +59,302 @@ for (const file of (await readdir(demosDir)).filter((f) => f.endsWith('.cs')).so
 
 const checks = [];
 const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
+
+// ---- PHONE=1: the phone pass ---------------------------------------------------------------------------
+// At an iPhone 13's and a Pixel 7's size, by touch (CDP touch events; no mouse): every demo opens with no errors,
+// no sideways scroll and its timeline on screen, and one step per group is played with a finger.
+if (process.env.PHONE) {
+  const { devices } = require('playwright');
+  if (shots) await mkdir(shots, { recursive: true });
+  const browser = await chromium.launch();
+  for (const name of ['iPhone 13', 'Pixel 7']) {
+    const device = devices[name];
+    const context = await browser.newContext({ ...device });
+    if (process.env.DARK) await context.addInitScript(() => localStorage.setItem('theme', 'dark'));
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    let errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    const width = device.viewport.width;
+    const wait = (ms) => page.waitForTimeout(ms);
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+    const tap = async ({ x, y }) => { await touch('touchStart', [{ x, y, id: 1 }]); await wait(40); await touch('touchEnd', []); await wait(120); };
+    // A long press (held past the delay) and, if a path is given, a drag along it while still down.
+    const press = async ({ x, y }, path = [], hold = 650) => {
+      await touch('touchStart', [{ x, y, id: 1 }]);
+      await wait(hold);
+      let cx = x, cy = y;
+      for (const [tx, ty] of path) {
+        for (let i = 1; i <= 10; i++) { await touch('touchMove', [{ x: cx + ((tx - cx) * i) / 10, y: cy + ((ty - cy) * i) / 10, id: 1 }]); await wait(16); }
+        cx = tx; cy = ty;
+      }
+      await touch('touchEnd', []);
+      await wait(150);
+    };
+    // A handle or dot (touch-action: none): a drag with no hold.
+    const drag = async ({ x, y }, { x: tx, y: ty }) => {
+      await touch('touchStart', [{ x, y, id: 1 }]); await wait(30);
+      for (let i = 1; i <= 12; i++) { await touch('touchMove', [{ x: x + ((tx - x) * i) / 12, y: y + ((ty - y) * i) / 12, id: 1 }]); await wait(16); }
+      await touch('touchEnd', []); await wait(150);
+    };
+    const pinch = async ({ x, y }, d0, d1) => {
+      await touch('touchStart', [{ x: x - d0, y, id: 1 }, { x: x + d0, y, id: 2 }]); await wait(20);
+      for (let i = 1; i <= 10; i++) { const d = d0 + ((d1 - d0) * i) / 10; await touch('touchMove', [{ x: x - d, y, id: 1 }, { x: x + d, y, id: 2 }]); await wait(16); }
+      await touch('touchEnd', []); await wait(300);
+    };
+    const settle = async () => {
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 5000 }).catch(() => {});
+    };
+    const open = async (id) => {
+      await page.goto(`${base}/?demo=${id}`);
+      await page.waitForSelector(`[data-demo-page="${id}"]`, { timeout: 60000 });
+      if (!noTimeline.has(id)) await page.waitForSelector('[data-demo-box] .bar', { timeout: 10000 }).catch(() => {});
+      await settle();
+    };
+    // The middle of an element, scrolled to the middle of the screen first.
+    const at = (selector) => page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    }, selector);
+    // The demo's box in the middle of the screen and the bar (by name) scrolled into the timeline's visible part (a
+    // finger would swipe there first); its middle, or null.
+    const bar = async (name) => {
+      await page.evaluate(() => document.querySelector('[data-demo-box]')?.scrollIntoView({ block: 'center' }));
+      await wait(100);
+      await page.evaluate((name) => {
+        const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name);
+        if (!b) return;
+        const v = b.closest('.tl-viewport');
+        const body = v.querySelector('.tl-body').getBoundingClientRect();
+        const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? body.left;
+        const r = b.getBoundingClientRect();
+        const right = Math.min(v.getBoundingClientRect().right, innerWidth);
+        if (r.left < grid + 4 || r.right > right - 4) v.scrollLeft += r.left - grid - 24;
+      }, name);
+      await wait(250);
+      return page.evaluate((name) => {
+        const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name);
+        if (!b) return null;
+        const v = b.closest('.tl-viewport');
+        const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+        const r = b.getBoundingClientRect();
+        const left = Math.max(r.left, grid + 4), right = Math.min(r.right, v.getBoundingClientRect().right - 4, innerWidth - 4);
+        return { x: Math.round((left + right) / 2), y: Math.round(r.top + r.height / 2), left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: right - left };
+      }, name);
+    };
+    // A spot on a row with no bar for 90 px to its right.
+    const empty = async () => {
+      await page.evaluate(() => document.querySelector('[data-demo-box]')?.scrollIntoView({ block: 'center' }));
+      await wait(100);
+      return page.evaluate(() => {
+        for (const row of document.querySelectorAll('[data-demo-box] .tl-row')) {
+          const r = row.getBoundingClientRect();
+          const body = row.closest('.tl-viewport').querySelector('.tl-body').getBoundingClientRect();
+          const y = Math.round(r.top + r.height / 2);
+          if (y < Math.max(body.top, 0) + 10 || y > Math.min(body.bottom, innerHeight) - 10) continue;
+          for (let x = Math.max(r.left, body.left) + 16; x < Math.min(r.right, innerWidth) - 100; x += 12) {
+            let clear = true;
+            for (let dx = -8; dx <= 96 && clear; dx += 6) {
+              const el = document.elementFromPoint(x + dx, y);
+              clear = el?.closest('.tl-row') === row && !el.closest('.bar');
+            }
+            if (clear) return { x: Math.round(x), y };
+          }
+        }
+        return null;
+      });
+    };
+    // The first n bars with 30 px or more on screen: the middle of what shows of each.
+    const visible = async (n) => {
+      await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'center' }));
+      await wait(100);
+      return page.evaluate((n) => {
+        const v = document.querySelector('[data-demo-box] .tl-viewport');
+        const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+        const vr = v.getBoundingClientRect();
+        const lo = grid + 4, hi = Math.min(vr.right, innerWidth) - 4;
+        return [...document.querySelectorAll('[data-demo-box] .bar')].map((e) => e.getBoundingClientRect())
+          .filter((r) => Math.min(r.right, hi) - Math.max(r.left, lo) >= 30 && r.top > Math.max(vr.top, 0) && r.bottom < Math.min(vr.bottom, innerHeight))
+          .slice(0, n).map((r) => ({ x: Math.round((Math.max(r.left, lo) + Math.min(r.right, hi)) / 2), y: Math.round(r.top + r.height / 2) }));
+      }, n);
+    };
+    // The middle of the timeline's visible bars area (for a pinch).
+    const mid = async () => {
+      await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'center' }));
+      await wait(100);
+      return page.evaluate(() => {
+        const v = document.querySelector('[data-demo-box] .tl-viewport');
+        const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+        const r = v.querySelector('.tl-body').getBoundingClientRect();
+        const right = Math.min(v.getBoundingClientRect().right, innerWidth);
+        return { x: Math.round((grid + right) / 2), y: Math.round(Math.max(r.top, 0) + Math.min(r.height, 160) / 2) };
+      });
+    };
+    const tick = (n) => page.waitForFunction((n) => document.querySelector(`.g-step[data-step="${n}"]`)?.classList.contains('done'), n, { timeout: 5000 }).then(() => true, () => false);
+    const button = async (key, option) => { const p = await at(`[data-control="${key}"]${option ? ` [data-option="${option}"]` : ''}`); if (p) await tap(p); return !!p; };
+    const sideways = () => page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth));
+    const tag = `${name}:`;
+
+    // The index: the rail is a select, nothing wider than the screen.
+    errors = [];
+    await page.goto(`${base}/?demo=`);
+    await page.waitForSelector('.g-card', { timeout: 60000 });
+    const idx = await page.evaluate(() => ({ pick: getComputedStyle(document.querySelector('#g-pick')).display !== 'none', rail: document.querySelector('.g-rail-list')?.getBoundingClientRect().width ?? 0 }));
+    const indexWidth = await sideways();
+    check(errors.length === 0 && indexWidth <= width && idx.pick, `${tag} the index fits (${indexWidth} px for ${width}), its demos are a select${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    if (shots && name === 'iPhone 13') await page.screenshot({ path: join(shots, 'index.png'), fullPage: false });
+
+    // Every demo: no errors, no sideways scroll, its timeline on screen and a sensible height.
+    const bad = [];
+    for (const { id } of process.env.PHONE === 'steps' ? [] : catalog) {
+      errors = [];
+      await open(id);
+      const w = await sideways();
+      const box = noTimeline.has(id) ? null : await page.evaluate(() => {
+        const v = document.querySelector('[data-demo-box] .tl-viewport');
+        if (!v) return null;
+        const r = v.getBoundingClientRect();
+        return { left: r.left, right: r.right, height: r.height, bars: document.querySelectorAll('[data-demo-box] .bar').length };
+      });
+      const what = [];
+      if (errors.length) what.push(`errors: ${errors.join(' | ')}`);
+      if (w > width) what.push(`${w} px wide`);
+      if (!noTimeline.has(id) && (!box || box.bars === 0 || box.left < 0 || box.right > width + 0.5 || box.height < 100 || box.height > device.viewport.height)) {
+        what.push(box ? `timeline ${box.left.toFixed(0)}-${box.right.toFixed(0)} px, ${box.height.toFixed(0)} px high, ${box.bars} bars` : 'no timeline');
+      }
+      if (what.length) bad.push(`${id} (${what.join('; ')})`);
+      if (shots && name === 'iPhone 13') await page.screenshot({ path: join(shots, `${id}.png`) });
+    }
+    check(bad.length === 0, `${tag} all ${catalog.length} demos open with no errors, no sideways scroll and their timeline on screen${bad.length ? ': ' + bad.join(', ') : ''}`);
+
+    // One step per group, by touch.
+    errors = [];
+    // Editing: hold empty space and drag (a new event), tap a bar and Delete selected, Undo.
+    await open('create-delete');
+    const spot = await empty();
+    if (spot) await press(spot, [[spot.x + 70, spot.y]]);
+    const made = await tick(1);
+    await page.keyboard.press('Escape').catch(() => {});
+    await settle();
+    let b = await bar('Cut panels');
+    if (b) await tap(b);
+    await button('delete-selected');
+    const gone = await tick(2);
+    await button('undo');
+    check(!!spot && made && gone && await tick(3), `${tag} Editing (create-delete): hold and drag on empty space, tap and Delete selected, Undo tick all three`);
+
+    // Look: a choice tapped.
+    await open('bar-styles');
+    await button('bars', 'Solid');
+    check(await tick(1), `${tag} Look (bar-styles): tapping Solid ticks its step`);
+
+    // Links: tap Design, drag its end dot onto Build.
+    await open('link-drag');
+    b = await bar('Design');
+    if (b) await tap(b);
+    const dot = await page.evaluate(() => { const h = document.querySelector('[data-demo-box] .tl-link-handle.open.touch:not(.start)'); if (!h) return null; const r = h.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+    let other = null;
+    if (dot) {
+      // Build is off screen to the right: the dot is held at the edge (the timeline scrolls itself), then dropped on Build.
+      const edge = await page.evaluate(() => Math.round(Math.min(document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect().right, innerWidth) - 12));
+      await touch('touchStart', [{ x: dot.x, y: dot.y, id: 1 }]); await wait(30);
+      for (let i = 1; i <= 10; i++) { await touch('touchMove', [{ x: dot.x + ((edge - dot.x) * i) / 10, y: dot.y, id: 1 }]); await wait(16); }
+      for (let i = 0; i < 40; i++) {
+        await touch('touchMove', [{ x: edge, y: dot.y + (i % 2), id: 1 }]); await wait(16);
+        other = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === 'Build'); const r = b?.getBoundingClientRect(); return r && r.left + 30 < innerWidth - 50 ? { x: Math.round(r.left + 20), y: Math.round(r.top + r.height / 2) } : null; });
+        if (other) break;
+      }
+      if (other) for (let i = 1; i <= 8; i++) { await touch('touchMove', [{ x: edge + ((other.x - edge) * i) / 8, y: dot.y + ((other.y - dot.y) * i) / 8, id: 1 }]); await wait(16); }
+      await touch('touchEnd', []); await wait(150);
+    }
+    check(!!dot && !!other && await tick(1), `${tag} Links (link-drag): Design's end dot dragged past the edge (the timeline scrolls) and onto Build by a finger ticks its step`);
+
+    // Rules: hold Frame and drag it later.
+    await open('constraints');
+    b = await bar('Frame');
+    if (b) await press(b, [[b.x + 90, b.y]]);
+    check(!!b && await tick(1), `${tag} Rules (constraints): Frame held and dragged later ticks its step`);
+
+    // Rich events: a long press starts selection mode, a tap adds a second bar.
+    await open('multi-select');
+    const two = await visible(2);
+    if (two.length === 2) { await press(two[0]); await tap(two[1]); }
+    check(two.length === 2 && await tick(1), `${tag} Rich events (multi-select): a long press and a tap select two`);
+
+    // Work: hold the second part of Big order and drag it later.
+    await open('split-events');
+    await bar('Big order');
+    const part = await page.evaluate(() => {
+      const v = document.querySelector('[data-demo-box] .tl-viewport');
+      const seg = document.querySelector('[data-demo-box] .tl-seg[data-seg="1"]');
+      if (!seg) return null;
+      v.scrollLeft += seg.getBoundingClientRect().left - v.querySelector('.tl-labels').getBoundingClientRect().right - 40;
+      return true;
+    });
+    await wait(250);
+    const seg = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .tl-seg[data-seg="1"]')?.getBoundingClientRect(); return r ? { x: Math.round(r.left + 12), y: Math.round(r.top + r.height / 2) } : null; });
+    if (part && seg) await press(seg, [[seg.x + 50, seg.y]]);
+    check(!!part && await tick(1), `${tag} Work (split-events): the second part held and dragged later ticks its step`);
+
+    // Engine: Level tapped.
+    await open('levelling');
+    await button('level');
+    check(await tick(1), `${tag} Engine (levelling): tapping Level ticks its step`);
+
+    // Grid: open the compact grid with its handle, tap the Role header.
+    await open('columns');
+    const toggle = await at('[data-demo-box] .tl-grid-toggle');
+    if (toggle) await tap(toggle);
+    await settle();
+    const sort = await at('[data-demo-box] .tl-col-head[data-col="role"] .tl-sort');
+    if (sort) await tap(sort);
+    check(!!toggle && !!sort && await tick(1), `${tag} Grid (columns): › opens the compact grid and tapping Role sorts`);
+
+    // Navigation: a pinch apart over the bars.
+    await open('zoom');
+    await pinch(await mid(), 30, 110);
+    check(await tick(1), `${tag} Navigation (zoom): a pinch apart zooms in and ticks its step`);
+
+    // Touch: tap, hold and drag a bar, hold and drag empty space.
+    await open('touch-gestures');
+    b = await bar('Prep');
+    if (b) await tap(b);
+    const selected = await tick(1);
+    b = await bar('Prep');
+    if (b) await press(b, [[b.x + 80, b.y]]);
+    const moved = await tick(2);
+    const room = await empty();
+    if (room) await press(room, [[room.x + 70, room.y]]);
+    check(selected && moved && !!room && await tick(3), `${tag} Touch (touch-gestures): a tap, a held drag of a bar and a held drag on empty space tick all three`);
+    await open('compact-grid');
+    const open1 = await tick(1);
+    const handleAt = await at('[data-demo-box] .tl-grid-toggle');
+    if (handleAt) await tap(handleAt);
+    check(open1 && !!handleAt && await tick(2), `${tag} Touch (compact-grid): compact on a phone, and › opens the grid`);
+    await open('multi-select-mode');
+    const three = await visible(3);
+    if (three.length === 3) { await press(three[0]); }
+    const mode = await tick(1);
+    if (three.length === 3) { await tap(three[1]); await tap(three[2]); }
+    check(three.length === 3 && mode && await tick(2), `${tag} Touch (multi-select-mode): a long press starts selection mode and two taps make three`);
+    await open('long-press-settings');
+    await button('on-a-bar', '800 ms');
+    check(await tick(1), `${tag} Touch (long-press-settings): tapping 800 ms ticks its step`);
+    check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  await browser.close();
+  server.close();
+  console.log(checks.join('\n'));
+  const failed = checks.filter((c) => c.startsWith('FAIL')).length;
+  console.log(`\n${checks.length - failed} of ${checks.length} phone checks passed (${catalog.length} demos)`);
+  process.exit(process.exitCode ?? 0);
+}
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
@@ -473,8 +775,9 @@ const wasm = (await readdir(join(root, 'browser'))).find((f) => f.endsWith('.was
 const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // 0.6.0: 1,247 KB (43 demos, the 0.6 rules in the engine and the timeline), plus 2%; 0.6.0 part 2: 1,292 KB at its
 // first step (45 demos, richer calendars, the server contract's calendars), plus 2%; 1,471 KB at its end (51 demos:
-// assignments, effort, splits, buffers, levelling options and conflict prompts), plus 2%.
-const GALLERY_BUDGET_KB = 1500;
+// assignments, effort, splits, buffers, levelling options and conflict prompts), plus 2%. 0.6.1: 1,529 KB (55 demos:
+// the touch model, the touch wording of every step, the four Touch demos and their buttons), plus 1%.
+const GALLERY_BUDGET_KB = 1545;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

@@ -126,3 +126,36 @@ html, body { margin: 0; height: 100%; }
 /* The zoom: a slider over the whole scale, the presets, Fit. */
 .zoom-controls { display: inline-flex; align-items: center; gap: 0.4rem; }
 .zoom-slider { width: 7rem; accent-color: var(--primary); }
+
+/* ---- phones and touch (0.6.1) --------------------------------------------------------------- */
+.hint.touch { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .hint.desk { display: none; }
+  .hint.touch { display: inline; }
+}
+.selecting { font-weight: 600; }
+.selecting.off { display: none; }
+@media (pointer: coarse) {
+  .btn, .find, .view-menu > summary { min-height: 44px; }
+  a.btn { display: inline-flex; align-items: center; }
+  .segmented .btn { min-height: 42px; }
+  .zoom-slider { height: 44px; }
+  .menu-item { min-height: 44px; }
+}
+.toolbar, .statusbar { padding-left: max(1rem, env(safe-area-inset-left)); padding-right: max(1rem, env(safe-area-inset-right)); }
+.statusbar { padding-bottom: max(0.6rem, env(safe-area-inset-bottom)); }
+/* A phone: the toolbar is one row that scrolls sideways, the numbers a line under it; the timeline takes the rest. */
+@media (max-width: 640px) {
+  .toolbar { flex-wrap: nowrap; overflow-x: auto; gap: 0.5rem; padding-top: 0.45rem; padding-bottom: 0.45rem; scrollbar-width: none; }
+  .toolbar > * { flex: none; }
+  .toolbar .brand .tag, .toolbar .hint { display: none; }
+  .toolbar .stats { font-size: 0.72rem; white-space: nowrap; }
+  .find { width: 9rem; }
+  .find:focus { width: 11rem; }
+  .find.filter, .find.filter:focus { width: 7rem; }
+  /* Out of the scrolling toolbar's clip: the View panel opens under it, across the screen. */
+  .view-panel { position: fixed; top: 3.6rem; left: 0.5rem; right: 0.5rem; min-width: 0; max-height: 70vh; overflow: auto; }
+  .statusbar { font-size: 0.78rem; gap: 0.4rem 0.75rem; }
+  .ctx-menu, .editor { min-width: min(15rem, calc(100vw - 16px)); max-width: calc(100vw - 16px); }
+  #boot { padding-left: 1rem; }
+}

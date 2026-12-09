@@ -17,7 +17,7 @@ description: Change the netwasm-scheduler repository itself - the engine, the ti
 | `samples/Scheduling.Server` | Minimal API: `POST /schedule`. |
 | `tests/Scheduling.Engine.Tests`, `tests/Scheduling.Server.Tests`, `tests/Scheduling.Demos.Tests` | xunit. The demo tests compile the timeline and demo sources for plain net10.0 with a `TimelineJs` stub, and build every demo. |
 | `bench/timeline.mjs` | Playwright benchmark with 92 correctness checks (navigation since 0.5: header units at ten scales, presets, Fit, snap, a drag between presets, a zoom sweep with 0 frames over 33 ms, the minimap frame (drag, edge, click, keys), the summary row against a count of bars, histogram toggle/H/over-capacity, the Load sort, the pane edge half way down, the download budget (988 KB); 0.6: a right-click straight after load, the canvases repainting on a theme change, `OnRowContextMenu`, links dragged to each half of a bar (SS, FS, FF, SF), an Alt-drag pin and its undo, a drop at 100,000 events with every rule in play (`?rules=1`: link types, constraints, deadlines, pins, ALAP, and since 0.6 part 2 second resources, effort-driven events, splits and buffers) under 16 ms to the next frame; bars on second resources, split parts and buffer tails drawn, a part dragged alone and a second resource's bar dragged, 0 frames over 33 ms; drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion, Focus and All dependency lines, create by drag, F2 rename, Delete and undo to the same id, left-edge resize, read-only, the `CanEdit` veto, the context-menu hook, the editor hook, density; link by dragging the handle, the loop refusal, line select + Delete + undo, the progress grip and `.`, milestone create and move, the rubber band, group move = one undo, copy/paste keeping links, `Edit` = one undo, ranges and their toggle, pinch, `SelectMany`, `BarContent`), and a "rich" run (`?ranges=200&select=500&content=1`) that scrolls and drags with 200 time ranges, a 500-event selection and `BarContent`, and drags the whole selection. It waits for animations to finish before reading positions (`settle()`), and for Find's smooth scroll to end (`arm()` before Enter, `scrolled()` after). Save each release's run in `bench/results/`. |
-| `bench/demos.mjs` | The feature demo check (Playwright, not timed, runs in CI) against the gallery app, served at `/demos/` beside the performance demo: a card and a rail entry per demo, each page without errors and with its bars, controls and code, one step per group (and one per newer demo) played until it ticks, Reset, Next/rail/Back without a reload, the gallery's size budget, the links between the two apps and the old `/?demo=` redirect. `node bench/demos.mjs artifacts/gallery [screenshot-dir] [artifacts/web]` (`DARK=1` for dark screenshots). |
+| `bench/demos.mjs` | The feature demo check (Playwright, not timed, runs in CI) against the gallery app, served at `/demos/` beside the performance demo: a card and a rail entry per demo, each page without errors and with its bars, controls and code, one step per group (and one per newer demo) played until it ticks, Reset, Next/rail/Back without a reload, the gallery's size budget, the links between the two apps and the old `/?demo=` redirect. `node bench/demos.mjs artifacts/gallery [screenshot-dir] [artifacts/web]` (`DARK=1` for dark screenshots). `PHONE=1` runs the phone pass instead (0.6.1, in CI too): an iPhone 13 and a Pixel 7 from Playwright's `devices`, touch only through CDP `Input.dispatchTouchEvent`: every demo without errors, without sideways scroll and with its timeline on screen, then one step per group played with a finger (`PHONE=steps`: the steps only). |
 | `bench/screenshots.mjs` | Retakes `docs/*.png` (1440x860, deviceScaleFactor 2): `OUT=docs node bench/screenshots.mjs artifacts/web`. |
 | `plugin/` | This Claude Code plugin. |
 
@@ -32,19 +32,25 @@ dotnet publish src/Scheduling.Web -c Release -o artifacts/web
 dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
 node bench/timeline.mjs artifacts/web 1000 20     # needs playwright; run before and after UI changes
 node bench/demos.mjs artifacts/gallery /tmp/shots artifacts/web   # every feature demo; look at the screenshots
+PHONE=1 node bench/demos.mjs artifacts/gallery /tmp/shots-phone    # the same at phone size, by touch
 ```
-CI runs the build, the three test projects, the publish and `bench/demos.mjs` on every push. It
+CI runs the build, the three test projects, the publish and `bench/demos.mjs` (desktop, then `PHONE=1`) on every push. It
 does not run the benchmark (frame times on a shared runner measure the runner), so run it locally for any change
 to the timeline and paste the before/after numbers in the PR. Compare runs on one machine only.
 
 ## A feature is not done until it has a demo
 
 A feature is not done until it has a demo in `Scheduling.Demos`, a card in the gallery and a line in
-`bench/demos.mjs`. To add one:
+`bench/demos.mjs`, and a demo is not done until it passes at phone size by touch (`PHONE=1 node bench/demos.mjs`):
+no sideways scroll at 360 px, its timeline on screen, and each step doable with a finger. To add one:
 
 1. In the group's file in `src/Scheduling.Demos/Demos/` (or a new group: a constant and a file in
    `DemoCatalog`), add `new("my-feature", DemoCatalog.Group, "Title", "One-sentence summary.", Build,
-   new DemoStep("Do this", (m, p) => ...), ...)`: a kebab-case id, at most three steps. A step reads
+   new DemoStep("Do this", (m, p) => ...) { Touch = "Do this with a finger" }, ...)`: a kebab-case id, at most
+   three steps. `Touch` is the step's wording on a touch screen (tap, hold, drag a handle); set it whenever the
+   desktop text names a mouse gesture, a hover or a key. Where a key is truly needed, add a button
+   (`Kit.Key(m, "Delete selected", "Delete")` sends the key's command, so the edit and its undo are the same);
+   where a modifier is needed, `Kit.Touch(m, label, TouchActions.X)` or a long-press menu from `Kit.ActionsMenu`. A step reads
    the model (`m`) or the probe (`p`: `EventsAdded`, `LinksAdded`, `Moved`, `Undos`, `Refused`,
    `Tried(kind)`, `Mark(name)`/`Count(name)` for a control of your own...) and must be false when
    the demo starts.
@@ -59,8 +65,9 @@ A feature is not done until it has a demo in `Scheduling.Demos`, a card in the g
    does not run. `ctx.Now` reads as `start`, `ctx.Model(` as `new TimelineModel(`.
 4. Run `dotnet test tests/Scheduling.Demos.Tests` (it builds every demo and checks its snippet,
    its steps and that its rows fit), add a line to `bench/demos.mjs` when the feature has a gesture
-   or a control worth playing, add it to the README's demo table, publish, and look at its
-   screenshot from `bench/demos.mjs`, in light and dark.
+   or a control worth playing (and to its phone pass, played by touch, when it is a new group or a new gesture),
+   add it to the README's demo table, publish, and look at its screenshot from `bench/demos.mjs`, in light and dark,
+   and from the phone pass.
 
 Only a Timeline or Engine API that a demo proves necessary should be added for it, and small.
 
@@ -95,6 +102,12 @@ Only a Timeline or Engine API that a demo proves necessary should be added for i
   with its `EditKind` (`Link`, `Unlink`, `Progress` too). A group edit asks for each event and does
   nothing if any is refused.
 - The visual design is the project's own: do not copy any commercial scheduler's look.
+- Touch (0.6.1) is decided per pointer event (`e.pointerType !== "mouse"`), never per device: a laptop with a touch
+  screen keeps its mouse behaviour. A finger scrolls first (`touch-action: pan-x pan-y`; once a long press holds,
+  a non-passive `touchmove` handler calls `preventDefault`), a tap selects, a long press lifts or draws. A new
+  gesture needs a touch route too (a handle with a 44 px hit area, a long-press menu item through `TouchActions`,
+  or a button in the demo), and hover-only styles go in `@media (hover: hover)`. Hook points go through
+  `ClampX`/`ClampY`. Check a change with `PHONE=1 node bench/demos.mjs` and the touch section of `bench/timeline.mjs`.
 
 - Return the **same instance** for an unchanged bar, tick or row: `Each` rebuilds an item whose
   instance changed even under the same key. Cache by key.
@@ -155,9 +168,10 @@ Time zones at the view edge; publishing packages (the owner's decision); draggin
 deadline marks (the Weeks canvas draws only a dot, a start edge and an end edge for them); levelling a backward
 project; ranges drawn by the user and ranges
 the engine schedules around; group roll-ups (a summary bar and a histogram per group); the critical
-path and the selection on the minimap; size (978 KB in 0.6.0, 889 KB in 0.5.0; the feature demos are a separate app,
-`src/Scheduling.Gallery`, 1,471 KB, with its own budget in `bench/demos.mjs` (1,500 KB); delegates behind
-lambdas are about 60 KB and generic collections about 40 KB; `bench/timeline.mjs` fails above 988 KB).
+path and the selection on the minimap; size (991 KB in 0.6.1, 978 KB in 0.6.0, 889 KB in 0.5.0; the feature demos are a
+separate app, `src/Scheduling.Gallery`, 1,529 KB, with its own budget in `bench/demos.mjs` (1,545 KB); delegates behind
+lambdas are about 60 KB and generic collections about 40 KB; `bench/timeline.mjs` fails above 998 KB, and the
+performance demo must stay under 1,000 KB: `RunTouchAction` alone is about 5 KB, so the demo calls the plain API).
 
 Rows are a view (0.5): every y <-> resource mapping goes through the row list in
 `TimelineModel.Rows.cs` (`RowOf`, `ResourceAt`, `ResourceSteps`, `PositionOf`). A new feature that

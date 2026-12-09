@@ -30,6 +30,12 @@ let pointerAt = null; // the last pointer position over the body (body pixels), 
 let linkInfo = null; // while a link is drawn: { loop: Set, linked: Set } from C#
 let zoomByHook = null; // attach's zoomBy(factor, clientX), for the minimap's keys
 const coarse = globalThis.matchMedia?.("(pointer: coarse)");
+// The last pointer was a finger or a pen (0.6.1): the selected bar gets its touch handles and its card. Decided per
+// pointer event, so a laptop with a touchscreen works with either.
+let touchUI = false;
+let reshowTimer = 0;
+/** A short haptic tick where the device has one (only after the page has had a tap: browsers refuse it before). */
+const buzz = () => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); } catch { /* none */ } };
 
 export function search() {
   return location.search;
@@ -52,6 +58,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 
   // ---- scrolling ------------------------------------------------------------------------------
   let lastTop = viewport.scrollTop;
+  // The window's size goes with each report (for the compact grid and popup points); read on resize only.
+  let win = `${innerWidth},${innerHeight}`;
   const send = () => {
     perf.scrolls++;
     lastTop = viewport.scrollTop;
@@ -59,12 +67,18 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     minimapPlace();
     drawAux();
     hideCard();
-    onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight}`);
+    // Touch: the selected bar's card comes back once the scroll rests.
+    if (touchUI) { clearTimeout(reshowTimer); reshowTimer = setTimeout(placeHandle, 200); }
+    onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight},${win}`);
   };
   viewport.addEventListener("scroll", send, { passive: true });
+  const resized = () => { win = `${innerWidth},${innerHeight}`; send(); };
+  window.addEventListener("resize", resized);
   const resize = new ResizeObserver(send);
   resize.observe(viewport);
   send();
+  // A finger first (a phone or tablet): the opening hint in touch words.
+  if (matchMedia("(pointer: coarse)").matches) onCommand("coarse");
 
   // ---- pointer gestures -----------------------------------------------------------------------
   // On a bar: drag it (move; several selected bars move together), or its edges (resize the end, move
@@ -116,12 +130,14 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 
   // A click on empty space: C# selects a dependency line near it, or lets go of everything. Two clicks
   // in quick succession at one place are a double-click (which asks the host about the line).
-  const clickEmpty = (e) => {
+  const clickEmpty = (e, finger = false) => {
     const p = bodyPoint(e);
     const now = performance.now();
-    const twice = now - lastEmpty.at < 450 && Math.abs(p.x - lastEmpty.x) < 6 && Math.abs(p.y - lastEmpty.y) < 6;
+    // A finger lands less exactly: 24 px apart still counts as the same place.
+    const near = finger ? 24 : 6;
+    const twice = now - lastEmpty.at < 450 && Math.abs(p.x - lastEmpty.x) < near && Math.abs(p.y - lastEmpty.y) < near;
     lastEmpty = twice ? { at: 0, x: 0, y: 0 } : { at: now, x: p.x, y: p.y };
-    onCommand(`click:${p.x.toFixed(1)}:${p.y.toFixed(1)}:${e.clientX.toFixed(1)}:${e.clientY.toFixed(1)}:${twice ? 2 : 1}`);
+    onCommand(`click:${p.x.toFixed(1)}:${p.y.toFixed(1)}:${e.clientX.toFixed(1)}:${e.clientY.toFixed(1)}:${twice ? 2 : 1}${finger ? "t" : ""}`);
     refreshHandle();
   };
 
@@ -145,12 +161,19 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     }
     if (e.button !== 0 && e.button !== 1) return;
     if (e.target.closest?.(".tl-rename")) return;
-    hideCard();
+    const wasTouch = touchUI;
+    touchUI = e.pointerType !== "mouse";
+    if (wasTouch !== touchUI) refreshHandle();
+    if (!touchUI) hideCard();
     // Keys go to the timeline once it has been clicked (arrows move the selected event).
     if (document.activeElement !== viewport) viewport.focus({ preventScroll: true, focusVisible: false });
     if (e.button === 1 || (spaceDown && e.pointerType === "mouse")) {
       e.preventDefault();
       startPan(e);
+      return;
+    }
+    if (touchUI) {
+      touchDown(e);
       return;
     }
     if (overview && overview.rects.length && overview.host.contains(e.target)) {
@@ -220,11 +243,19 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       if (touch) startPan(e);
       return;
     }
+    drag = barDrag(e, bar, split);
+    bar.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  };
+
+  // A drag of a bar (its body, an edge, a part of a split event), from the pointer that went down on it. `forced`: the
+  // touch handles say which edge.
+  const barDrag = (e, bar, split, forced = null) => {
     const rect = bar.getBoundingClientRect();
     const milestone = bar.classList.contains("milestone");
     const zone = edgeZone();
     const edge = milestone ? 0 : rect.width >= 20 + zone ? zone - 2 : 0;
-    let mode = milestone ? "move" : e.clientX > rect.right - zone ? "resize" : e.clientX < rect.left + edge ? "start" : "move";
+    let mode = forced ?? (milestone ? "move" : e.clientX > rect.right - zone ? "resize" : e.clientX < rect.left + edge ? "start" : "move");
     // A split event: a part after the first moves on its own (the pause before it changes); Shift moves the whole.
     const seg = split && mode === "move" && !e.shiftKey ? e.target.closest?.(".tl-seg") : null;
     if (seg && seg.dataset.seg !== "0") mode = "seg";
@@ -242,7 +273,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     const siblings = bar.classList.contains("multi") && (mode === "move" || mode === "resize" || mode === "start")
       ? [...body.querySelectorAll(`.bar[data-id="${bar.dataset.id}"]`)].filter((b) => b !== bar)
       : [];
-    drag = {
+    return {
       bar,
       id: bar.dataset.id,
       key: bar.dataset.row ? `${bar.dataset.id}@${bar.dataset.row}` : bar.dataset.id,
@@ -260,9 +291,146 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       moved: false,
       pointer: e.pointerId,
       target: null,
+      sl: viewport.scrollLeft,
+      st: viewport.scrollTop,
     };
-    bar.setPointerCapture(e.pointerId);
-    e.preventDefault();
+  };
+
+  // ---- touch (0.6.1): scroll first, a long press to move or create, a tap to select ----------------
+  // A finger that moves scrolls (the browser's own scroll, with momentum: .tl-body is touch-action: pan-x pan-y); one
+  // that rests for the long-press delay picks the bar up (or starts a new event on empty space), and a touchmove
+  // listener then keeps the browser from scrolling. Released without moving, a long press selects several and asks
+  // for the menu; a short tap selects, and a tap on the selected bar asks for its editor.
+  const delays = () => (viewport.dataset.press ?? "450,450").split(",").map(Number);
+  const primaryBar = () => body.querySelector(".bar.primary");
+  const touchDown = (e) => {
+    const t = e.target;
+    if (t.closest?.(".tl-link-handle") && fx?.handle.dataset.id) {
+      startLink(e);
+      drag.touch = true;
+      return;
+    }
+    const tg = t.closest?.(".tl-touch-grip");
+    const sel = tg && !readOnly() ? primaryBar() : null;
+    if (sel) {
+      // A handle of the selected bar: its edge follows the finger at once.
+      drag = barDrag(e, sel, false, tg.classList.contains("start") ? "start" : "resize");
+      drag.touch = true;
+      sel.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+    const grip = t.closest?.(".bar-grip");
+    if (grip && !readOnly() && body.contains(grip)) {
+      startProgress(e, grip.closest(".bar"), grip);
+      drag.touch = true;
+      return;
+    }
+    if (!body.contains(t)) return;
+    const bar = t.closest?.(".bar");
+    const onBar = bar && body.contains(bar) ? bar : null;
+    const ov = !onBar && overview?.rects?.length && overview.host.contains(t) ? overviewHit(e) : null;
+    const [onEvent, onEmpty] = delays();
+    drag = { mode: "press", touch: true, bar: onBar, ov, x: e.clientX, y: e.clientY, pointer: e.pointerId, target: t, moved: false };
+    clearTimeout(longPress);
+    longPress = setTimeout(lift, onBar || ov != null ? onEvent : onEmpty);
+  };
+
+  // The long press is up: pick the bar up, or start drawing on empty space; else wait for the release (the menu).
+  const lift = () => {
+    const d = drag;
+    if (!d || d.mode !== "press") return;
+    buzz();
+    hideCard();
+    const e0 = { clientX: d.x, clientY: d.y, target: d.target, pointerId: d.pointer, shiftKey: false };
+    const held = { id: d.bar ? d.bar.dataset.id : d.ov, x: d.x, y: d.y };
+    const group = !d.bar && d.target.closest?.(".tl-group-row");
+    if (group && viewport.dataset.rowMenu === "true") {
+      // A group header's row across the time: the host's row menu.
+      drag = null;
+      lastMenu = performance.now();
+      onCommand(`rowmenu:${group.dataset.key}:${d.x.toFixed(1)}:${d.y.toFixed(1)}`);
+      return;
+    }
+    if (d.bar && !readOnly()) {
+      const [armId, armKind] = (body.dataset.arm ?? "").split(":");
+      const armed = armId === d.bar.dataset.id ? armKind : null;
+      e0.shiftKey = armed === "whole";
+      drag = barDrag(e0, d.bar, d.bar.classList.contains("split"));
+      drag.armPin = armed === "pin";
+      d.bar.classList.add("lifted");
+      try { d.bar.setPointerCapture(d.pointer); } catch { /* the finger is up */ }
+      hideHandle();
+    } else if (!d.bar && d.ov == null && !readOnly() && pxPerHour() >= 6) {
+      const p = bodyPoint(e0);
+      drag = body.dataset.selecting === "true"
+        ? { mode: "band", x0: p.x, y0: p.y, add: true, x: d.x, y: d.y, pointer: d.pointer, moved: false }
+        : { mode: "create", x0: snap(p.x), y: p.y, row: d.target.closest?.(".tl-row"), x: d.x, cy: d.y, pointer: d.pointer, moved: false };
+      try { body.setPointerCapture(d.pointer); } catch { /* the finger is up */ }
+      if (drag.mode === "create" && drag.row) newBar(drag, drag.x0, e0);
+    } else {
+      drag = { mode: "held", pointer: d.pointer, moved: false };
+    }
+    drag.touch = true;
+    drag.lift = true;
+    drag.held = held;
+  };
+
+  // A long press let go where it started: select several (on a bar) and the host's menu, at the finger.
+  const pressed = (held) => {
+    lastMenu = performance.now();
+    const b = body.getBoundingClientRect();
+    onCommand(`press:${held.id ?? -1}:${(held.x - b.left).toFixed(1)}:${(held.y - b.top).toFixed(1)}:${held.x.toFixed(1)}:${held.y.toFixed(1)}`);
+    refreshHandle();
+  };
+
+  // A short tap: select (or add, in selection mode); on the selected bar, its editor; on empty space, let go (twice: zoom in).
+  const tap = (d, e) => {
+    if (d.ov != null) { onSelect(String(d.ov)); return; }
+    if (!d.bar) {
+      clickEmpty(e, true);
+      if (hoverSent !== null) { hoverSent = null; onCommand("hover:-1"); }
+      return;
+    }
+    const id = d.bar.dataset.id;
+    if (body.dataset.selecting !== "true" && d.bar.classList.contains("primary") && !readOnly()) onCommand(`tapsel:${id}`);
+    else onSelect(id);
+    // What hover shows on a desktop follows the selected bar (Focus lines, the card, a hover step).
+    hoverSent = id;
+    onCommand(`hover:${id}`);
+    refreshHandle();
+  };
+
+  // Edge scrolling: while a finger drags near an edge of the time area, the timeline scrolls under it, once a frame.
+  let edgeFrame = 0;
+  const edgeScroll = () => {
+    if (edgeFrame) return;
+    const step = () => {
+      edgeFrame = 0;
+      const d = drag;
+      if (!d?.touch || !d.last || d.mode === "press" || d.mode === "held" || d.mode === "pan") return;
+      const v = viewport.getBoundingClientRect();
+      const grid = parseFloat(viewport.style.getPropertyValue("--tl-grid-width")) || 220;
+      const zone = 36, max = 16;
+      const { clientX: x, clientY: y } = d.last;
+      const left = v.left + grid, top = v.top + 52;
+      const vx = x < left + zone ? -Math.ceil(((left + zone - x) / zone) * max) : x > v.right - zone ? Math.ceil(((x - v.right + zone) / zone) * max) : 0;
+      const vy = y < top + zone ? -Math.ceil(((top + zone - y) / zone) * max) : y > v.bottom - zone ? Math.ceil(((y - v.bottom + zone) / zone) * max) : 0;
+      if (!vx && !vy) return;
+      const l0 = viewport.scrollLeft, t0 = viewport.scrollTop;
+      viewport.scrollLeft += Math.max(-max, Math.min(max, vx));
+      viewport.scrollTop += Math.max(-max, Math.min(max, vy));
+      if (viewport.scrollLeft === l0 && viewport.scrollTop === t0) return;
+      perf.edgeScrolls = (perf.edgeScrolls ?? 0) + 1;
+      dragMove(d.last);
+      edgeFrame = requestAnimationFrame(step);
+    };
+    edgeFrame = requestAnimationFrame(step);
+  };
+
+  // While a finger holds a gesture (a lifted bar, a handle, a pinch), the browser must not scroll: only touchmove can say so.
+  const onTouchMove = (e) => {
+    if (e.cancelable && (e.touches.length > 1 || (drag?.touch && drag.mode !== "press"))) e.preventDefault();
   };
 
   const onMove = (e) => {
@@ -279,13 +447,29 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       return;
     }
     if (!drag) {
+      if (e.pointerType !== "mouse") return;
+      if (touchUI) { touchUI = false; refreshHandle(); }
       pointerAt = bodyPoint(e);
       hover(e);
       return;
     }
     if (e.pointerId !== drag.pointer) return;
-    const rawX = e.clientX - drag.x;
-    const rawY = e.clientY - drag.y;
+    if (drag.mode === "press" || drag.mode === "held") {
+      // Waiting for a long press: moving first is a scroll (the browser's own), not a gesture.
+      if (drag.mode === "press" && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) { clearTimeout(longPress); drag = null; }
+      return;
+    }
+    if (drag.touch) { drag.last = { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey, pointerId: e.pointerId }; edgeScroll(); }
+    dragMove(e);
+  };
+
+  // A drag under way, at the pointer (also called again by edge scrolling, with the last place).
+  const dragMove = (e) => {
+    // A finger's drag may scroll the timeline under it (edge scrolling): the bar keeps up with the content.
+    const scrolledX = drag.touch && drag.sl !== undefined ? viewport.scrollLeft - drag.sl : 0;
+    const scrolledY = drag.touch && drag.st !== undefined ? viewport.scrollTop - drag.st : 0;
+    const rawX = e.clientX - drag.x + scrolledX;
+    const rawY = e.clientY - drag.y + scrolledY;
     if (!drag.moved && Math.abs(rawX) < 3 && Math.abs(rawY) < 3) return;
     if (!drag.moved) clearTimeout(longPress);
     if (drag.mode === "pan") {
@@ -319,9 +503,10 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       drag.bar.classList.add("dragging");
       ghost(drag);
       hideHandle();
+      hideCard();
     }
     drag.dx = snap(rawX);
-    drag.alt = e.altKey; // Alt held: the drop pins the bar where it lands
+    drag.alt = e.altKey || !!drag.armPin; // Alt held (or "pin here" armed): the drop pins the bar where it lands
     if (drag.mode === "seg") {
       // One part of a split event: along its row only; on the part before it, the two join.
       drag.seg.style.transform = `translateX(${drag.dx}px)`;
@@ -359,7 +544,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       if (d.grip?.isConnected) d.grip.style.left = d.gripLeft;
       return;
     }
-    d.bar.classList.remove("dragging");
+    d.bar.classList.remove("dragging", "lifted");
     d.bar.style.transform = "";
     d.bar.style.width = d.bar.classList.contains("milestone") ? "" : `${d.width}px`;
     for (const o of d.siblings ?? []) if (o.isConnected) { o.style.transform = ""; o.style.width = `${d.width}px`; }
@@ -375,6 +560,15 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (!drag || e.pointerId !== drag.pointer) return;
     const d = drag;
     drag = null;
+    cancelAnimationFrame(edgeFrame);
+    edgeFrame = 0;
+    if (d.mode === "press") { tap(d, e); return; }
+    if (d.lift && !d.moved) {
+      // A long press let go without moving.
+      if (d.bar) { reset(d); d.bar.classList.remove("lifted"); } else if (d.mode !== "held") endDragFx(d);
+      pressed(d.held);
+      return;
+    }
     if (d.mode === "pan") {
       viewport.classList.remove("tl-panning");
       if (!d.moved && d.click) clickEmpty(e);
@@ -442,14 +636,18 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     clearTimeout(longPress);
     if (e?.pointerId !== undefined) touches.delete(e.pointerId);
     if (touches.size < 2) pinch = null;
+    cancelAnimationFrame(edgeFrame);
+    edgeFrame = 0;
     if (!drag) return;
     if (drag.mode === "pan") viewport.classList.remove("tl-panning");
-    else reset(drag);
+    else if (drag.mode !== "press" && drag.mode !== "held") reset(drag);
     drag = null;
   };
 
   // The browser's own menu stays unless the host has one.
   const onContext = (e) => {
+    // A finger's long press: timeline.mjs's own (lift, then the menu on release); not the browser's menu as well.
+    if (touchUI) { e.preventDefault(); return; }
     // A group header's row in the body is a row, not a place in time: onRowContext answers it.
     if (e.target.closest?.(".tl-group-row")) return;
     if (!hasMenu()) return;
@@ -464,6 +662,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   // row menu, with the row's key (a resource id, or below zero a group).
   const onRowContext = (e) => {
     if (viewport.dataset.rowMenu !== "true") return;
+    if (touchUI) { e.preventDefault(); return; }
     const row = e.target.closest?.(".tl-labels > [data-key], .tl-group-row");
     if (!row || !viewport.contains(row)) return;
     e.preventDefault();
@@ -611,7 +810,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   });
   if (selectedPath) lines.observe(selectedPath, { attributes: true, attributeFilter: ["d"] });
 
-  const leave = () => { hideCard(); hoverLines(null); pointerAt = null; refreshHandle(); };
+  const leave = (e) => { if (e?.pointerType && e.pointerType !== "mouse") return; hideCard(); hoverLines(null); pointerAt = null; refreshHandle(); };
 
   // ---- the resource grid ----------------------------------------------------------------------
   // A row's hover covers both panes: the grid's cells and the row across the body. Dragging a column
@@ -619,6 +818,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   // and C# hears once, on release.
   let hoverKey = null;
   const rowOver = (e) => {
+    if (e.pointerType && e.pointerType !== "mouse") return;
     const el = e.target.closest?.(".tl-row-label, .tl-row:not(.tl-group-row)");
     const key = el?.dataset.key ?? null;
     if (key === hoverKey) return;
@@ -627,7 +827,26 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (key !== null) for (const twin of viewport.querySelectorAll(`[data-key="${key}"]:not(.tl-group-label):not(.tl-group-row)`)) twin.classList.add("hover");
   };
   const rowOut = (e) => { if (!viewport.contains(e.relatedTarget)) rowOver({ target: viewport }); };
+  // A finger resting on a grid row (or a group header): the host's row menu.
+  let rowPress = null;
+  const rowPressEnd = () => { if (rowPress) { clearTimeout(rowPress.timer); rowPress = null; } };
+  const rowPressMove = (e) => { if (rowPress && e.pointerId === rowPress.pointer && Math.hypot(e.clientX - rowPress.x, e.clientY - rowPress.y) > 8) rowPressEnd(); };
   const gridDown = (e) => {
+    if (e.pointerType !== "mouse") {
+      touchUI = true;
+      const row = viewport.dataset.rowMenu === "true" && e.target.closest?.(".tl-labels > [data-key]");
+      if (row && !e.target.closest(".tl-col-resize, .tl-pane-resize, .tl-chevron, .tl-hist-toggle")) {
+        rowPressEnd();
+        rowPress = { x: e.clientX, y: e.clientY, pointer: e.pointerId, timer: setTimeout(() => {
+          const p = rowPress;
+          rowPress = null;
+          if (!p) return;
+          buzz();
+          lastMenu = performance.now();
+          onCommand(`rowmenu:${row.dataset.key}:${p.x.toFixed(1)}:${p.y.toFixed(1)}`);
+        }, delays()[0]) };
+      }
+    }
     const grip = e.target.closest?.(".tl-col-resize, .tl-pane-resize");
     if (!grip || e.button !== 0) return;
     e.preventDefault();
@@ -777,6 +996,10 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   viewport.addEventListener("pointerover", rowOver);
   viewport.addEventListener("pointerout", rowOut);
   viewport.addEventListener("pointerdown", gridDown);
+  viewport.addEventListener("pointermove", rowPressMove);
+  viewport.addEventListener("pointerup", rowPressEnd);
+  viewport.addEventListener("pointercancel", rowPressEnd);
+  body.addEventListener("touchmove", onTouchMove, { passive: false });
   body.addEventListener("pointerdown", onDown);
   body.addEventListener("pointermove", onMove);
   body.addEventListener("pointerup", onUp);
@@ -802,6 +1025,14 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     viewport.removeEventListener("click", gridClick);
     viewport.removeEventListener("pointerout", rowOut);
     viewport.removeEventListener("pointerdown", gridDown);
+    viewport.removeEventListener("pointermove", rowPressMove);
+    viewport.removeEventListener("pointerup", rowPressEnd);
+    viewport.removeEventListener("pointercancel", rowPressEnd);
+    body.removeEventListener("touchmove", onTouchMove);
+    window.removeEventListener("resize", resized);
+    rowPressEnd();
+    cancelAnimationFrame(edgeFrame);
+    clearTimeout(reshowTimer);
     resize.disconnect();
     lines.disconnect();
     body.removeEventListener("pointerdown", onDown);
@@ -881,9 +1112,14 @@ export function fxAttach(layer, origin) {
   guide.append(line);
   const box = document.createElement("div");
   box.className = "tl-band";
-  layer.replaceChildren(card, pill, handle, handleStart, guide, box);
+  // Touch (0.6.1): a handle at each end of the selected bar, to resize it with a finger.
+  const gripStart = document.createElement("div");
+  gripStart.className = "tl-touch-grip start";
+  const gripEnd = document.createElement("div");
+  gripEnd.className = "tl-touch-grip end";
+  layer.replaceChildren(card, pill, handle, handleStart, guide, box, gripStart, gripEnd);
   const [y, m, d] = origin.split("-").map(Number);
-  fx = { layer, card, pill, handle, handleStart, guide, line, box, ghost: null, origin: Date.UTC(y, m - 1, d), hovered: null };
+  fx = { layer, card, pill, handle, handleStart, guide, line, box, gripStart, gripEnd, ghost: null, origin: Date.UTC(y, m - 1, d), hovered: null, touched: null };
 }
 
 /**
@@ -1205,9 +1441,11 @@ function showCard(bar) {
   // Below the bar, or above it if there is no room; kept inside the window.
   const r = bar.getBoundingClientRect();
   const w = card.offsetWidth, h = card.offsetHeight;
-  const below = r.bottom + 8 + h <= innerHeight;
+  // A finger: clear of the link dots when they sit under the bar, and of the selected bar's handles.
+  const gap = touchUI ? (card.dataset.room === "below" ? 44 : 14) : 8;
+  const below = r.bottom + gap + h <= innerHeight;
   card.style.left = `${Math.round(Math.max(8, Math.min(r.left, innerWidth - w - 8)))}px`;
-  card.style.top = `${Math.round(below ? r.bottom + 8 : Math.max(8, r.top - h - 8))}px`;
+  card.style.top = `${Math.round(below ? r.bottom + gap : Math.max(8, r.top - h - (touchUI ? 44 : 8)))}px`;
   card.dataset.side = below ? "below" : "above";
   card.classList.add("open");
 }
@@ -1308,6 +1546,13 @@ function handleBar() {
 /** The link handle beside the right end of the hovered (else the selected) bar, or hidden. */
 function placeHandle() {
   if (!fx) return;
+  if (touchUI) {
+    placeTouch();
+    return;
+  }
+  fx.gripStart.classList.remove("open");
+  fx.gripEnd.classList.remove("open");
+  touched(null);
   const bar = handleBar();
   const h = fx.handle;
   // Weeks zoom (the canvas) has no bar to link from.
@@ -1322,13 +1567,69 @@ function placeHandle() {
   h.style.transform = `translate(${x}px, ${y}px)`;
   h.dataset.id = bar.dataset.id;
   h.classList.add("open");
+  h.classList.remove("touch");
+  fx.handleStart.classList.remove("touch");
   const xs = Math.round(bar.offsetLeft - (bar.classList.contains("milestone") ? 13 : 7));
   fx.handleStart.style.transform = `translate(${xs}px, ${y}px)`;
   fx.handleStart.classList.add("open");
 }
 
+/** The selected bar a finger last tapped: its siblings outlined and its card open (what hover shows with a mouse). */
+function touched(bar) {
+  if (!fx || fx.touched === bar) return;
+  if (fx.touched && fx.touched.isConnected) siblingsOf(fx.touched, false);
+  fx.touched = bar;
+  if (bar) siblingsOf(bar, true);
+  else fx.card.classList.remove("open");
+}
+
+/**
+ * Touch: on the selected bar, a resize handle at each end and the two link dots, each with a 44 px hit area, placed so
+ * none covers another (the dots above the bar, or below it on the top row; on a narrow bar spread apart about its
+ * middle), and its card.
+ */
+function placeTouch() {
+  const body = currentBody;
+  const bar = body?.querySelector(".bar.primary");
+  const ok = bar && !bar.classList.contains("dragging") && !(overview?.rects?.length) && Number(body.dataset.pxPerHour) >= 6;
+  if (!ok) {
+    hideHandle();
+    touched(null);
+    return;
+  }
+  const editable = body.dataset.readonly !== "true";
+  const row = bar.offsetParent;
+  const top = (row?.offsetTop ?? 0) + bar.offsetTop;
+  const left = bar.offsetLeft, width = bar.offsetWidth, right = left + width, mid = Math.round(top + bar.offsetHeight / 2);
+  const milestone = bar.classList.contains("milestone");
+  // The grips: just outside each end (their hit areas reach outward, so the bar's middle stays free).
+  for (const [g, x] of [[fx.gripStart, left], [fx.gripEnd, right]]) {
+    g.style.transform = `translate(${Math.round(x)}px, ${mid}px)`;
+    g.classList.toggle("open", editable && !milestone);
+  }
+  // The dots: above the bar, or below it when the header would cover them.
+  const vp = current;
+  const roomAbove = top - (vp?.scrollTop ?? 0) > 44;
+  const y = Math.round(roomAbove ? top - 20 : top + bar.offsetHeight + 20);
+  const narrow = width < 104;
+  const centre = left + width / 2;
+  const xs = Math.round(narrow ? centre - 28 : left + 10), xe = Math.round(narrow ? centre + 28 : right - 10);
+  fx.handle.style.transform = `translate(${xe}px, ${y}px)`;
+  fx.handleStart.style.transform = `translate(${xs}px, ${y}px)`;
+  fx.handle.dataset.id = bar.dataset.id;
+  fx.handle.classList.toggle("open", editable);
+  fx.handleStart.classList.toggle("open", editable);
+  fx.handle.classList.add("touch");
+  fx.handleStart.classList.add("touch");
+  fx.card.dataset.room = roomAbove ? "" : "below";
+  touched(bar);
+  showCard(bar);
+}
+
 function hideHandle() {
   if (!fx) return;
+  fx.gripStart.classList.remove("open");
+  fx.gripEnd.classList.remove("open");
   fx.handle.classList.remove("open");
   fx.handleStart.classList.remove("open");
   delete fx.handle.dataset.id;
