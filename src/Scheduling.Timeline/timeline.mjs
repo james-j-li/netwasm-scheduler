@@ -30,7 +30,7 @@ let pointerAt = null; // the last pointer position over the body (body pixels), 
 let linkInfo = null; // while a link is drawn: { loop: Set, linked: Set } from C#
 let zoomByHook = null; // attach's zoomBy(factor, clientX), for the minimap's keys
 // 0.7.0: the host callbacks. hookFlags: which are set (the viewport's data-hooks: c click, d double-click, h hover, t date
-// click, r report ranges, v range veto, g drag and resize lifecycle, m drag moves, w visible range); hookAnswer: C#'s last
+// click, r report ranges, v range veto, g drag and resize lifecycle, m drag moves, w visible range, s selection); hookAnswer: C#'s last
 // answer (hookSay); kept: the range drawn in Report mode, kept until it is cleared.
 let hookFlags = "";
 let hookAnswer = "";
@@ -99,6 +99,21 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight},${win}`);
     settleView?.();
   };
+  // OnSelectionChanged and OnVisibleRangeChanged say whether a finger did it: the last input, told when it changes.
+  let inputTouch = false;
+  const inputIs = (touch) => { if (touch !== inputTouch) { inputTouch = touch; command === onCommand && onCommand(touch ? "h:in:1" : "h:in:0"); } };
+  const inputDown = (e) => inputIs(e.pointerType !== "mouse");
+  const inputKey = () => inputIs(false);
+  if (has("s") || has("w")) {
+    viewport.addEventListener("pointerdown", inputDown, true);
+    viewport.addEventListener("wheel", inputKey, { capture: true, passive: true });
+    viewport.addEventListener("keydown", inputKey, true);
+    detachers.push(() => {
+      viewport.removeEventListener("pointerdown", inputDown, true);
+      viewport.removeEventListener("wheel", inputKey, { capture: true, passive: true });
+      viewport.removeEventListener("keydown", inputKey, true);
+    });
+  }
   // OnVisibleRangeChanged: once the scroll or zoom has rested 120 ms (and once after the first frame).
   let viewTimer = 0;
   settleView = has("w") ? () => { clearTimeout(viewTimer); viewTimer = setTimeout(() => command === onCommand && onCommand("h:vr"), 120); } : null;

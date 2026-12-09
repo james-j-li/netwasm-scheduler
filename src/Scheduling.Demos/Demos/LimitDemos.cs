@@ -68,6 +68,7 @@ internal static class LimitDemos
         schedule.SetEditFlags(slot.Id, new EventEditFlags { StartEditable = false });                // its end only
         schedule.ScheduleAll();
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.Id + 1 });
+        timeline.SetScale(12);                                                                         // snippet-hide
         // From code, one undo: timeline.SetEditFlags(id, new EventEditFlags { Editable = false });
         // </snippet>
         return new DemoInstance(schedule, timeline)
@@ -93,11 +94,12 @@ internal static class LimitDemos
         var hall = schedule.AddResource("Hall");
         var live = schedule.AddEvent("Live show", stage.Id, TimeSpan.FromHours(6), ctx.Now.AddDays(1));
         schedule.AddEvent("Demo", hall.Id, TimeSpan.FromHours(4), ctx.Now.AddDays(1));
-        schedule.AddEvent("Sound check", stage.Id, TimeSpan.FromHours(3));
+        schedule.AddEvent("Sound check", stage.Id, TimeSpan.FromHours(4));
         schedule.SetEditFlags(live.Id, new EventEditFlags { AllowOverlap = false });
         schedule.ScheduleAll();
         // Or for every event: new TimelineOptions { AllowOverlap = false }.
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.Id + 3 });
+        timeline.SetScale(14);                                                       // snippet-hide
         // </snippet>
         return new DemoInstance(schedule, timeline)
         {
@@ -121,9 +123,9 @@ internal static class LimitDemos
         var a = schedule.AddResource("Fitting room A");
         var b = schedule.AddResource("Fitting room B");
         var shop = schedule.AddResource("Workshop");
-        var fitting = schedule.AddEvent("Fitting", a.Id, TimeSpan.FromHours(4), ctx.Now.AddHours(1));
+        var fitting = schedule.AddEvent("Fitting", a.Id, TimeSpan.FromHours(5), ctx.Now.AddHours(1));
         schedule.AddEvent("Alterations", shop.Id, TimeSpan.FromHours(10));
-        schedule.AddEvent("Pick-up", b.Id, TimeSpan.FromHours(2), ctx.Now.AddDays(2));
+        schedule.AddEvent("Pick-up", b.Id, TimeSpan.FromHours(5), ctx.Now.AddDays(2));
         // Between now and Thursday evening, in either fitting room.
         schedule.SetConstrainTo(fitting.Id, new EventArea
         {
@@ -133,6 +135,7 @@ internal static class LimitDemos
         });
         schedule.ScheduleAll();
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.Id + 5 });
+        timeline.SetScale(10);                                                       // snippet-hide
         // </snippet>
         return new DemoInstance(schedule, timeline)
         {

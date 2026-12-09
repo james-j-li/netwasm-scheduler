@@ -31,6 +31,7 @@ dotnet test tests/Scheduling.Demos.Tests
 dotnet publish src/Scheduling.Web -c Release -o artifacts/web
 dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
 node bench/timeline.mjs artifacts/web 1000 20     # needs playwright; run before and after UI changes
+# (0.7.0: it also opens the gallery, artifacts/gallery by default, at ?bench=callbacks and ?bench=timeline&hidden=1)
 node bench/demos.mjs artifacts/gallery /tmp/shots artifacts/web   # every feature demo; look at the screenshots
 PHONE=1 node bench/demos.mjs artifacts/gallery /tmp/shots-phone    # the same at phone size, by touch
 ```
@@ -70,6 +71,12 @@ no sideways scroll at 360 px, its timeline on screen, and each step doable with 
    and from the phone pass.
 
 Only a Timeline or Engine API that a demo proves necessary should be added for it, and small.
+
+The benchmark's own pages for features the performance demo must not carry live in the gallery
+(`src/Scheduling.Gallery/BenchPage.cs`): `?bench=callbacks` sets every callback and logs each call to
+`window.__hooks` (Touch marked " touch"); `?bench=timeline` is the plain timeline, `&hidden=1` folds it (weekends
+hidden, 7-19, a valid range). Add a page there rather than options to `src/Scheduling.Web`, whose download must not
+grow for them. Every new callback argument says whether a finger did it (`Touch`).
 
 ## Engine rules
 
@@ -142,7 +149,18 @@ Only a Timeline or Engine API that a demo proves necessary should be added for i
   (`LaneOn`, `ConflictOn`); overlaps add up units over busy pieces (parts, buffers on the ends).
 - Optional features that a host may not use are pay-for-play: the conflict prompts are a nested class built only
   from `TimelineOptions.OnConflict`'s setter, so an app that never sets it carries none of their code (about
-  30 KB). Do the same for a big optional feature.
+  30 KB). Do the same for a big optional feature. 0.7.0 uses three such seams, each a factory field on
+  `TimelineOptions` set only by the setters that need it: `Hooks` (`TimelineModel.NewHooks`, the callbacks; the
+  model calls `IHostHooks` with plain numbers), `Rules` (`NewRules`: a base `EditRules` whose virtuals answer "open",
+  overridden by `RuleChecks`; the engine can also ask for it through `IRulesWatcher` when code calls
+  `SetEditFlags`/`SetConstrainTo`), and `Limits` (`NewLimits`: abstract `AxisLimits`, sealed `RangeLimits`; `_limits`
+  is null when nothing is set, `_fold` only when the axis folds). The compiler drops a virtual's override when its
+  type is never made, so put whole behaviours behind a virtual on such a class, not `if (feature)` branches in the
+  model: a branch keeps its code in every app. Undo steps that apply themselves go through a virtual
+  `Edit.ApplyTo` for the same reason.
+- A folded axis (hidden days, visible hours) maps time to x only through `X(t)` and `TimeAt(x)` (O(1), week
+  tables, no allocation); `timeline.mjs` mirrors it in `msAt(x, pph)` from `data-fold` ("dow,mask,from,to") and
+  clamps the scroll to `data-valid`. Never compute `origin + x / pph` directly, in C# or JS.
 - An edit and the host's fix for it are one undo step: `EditHistory.JoinLast(2, label)` after checking
   `History.Recorded` rose (it keeps counting at the undo limit, where `UndoCount` does not).
 - Size: no format strings (`ToString("0.##")`, `{x:N0}`, `"yyyy-MM-dd"`), no `double.Parse`, no
@@ -168,8 +186,9 @@ Time zones at the view edge; publishing packages (the owner's decision); draggin
 deadline marks (the Weeks canvas draws only a dot, a start edge and an end edge for them); levelling a backward
 project; ranges drawn by the user and ranges
 the engine schedules around; group roll-ups (a summary bar and a histogram per group); the critical
-path and the selection on the minimap; size (991 KB in 0.6.1, 978 KB in 0.6.0, 889 KB in 0.5.0; the feature demos are a
-separate app, `src/Scheduling.Gallery`, 1,529 KB, with its own budget in `bench/demos.mjs` (1,545 KB); delegates behind
+path and the selection on the minimap; size (997 KB in 0.7.0, 991 KB in 0.6.1, 978 KB in 0.6.0, 889 KB in 0.5.0; the feature demos are a
+separate app, `src/Scheduling.Gallery`, 1,715 KB, with its own budget in `bench/demos.mjs` (1,727 KB; raise a budget
+only to the measured size plus about 1%); delegates behind
 lambdas are about 60 KB and generic collections about 40 KB; `bench/timeline.mjs` fails above 998 KB, and the
 performance demo must stay under 1,000 KB: `RunTouchAction` alone is about 5 KB, so the demo calls the plain API).
 

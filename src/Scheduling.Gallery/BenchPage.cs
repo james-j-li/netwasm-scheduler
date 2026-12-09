@@ -103,8 +103,8 @@ internal static class BenchPage
             Log(Drag("rend", a));
             _last = a;
         },
-        OnSelectionChanged = a => Log("selection " + TimeText.Int(a.EventIds.Count) + (a.PrimaryId is int p ? " p" + TimeText.Int(p) : "")),
-        OnVisibleRangeChanged = a => Log("range " + When(a.Start) + " " + When(a.End) + " " + (a.Preset ?? "custom")),
+        OnSelectionChanged = a => Log("selection " + TimeText.Int(a.EventIds.Count) + (a.PrimaryId is int p ? " p" + TimeText.Int(p) : "") + (a.Touch ? " touch" : "")),
+        OnVisibleRangeChanged = a => Log("range " + When(a.Start) + " " + When(a.End) + " " + (a.Preset ?? "custom") + (a.Touch ? " touch" : "")),
         OnResourceAdded = a => Log("resource+ " + a.Resource.Name),
         OnResourceChanged = a => Log("resource~ " + a.Resource.Name),
         OnResourceRemoved = a => Log("resource- " + a.Resource.Name),

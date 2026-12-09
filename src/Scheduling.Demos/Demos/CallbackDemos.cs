@@ -306,10 +306,10 @@ internal static class CallbackDemos
                 var names = string.Join(", ", a.EventIds.Select(id => schedule.Events[id].Name));
                 var link = a.SelectedLink is { } l ? $", link {l.From} → {l.To}" : "";
                 log.Add(a.EventIds.Count > 1 ? "several" : a.EventIds.Count == 0 ? "none" : "one",
-                    $"OnSelectionChanged [{names}]{link}{(a.SelectionMode ? ", selection mode" : "")}");
+                    $"OnSelectionChanged [{names}]{link}{(a.SelectionMode ? ", selection mode" : "")}{(a.Touch ? ", by touch" : "")}");
             },
             // Once the scroll or zoom has rested, and once at the start.
-            OnVisibleRangeChanged = a => log.Add("range", $"OnVisibleRangeChanged {Kit.When(a.Start)} – {Kit.When(a.End)}, {a.Preset ?? "custom"} zoom"),
+            OnVisibleRangeChanged = a => log.Add("range", $"OnVisibleRangeChanged {Kit.When(a.Start)} – {Kit.When(a.End)}, {a.Preset ?? "custom"} zoom{(a.Touch ? ", by touch" : "")}"),
         });
         // </snippet>
         return new DemoInstance(schedule, timeline)

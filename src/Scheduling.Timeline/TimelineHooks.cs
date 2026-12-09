@@ -278,8 +278,9 @@ public sealed class DragArgs
 /// <summary>What is selected changed: <see cref="TimelineOptions.OnSelectionChanged"/>.</summary>
 public sealed class SelectionChangedArgs
 {
-    internal SelectionChangedArgs(IReadOnlyList<int> ids, int? primary, (int From, int To)? link, bool selecting)
+    internal SelectionChangedArgs(IReadOnlyList<int> ids, int? primary, (int From, int To)? link, bool selecting, bool touch)
     {
+        Touch = touch;
         EventIds = ids;
         PrimaryId = primary;
         SelectedLink = link;
@@ -297,13 +298,17 @@ public sealed class SelectionChangedArgs
 
     /// <summary>Whether the touch selection mode is on (taps add and remove): <see cref="TimelineModel.SelectionMode"/>.</summary>
     public bool SelectionMode { get; }
+
+    /// <summary>Whether the last pointer on the timeline was a finger or a pen (false after a mouse, a key or the wheel).</summary>
+    public bool Touch { get; }
 }
 
 /// <summary>The time on screen changed (a scroll or a zoom that settled): <see cref="TimelineOptions.OnVisibleRangeChanged"/>.</summary>
 public sealed class VisibleRangeArgs
 {
-    internal VisibleRangeArgs(DateTime start, DateTime end, double scale, string? preset)
+    internal VisibleRangeArgs(DateTime start, DateTime end, double scale, string? preset, bool touch)
     {
+        Touch = touch;
         Start = start;
         End = end;
         Scale = scale;
@@ -321,6 +326,9 @@ public sealed class VisibleRangeArgs
 
     /// <summary>The zoom preset's name ("Hours", "Days", ...) when the scale is one, else null.</summary>
     public string? Preset { get; }
+
+    /// <summary>Whether a finger moved it (a swipe or a pinch): the last pointer on the timeline was touch or a pen.</summary>
+    public bool Touch { get; }
 }
 
 /// <summary>A resource added, renamed or removed (by the model's methods, or an undo of them): <see cref="TimelineOptions.OnResourceAdded"/> and the others.</summary>

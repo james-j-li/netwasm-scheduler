@@ -2031,7 +2031,8 @@ if (!hasGallery) {
   });
   if (tbar) await tap(tbar);
   const tapLog = await thooks();
-  check(!!tbar && tapLog.includes(`click ${tbar.id} touch`) && tapLog.includes(`hover ${tbar.id} touch`), `callbacks, touch: a tap on a bar calls OnEventClick and OnEventHover with Touch (${tapLog.join(' | ').slice(0, 160)})`);
+  check(!!tbar && tapLog.includes(`click ${tbar.id} touch`) && tapLog.includes(`hover ${tbar.id} touch`) && tapLog.includes(`selection 1 p${tbar.id} touch`),
+    `callbacks, touch: a tap on a bar calls OnEventClick, OnEventHover and OnSelectionChanged with Touch (${tapLog.join(' | ').slice(0, 160)})`);
   let spot = await empty();
   if (spot) await tap(spot);
   const dateLog = (await thooks()).filter((h) => h.startsWith('date '));
@@ -2048,6 +2049,14 @@ if (!hasGallery) {
   const tdrag = (await thooks()).filter((h) => /^(start|move|end) /.test(h));
   check(tdrag.length >= 3 && tdrag[0].startsWith(`start ${tbar.id} None touch`) && tdrag[tdrag.length - 1].startsWith(`end ${tbar.id} None touch`) && tdrag[tdrag.length - 1].endsWith(' committed'),
     `callbacks, touch: a long press and a drag on a bar is OnDragStart, OnDragMove, OnDragEnd with Touch, committed (${tdrag.length} calls)`);
+  {
+    const v = await tp.evaluate(() => { const r = document.querySelector('.tl-viewport').getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.75), y: Math.round(r.top + r.height * 0.6) }; });
+    await t('touchStart', [{ x: v.x, y: v.y, id: 1 }]);
+    for (let i = 1; i <= 10; i++) { await t('touchMove', [{ x: v.x - i * 15, y: v.y, id: 1 }]); await wait(16); }
+    await t('touchEnd', []); await wait(900);
+  }
+  const swipeRange = (await thooks()).filter((h) => h.startsWith('range '));
+  check(swipeRange.length >= 1 && swipeRange.every((h) => h.endsWith(' touch')), `callbacks, touch: a swipe calls OnVisibleRangeChanged with Touch (${swipeRange.join(' | ').slice(0, 160)})`);
   check(tErrors.length === 0, `callbacks, touch: no page errors${tErrors.length ? ': ' + [...new Set(tErrors)].join(' | ') : ''}`);
   await phone.close();
 }

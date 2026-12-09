@@ -88,6 +88,9 @@ public sealed partial class TimelineModel
 
         private SelectArgs? _range;
 
+        // The last pointer on the timeline was a finger or a pen ("h:in:1"), told by timeline.mjs only when it changes.
+        private bool _touch;
+
         public string Flags
         {
             get
@@ -96,7 +99,8 @@ public sealed partial class TimelineModel
                 return (o.OnEventClick is null ? "" : "c") + (o.OnEventDoubleClick is null ? "" : "d") + (o.OnEventHover is null ? "" : "h")
                     + (o.OnDateClick is null ? "" : "t") + (o.SelectMode == SelectMode.Report ? "r" : "") + (o.CanSelect is null ? "" : "v")
                     + ((o.OnDragStart ?? o.OnDragMove ?? o.OnDragEnd ?? o.OnResizeStart ?? o.OnResizeMove ?? o.OnResizeEnd) is null ? "" : "g")
-                    + ((o.OnDragMove ?? o.OnResizeMove) is null ? "" : "m") + (o.OnVisibleRangeChanged is null ? "" : "w");
+                    + ((o.OnDragMove ?? o.OnResizeMove) is null ? "" : "m") + (o.OnVisibleRangeChanged is null ? "" : "w")
+                    + (o.OnSelectionChanged is null ? "" : "s");
             }
         }
 
@@ -139,6 +143,9 @@ public sealed partial class TimelineModel
                     break;
                 case "vr":
                     Visible();
+                    break;
+                case "in" when p.Length >= 3:
+                    _touch = p[2] == "1";
                     break;
             }
         }
@@ -271,7 +278,7 @@ public sealed partial class TimelineModel
             }
 
             (_shownFrom, _shownTo) = (from, to);
-            hook(new VisibleRangeArgs(from, to, m._pph, m.Preset.Peek()?.Name));
+            hook(new VisibleRangeArgs(from, to, m._pph, m.Preset.Peek()?.Name, _touch));
         }
 
         // ---- resources ------------------------------------------------------------------------------
@@ -358,7 +365,7 @@ public sealed partial class TimelineModel
                 (lastIds, lastPrimary, lastLink, lastMode) = (list, primary, link, mode);
                 if (report)
                 {
-                    hook(new SelectionChangedArgs(list, primary, link, mode));
+                    hook(new SelectionChangedArgs(list, primary, link, mode, _touch));
                 }
             });
         }
