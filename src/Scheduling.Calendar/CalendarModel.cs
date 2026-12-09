@@ -28,6 +28,7 @@ public sealed partial class CalendarModel
         }
 
         View = new Signal<CalendarViewKind>(Options.View);
+        WeekNumbers = new Signal<WeekNumbering>(Options.WeekNumbers);
         Date = new Signal<DateTime>(Clamp((Options.Date ?? Shown(timeline.Now())).Date));
         _resources = new Signal<IReadOnlyList<int>?>(Options.Resources);
         FocusDay = new Signal<DateTime>(Date.Peek());
@@ -179,7 +180,7 @@ public sealed partial class CalendarModel
     /// <summary>Today (in the display zone).</summary>
     public DateTime TodayDate => Shown(Timeline.Now()).Date;
 
-    internal bool Rtl => Timeline.IsRtl;
+    public bool Rtl => Timeline.IsRtl;
 
     // ---- navigation ---------------------------------------------------------------------------------------------------
 
@@ -470,11 +471,14 @@ public sealed partial class CalendarModel
     internal string LongDayMonth(DateTime t) =>
         Locale.DayMonthPattern.Replace("{d}", TimeText.Int(t.Day)).Replace("{m}", Locale.Months[t.Month - 1]);
 
-    /// <summary>The week's number of a date by <see cref="CalendarOptions.WeekNumbers"/> (ISO, or the locale's first day with week 1 holding 1 January).</summary>
+    /// <summary>The week numbers shown (<see cref="CalendarOptions.WeekNumbers"/> to start with); set it to change them.</summary>
+    public Signal<WeekNumbering> WeekNumbers { get; }
+
+    /// <summary>The week's number of a date by <see cref="WeekNumbers"/> (ISO, or the locale's first day with week 1 holding 1 January).</summary>
     public int WeekNumber(DateTime date)
     {
         date = date.Date;
-        if (Options.WeekNumbers == WeekNumbering.Iso)
+        if (WeekNumbers.Peek() == WeekNumbering.Iso)
         {
             // The Thursday of the week decides its year.
             var thursday = date.AddDays(3 - ((int)date.DayOfWeek + 6) % 7);

@@ -1,4 +1,5 @@
 using NetWasm.UI.Reactive;
+using Scheduling.Calendar;
 using Scheduling.Timeline;
 
 namespace Scheduling.Demos;
@@ -171,6 +172,19 @@ public sealed class DemoInstance(Schedule schedule, TimelineModel model)
     /// effect (so it runs again when a signal it read changes).
     /// </summary>
     public Action<string>? Preview { get; init; }
+
+    /// <summary>
+    /// 0.8.0: calendars (week, day or month views, Scheduling.Calendar) shown in place of the timeline: one box each, side by
+    /// side (one per resource), with the host's own title, arrows and view switcher above them driving every one of them.
+    /// Each shares <see cref="Model"/>'s schedule, selection and undo.
+    /// </summary>
+    public IReadOnlyList<CalendarModel> Calendars { get; init; } = [];
+
+    /// <summary>0.8.0: headings over the <see cref="Calendars"/> (one each), or null.</summary>
+    public IReadOnlyList<string>? CalendarTitles { get; init; }
+
+    /// <summary>0.8.0: with <see cref="Calendars"/>, the timeline (<see cref="Model"/>) beside them as well (stacked on a phone).</summary>
+    public bool CalendarWithTimeline { get; init; }
 
     /// <summary>The selector of the host's preview box (<see cref="Preview"/>).</summary>
     public const string PreviewSelector = "#demo-preview";

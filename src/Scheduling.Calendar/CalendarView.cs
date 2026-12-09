@@ -84,7 +84,7 @@ public sealed class CalendarView(CalendarModel model) : Component
                 Div(
                     Class("cal-corner"),
                     Style(() => "width:" + TimeText.Int(layout.Value.Gutter0) + "px"),
-                    Text(() => m.Options.WeekNumbers == WeekNumbering.None || layout.Value.Columns.Count == 0 ? "" : m.Word(CalendarText.WeekShort) + " " + TimeText.Int(m.WeekNumber(layout.Value.Columns[0].Date)))),
+                    Text(() => m.WeekNumbers.Value == WeekNumbering.None || layout.Value.Columns.Count == 0 ? "" : m.Word(CalendarText.WeekShort) + " " + TimeText.Int(m.WeekNumber(layout.Value.Columns[0].Date)))),
                 Div(
                     Class("cal-heads"),
                     Attr("role", "row"),

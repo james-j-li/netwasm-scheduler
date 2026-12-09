@@ -31,11 +31,12 @@ public static class DemoCatalog
     public const string ImportExport = "Import and export";
     public const string Repeating = "Repeating";
     public const string TimeAndLanguage = "Time and language";
+    public const string Calendars = "Calendar";
 
     private static FeatureDemo[]? s_all;
 
     /// <summary>The groups, in order.</summary>
-    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation, Touch, Callbacks, Limits, Sources, ExternalDrag, ImportExport, Repeating, TimeAndLanguage];
+    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation, Touch, Callbacks, Limits, Sources, ExternalDrag, ImportExport, Repeating, TimeAndLanguage, Calendars];
 
     /// <summary>Every demo, in order: by group, then as the group lists them.</summary>
     public static IReadOnlyList<FeatureDemo> All => s_all ??=
@@ -59,6 +60,7 @@ public static class DemoCatalog
         .. RepeatDemos.All(),
         .. ZoneDemos.All(),
         .. LanguageDemos.All(),
+        .. CalendarViewDemos.All(),
     ];
 
     /// <summary>The demo with this id, or null.</summary>
@@ -95,6 +97,7 @@ public static class DemoCatalog
         ImportExport => "Data out and in: iCalendar files, CSV, a picture of the chart, and a print layout that the browser saves as PDF.",
         Repeating => "Events that repeat: weekly patterns that never end, rules with exclusions, an edit of one, the following or all, and calendar files with repeats.",
         TimeAndLanguage => "Schedules kept in UTC and shown in a time zone, two zones in the header, daylight saving days, languages, the week and the clock, and right to left.",
+        Calendars => "Week, day and month views on the timeline's own model: one selection, one undo, the same rules and hooks; an all-day strip, events side by side, “+n more”, week numbers and phones.",
         _ => "",
     };
 

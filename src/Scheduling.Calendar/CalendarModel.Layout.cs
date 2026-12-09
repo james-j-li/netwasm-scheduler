@@ -113,6 +113,7 @@ public sealed partial class CalendarModel
         _ = Timeline.CalendarRevision.Value;
         _ = _resources.Value;
         _ = _nowTick.Value;
+        _ = WeekNumbers.Value;
         var size = Size.Value;
         var view = View.Value;
         var date = Date.Value;

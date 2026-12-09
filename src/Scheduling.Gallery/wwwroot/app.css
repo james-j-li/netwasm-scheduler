@@ -166,6 +166,24 @@ html, body { margin: 0; height: 100%; }
 .g-field-value { color: var(--g-muted); font-variant-numeric: tabular-nums; min-width: 6rem; }
 
 .g-box { display: flex; flex-direction: column; border: 1px solid var(--g-border); border-radius: 0.75rem; overflow: hidden; background: var(--g-surface); }
+/* 0.8.0: calendars: the host's title, arrows and view switcher above them; one box each, side by side when there are
+   several, beside the timeline when the demo shows both, stacked on a phone. */
+.g-cal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0 0 0.5rem; }
+.g-cal-bar .btn { min-height: 2.25rem; min-width: 2.25rem; justify-content: center; }
+.g-cal-prev, .g-cal-next { font-size: 1.1rem; padding: 0 0.6rem; }
+.g-cal-title { margin: 0 0 0 0.35rem; font-size: 1rem; font-weight: 600; }
+.g-cal-views { display: inline-flex; gap: 0.25rem; }
+.gallery .g-cal-view[aria-pressed="true"], .gallery .g-cal-view[aria-pressed="true"]:hover { background: var(--g-accent); color: var(--g-accent-text); border-color: var(--g-accent); }
+.g-cals { display: grid; grid-template-columns: 1fr; gap: 0.7rem; }
+.g-cals-multi { grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); }
+.g-cals-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.g-cal-col { min-width: 0; display: flex; flex-direction: column; }
+.g-cal-col .g-box-title { margin-top: 0; }
+.g-cal-box .cal-viewport { border: 0; border-radius: 0; }
+@media (max-width: 760px) {
+  .g-cals-split, .g-cals-multi { grid-template-columns: 1fr; }
+  .g-cal-title { flex: 1 1 100%; order: -1; margin: 0 0 0.2rem; }
+}
 .g-notes { margin: 0.5rem 0 0; min-height: 1.3rem; font-size: 0.82rem; color: var(--g-muted); }
 /* 0.7.0 part 2: a list to drag from (ExternalDrag) and the heading over each of two timelines. */
 .g-items-wrap { margin: 0 0 0.7rem; }

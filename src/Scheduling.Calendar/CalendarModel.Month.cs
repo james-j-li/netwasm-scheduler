@@ -9,7 +9,7 @@ public sealed partial class CalendarModel
     private CalendarLayoutResult BuildMonth(List<DateTime> days, DateTime date, (int W, int H) size, bool narrow)
     {
         var cols = Math.Max(1, days.Count / 6);
-        var weekCol = Options.WeekNumbers != WeekNumbering.None ? (narrow ? 26 : 34) : 0;
+        var weekCol = WeekNumbers.Value != WeekNumbering.None ? (narrow ? 26 : 34) : 0;
         var cellW = Math.Max(20, (size.W - weekCol) / cols);
         var rowH = Math.Max(narrow ? 46 : 72, (size.H - MonthHead) / 6);
         var capacity = narrow ? 0 : Math.Max(1, Options.MaxEventsPerDay ?? (rowH - DayNumberHeight - 4) / MonthLine);
@@ -121,7 +121,7 @@ public sealed partial class CalendarModel
         for (var r = 0; r < 6; r++)
         {
             var ws = days[r * cols];
-            var number = Options.WeekNumbers == WeekNumbering.None ? "" : TimeText.Int(WeekNumber(ws));
+            var number = WeekNumbers.Value == WeekNumbering.None ? "" : TimeText.Int(WeekNumber(ws));
             weeks.Add(new MonthWeek("w" + TimeText.Iso(ws) + number + TimeText.Int(rowH)) { Row = r, Start = ws, Number = number, Y = MonthHead + r * rowH, Height = rowH });
         }
 
