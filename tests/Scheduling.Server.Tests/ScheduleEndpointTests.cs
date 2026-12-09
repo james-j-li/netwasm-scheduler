@@ -278,4 +278,36 @@ public sealed class ScheduleEndpointTests(WebApplicationFactory<Program> factory
         Assert.Equal((0, Monday, Monday.AddHours(4), 4.0, false), (move.Id, move.From, move.To, move.DelayHours, move.Split));
         Assert.Equal([0], result.Delayed);
     }
+
+    [Fact]
+    public async Task Edit_flags_and_the_area_round_trip_and_a_locked_event_is_not_levelled()
+    {
+        var area = new AreaDto(Monday, Monday.AddDays(5), [0, 1], new CalendarDto(null, null, null, null));
+        var request = new ProjectRequest(
+            Monday,
+            null,
+            [new("Ann", null), new("Bo", null)],
+            [
+                new("Locked", 0, 4, null, Editable: false),
+                new("Rules", 0, 4, null, Priority: 900, StartEditable: true, DurationEditable: false, ResourceEditable: false, AllowOverlap: false, ConstrainTo: area),
+                new("Plain", 1, 4, null),
+            ],
+            null,
+            Level: true);
+
+        var result = await Post(request);
+        var (locked, rules, plain) = (result.Events[0], result.Events[1], result.Events[2]);
+        Assert.False(locked.Editable);
+        Assert.Null(locked.StartEditable);
+        Assert.Equal((true, false, false, false), (rules.StartEditable, rules.DurationEditable, rules.ResourceEditable, rules.AllowOverlap));
+        Assert.Null(rules.Editable);
+        Assert.Equal((Monday, Monday.AddDays(5)), (rules.ConstrainTo!.From, rules.ConstrainTo.To));
+        Assert.Equal([0, 1], rules.ConstrainTo.Resources);
+        Assert.NotNull(rules.ConstrainTo.Calendar);
+        Assert.Null(plain.ConstrainTo);
+        Assert.Null(plain.AllowOverlap);
+        // Levelling worked round the locked one: it kept its place, the higher priority one moved instead.
+        Assert.Equal(Monday, locked.Start);
+        Assert.Equal(Monday.AddHours(4), rules.Start);
+    }
 }

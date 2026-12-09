@@ -286,6 +286,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     const zone = edgeZone();
     const edge = milestone ? 0 : rect.width >= 20 + zone ? zone - 2 : 0;
     let mode = forced ?? (milestone ? "move" : e.clientX > rect.right - zone ? "resize" : e.clientX < rect.left + edge ? "start" : "move");
+    // 0.7.0: a locked edge has no handle: the press there takes the bar's body.
+    const locks = bar.classList;
+    if ((mode === "resize" && locks.contains("lock-e")) || (mode === "start" && locks.contains("lock-s"))) mode = "move";
     // A split event: a part after the first moves on its own (the pause before it changes); Shift moves the whole.
     const seg = split && mode === "move" && !e.shiftKey ? e.target.closest?.(".tl-seg") : null;
     if (seg && seg.dataset.seg !== "0") mode = "seg";
@@ -323,6 +326,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       target: null,
       sl: viewport.scrollLeft,
       st: viewport.scrollTop,
+      // 0.7.0: a bar that may not move in time (lock-x) or to another row (lock-y) follows the pointer along the other only.
+      fixedX: locks.contains("lock-x"),
+      fixedY: locks.contains("lock-y"),
     };
   };
 
@@ -541,6 +547,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       progressMove(drag, e);
       return;
     }
+    // 0.7.0: a bar that may move neither way stays (letting go selects it, as a click).
+    if (!drag.moved && drag.fixedX && drag.fixedY && (drag.mode === "move" || drag.mode === "seg")) return;
+    if (!drag.moved && drag.bar.classList.contains("area")) onCommand(`area:${drag.id}`); // its allowed area, tinted
     if (!drag.moved && has("g")) {
       // OnDragStart / OnResizeStart, before anything moves: C# answers at once, and "no" puts the bar back.
       hookAnswer = "";
@@ -561,7 +570,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       hideHandle();
       hideCard();
     }
-    drag.dx = snap(rawX);
+    drag.dx = drag.fixedX && (drag.mode === "move" || drag.mode === "seg") ? 0 : snap(rawX);
     drag.alt = e.altKey || !!drag.armPin; // Alt held (or "pin here" armed): the drop pins the bar where it lands
     if (drag.mode === "seg") {
       // One part of a split event: along its row only; on the part before it, the two join.
@@ -572,7 +581,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     } else if (drag.mode === "move") {
       // Rows differ in height (they grow with their lanes), so vertical movement is free and C# finds
       // the row under the bar on drop.
-      drag.dy = rawY;
+      drag.dy = drag.fixedY ? 0 : rawY;
       const t = `translate(${drag.dx}px, ${drag.dy}px)`;
       drag.bar.style.transform = t;
       for (const o of drag.others) o.style.transform = t;
@@ -1634,6 +1643,35 @@ function endDragFx(d) {
   fx.ghost?.remove();
   fx.ghost = null;
   d.ghost?.remove();
+  fx.area?.remove();
+  fx.area = null;
+}
+
+/** 0.7.0: while a bar with an area (ConstrainTo) is dragged: "x,y,w,h;..." tinted, the rest of x0..x1 (body px) dimmed. */
+export function areaShow(rects, x0, x1, height) {
+  if (!fx) return;
+  fx.area?.remove();
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "tl-area");
+  svg.setAttribute("width", String(Math.max(0, x1 - x0)));
+  svg.setAttribute("height", String(height));
+  svg.style.left = `${x0}px`;
+  let inside = "";
+  for (const r of rects ? rects.split(";") : []) {
+    const [x, y, w, h] = r.split(",").map(Number);
+    inside += `M${x - x0} ${y}h${w}v${h}h${-w}z`;
+  }
+  const dim = document.createElementNS(ns, "path");
+  dim.setAttribute("class", "tl-area-out");
+  dim.setAttribute("fill-rule", "evenodd");
+  dim.setAttribute("d", `M0 0H${x1 - x0}V${height}H0z${inside}`);
+  const ok = document.createElementNS(ns, "path");
+  ok.setAttribute("class", "tl-area-in");
+  ok.setAttribute("d", inside || "M0 0");
+  svg.append(dim, ok);
+  fx.layer.prepend(svg);
+  fx.area = svg;
 }
 
 // ---- the link handle, linking, progress, the selection box ------------------------------------------
@@ -1706,9 +1744,9 @@ function placeTouch() {
   const left = bar.offsetLeft, width = bar.offsetWidth, right = left + width, mid = Math.round(top + bar.offsetHeight / 2);
   const milestone = bar.classList.contains("milestone");
   // The grips: just outside each end (their hit areas reach outward, so the bar's middle stays free).
-  for (const [g, x] of [[fx.gripStart, left], [fx.gripEnd, right]]) {
+  for (const [g, x, lock] of [[fx.gripStart, left, "lock-s"], [fx.gripEnd, right, "lock-e"]]) {
     g.style.transform = `translate(${Math.round(x)}px, ${mid}px)`;
-    g.classList.toggle("open", editable && !milestone);
+    g.classList.toggle("open", editable && !milestone && !bar.classList.contains(lock)); // 0.7.0: no handle on a locked edge
   }
   // The dots: above the bar, or below it when the header would cover them.
   const vp = current;

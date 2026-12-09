@@ -56,6 +56,13 @@ public sealed class Schedule
     /// <summary>Every resource slot by id, <b>including removed ones</b> (<see cref="Resource.IsRemoved"/>).</summary>
     public IReadOnlyList<Resource> Resources => _resources;
 
+    /// <summary>
+    /// 0.7.0: what levelling takes an event whose <see cref="ScheduledEvent.Editable"/> and <see cref="ScheduledEvent.StartEditable"/>
+    /// are null to be: movable (true, the default) or fixed. A timeline sets it from its own defaults (TimelineOptions.Editable and
+    /// StartEditable). An event set to false is fixed whatever this says.
+    /// </summary>
+    public bool EditableByDefault { get; set; } = true;
+
     /// <summary>0.7.0: how many resources there are, not counting removed ones.</summary>
     public int ResourceCount => _resources.Count - _removedResources;
 
@@ -1063,6 +1070,69 @@ public sealed class Schedule
         return ApplyInputs(eventId, EventInputs.Of(_events[eventId]).WithBuffers(before, after));
     }
 
+    /// <summary>
+    /// 0.7.0: sets the event's edit flags (<see cref="ScheduledEvent.Editable"/> and the others). They change what a user may do
+    /// on a timeline, not the schedule, so nothing is rescheduled; levelling keeps a locked event where it is.
+    /// </summary>
+    public void SetEditFlags(int eventId, EventEditFlags flags)
+    {
+        CheckLive(eventId);
+        BeginChanges();
+        TouchEvent(eventId);
+        var e = _events[eventId];
+        e.Editable = flags.Editable;
+        e.StartEditable = flags.StartEditable;
+        e.DurationEditable = flags.DurationEditable;
+        e.ResourceEditable = flags.ResourceEditable;
+        e.AllowOverlap = flags.AllowOverlap;
+        RulesInUse();
+        EndChanges();
+    }
+
+    /// <summary>0.7.0: where the event may be dropped or resized to (null: anywhere). Nothing is rescheduled.</summary>
+    public void SetConstrainTo(int eventId, EventArea? area)
+    {
+        CheckLive(eventId);
+        BeginChanges();
+        TouchEvent(eventId);
+        _events[eventId].ConstrainTo = area;
+        RulesInUse();
+        EndChanges();
+    }
+
+    // 0.7.0: the first event with flags or an area leaves a mark, and the timelines watching are told then (or as they start
+    // to watch). Through a virtual call on the mark, so that a timeline's rule checks are not in a download that sets no rules.
+    private RulesMark? _rulesMark;
+    private List<IRulesWatcher>? _rulesWatchers;
+
+    internal void WatchRules(IRulesWatcher watcher)
+    {
+        (_rulesWatchers ??= new List<IRulesWatcher>()).Add(watcher);
+        _rulesMark?.Tell(watcher);
+    }
+
+    private void RulesInUse()
+    {
+        if (_rulesMark is null)
+        {
+            _rulesMark = new RulesSet();
+            foreach (var w in _rulesWatchers ?? new List<IRulesWatcher>())
+            {
+                _rulesMark.Tell(w);
+            }
+        }
+    }
+
+    private abstract class RulesMark
+    {
+        public abstract void Tell(IRulesWatcher watcher);
+    }
+
+    private sealed class RulesSet : RulesMark
+    {
+        public override void Tell(IRulesWatcher watcher) => watcher.RulesInUse();
+    }
+
     /// <summary>Its priority, 0 to 1,000 (500 by default): levelling books the higher first. Nothing moves now.</summary>
     public void SetPriority(int eventId, int priority)
     {
@@ -1857,8 +1927,14 @@ public sealed class Schedule
         return new LevelResult(delayed, moves);
     }
 
-    private static bool Movable(ScheduledEvent e, LevelOptions? options, HashSet<int>? onlyEvents, HashSet<int>? onlyRows)
+    private bool Movable(ScheduledEvent e, LevelOptions? options, HashSet<int>? onlyEvents, HashSet<int>? onlyRows)
     {
+        // 0.7.0: a locked event (or one whose start is) stays where it is; the others are levelled around it.
+        if ((e.Editable ?? e.StartEditable ?? EditableByDefault) == false || e.StartEditable == false)
+        {
+            return false;
+        }
+
         if (options is null)
         {
             return true;

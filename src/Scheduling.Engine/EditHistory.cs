@@ -418,6 +418,24 @@ public sealed class EditHistory
         return true;
     }
 
+    /// <summary>0.7.0: <see cref="Schedule.SetEditFlags"/>, remembered.</summary>
+    public void SetEditFlags(int eventId, EventEditFlags flags)
+    {
+        var e = Schedule.Events[eventId];
+        var edit = new RulesChanged("Edit rules of " + e.Name, eventId, e.EditFlags, flags, e.ConstrainTo, e.ConstrainTo);
+        Schedule.SetEditFlags(eventId, flags);
+        Push(edit);
+    }
+
+    /// <summary>0.7.0: <see cref="Schedule.SetConstrainTo"/>, remembered.</summary>
+    public void SetConstrainTo(int eventId, EventArea? area)
+    {
+        var e = Schedule.Events[eventId];
+        var edit = new RulesChanged("Limit " + e.Name, eventId, e.EditFlags, e.EditFlags, e.ConstrainTo, area);
+        Schedule.SetConstrainTo(eventId, area);
+        Push(edit);
+    }
+
     /// <summary><see cref="Schedule.Rename"/>, remembered.</summary>
     public void Rename(int eventId, string name)
     {
@@ -635,6 +653,13 @@ public sealed class EditHistory
 
     private IReadOnlyCollection<int> Apply(Edit edit, bool undoing)
     {
+        if (edit.ApplyTo(Schedule, undoing) is { } done)
+        {
+            // An edit that applies itself (0.7.0 rules): a virtual call, so that what only it needs stays out of a download
+            // that never makes one.
+            return done;
+        }
+
         switch (edit)
         {
             case Group group:
@@ -748,6 +773,9 @@ public sealed class EditHistory
     private abstract class Edit(string label)
     {
         public string Label { get; } = label;
+
+        // Null: Apply's switch applies it.
+        public virtual IReadOnlyCollection<int>? ApplyTo(Schedule schedule, bool undoing) => null;
     }
 
     private sealed class Single(string label, int eventId, Inputs before, Inputs after) : Edit(label)
@@ -814,6 +842,27 @@ public sealed class EditHistory
     private sealed class Unlinked(string label, List<Dependency> dependencies) : Edit(label)
     {
         public List<Dependency> Dependencies { get; } = dependencies;
+    }
+
+    /// <summary>0.7.0: an event's edit flags or its area changed.</summary>
+    private sealed class RulesChanged(string label, int eventId, EventEditFlags before, EventEditFlags after, EventArea? areaBefore, EventArea? areaAfter) : Edit(label)
+    {
+        public int EventId { get; } = eventId;
+
+        public EventEditFlags Before { get; } = before;
+
+        public EventEditFlags After { get; } = after;
+
+        public EventArea? AreaBefore { get; } = areaBefore;
+
+        public EventArea? AreaAfter { get; } = areaAfter;
+
+        public override IReadOnlyCollection<int> ApplyTo(Schedule schedule, bool undoing)
+        {
+            schedule.SetEditFlags(EventId, undoing ? Before : After);
+            schedule.SetConstrainTo(EventId, undoing ? AreaBefore : AreaAfter);
+            return new[] { EventId };
+        }
     }
 
     /// <summary>0.7.0: a resource added (or removed, <see cref="Removing"/>), or renamed (<see cref="Before"/> set).</summary>

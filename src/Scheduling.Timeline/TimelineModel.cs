@@ -347,6 +347,35 @@ public sealed class TimelineOptions
     public bool ReadOnly { get; init; }
 
     /// <summary>
+    /// 0.7.0: the default for events whose <see cref="ScheduledEvent.Editable"/> is null: false locks them all (an event set to true
+    /// stays editable). The same for <see cref="StartEditable"/>, <see cref="DurationEditable"/>, <see cref="ResourceEditable"/>
+    /// and <see cref="AllowOverlap"/>. <see cref="CanEdit"/> is still asked after them.
+    /// </summary>
+    public bool Editable { get => _editable; init { _editable = value; if (!value) { Rules = TimelineModel.NewRules; } } }
+
+    private bool _editable = true;
+
+    /// <summary>0.7.0: the default for <see cref="ScheduledEvent.StartEditable"/>: may a bar move in time (and its start edge)?</summary>
+    public bool StartEditable { get => _startEditable; init { _startEditable = value; if (!value) { Rules = TimelineModel.NewRules; } } }
+
+    private bool _startEditable = true;
+
+    /// <summary>0.7.0: the default for <see cref="ScheduledEvent.DurationEditable"/>: may a bar's edges change its work?</summary>
+    public bool DurationEditable { get => _durationEditable; init { _durationEditable = value; if (!value) { Rules = TimelineModel.NewRules; } } }
+
+    private bool _durationEditable = true;
+
+    /// <summary>0.7.0: the default for <see cref="ScheduledEvent.ResourceEditable"/>: may a bar move to another row?</summary>
+    public bool ResourceEditable { get => _resourceEditable; init { _resourceEditable = value; if (!value) { Rules = TimelineModel.NewRules; } } }
+
+    private bool _resourceEditable = true;
+
+    /// <summary>0.7.0: the default for <see cref="ScheduledEvent.AllowOverlap"/>: false refuses any drop onto another event.</summary>
+    public bool AllowOverlap { get => _allowOverlap; init { _allowOverlap = value; if (!value) { Rules = TimelineModel.NewRules; } } }
+
+    private bool _allowOverlap = true;
+
+    /// <summary>
     /// Asked before every edit a user makes in the timeline (move, resize, a moved start, create, delete,
     /// rename); return false to refuse it. The refused bar shakes and <see cref="TimelineModel.LastAction"/>
     /// says so. Edits made from code (<see cref="TimelineModel.Move"/> and the rest) are not asked: the
@@ -423,6 +452,9 @@ public sealed class TimelineOptions
 
     // 0.7.0: set only by the setters of the callbacks below (pay for play: a host that sets none carries none of their code).
     internal Func<TimelineModel, TimelineModel.IHostHooks>? Hooks;
+
+    // 0.7.0: set by a default above that is false; builds the timeline's rule checks (pay for play).
+    internal Func<TimelineModel, TimelineModel.EditRules>? Rules;
 
     /// <summary>0.7.0: a click on an event's bar (a tap with a finger), after it is selected.</summary>
     public Action<EventClickArgs>? OnEventClick { get => _onEventClick; init { _onEventClick = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
@@ -634,6 +666,17 @@ public sealed partial class TimelineModel
         EnsureLayout();
         WatchRowInputs();
         _hooks = Options.Hooks?.Invoke(this);
+        if (Options.Rules is { } rules)
+        {
+            _rules = rules(this);
+        }
+
+        schedule.WatchRules(this);
+        if (!Options.Editable || !Options.StartEditable)
+        {
+            // 0.7.0: levelling keeps the events these defaults lock where they are.
+            schedule.EditableByDefault = false;
+        }
     }
 
     public Schedule Schedule { get; }
@@ -974,7 +1017,8 @@ public sealed partial class TimelineModel
                 + (filtered ? " filtered" : "")
                 + (e.IsPinned || e.Deadline is not null || e.ConstraintDate is not null && e.Constraint != ConstraintType.StartNoEarlierThan ? " marked" : "")
                 + (layout == Timeline.EventLayout.Stack ? "" : LayoutClass(lane, lanes, layout, height))
-                + (content is { CssClass: { Length: > 0 } css } ? " " + css : "");
+                + (content is { CssClass: { Length: > 0 } css } ? " " + css : "")
+                + _rules.Classes(e);
             if (deferring && (x + width < visLeft || x > visRight))
             {
                 // Off screen to the side: keep the bar as it was if that was off screen too (it is
@@ -1752,6 +1796,12 @@ public sealed partial class TimelineModel
             return false;
         }
 
+        if (fromUi && request.EventId is int flagged && Live(flagged) && _rules.LockedOut(request, Schedule.Events[flagged]) is { } why)
+        {
+            Refuse(flagged, why);
+            return false;
+        }
+
         if (fromUi && Options.CanEdit is { } canEdit && !canEdit(request))
         {
             LastAction.Value = $"Not allowed: {Describe(request)}.";
@@ -1761,6 +1811,12 @@ public sealed partial class TimelineModel
             }
 
             return false;
+        }
+
+        if (fromUi && request.EventId is int rules && (request.Kind is EditKind.Move or EditKind.Resize or EditKind.ResizeStart) && _rules.HasRules(Schedule.Events[rules]))
+        {
+            // Overlap and the event's area are checked on the result, after the edit (AfterEdit undoes a breach).
+            _checkRules = true;
         }
 
         return true;
@@ -2430,6 +2486,10 @@ public sealed partial class TimelineModel
             case "band" when p.Length == 6:
                 SelectBand(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5] == "a");
                 break;
+            case "area" when p.Length == 2:
+                // A bar with an area (ConstrainTo) starts to move: where it may go is tinted.
+                _rules.ShowArea(TimeText.ParseInt(p[1]));
+                break;
             case "linkstart" when p.Length == 2:
                 LinkStart(TimeText.ParseInt(p[1]));
                 break;
@@ -2842,6 +2902,19 @@ public sealed partial class TimelineModel
     /// </summary>
     private void AfterEdit(IReadOnlyCollection<int> changed, string what, Stopwatch sw, string kind = "edit", int focus = -1)
     {
+        if (_checkRules)
+        {
+            _checkRules = false;
+            if (_rules.BrokenRule(focus) is { } why)
+            {
+                // 0.7.0: it landed over an event that allows no overlap, or outside its area: put back, no redo, and say why.
+                History.Undo();
+                History.ForgetRedo();
+                what = "Not allowed: " + why;
+                TimelineJs.Shake(focus);
+            }
+        }
+
         var engineMs = sw.Elapsed.TotalMilliseconds;
         var horizon = AxisEnd(Schedule.ProjectEnd);
         if (horizon > Horizon.Peek())
@@ -2878,7 +2951,7 @@ public sealed partial class TimelineModel
 
         var totalMs = sw.Elapsed.TotalMilliseconds;
 
-        LastAction.Value = $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {TimeText.Num(engineMs, 1)} ms, re-render {TimeText.Num(totalMs - engineMs, 1)} ms.";
+        LastAction.Value = what.StartsWith("Not allowed: ", StringComparison.Ordinal) ? what + "." : $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {TimeText.Num(engineMs, 1)} ms, re-render {TimeText.Num(totalMs - engineMs, 1)} ms.";
         TimelineJs.Report($"{{\"lastEngineMs\":{Fmt(engineMs)},\"lastRenderMs\":{Fmt(totalMs - engineMs)},\"lastChanged\":{changed.Count}}}");
         if (Animating)
         {

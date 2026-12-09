@@ -25,11 +25,12 @@ public static class DemoCatalog
     public const string Navigation = "Navigation";
     public const string Touch = "Touch";
     public const string Callbacks = "Callbacks";
+    public const string Limits = "Limits";
 
     private static FeatureDemo[]? s_all;
 
     /// <summary>The groups, in order.</summary>
-    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation, Touch, Callbacks];
+    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation, Touch, Callbacks, Limits];
 
     /// <summary>Every demo, in order: by group, then as the group lists them.</summary>
     public static IReadOnlyList<FeatureDemo> All => s_all ??=
@@ -45,6 +46,7 @@ public static class DemoCatalog
         .. NavigationDemos.All(),
         .. TouchDemos.All(),
         .. CallbackDemos.All(),
+        .. LimitDemos.All(),
     ];
 
     /// <summary>The demo with this id, or null.</summary>
@@ -75,6 +77,7 @@ public static class DemoCatalog
         Navigation => "Getting around a big schedule: zoom, the minimap, the summary row, histograms and find.",
         Touch => "Phones and tablets: a finger scrolls first, a tap selects, a long press lifts or draws; the delays, the compact grid and selection mode.",
         Callbacks => "What the timeline tells its host: clicks, hovers and taps, ranges drawn on empty space, drags as they happen, the selection, the visible range and the resources.",
+        Limits => "What a user may do, and where: events and edges locked, no overlap, an area per event, a valid range, hidden days and folded hours.",
         _ => "",
     };
 

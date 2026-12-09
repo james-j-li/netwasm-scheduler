@@ -86,6 +86,30 @@ public static class ProjectScheduler
             {
                 schedule.SetPriority(added.Id, e.Priority);
             }
+
+            // 0.7.0: what a user may do to it on a timeline; carried through, not scheduled.
+            if (e.Editable is not null || e.StartEditable is not null || e.DurationEditable is not null || e.ResourceEditable is not null || e.AllowOverlap is not null)
+            {
+                schedule.SetEditFlags(added.Id, new EventEditFlags
+                {
+                    Editable = e.Editable,
+                    StartEditable = e.StartEditable,
+                    DurationEditable = e.DurationEditable,
+                    ResourceEditable = e.ResourceEditable,
+                    AllowOverlap = e.AllowOverlap,
+                });
+            }
+
+            if (e.ConstrainTo is { } area)
+            {
+                schedule.SetConstrainTo(added.Id, new EventArea
+                {
+                    From = area.From,
+                    To = area.To,
+                    ResourceIds = area.Resources,
+                    Calendar = area.Calendar is null ? null : CalendarFrom(area.Calendar),
+                });
+            }
         }
 
         foreach (var d in request.Dependencies ?? [])
@@ -184,7 +208,9 @@ public static class ProjectScheduler
             e.Constraint, e.ConstraintDate, e.ConstraintViolated, e.Deadline, e.MissesDeadline, e.IsPinned,
             e.Calendar is null ? null : CalendarTo(e.Calendar),
             e.Units, others, e.EffortDriven, e.Duration.TotalHours, splits, segments,
-            e.BufferBefore.TotalHours, e.BufferAfter.TotalHours, buffered ? e.BufferStart : null, buffered ? e.BufferEnd : null, e.Priority);
+            e.BufferBefore.TotalHours, e.BufferAfter.TotalHours, buffered ? e.BufferStart : null, buffered ? e.BufferEnd : null, e.Priority,
+            e.Editable, e.StartEditable, e.DurationEditable, e.ResourceEditable, e.AllowOverlap,
+            e.ConstrainTo is { } area ? new AreaDto(area.From, area.To, area.ResourceIds, area.Calendar is null ? null : CalendarTo(area.Calendar)) : null);
     }
 
     private static WorkCalendar CalendarFrom(CalendarDto? dto)

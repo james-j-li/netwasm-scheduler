@@ -137,6 +137,11 @@
   --tl-minimap-over: #dc2626;
   --tl-minimap-frame: #6d28d9;
   color: var(--tl-text);
+  /* 0.7.0: an event's rules: the lock mark on a bar that cannot move; while a bar with an area is dragged, where it may go
+     (tinted) and the rest (dimmed). */
+  --tl-lock: #6b6a80;
+  --tl-allowed: rgba(16, 185, 129, 0.1);
+  --tl-disallowed: rgba(60, 55, 90, 0.09);
 }
 
 /* Dark: the same tokens, for a dark page. Two copies of one block, because CSS cannot share it between a
@@ -214,6 +219,9 @@
   --tl-minimap-fill: #a78bfa;
   --tl-minimap-over: #f87171;
   --tl-minimap-frame: #c4b5fd;
+  --tl-lock: #c9c8d8;
+  --tl-allowed: rgba(52, 211, 153, 0.12);
+  --tl-disallowed: rgba(0, 0, 0, 0.3);
 }
 @media (prefers-color-scheme: dark) {
   .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
@@ -289,6 +297,9 @@
   --tl-minimap-fill: #a78bfa;
   --tl-minimap-over: #f87171;
   --tl-minimap-frame: #c4b5fd;
+    --tl-lock: #c9c8d8;
+    --tl-allowed: rgba(52, 211, 153, 0.12);
+    --tl-disallowed: rgba(0, 0, 0, 0.3);
 }
 }
 
@@ -564,6 +575,18 @@
 .bar::before { left: 0; width: 4px; } /* with the 3px edge beside it: the 6px timeline.mjs takes for the left edge */
 .bar::after { right: 0; width: 8px; }
 .tl-readonly .bar { cursor: default; }
+/* 0.7.0: an event's rules. A locked edge has no handle; a bar that cannot move shows the not-allowed cursor and, on hover or
+   selected, a small lock at its end. */
+.bar.lock-s::before, .bar.lock-e::after { display: none; }
+.bar.lock-x.lock-y { cursor: not-allowed; }
+.bar.lock-x.lock-y:hover::after, .bar.lock-x.lock-y.selected::after {
+  display: block; right: 4px; top: 50%; width: 8px; height: 9px; margin-top: -5px; cursor: not-allowed; background: var(--tl-lock);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 9'%3E%3Cpath d='M1 4V2.5a3 3 0 0 1 6 0V4h1v5H0V4zm1.5 0h3V2.5a1.5 1.5 0 0 0-3 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 9'%3E%3Cpath d='M1 4V2.5a3 3 0 0 1 6 0V4h1v5H0V4zm1.5 0h3V2.5a1.5 1.5 0 0 0-3 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.tl-area { position: absolute; top: 0; pointer-events: none; }
+.tl-area-out { fill: var(--tl-disallowed); }
+.tl-area-in { fill: var(--tl-allowed); }
 .tl-readonly .bar::before, .tl-readonly .bar::after { display: none; }
 /* ---- milestones: a diamond at its instant, its label beside it ---------------------------- */
 .tl-viewport .bar.milestone {

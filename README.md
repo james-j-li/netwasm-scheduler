@@ -286,6 +286,9 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Drag lifecycle](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=drag-lifecycle) | `drag-lifecycle` |
 |  | [Selection and visible range callbacks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=selection-range) | `selection-range` |
 |  | [Add and remove resources](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=resources) | `resources` |
+| Limits | [Per-event edit flags](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=edit-flags) | `edit-flags` |
+|  | [No-overlap events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=no-overlap) | `no-overlap` |
+|  | [Constrain to a window](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=constrain-to) | `constrain-to` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of

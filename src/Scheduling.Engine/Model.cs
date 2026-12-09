@@ -305,6 +305,36 @@ public sealed class ScheduledEvent
     /// </summary>
     public int Priority { get; internal set; } = 500;
 
+    // ---- 0.7.0: what a user may do to it (Schedule.SetEditFlags, Schedule.SetConstrainTo); null: the timeline's default ----
+
+    /// <summary>0.7.0: may it be changed at all from the timeline (false: nothing, a lock shows); null: the timeline's default.</summary>
+    public bool? Editable { get; internal set; }
+
+    /// <summary>0.7.0: may its start move (a drag, the start edge, the arrow keys); null: the default.</summary>
+    public bool? StartEditable { get; internal set; }
+
+    /// <summary>0.7.0: may its work change (the end edge, + and -); null: the default.</summary>
+    public bool? DurationEditable { get; internal set; }
+
+    /// <summary>0.7.0: may it move to another resource; null: the default.</summary>
+    public bool? ResourceEditable { get; internal set; }
+
+    /// <summary>0.7.0: may it be dropped over another event on its row (false: such a drop is refused); null: the default.</summary>
+    public bool? AllowOverlap { get; internal set; }
+
+    /// <summary>0.7.0: where it may be dropped or resized to (a time window, resources, a calendar); null: anywhere.</summary>
+    public EventArea? ConstrainTo { get; internal set; }
+
+    /// <summary>The five flags together (<see cref="Schedule.SetEditFlags"/>).</summary>
+    public EventEditFlags EditFlags => new()
+    {
+        Editable = Editable,
+        StartEditable = StartEditable,
+        DurationEditable = DurationEditable,
+        ResourceEditable = ResourceEditable,
+        AllowOverlap = AllowOverlap,
+    };
+
     // Working time from Start to End: the duration and the split pauses.
     internal TimeSpan Span;
 
@@ -689,6 +719,73 @@ public sealed class LevelOptions
 
     /// <summary>No event is delayed more than this working time; one that would be stays where it is, overlapping.</summary>
     public TimeSpan? MaxDelay { get; set; }
+
+}
+
+/// <summary>
+/// 0.7.0: an event's edit flags (<see cref="ScheduledEvent.Editable"/> and the others), set together with
+/// <see cref="Schedule.SetEditFlags"/>. Null leaves the choice to the timeline's default of the same name.
+/// </summary>
+public struct EventEditFlags
+{
+    public bool? Editable { get; set; }
+
+    public bool? StartEditable { get; set; }
+
+    public bool? DurationEditable { get; set; }
+
+    public bool? ResourceEditable { get; set; }
+
+    public bool? AllowOverlap { get; set; }
+
+    internal readonly bool Same(EventEditFlags o) =>
+        Editable == o.Editable && StartEditable == o.StartEditable && DurationEditable == o.DurationEditable
+        && ResourceEditable == o.ResourceEditable && AllowOverlap == o.AllowOverlap;
+}
+
+/// <summary>
+/// 0.7.0: where an event may go (<see cref="ScheduledEvent.ConstrainTo"/>): inside a time window, on some resources, inside a
+/// calendar's working time. Every part is optional; all that are set must hold.
+/// </summary>
+public sealed class EventArea
+{
+    /// <summary>It may not start before this.</summary>
+    public DateTime? From { get; init; }
+
+    /// <summary>It may not end after this.</summary>
+    public DateTime? To { get; init; }
+
+    /// <summary>Only these resources; null: any.</summary>
+    public IReadOnlyList<int>? ResourceIds { get; init; }
+
+    /// <summary>It must start and end in this calendar's working time (a shift, opening hours); null: any time.</summary>
+    public WorkCalendar? Calendar { get; init; }
+
+    /// <summary>Whether an event from <paramref name="start"/> to <paramref name="end"/> on <paramref name="resourceId"/> is inside.</summary>
+    public bool Allows(DateTime start, DateTime end, int resourceId) =>
+        (From is not DateTime from || start >= from)
+        && (To is not DateTime to || end <= to)
+        && AllowsResource(resourceId)
+        && (Calendar is not { } c || (c.NextWorkingInstant(start) == start && (end <= start || c.PreviousWorkingInstant(end) == end)));
+
+    /// <summary>Whether <paramref name="resourceId"/> is one of <see cref="ResourceIds"/> (or none are named).</summary>
+    public bool AllowsResource(int resourceId)
+    {
+        if (ResourceIds is not { } ids)
+        {
+            return true;
+        }
+
+        foreach (var id in ids)
+        {
+            if (id == resourceId)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }
 
 /// <summary>What levelling did (<see cref="Schedule.Level(LevelOptions)"/>).</summary>
@@ -731,4 +828,10 @@ public sealed class LevelMove
 
     /// <summary>Levelling split it around what was in the way.</summary>
     public bool Split { get; }
+}
+
+/// <summary>0.7.0: a view told when a schedule's events first get edit flags or an area (see <see cref="Schedule.SetEditFlags"/>).</summary>
+internal interface IRulesWatcher
+{
+    void RulesInUse();
 }

@@ -123,10 +123,12 @@ if (process.env.PHONE) {
     }, selector);
     // The demo's box in the middle of the screen and the bar (by name) scrolled into the timeline's visible part (a
     // finger would swipe there first); its middle, or null.
-    const bar = async (name) => {
+    // With lead, it is scrolled to that far right of the grid whether it shows or not (away from the edge that scrolls on
+    // its own while a bar is held near it).
+    const bar = async (name, lead) => {
       await page.evaluate(() => document.querySelector('[data-demo-box]')?.scrollIntoView({ block: 'center' }));
       await wait(100);
-      await page.evaluate((name) => {
+      await page.evaluate(([name, lead]) => {
         const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name);
         if (!b) return;
         const v = b.closest('.tl-viewport');
@@ -134,8 +136,8 @@ if (process.env.PHONE) {
         const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? body.left;
         const r = b.getBoundingClientRect();
         const right = Math.min(v.getBoundingClientRect().right, innerWidth);
-        if (r.left < grid + 4 || r.right > right - 4) v.scrollLeft += r.left - grid - 24;
-      }, name);
+        if (r.left < grid + 4 || r.right > right - 4 || lead != null) v.scrollLeft += r.left - grid - (lead ?? 24);
+      }, [name, lead]);
       await wait(250);
       return page.evaluate((name) => {
         const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name);
@@ -410,6 +412,39 @@ if (process.env.PHONE) {
     const removedRow = await tick(2);
     await button('undo');
     check(!!b && addedRow && removedRow && await tick(3), `${tag} Callbacks (resources): Add resource, Remove its row and Undo tick all three`);
+    // Limits: a tap on Audit selects it (locked); a held drag of Mixdown; Booked slot's end handle.
+    await open('edit-flags');
+    b = await bar('Audit');
+    if (b) await tap(b);
+    const pf1 = await tick(1);
+    b = await bar('Mixdown');
+    if (b) await press(b, [[b.x + 80, b.y + 30]]);
+    const pf2 = await tick(2);
+    // Empty space first: Audit's link dots sit below it (it is on the top row), over Booked slot.
+    const clear = await empty();
+    if (clear) await tap(clear);
+    b = await bar('Booked slot', 40);
+    if (b) await tap(b);
+    const noStartGrip = await page.evaluate(() => !document.querySelector('.tl-touch-grip.start.open'));
+    const endGrip = await at('.tl-touch-grip:not(.start).open');
+    if (endGrip) await drag(endGrip, { x: endGrip.x + 60, y: endGrip.y });
+    check(pf1 && pf2 && noStartGrip && !!endGrip && await tick(3), `${tag} Limits (edit-flags): a tap on Audit, a held drag of Mixdown, and Booked slot's end handle (no start handle: ${noStartGrip}) tick all three (${pf1}, ${pf2}, ${!!endGrip})`);
+    await open('no-overlap');
+    // Demo starts when Live show does: straight up onto its row. Then along its own row, later.
+    b = await bar('Demo', 30);
+    let live = await bar('Live show');
+    if (b && live) await press(b, [[b.x, live.y]]);
+    const pn1 = await tick(1);
+    b = await bar('Demo', 30);
+    if (b) await press(b, [[b.x + 60, b.y]]);
+    const pn2 = await tick(2);
+    check(pn1 && pn2, `${tag} Limits (no-overlap): a held drag onto Live show is refused, one beside it lands`);
+    await open('constrain-to');
+    b = await bar('Fitting');
+    if (b) await press(b, [[b.x + 40, b.y]]);
+    const pc1 = await tick(1);
+    await button('lift-the-limit');
+    check(pc1 && await tick(3), `${tag} Limits (constrain-to): a held drag inside the area lands, and Lift the limit ticks`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -948,6 +983,62 @@ await settle();
 const rs3 = await tick(3) && await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-row-name')].some((e) => e.textContent === 'Edit suite'));
 check(rs1 && rs2 && rs3, `Callbacks (resources): Add resource, Remove its row (the row goes, its events move) and Undo (it comes back) tick all three`);
 
+// Limits (edit-flags): Audit selected shows its lock; Mixdown dragged along its row; Booked slot's end dragged longer.
+await open('edit-flags');
+cb = await bar('Audit');
+if (cb) { await page.mouse.move(cb.left + 20, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 120, cb.y + 30, { steps: 8 }); await page.mouse.up(); }
+await settle();
+const lockShown = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((e) => e.getAttribute('aria-label') === 'Audit'); return !!b && b.classList.contains('locked') && b.classList.contains('selected') && getComputedStyle(b, '::after').display === 'block' && getComputedStyle(b).cursor === 'not-allowed'; });
+const ef1 = await tick(1);
+cb = await bar('Mixdown');
+if (cb) { await page.mouse.move(cb.left + 20, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 130, cb.y + 40, { steps: 10 }); await page.mouse.up(); }
+await settle();
+const ef2 = await tick(2);
+cb = await bar('Booked slot');
+const startHandle = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((e) => e.getAttribute('aria-label') === 'Booked slot'); return b ? getComputedStyle(b, '::before').display : 'none'; });
+if (cb) { await page.mouse.move(cb.right - 3, cb.y); await page.mouse.down(); await page.mouse.move(cb.right + 60, cb.y, { steps: 8 }); await page.mouse.up(); }
+await settle();
+check(lockShown && ef1 && ef2 && startHandle === 'none' && await tick(3), `Limits (edit-flags): Audit shows a lock and does not move, Mixdown moves along its row, Booked slot has no start handle and its end resizes (lock ${lockShown}, start handle ${startHandle})`);
+// Limits (no-overlap): Demo dropped onto Live show is refused; beside it is fine; with overlap allowed, onto it.
+await open('no-overlap');
+const dropOn = async (name, target, dx = 0) => {
+  const d = await bar(name);
+  const t = await bar(target);
+  if (!d || !t) return false;
+  await page.mouse.move(d.left + 15, d.y); await page.mouse.down();
+  await page.mouse.move(t.left + 15 + dx, t.y, { steps: 12 }); await page.mouse.up();
+  await settle();
+  return true;
+};
+await dropOn('Demo', 'Live show');
+const no1 = await tick(1);
+const shook = /would overlap/.test(await page.evaluate(() => document.querySelector('#g-notes')?.textContent ?? ''));
+const lb = await bar('Live show');
+await dropOn('Demo', 'Live show', lb ? lb.right - lb.left + 40 : 300);
+const no2 = await tick(2);
+await page.click('[data-control="live-show-may-overlap"]').catch(() => {});
+await settle();
+await dropOn('Demo', 'Live show');
+check(no1 && shook && no2 && await tick(3), `Limits (no-overlap): a drop onto Live show is refused with the reason, beside it is fine, allowed it overlaps`);
+// Limits (constrain-to): the area tinted while Fitting is dragged; inside moves, outside refused; Lift the limit.
+await open('constrain-to');
+cb = await bar('Fitting');
+let tinted = false;
+if (cb) {
+  await page.mouse.move(cb.left + 15, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 75, cb.y, { steps: 8 });
+  tinted = await page.evaluate(() => { const a = document.querySelector('[data-demo-box] .tl-area'); return !!a && !!a.querySelector('.tl-area-in')?.getAttribute('d')?.includes('M'); });
+  await page.mouse.up();
+}
+await settle();
+const ct1 = await tick(1) && !(await page.$('[data-demo-box] .tl-area'));
+cb = await bar('Fitting');
+const shop = await page.evaluate(() => { const r = [...document.querySelectorAll('[data-demo-box] .tl-row')][2]?.getBoundingClientRect(); return r ? r.top + r.height / 2 : null; });
+if (cb && shop) { await page.mouse.move(cb.left + 15, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 15, shop, { steps: 10 }); await page.mouse.up(); }
+await settle();
+const ct2 = await tick(2);
+await page.click('[data-control="lift-the-limit"]').catch(() => {});
+check(tinted && ct1 && ct2 && await tick(3), `Limits (constrain-to): the area is tinted while Fitting is dragged (${tinted}), a move inside lands, one onto Workshop is refused, Lift the limit`);
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
@@ -980,8 +1071,9 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // the touch model, the touch wording of every step, the four Touch demos and their buttons), plus 1%.
 // 0.7.0 part 1, step 1: 1,563 KB (58 demos: the click, hover, date click and range callbacks and their three demos), plus 1%.
 // Step 2: 1,627 KB (61 demos: the drag, selection, visible range and resource callbacks, AddResource and the others, and
-// the bench pages for bench/timeline.mjs), plus 1%.
-const GALLERY_BUDGET_KB = 1644;
+// the bench pages for bench/timeline.mjs), plus 1%. Step 3: 1,673 KB (64 demos: per-event edit flags, no overlap, areas and
+// the rule checks the gallery builds), plus 1%.
+const GALLERY_BUDGET_KB = 1690;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

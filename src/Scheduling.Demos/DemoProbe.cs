@@ -331,5 +331,10 @@ public static class DemoOptions
             OnResourceAdded = o.OnResourceAdded,
             OnResourceChanged = o.OnResourceChanged,
             OnResourceRemoved = o.OnResourceRemoved,
+            Editable = o.Editable,
+            StartEditable = o.StartEditable,
+            DurationEditable = o.DurationEditable,
+            ResourceEditable = o.ResourceEditable,
+            AllowOverlap = o.AllowOverlap,
         };
 }

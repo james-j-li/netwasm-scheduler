@@ -31,6 +31,10 @@ internal static class TimelineJs
     public static string Search() => "";
     public static void Mark(string name) { }
     public static void Report(string json) { }
+    public static void AreaShow(string rects, double x0, double x1, double height) => LastArea = rects;
+
+    public static string LastArea = "";
+
     public static void HookSay(string what) => LastHookSay = what;
     public static string LastHookSay = "";
 }
