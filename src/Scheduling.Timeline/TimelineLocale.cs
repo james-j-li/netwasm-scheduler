@@ -275,6 +275,7 @@ public enum TimelineText
     ChartPicture,
     ChartPicturePart,
     NewEvent,
+    PageOf,
 }
 
 /// <summary>
@@ -633,6 +634,7 @@ public sealed class TimelineLocale
         The chart as a picture
         The chart as a picture, part {0} of {1}
         New event
+        Page {0} of {1}
         """);
 
     // ---- the locales ----------------------------------------------------------------------------------------------------

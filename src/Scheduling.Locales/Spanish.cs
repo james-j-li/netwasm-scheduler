@@ -269,5 +269,6 @@ internal static class SpanishWords
         El cronograma como imagen
         El cronograma como imagen, parte {0} de {1}
         Nuevo evento
+        Página {0} de {1}
         """, dayMonth: "{d} {m}");
 }

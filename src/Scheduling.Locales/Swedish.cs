@@ -269,5 +269,6 @@ internal static class SwedishWords
         Planen som bild
         Planen som bild, del {0} av {1}
         Ny händelse
+        Sida {0} av {1}
         """);
 }

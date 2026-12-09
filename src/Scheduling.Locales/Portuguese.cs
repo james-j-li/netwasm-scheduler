@@ -269,5 +269,6 @@ internal static class PortugueseWords
         O cronograma como imagem
         O cronograma como imagem, parte {0} de {1}
         Novo evento
+        Página {0} de {1}
         """, dayMonth: "{d} de {m}");
 }

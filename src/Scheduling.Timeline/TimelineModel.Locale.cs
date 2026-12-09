@@ -72,6 +72,7 @@ public sealed partial class TimelineModel
         }
 
         // export.mjs: the picture's alternative text.
-        return sb.Append('|').Append(Locale[TimelineText.ChartPicture]).Append('|').Append(Locale[TimelineText.ChartPicturePart]).ToString();
+        return sb.Append('|').Append(Locale[TimelineText.ChartPicture]).Append('|').Append(Locale[TimelineText.ChartPicturePart])
+            .Append('|').Append(Locale[TimelineText.PageOf]).ToString();
     }
 }

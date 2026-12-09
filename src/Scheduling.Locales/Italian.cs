@@ -269,5 +269,6 @@ internal static class ItalianWords
         Il cronoprogramma come immagine
         Il cronoprogramma come immagine, parte {0} di {1}
         Nuovo evento
+        Pagina {0} di {1}
         """);
 }

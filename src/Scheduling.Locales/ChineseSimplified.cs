@@ -269,5 +269,6 @@ internal static class ChineseSimplifiedWords
         计划图片
         计划图片，第 {0} 部分，共 {1} 部分
         新事件
+        第 {0} 页，共 {1} 页
         """, dayMonth: "{m}{d}日", monthYear: "{y}年{m}", dayTick: "{d}日 {w}");
 }

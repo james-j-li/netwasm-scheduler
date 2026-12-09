@@ -37,8 +37,8 @@ internal static class LanguageDemos
         for (var i = 0; i < names.Length; i++)
         {
             var r = schedule.AddResource(names[i]);
-            schedule.AddEvent(jobs[i % jobs.Length], r.Id, TimeSpan.FromHours(6 + i % 2 * 4), ctx.Now.AddDays(i % 3));
-            schedule.AddEvent(jobs[(i + 2) % jobs.Length], r.Id, TimeSpan.FromHours(5), ctx.Now.AddDays(3 + i % 2));
+            schedule.AddEvent(jobs[i % jobs.Length], r.Id, TimeSpan.FromHours(14 + i % 2 * 4), ctx.Now.AddDays(i % 2));
+            schedule.AddEvent(jobs[(i + 2) % jobs.Length], r.Id, TimeSpan.FromHours(12), ctx.Now.AddDays(3 + i % 2));
         }
 
         schedule.ScheduleAll();
@@ -104,7 +104,7 @@ internal static class LanguageDemos
             firstDay: first.Peek(),                                                               // Sunday: weeks start on Sunday
             clock24: clock.Peek()));                                                              // false: 2:30 PM
         // </snippet>
-        timeline.SetScale(5);                                                                     // snippet-hide
+        timeline.SetScale(6);                                                                     // snippet-hide
 
         return new DemoInstance(schedule, timeline)
         {

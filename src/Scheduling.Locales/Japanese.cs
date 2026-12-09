@@ -269,5 +269,6 @@ internal static class JapaneseWords
         計画の画像
         計画の画像（{1} 枚中 {0} 枚目）
         新しい予定
+        {1} ページ中 {0} ページ
         """, dayMonth: "{m}{d}日", monthYear: "{y}年{m}", dayTick: "{d}日({w})");
 }

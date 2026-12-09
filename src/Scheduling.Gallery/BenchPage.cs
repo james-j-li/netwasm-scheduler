@@ -1,5 +1,6 @@
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
+using Scheduling.Locales;
 using Scheduling.Recurrence;
 using Scheduling.Sources;
 using Scheduling.Timeline;
@@ -40,10 +41,32 @@ internal static class BenchPage
         var perResource = Math.Clamp(Number(search, "events", 20), 1, 200);
         var today = TimelineModel.LocalNow().Date;
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).AddHours(8);
+        // 0.7.0 part 3: &zone=<IANA id>: the schedule in UTC, shown in that zone, from the Monday before Europe's clocks go
+        // forward (28 March 2027) so that a scroll crosses a 23-hour day; &locale=<name>: a shipped language (ar: right to left).
+        var zone = Word(search, "zone") is { Length: > 0 } zoneId ? Scheduling.TimeZones.TimeZones.Find(zoneId) : null;
+        if (zone is not null)
+        {
+            monday = new DateTime(2027, 3, 22, 8, 0, 0);
+        }
+
         var schedule = DemoProject.Create(resources, perResource, shifts: true, start: monday);
+        if (zone is not null)
+        {
+            schedule.Calendar.TimeZone = zone;
+            schedule.TimeKind = TimeKind.Utc;
+            schedule.DisplayTimeZone = zone;
+            schedule.ScheduleAll();
+        }
+
+        var locale = Word(search, "locale") is { Length: > 0 } ln ? TimelineLocales.All.FirstOrDefault(l => l.Name == ln) : null;
         var hidden = Number(search, "hidden", 0) == 1;
-        var options = name == "timeline" ? new TimelineOptions { ColourOf = e => e.Id % 4, Now = TimelineModel.LocalNow } : Callbacks();
+        var options = name == "timeline" ? new TimelineOptions { ColourOf = e => e.Id % 4, Now = TimelineModel.LocalNow, Locale = locale } : Callbacks();
         var model = new TimelineModel(schedule, hidden ? Folded(options, monday) : options);
+        if (locale is not null && name != "timeline")
+        {
+            model.SetLocale(locale);
+        }
+
         GalleryJs.SetTitle("Bench: " + name);
         return Div(
             Class("gallery"),

@@ -269,5 +269,6 @@ internal static class DutchWords
         De planning als afbeelding
         De planning als afbeelding, deel {0} van {1}
         Nieuwe afspraak
+        Pagina {0} van {1}
         """);
 }

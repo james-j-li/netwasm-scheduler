@@ -1044,9 +1044,11 @@
    and every piece of text turned back so it reads; a label at the start of its box (the left) now sits at its right. The
    scroll box keeps its left-to-right places (timeline.mjs mirrors pointers and boxes back while its own code runs). */
 .tl-viewport[data-loc*="|rtl|"] { transform: scaleX(-1); }
-.tl-viewport[data-loc*="|rtl|"] :is(.tl-tick > span, .tl-row-name, .tl-group-name, .tl-col-title, .tl-count, .tl-group-count, .tl-cal, .tl-chip, .tl-avatar-text, .tl-avatar-detail, .tl-row-range-label, .tl-range-label > span, .tl-zone-names, .tl-flag) {
+.tl-viewport[data-loc*="|rtl|"] :is(.tl-tick > span, .tl-row-name, .tl-group-name, .tl-col-title, .tl-count, .tl-group-count, .tl-cal, .tl-chip, .tl-avatar-text, .tl-avatar-detail, .tl-row-range-label, .tl-range-label > span, .tl-zone-names, .tl-flag, .tl-conflicts, .tl-lanes, .tl-load-pct, .tl-foot-corner, .tl-dep-chip) {
   display: inline-block; scale: -1 1;
 }
 .tl-viewport[data-loc*="|rtl|"] :is(.bar-label, .bar-text, .bar-badge, .tl-card, .tl-pill, .tl-cell:not(:has(*))) { scale: -1 1; }
 .tl-viewport[data-loc*="|rtl|"] .bar-label { text-align: left; }
 .tl-viewport[data-loc*="|rtl|"] :is(.tl-card, .tl-pill, .tl-row-name, .bar-label) { direction: rtl; }
+/* A name in a left-to-right script keeps its own direction, so a cut one shows its start. */
+.tl-viewport[data-loc*="|rtl|"] :is(.tl-row-name, .bar-label, .tl-group-name) { unicode-bidi: plaintext; }

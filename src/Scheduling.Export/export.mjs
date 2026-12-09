@@ -64,24 +64,35 @@ function palette(key, light) {
 }
 
 // Draws Chart.cs's operations: R(ect), T(ext), D(iamond), C(lip), U(nclip); fields by tabs, one a line.
-function paint(ctx, ops, pal) {
+// The timeline's data-loc (TimelineModel.LocAttr): its direction, and its last three words (the picture's text, a page's number).
+function locOfKey(key) {
+  const host = document.querySelector(`[data-tl="${key}"]`);
+  const loc = (host?.closest(".tl-viewport") ?? host?.querySelector(".tl-viewport") ?? document.querySelector(".tl-viewport"))?.dataset.loc?.split("|") ?? [];
+  return { rtl: loc[2] === "rtl", words: loc.length > 3 ? loc.slice(-3) : ["The chart as a picture", "The chart as a picture, part {0} of {1}", "Page {0} of {1}"] };
+}
+
+// Draws the operations; mirror > 0 (the picture's width) draws them right to left, as a right-to-left timeline shows them,
+// the text still reading (right-aligned at its mirrored start).
+function paint(ctx, ops, pal, mirror = 0) {
   ctx.textBaseline = "middle";
+  ctx.textAlign = mirror ? "right" : "left";
+  const X = (x, w = 0) => (mirror ? mirror - x - w : x);
   for (const line of ops.split("\n")) {
     if (!line) continue;
     const f = line.split("\t");
     switch (f[0]) {
       case "R":
         ctx.fillStyle = pal.colour(f[5]);
-        ctx.fillRect(+f[1], +f[2], +f[3], +f[4]);
+        ctx.fillRect(X(+f[1], +f[3]), +f[2], +f[3], +f[4]);
         break;
       case "T": {
         ctx.fillStyle = pal.colour(f[4]);
         ctx.font = `${f[5] === "b" ? "600 " : ""}${f[6]}px ${pal.font}`;
-        ctx.fillText(fit(ctx, f.slice(7).join("\t"), +f[3]), +f[1], +f[2]);
+        ctx.fillText(fit(ctx, f.slice(7).join("\t"), +f[3]), X(+f[1]), +f[2]);
         break;
       }
       case "D": {
-        const x = +f[1], y = +f[2], r = +f[3];
+        const x = X(+f[1]), y = +f[2], r = +f[3];
         ctx.fillStyle = pal.colour(f[4]);
         ctx.beginPath();
         ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y);
@@ -92,7 +103,7 @@ function paint(ctx, ops, pal) {
       case "C":
         ctx.save();
         ctx.beginPath();
-        ctx.rect(+f[1], +f[2], +f[3], +f[4]);
+        ctx.rect(X(+f[1], +f[3]), +f[2], +f[3], +f[4]);
         ctx.clip();
         break;
       case "U":
@@ -131,10 +142,8 @@ export function drawPng(key, width, height, scale, tile, ops, preview, done) {
     into.style.cssText = `display:flex;flex-wrap:wrap;max-width:${width}px`;
     box.replaceChildren(into);
   }
-  // The alternative text in the timeline's language (its data-loc ends with the two words), English without one.
-  const host = document.querySelector(`[data-tl="${key}"]`);
-  const loc = (host?.closest(".tl-viewport") ?? host?.querySelector(".tl-viewport") ?? document.querySelector(".tl-viewport"))?.dataset.loc?.split("|") ?? [];
-  const words = loc.length > 2 ? loc.slice(-2) : ["The chart as a picture", "The chart as a picture, part {0} of {1}"];
+  // The alternative text in the timeline's language; right to left as the timeline is.
+  const { rtl, words } = locOfKey(key);
   let index = 0;
   // A tile a task, so that a big picture does not hold the page up in one go.
   const next = () => {
@@ -145,7 +154,7 @@ export function drawPng(key, width, height, scale, tile, ops, preview, done) {
     const ctx = cv.getContext("2d");
     ctx.scale(scale, scale);
     ctx.translate(-c * tile, -r * tile);
-    paint(ctx, ops, pal);
+    paint(ctx, ops, pal, rtl ? width : 0);
     const url = cv.toDataURL("image/png");
     if (into) {
       const img = new Image();
@@ -208,12 +217,15 @@ export function print(key, pageCss, width, height, chartHeight, title, date, pag
   root.replaceChildren();
   root.style.setProperty("--tl-print-font", pal.font);
   const list = pages.split("\f");
+  const { rtl, words } = locOfKey(key);
+  const pageOf = (i) => words[2].replace("{0}", String(i + 1)).replace("{1}", String(list.length));
   list.forEach((page, i) => {
     const nl = page.indexOf("\n");
     const [w, h] = page.slice(0, nl).split("\t").map(Number);
     const section = document.createElement("section");
     section.className = "tl-print-page";
-    section.setAttribute("aria-label", `Page ${i + 1} of ${list.length}`);
+    section.setAttribute("aria-label", pageOf(i));
+    if (rtl) section.dir = "rtl";
     const head = document.createElement("div");
     head.className = "tl-print-title";
     const t = document.createElement("strong");
@@ -228,11 +240,11 @@ export function print(key, pageCss, width, height, chartHeight, title, date, pag
     cv.style.height = `${Math.min(h, chartHeight)}px`;
     const ctx = cv.getContext("2d");
     ctx.scale(2, 2);
-    paint(ctx, page.slice(nl + 1), pal);
+    paint(ctx, page.slice(nl + 1), pal, rtl ? w : 0);
     chart.append(cv);
     const foot = document.createElement("div");
     foot.className = "tl-print-foot";
-    foot.textContent = `Page ${i + 1} of ${list.length}`;
+    foot.textContent = pageOf(i);
     section.append(head, chart, foot);
     root.append(section);
   });

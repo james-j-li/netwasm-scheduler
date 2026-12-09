@@ -269,5 +269,6 @@ internal static class GermanWords
         Der Plan als Bild
         Der Plan als Bild, Teil {0} von {1}
         Neuer Termin
+        Seite {0} von {1}
         """, dayMonth: "{d}. {m}", dayTick: "{w} {d}.");
 }

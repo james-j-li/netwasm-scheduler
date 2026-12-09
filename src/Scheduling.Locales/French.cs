@@ -269,5 +269,6 @@ internal static class FrenchWords
         Le planning en image
         Le planning en image, partie {0} sur {1}
         Nouvel événement
+        Page {0} sur {1}
         """);
 }

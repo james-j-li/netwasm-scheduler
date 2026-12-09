@@ -269,5 +269,6 @@ internal static class ArabicWords
         المخطط كصورة
         المخطط كصورة، الجزء {0} من {1}
         حدث جديد
+        الصفحة {0} من {1}
         """, ampm: "ص|م", direction: TimelineDirection.Rtl);
 }

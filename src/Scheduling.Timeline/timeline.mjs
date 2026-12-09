@@ -72,6 +72,10 @@ const nativeRect = Element.prototype.getBoundingClientRect;
 let rtlCount = 0; // mirrored viewports on the page
 let mirrorDepth = 0; // > 0 while this file's code runs
 const RTL = '.tl-viewport[data-loc*="|rtl|"]';
+// 0.7.0 part 3: Left and Right as the timeline means them (earlier and later, fold and unfold): swapped right to left.
+function sideKey(el, key) {
+  return (key === "ArrowLeft" || key === "ArrowRight") && rtlOf(el) ? (key === "ArrowLeft" ? "ArrowRight" : "ArrowLeft") : key;
+}
 function rtlOf(el) {
   return rtlCount && el?.closest ? el.closest(RTL) : null;
 }
@@ -993,7 +997,7 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (!editingKeys.has(e.key)) return;
     e.preventDefault();
     hideCard();
-    onCommand(`key:${e.key}:${e.shiftKey ? "s" : ""}`);
+    onCommand(`key:${sideKey(viewport, e.key)}:${e.shiftKey ? "s" : ""}`);
     refreshHandle();
   };
   const onKeyUp = (e) => {
@@ -1237,8 +1241,8 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       case "ArrowDown": go(1); break;
       case "ArrowUp": go(-1); break;
       case "Home": viewport.scrollTop = 0; requestAnimationFrame(() => requestAnimationFrame(() => focusRow(rowsOf().find((r) => indexOf(r) === 1)))); break;
-      case "ArrowLeft": if (expanded === "true") onCommand(`fold:${row.dataset.key}`); break;
-      case "ArrowRight": if (expanded === "false") onCommand(`fold:${row.dataset.key}`); break;
+      case sideKey(viewport, "ArrowLeft"): if (expanded === "true") onCommand(`fold:${row.dataset.key}`); break;
+      case sideKey(viewport, "ArrowRight"): if (expanded === "false") onCommand(`fold:${row.dataset.key}`); break;
       case "Enter": case " ": if (expanded) onCommand(`fold:${row.dataset.key}`); break;
       case "h": case "H": if (row.classList.contains("tl-row-label")) onCommand(`hist:${row.dataset.key}`); break;
       default: handled = false;
@@ -2573,7 +2577,7 @@ export function minimapAttach(host) {
   const onKey = (e) => {
     const g = geometry();
     let handled = true;
-    switch (e.key) {
+    switch (sideKey(vp, e.key)) {
       case "ArrowLeft": panTo(vp.scrollLeft - g.visible * (e.shiftKey ? 0.5 : 0.1)); break;
       case "ArrowRight": panTo(vp.scrollLeft + g.visible * (e.shiftKey ? 0.5 : 0.1)); break;
       case "Home": panTo(0); break;
@@ -2775,6 +2779,7 @@ function drawAux() {
       if (x + cw >= 0 && x <= w && a.cells[i + 2] > max) max = a.cells[i + 2];
     }
     ctx.font = "600 11px system-ui, sans-serif";
+    const flip = !!rtlOf(s.host);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     let shown = 0;
@@ -2788,7 +2793,9 @@ function drawAux() {
       if (cw >= 28) {
         ctx.fillStyle = c.text;
         const text = a.hours ? (v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10)) : String(Math.round(v));
-        ctx.fillText(text, Math.round(x + cw / 2), h / 2 + 0.5, cw - 4);
+        // In a mirrored (right to left) viewport the number is drawn mirrored, so that it reads.
+        if (flip) { ctx.save(); ctx.scale(-1, 1); ctx.fillText(text, -Math.round(x + cw / 2), h / 2 + 0.5, cw - 4); ctx.restore(); }
+        else ctx.fillText(text, Math.round(x + cw / 2), h / 2 + 0.5, cw - 4);
       } else if (max > 0) {
         const bh = Math.max(1, Math.round((v / max) * (h - 8)));
         ctx.fillStyle = c.fill;
