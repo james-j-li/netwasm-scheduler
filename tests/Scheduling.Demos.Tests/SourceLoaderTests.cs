@@ -296,6 +296,39 @@ public class SourceLoaderTests
     }
 
     [Fact]
+    public void Refetch_asks_again_and_keeps_an_edited_event_and_the_end_flag_follows_the_loaded_events()
+    {
+        var all = Year();
+        var asked = 0;
+        var (s, m) = Timeline();
+        var endBefore = m.ProjectEndLabel;
+        var label = endBefore;
+        using var flag = new NetWasm.UI.Reactive.Effect(() => label = m.ProjectEndLabel);   // as the view reads it
+        var loader = new SourceLoader(s, new SourceLoaderOptions { End = Start.AddDays(364) });
+        loader.Add(new FunctionSource("jobs", r => { asked++; return In(all, r); }));
+        m.OnScroll(0, 0, 1220, 400);
+        loader.Attach(m);
+        SourcesJs.Pump();
+        var held = loader.Held.Peek();
+        Assert.True(held > 0);
+        Assert.NotEqual(endBefore, label);                                    // the flag moved with the loaded events
+        Assert.Equal(m.ProjectEndLabel, label);
+        Assert.True(s.ProjectEnd > Start.AddDays(7));
+
+        var id = s.Events.First(e => !e.IsRemoved && loader.KeyOf(e.Id) == "1002").Id;
+        m.Move(id, Start.AddDays(3).AddHours(8), 1);
+        var askedBefore = asked;
+        loader.Refetch();
+        SourcesJs.Pump();
+        Assert.True(asked > askedBefore);
+        Assert.Equal(held, loader.Held.Peek());
+        Assert.Equal(id, loader.IdOf("jobs", "1002"));                        // the edit is kept, not loaded again
+        Assert.Equal(1, s.Events[id].ResourceId);
+        Assert.Single(s.Events, e => !e.IsRemoved && loader.KeyOf(e.Id) == "1002");
+        Assert.Single(loader.Changes().Updated, c => c.Key == "1002");
+    }
+
+    [Fact]
     public void The_json_feed_reads_the_server_sample_shape_and_a_bare_array()
     {
         var result = JsonFeedSource.Parse("""
