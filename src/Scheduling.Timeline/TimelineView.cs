@@ -100,6 +100,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("data-row-menu", m.Options.OnRowContextMenu is null ? "false" : "true"),
             // 0.7.0: the host callbacks set (letters), so timeline.mjs sends only what someone hears.
             Attr("data-hooks", m.HookFlags),
+            // 0.7.0 part 2: finds this timeline's element from outside it (a loader, an export, a second timeline).
+            Attr("data-tl", TimeText.Int(m.InstanceKey)),
             // 0.6.1: the long presses of a finger, in ms: on a bar, on empty space.
             Attr("data-press", () => TimeText.Int(m.LongPressDelays.Event) + "," + TimeText.Int(m.LongPressDelays.Select)),
             Div(

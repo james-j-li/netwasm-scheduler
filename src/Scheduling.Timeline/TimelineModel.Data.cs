@@ -1,0 +1,71 @@
+namespace Scheduling.Timeline;
+
+// 0.7.0 part 2: what data in and out needs from the timeline, kept small: a refresh after the schedule changed outside the
+// timeline (an event source loading and dropping events), and a key that finds this timeline's element on the page. The
+// loaders, the external drag, iCalendar and the exports live in their own assemblies (Scheduling.Sources, Scheduling.Ics,
+// Scheduling.Export); an app that does not call these carries none of them.
+public sealed partial class TimelineModel
+{
+    private static int _instances;
+
+    /// <summary>
+    /// 0.7.0 part 2: this timeline's number on the page (its viewport's <c>data-tl</c> attribute), for code outside the
+    /// timeline that finds its element: a loader's shimmer, an export, a second timeline.
+    /// </summary>
+    public int InstanceKey { get; } = ++_instances;
+
+    /// <summary>
+    /// 0.7.0 part 2: the schedule changed outside the timeline (events added, rescheduled or unloaded by an event source, or
+    /// by code that called the engine directly): rows, lanes, the axis end, the conflict counts and the bars on screen are
+    /// brought up to date, without an animation, a status line or an undo step. The selection loses events that are gone.
+    /// </summary>
+    public void Refresh()
+    {
+        var horizon = AxisEnd(Schedule.ProjectEnd);
+        if (horizon > Horizon.Peek())
+        {
+            Horizon.Value = horizon;
+        }
+
+        if (EnsureLayout())
+        {
+            OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
+            Layout.Value = Layout.Peek() + 1;
+        }
+
+        foreach (var row in _rows.Values)
+        {
+            if (row.Kind == RowKind.Resource)
+            {
+                SetIfChanged(row.Conflicts, Schedule.Resources[row.Index].ConflictCount);
+            }
+        }
+
+        if (Selected.Peek() is int id && ((uint)id >= (uint)Schedule.Events.Count || Schedule.Events[id].IsRemoved))
+        {
+            ClearSelection();
+        }
+
+        Revision.Value = Revision.Peek() + 1;
+    }
+
+    /// <summary>0.7.0 part 2: the time across the screen now (the chart's left and right edges), as last scrolled or zoomed.</summary>
+    public (DateTime Start, DateTime End) VisibleTime
+    {
+        get
+        {
+            var (left, _, width, _) = _viewport;
+            return (TimeAt(left), TimeAt(left + Math.Max(0, width - GridWidth.Peek())));
+        }
+    }
+
+    /// <summary>0.7.0 part 2: the time the rendered window covers (the screen and a margin of up to a chunk each side), as last rendered.</summary>
+    public (DateTime Start, DateTime End) RenderedTime
+    {
+        get
+        {
+            var w = Rendered.Peek();
+            return (TimeAt(w.X0), TimeAt(w.X1));
+        }
+    }
+}

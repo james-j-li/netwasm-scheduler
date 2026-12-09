@@ -143,6 +143,10 @@
   --tl-allowed: rgba(16, 185, 129, 0.1);
   --tl-disallowed: rgba(60, 55, 90, 0.09);
   --tl-out-of-range: rgba(90, 85, 140, 0.14);
+  /* 0.7.0 part 2: time on screen that an event source has not loaded yet (the header only); an outside drag's preview. */
+  --tl-loading: rgba(110, 100, 170, 0.18);
+  --tl-drop: rgba(124, 58, 237, 0.10);
+  --tl-drop-refused: rgba(220, 38, 38, 0.10);
 }
 
 /* Dark: the same tokens, for a dark page. Two copies of one block, because CSS cannot share it between a
@@ -224,6 +228,9 @@
   --tl-allowed: rgba(52, 211, 153, 0.12);
   --tl-disallowed: rgba(0, 0, 0, 0.3);
   --tl-out-of-range: rgba(255, 255, 255, 0.09);
+  --tl-loading: rgba(255, 255, 255, 0.12);
+  --tl-drop: rgba(167, 139, 250, 0.16);
+  --tl-drop-refused: rgba(248, 113, 113, 0.16);
 }
 @media (prefers-color-scheme: dark) {
   .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
@@ -303,6 +310,9 @@
     --tl-allowed: rgba(52, 211, 153, 0.12);
     --tl-disallowed: rgba(0, 0, 0, 0.3);
     --tl-out-of-range: rgba(255, 255, 255, 0.09);
+  --tl-loading: rgba(255, 255, 255, 0.12);
+  --tl-drop: rgba(167, 139, 250, 0.16);
+  --tl-drop-refused: rgba(248, 113, 113, 0.16);
 }
 }
 
@@ -463,6 +473,15 @@
 .tl-today { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; background: var(--tl-today); }
 /* 0.7.0: outside the valid range (ValidRange), hatched: a small tile, cheap at any width. */
 .tl-out-of-range { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+/* 0.7.0 part 2: a band in the header where an event source has not loaded the time yet (Scheduling.Sources). Never over the chart. */
+.tl-loading-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.tl-loading-band {
+  position: absolute; top: 0; bottom: 0; box-shadow: inset 0 -2px var(--tl-loading);
+  background: linear-gradient(90deg, transparent 0, var(--tl-loading) 50%, transparent 100%) 0 0 / 240px 100% repeat-x;
+  animation: tl-shimmer 1.4s linear infinite;
+}
+@keyframes tl-shimmer { to { background-position: 240px 0; } }
+@media (prefers-reduced-motion: reduce) { .tl-loading-band { animation: none; background: var(--tl-loading); } }
 .tl-out-of-range::before, .tl-out-of-range::after {
   content: ""; position: absolute; top: 0; bottom: 0;
   background: linear-gradient(135deg, var(--tl-out-of-range) 25%, transparent 25% 50%, var(--tl-out-of-range) 50% 75%, transparent 75%) 0 0 / 8px 8px;

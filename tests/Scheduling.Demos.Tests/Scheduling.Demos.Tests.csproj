@@ -18,9 +18,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Scheduling.Engine/Scheduling.Engine.csproj" />
+    <ProjectReference Include="../../src/Scheduling.Ics/Scheduling.Ics.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/Scheduling.Timeline/*.cs" Exclude="../../src/Scheduling.Timeline/TimelineView.cs;../../src/Scheduling.Timeline/TimelineJs.cs" Link="Timeline/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Scheduling.Sources/*.cs" Exclude="../../src/Scheduling.Sources/SourcesJs.cs" Link="Sources/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Demos/*.cs" Link="Demos/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Demos/Demos/*.cs" Link="Demos/Demos/%(Filename)%(Extension)" />
     <Compile Include="../../samples/Scheduling.Server/Contracts.cs" Link="Server/Contracts.cs" />

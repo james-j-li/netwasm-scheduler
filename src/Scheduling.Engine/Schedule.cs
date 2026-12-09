@@ -164,6 +164,8 @@ public sealed class Schedule
         if (tracker is not null && Changed is { } handler)
         {
             var set = tracker.Build(this, Revision);
+            set.IsLoad = IsLoading;
+            set.Keys = EventKeys;
             if (!set.IsEmpty)
             {
                 handler(set);
@@ -289,6 +291,20 @@ public sealed class Schedule
             throw new ArgumentOutOfRangeException(nameof(work), "Work cannot be negative.");
         }
 
+        if (_free is { Count: > 0 })
+        {
+            // 0.7.0 part 2: a slot that Unload gave up (never one an undo may bring back) takes the new event.
+            var slot = _free.Pop();
+            var reused = new ScheduledEvent(slot, name ?? throw new ArgumentNullException(nameof(name)), resourceId, work, notBefore);
+            BeginChanges();
+            _events[slot] = reused;
+            _removedCount--;
+            _tracker?.Event(slot, wasLive: false);
+            _byResource[resourceId].Add(reused);
+            EndChanges();
+            return reused;
+        }
+
         var e = new ScheduledEvent(_events.Count, name ?? throw new ArgumentNullException(nameof(name)), resourceId, work, notBefore);
         BeginChanges();
         _events.Add(e);
@@ -388,6 +404,93 @@ public sealed class Schedule
         Propagate(successors, changed, resources, predecessors);
         return changed;
     }
+
+    // 0.7.0 part 2: slots given up by Unload, taken again by AddEvent.
+    private Stack<int>? _free;
+
+    /// <summary>
+    /// 0.7.0 part 2: takes events out of the schedule as <see cref="RemoveEvent"/> does (one <see cref="Changed"/> set for
+    /// all of them), and gives their slots up: a later <see cref="AddEvent"/> may take a slot again, with a new event under
+    /// the same id. For data that a loader holds for a while and drops again (an event source, <c>SourceLoader</c>), so
+    /// that memory stays bounded. Never unload an event that an <see cref="EditHistory"/> step refers to: its undo would
+    /// reach the new event in that slot.
+    /// </summary>
+    /// <returns>Ids of the events whose start, end, lane or conflict flag changed (the unloaded ones included).</returns>
+    public IReadOnlyCollection<int> Unload(IReadOnlyList<int> eventIds)
+    {
+        if (eventIds is null)
+        {
+            throw new ArgumentNullException(nameof(eventIds));
+        }
+
+        var changed = new HashSet<int>();
+        BeginChanges();
+        try
+        {
+            _free ??= new Stack<int>();
+            foreach (var id in eventIds)
+            {
+                if ((uint)id >= (uint)_events.Count || _events[id].IsRemoved)
+                {
+                    continue;
+                }
+
+                changed.UnionWith(RemoveEventCore(id));
+                _free.Push(id);
+            }
+        }
+        finally
+        {
+            EndChanges();
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// 0.7.0 part 2: opens a load: what is added, placed and unloaded until <see cref="EndLoad"/> is raised as one
+    /// <see cref="Changed"/> set with <see cref="ChangeSet.IsLoad"/>, data loaded rather than an edit to save. Nests.
+    /// </summary>
+    public void BeginLoad()
+    {
+        if (_loadDepth++ == 0)
+        {
+            BeginChanges();
+        }
+    }
+
+    /// <summary>0.7.0 part 2: closes <see cref="BeginLoad"/>.</summary>
+    public void EndLoad()
+    {
+        if (_loadDepth == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_loadDepth == 1)
+            {
+                // Still loading while the set is built, so it is marked as a load.
+                EndChanges();
+            }
+        }
+        finally
+        {
+            _loadDepth--;
+        }
+    }
+
+    private int _loadDepth;
+
+    /// <summary>0.7.0 part 2: whether a <see cref="BeginLoad"/> is open.</summary>
+    public bool IsLoading => _loadDepth > 0;
+
+    /// <summary>
+    /// 0.7.0 part 2: the outside ids of events that came from elsewhere (an event source's own ids), handed to every
+    /// <see cref="ChangeSet"/> (<see cref="ChangeSet.KeyOf"/>) so a save can use them. Set by a loader; null by default.
+    /// </summary>
+    public IEventKeys? EventKeys { get; set; }
 
     /// <summary>
     /// Puts back an event that <see cref="RemoveEvent"/> took out, with the dependencies it had, and
