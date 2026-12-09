@@ -280,6 +280,9 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Long press settings](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=long-press-settings) | `long-press-settings` |
 |  | [Compact grid on small screens](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=compact-grid) | `compact-grid` |
 |  | [Multi-select mode](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=multi-select-mode) | `multi-select-mode` |
+| Callbacks | [Click and hover callbacks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=click-hover) | `click-hover` |
+|  | [Date click](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=date-click) | `date-click` |
+|  | [Range select](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=range-select) | `range-select` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of

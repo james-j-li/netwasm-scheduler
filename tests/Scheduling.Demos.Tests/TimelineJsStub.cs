@@ -28,6 +28,8 @@ internal static class TimelineJs
     public static string Search() => "";
     public static void Mark(string name) { }
     public static void Report(string json) { }
+    public static void HookSay(string what) => LastHookSay = what;
+    public static string LastHookSay = "";
 }
 
 internal static class PackageVersion

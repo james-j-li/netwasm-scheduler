@@ -725,6 +725,9 @@
   position: absolute; height: var(--tl-bar-height); border-radius: var(--tl-bar-radius); pointer-events: none;
   box-sizing: border-box; border: 1.5px dashed var(--tl-accent); background: var(--tl-today);
 }
+/* 0.7.0: a range refused by CanSelect while it is drawn; a range kept in Report mode until it is cleared. */
+.tl-new.refused { border-color: var(--tl-conflict); background: var(--tl-conflict-chip); }
+.tl-new.kept { border-style: solid; background: var(--tl-range-accent); }
 /* Renaming in place: a text box over the bar. */
 .tl-rename {
   position: absolute; box-sizing: border-box; height: var(--tl-bar-height); pointer-events: auto;

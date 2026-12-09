@@ -29,6 +29,14 @@ let hoverSent = null;
 let pointerAt = null; // the last pointer position over the body (body pixels), for paste
 let linkInfo = null; // while a link is drawn: { loop: Set, linked: Set } from C#
 let zoomByHook = null; // attach's zoomBy(factor, clientX), for the minimap's keys
+// 0.7.0: the host callbacks. hookFlags: which are set (the viewport's data-hooks: c click, d double-click, h hover, t date
+// click, r report ranges, v range veto, g drag and resize lifecycle, m drag moves, w visible range); hookAnswer: C#'s last
+// answer (hookSay); kept: the range drawn in Report mode, kept until it is cleared.
+let hookFlags = "";
+let hookAnswer = "";
+let kept = null;
+let lastClient = { x: 0, y: 0 };
+const keysOf = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey || e.metaKey ? 2 : 0) | (e.altKey ? 4 : 0);
 const coarse = globalThis.matchMedia?.("(pointer: coarse)");
 // The last pointer was a finger or a pen (0.6.1): the selected bar gets its touch handles and its card. Decided per
 // pointer event, so a laptop with a touchscreen works with either.
@@ -55,6 +63,13 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   current = viewport;
   currentBody = body;
   command = onCommand;
+  hookFlags = viewport.dataset.hooks ?? "";
+  const has = (f) => hookFlags.includes(f);
+  // A bar's place for the callbacks: "id[@row]:body x:body y:client x:client y".
+  const where = (bar, e) => {
+    const b = body.getBoundingClientRect();
+    return `${bar.dataset.row ? `${bar.dataset.id}@${bar.dataset.row}` : bar.dataset.id}:${(e.clientX - b.left).toFixed(1)}:${(e.clientY - b.top).toFixed(1)}:${e.clientX.toFixed(1)}:${e.clientY.toFixed(1)}`;
+  };
 
   // ---- scrolling ------------------------------------------------------------------------------
   let lastTop = viewport.scrollTop;
@@ -137,7 +152,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     const near = finger ? 24 : 6;
     const twice = now - lastEmpty.at < 450 && Math.abs(p.x - lastEmpty.x) < near && Math.abs(p.y - lastEmpty.y) < near;
     lastEmpty = twice ? { at: 0, x: 0, y: 0 } : { at: now, x: p.x, y: p.y };
-    onCommand(`click:${p.x.toFixed(1)}:${p.y.toFixed(1)}:${e.clientX.toFixed(1)}:${e.clientY.toFixed(1)}:${twice ? 2 : 1}${finger ? "t" : ""}`);
+    onCommand(`click:${p.x.toFixed(1)}:${p.y.toFixed(1)}:${e.clientX.toFixed(1)}:${e.clientY.toFixed(1)}:${twice ? 2 : 1}${finger ? "t" : ""}:${keysOf(e)}`);
     refreshHandle();
   };
 
@@ -161,6 +176,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     }
     if (e.button !== 0 && e.button !== 1) return;
     if (e.target.closest?.(".tl-rename")) return;
+    if (kept) dropKept(true);
     const wasTouch = touchUI;
     touchUI = e.pointerType !== "mouse";
     if (wasTouch !== touchUI) refreshHandle();
@@ -389,15 +405,19 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (d.ov != null) { onSelect(String(d.ov)); return; }
     if (!d.bar) {
       clickEmpty(e, true);
-      if (hoverSent !== null) { hoverSent = null; onCommand("hover:-1"); }
+      if (hoverSent !== null) { hoverSent = null; onCommand(`hover:-1:${e.clientX.toFixed(1)}:${e.clientY.toFixed(1)}:t`); }
       return;
     }
     const id = d.bar.dataset.id;
-    if (body.dataset.selecting !== "true" && d.bar.classList.contains("primary") && !readOnly()) onCommand(`tapsel:${id}`);
-    else onSelect(id);
+    const at = where(d.bar, e);
+    if (body.dataset.selecting !== "true" && d.bar.classList.contains("primary") && !readOnly()) onCommand(`tapsel:${at}`);
+    else {
+      onSelect(id);
+      if (has("c")) onCommand(`h:click:${at}:0:1`);
+    }
     // What hover shows on a desktop follows the selected bar (Focus lines, the card, a hover step).
     hoverSent = id;
-    onCommand(`hover:${id}`);
+    onCommand(`hover:${id}:${e.clientX.toFixed(1)}:${e.clientY.toFixed(1)}:t`);
     refreshHandle();
   };
 
@@ -480,7 +500,16 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     }
     if (drag.mode === "create") {
       drag.moved = true;
-      newBar(drag, snap(bodyPoint(e).x), e);
+      const x1 = snap(bodyPoint(e).x);
+      if (has("v") && x1 !== drag.asked) {
+        // CanSelect: asked once per snap step; a refused range is drawn refused, and letting go does nothing.
+        drag.asked = x1;
+        hookAnswer = "";
+        onCommand(`h:sq:${drag.x0.toFixed(1)}:${x1.toFixed(1)}:${drag.y.toFixed(1)}`);
+        drag.refused = hookAnswer === "no";
+      }
+      newBar(drag, x1, e);
+      drag.ghost?.classList.toggle("refused", !!drag.refused);
       return;
     }
     if (drag.mode === "band") {
@@ -575,10 +604,23 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       return;
     }
     if (d.mode === "create") {
-      endDragFx(d);
       const x1 = snap(bodyPoint(e).x);
-      if (d.moved && Math.abs(x1 - d.x0) >= snapStep()) {
-        onCommand(`create:${d.x0.toFixed(1)}:${x1.toFixed(1)}:${d.y.toFixed(1)}`);
+      const range = d.moved && Math.abs(x1 - d.x0) >= snapStep();
+      if (range && has("r") && !d.refused && d.ghost) {
+        // Report mode: the range stays drawn (a host anchors its form to it) until it is cleared.
+        const g = d.ghost;
+        d.ghost = null;
+        if (fx?.ghost === g) fx.ghost = null;
+        endDragFx(d);
+        g.classList.add("kept");
+        kept = g;
+        const r = g.getBoundingClientRect();
+        onCommand(`h:sel:${d.x0.toFixed(1)}:${x1.toFixed(1)}:${d.y.toFixed(1)}:${r.left.toFixed(1)}:${r.top.toFixed(1)}:${r.width.toFixed(1)}:${r.height.toFixed(1)}:${d.touch ? 1 : 0}`);
+        return;
+      }
+      endDragFx(d);
+      if (range) {
+        if (!d.refused) onCommand(`create:${d.x0.toFixed(1)}:${x1.toFixed(1)}:${d.y.toFixed(1)}`);
         refreshHandle();
       } else clickEmpty(e);
       return;
@@ -613,12 +655,14 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       }
       onSelect(d.id);
       refreshHandle();
+      const at = where(d.bar, e);
+      if (has("c")) onCommand(`h:click:${at}:${keysOf(e)}:0`);
       // Two clicks on one bar in quick succession: a double-click (counted here, because selecting
       // re-renders the bar, and the browser's own dblclick does not survive the element changing).
       const now = performance.now();
       if (lastClick.id === d.id && now - lastClick.at < 450) {
         lastClick = { id: null, at: 0 };
-        onCommand(`dblclick:${d.id}`);
+        onCommand(`dblclick:${at}:${keysOf(e)}`);
       } else {
         lastClick = { id: d.id, at: now };
       }
@@ -1065,6 +1109,8 @@ export function detach() {
   hoverSent = null;
   pointerAt = null;
   linkInfo = null;
+  kept = null;
+  hookFlags = "";
   overview = null;
   mini = null;
   aux = null;
@@ -1388,15 +1434,31 @@ function hoverLines(bar) {
   clearTimeout(hoverTimer);
   const id = bar?.dataset.id ?? null;
   if (id === hoverSent || !command) return;
-  const focus = currentBody?.dataset.deps === "focus";
+  // Soon in Focus mode (its chain is drawn) and for OnEventHover; otherwise after the rest the hover card waits for.
+  const soon = currentBody?.dataset.deps === "focus" || hookFlags.includes("h");
   hoverTimer = setTimeout(() => {
     hoverSent = id;
-    command?.(`hover:${id ?? -1}`);
-  }, focus ? (id ? 60 : 160) : 400);
+    command?.(`hover:${id ?? -1}:${lastClient.x.toFixed(1)}:${lastClient.y.toFixed(1)}`);
+  }, soon ? (id ? 60 : 160) : 400);
+}
+
+/** The range kept in Report mode goes (and C# hears of it when `tell`: OnUnselect). */
+function dropKept(tell) {
+  const k = kept;
+  kept = null;
+  k?.remove();
+  if (tell && k) command?.("h:unsel");
+}
+
+/** 0.7.0: C#'s answer for the callbacks: "ok" or "no" while a range is drawn, "clear" when the kept range goes. */
+export function hookSay(what) {
+  hookAnswer = what;
+  if (what === "clear") dropKept(false);
 }
 
 function hover(e) {
   if (!fx) return;
+  lastClient = { x: e.clientX, y: e.clientY };
   if (e.target === fx.handle || e.target === fx.handleStart) return; // moving onto a handle keeps the bar it belongs to
   const bar = e.target.closest?.(".bar");
   if (bar === fx.hovered) return;

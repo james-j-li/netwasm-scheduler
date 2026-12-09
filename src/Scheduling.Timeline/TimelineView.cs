@@ -93,6 +93,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("aria-activedescendant", () => m.Selected.Value is int id ? BarId(id) : null),
             Attr("data-menu", m.Options.OnContextMenu is null ? "false" : "true"),
             Attr("data-row-menu", m.Options.OnRowContextMenu is null ? "false" : "true"),
+            // 0.7.0: the host callbacks set (letters), so timeline.mjs sends only what someone hears.
+            Attr("data-hooks", m.HookFlags),
             // 0.6.1: the long presses of a finger, in ms: on a bar, on empty space.
             Attr("data-press", () => TimeText.Int(m.LongPressDelays.Event) + "," + TimeText.Int(m.LongPressDelays.Select)),
             Div(

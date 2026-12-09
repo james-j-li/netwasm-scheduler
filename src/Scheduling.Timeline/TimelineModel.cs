@@ -421,6 +421,47 @@ public sealed class TimelineOptions
     // Set only by OnConflict's setter, so the prompts are left out of a build whose host never sets it.
     internal Func<TimelineModel, TimelineModel.IConflictPrompts>? Prompts { get; private init; }
 
+    // 0.7.0: set only by the setters of the callbacks below (pay for play: a host that sets none carries none of their code).
+    internal Func<TimelineModel, TimelineModel.IHostHooks>? Hooks;
+
+    /// <summary>0.7.0: a click on an event's bar (a tap with a finger), after it is selected.</summary>
+    public Action<EventClickArgs>? OnEventClick { get => _onEventClick; init { _onEventClick = value; Hooks = TimelineModel.NewHooks; } }
+
+    /// <summary>
+    /// 0.7.0: a double-click on an event's bar (a finger: a tap on the bar that is already selected), before the timeline
+    /// renames it or calls <see cref="OnEditRequest"/>; set <see cref="EventClickArgs.Handled"/> to stop that.
+    /// </summary>
+    public Action<EventClickArgs>? OnEventDoubleClick { get => _onEventDoubleClick; init { _onEventDoubleClick = value; Hooks = TimelineModel.NewHooks; } }
+
+    /// <summary>0.7.0: the pointer came onto a bar or left it (<see cref="EventHoverArgs.Entered"/>); with a finger, a bar was selected or let go.</summary>
+    public Action<EventHoverArgs>? OnEventHover { get => _onEventHover; init { _onEventHover = value; Hooks = TimelineModel.NewHooks; } }
+
+    /// <summary>0.7.0: a click or tap on empty chart space: the time (exact and snapped), the row, and whether it is working time there.</summary>
+    public Action<DateClickArgs>? OnDateClick { get => _onDateClick; init { _onDateClick = value; Hooks = TimelineModel.NewHooks; } }
+
+    /// <summary>
+    /// 0.7.0: what a drag on empty space does (a long press and a drag with a finger): <see cref="Timeline.SelectMode.Create"/>
+    /// makes an event (the default, as before), <see cref="Timeline.SelectMode.Report"/> only draws the range and calls
+    /// <see cref="OnSelect"/>.
+    /// </summary>
+    public SelectMode SelectMode { get => _selectMode; init { _selectMode = value; if (value != SelectMode.Create) Hooks = TimelineModel.NewHooks; } }
+
+    /// <summary>0.7.0: asked while a range is drawn on empty space (in either mode): false turns it to the refused style, and letting go then does nothing.</summary>
+    public Func<SelectArgs, bool>? CanSelect { get => _canSelect; init { _canSelect = value; Hooks = TimelineModel.NewHooks; } }
+
+    /// <summary>0.7.0: a range was drawn on empty space and let go, in <see cref="Timeline.SelectMode.Report"/>: its start, end, row and rectangle.</summary>
+    public Action<SelectArgs>? OnSelect { get => _onSelect; init { _onSelect = value; Hooks = TimelineModel.NewHooks; } }
+
+    /// <summary>0.7.0: the drawn range was cleared (Escape, a click elsewhere, <see cref="TimelineModel.ClearSelectionRange"/>).</summary>
+    public Action<SelectArgs>? OnUnselect { get => _onUnselect; init { _onUnselect = value; Hooks = TimelineModel.NewHooks; } }
+
+    private readonly Action<EventClickArgs>? _onEventClick, _onEventDoubleClick;
+    private readonly Action<EventHoverArgs>? _onEventHover;
+    private readonly Action<DateClickArgs>? _onDateClick;
+    private readonly SelectMode _selectMode;
+    private readonly Func<SelectArgs, bool>? _canSelect;
+    private readonly Action<SelectArgs>? _onSelect, _onUnselect;
+
     /// <summary>
     /// What each bar shows (its label, a second line at Comfortable density, a badge at its right end, extra
     /// classes); null (the default) shows the event's name. Called for the bars in the rendered window
@@ -520,6 +561,7 @@ public sealed partial class TimelineModel
     {
         Options = options ?? new TimelineOptions();
         _prompts = Options.Prompts?.Invoke(this);
+        _hooks = Options.Hooks?.Invoke(this);
         Schedule = schedule;
         History = new EditHistory(schedule);
         Origin = schedule.ProjectStart.Date;
@@ -2202,6 +2244,9 @@ public sealed partial class TimelineModel
             case "undo":
                 Undo();
                 break;
+            case "h":
+                _hooks?.Command(p);
+                break;
             case "catchup":
                 // The rows and bars a big edit left for later (off screen): brought up to date now.
                 CatchUp();
@@ -2241,7 +2286,11 @@ public sealed partial class TimelineModel
 
                 break;
             case "create" when p.Length == 4:
-                CreateByDrag(Num(p[1]), Num(p[2]), Num(p[3]));
+                if (_hooks?.Create(Num(p[1]), Num(p[2]), Num(p[3])) != true)
+                {
+                    CreateByDrag(Num(p[1]), Num(p[2]), Num(p[3]));
+                }
+
                 break;
             case "milestone" when p.Length == 3:
                 CreateMilestoneAt(Num(p[1]), Num(p[2]));
@@ -2261,9 +2310,14 @@ public sealed partial class TimelineModel
                 }
 
                 break;
-            case "tapsel" when p.Length == 2:
+            case "tapsel" when p.Length >= 2:
                 // A tap on the selected bar (touch): the host's editor, else rename in place (a double-click's equal).
                 var tapped = TimeText.ParseInt(p[1]);
+                if (_hooks?.DoubleClick(p) == true)
+                {
+                    break;
+                }
+
                 if (!RequestEdit(tapped))
                 {
                     StartRename(tapped);
@@ -2273,15 +2327,20 @@ public sealed partial class TimelineModel
             case "rowmenu" when p.Length == 4:
                 RowContextMenu(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]));
                 break;
-            case "dblclick" when p.Length == 2:
+            case "dblclick" when p.Length >= 2:
                 var id = TimeText.ParseInt(p[1]);
+                if (_hooks?.DoubleClick(p) == true)
+                {
+                    break;
+                }
+
                 if (!(Options.EditOnDoubleClick && RequestEdit(id)))
                 {
                     StartRename(id);
                 }
 
                 break;
-            case "hover" when p.Length == 2:
+            case "hover" when p.Length >= 2:
                 var hovered = TimeText.ParseInt(p[1]);
                 int? value = hovered >= 0 && Live(hovered) ? hovered : null;
                 if (Hovered.Peek() != value)
@@ -2289,9 +2348,11 @@ public sealed partial class TimelineModel
                     Hovered.Value = value;
                 }
 
+                _hooks?.Hover(value, p);
+
                 break;
-            case "click" when p.Length == 6:
-                ClickEmpty(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5][0] == '2', p[5].Length > 1);
+            case "click" when p.Length >= 6:
+                ClickEmpty(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5][0] == '2', p[5].Length > 1, p.Length > 6 ? (int)Num(p[6]) : 0);
                 break;
             case "band" when p.Length == 6:
                 SelectBand(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5] == "a");
@@ -2433,6 +2494,7 @@ public sealed partial class TimelineModel
 
             SelectedDependency.Value = null;
             ClearSelection();
+            _hooks?.Escape();
             return;
         }
 

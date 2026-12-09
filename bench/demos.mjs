@@ -345,6 +345,27 @@ if (process.env.PHONE) {
     await open('long-press-settings');
     await button('on-a-bar', '800 ms');
     check(await tick(1), `${tag} Touch (long-press-settings): tapping 800 ms ticks its step`);
+    // Callbacks (0.7.0): a tap is a click, a tap on the selected bar a double-click, a tap on empty space lets it go
+    // (hover false); a tap on empty space is a date click; a long press and a drag draws a range and opens the form.
+    await open('click-hover');
+    b = await bar('Podcast record');
+    if (b) { await tap(b); await wait(500); await tap(b); }
+    const cbTaps = await tick(1) && await tick(2);
+    let room2 = await empty();
+    if (room2) await tap(room2);
+    check(!!b && cbTaps && await tick(3), `${tag} Callbacks (click-hover): a tap, a tap on the selected bar and a tap on empty space tick all three (touch)`);
+    await open('date-click');
+    room2 = await empty();
+    if (room2) await tap(room2);
+    const dateTap = await tick(1);
+    await button('add-2-h-here');
+    check(!!room2 && dateTap && await tick(3), `${tag} Callbacks (date-click): a tap on empty space and Add 2 h here tick their steps`);
+    await open('range-select');
+    room2 = await empty();
+    if (room2) await press(room2, [[room2.x + 70, room2.y]]);
+    await settle();
+    const touchForm = !!(await page.$('.g-popup')) && !!(await page.$('[data-demo-box] .tl-new.kept'));
+    check(!!room2 && touchForm && await tick(1), `${tag} Callbacks (range-select): a long press and a drag on empty space keeps the range and opens the form`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -747,6 +768,102 @@ await settle();
 const levelFix = await choose('Level');
 check(!!levelFix && await tick(3) && (await page.$$('[data-demo-box] .bar.conflict')).length === 0, `Rules (conflict-prompts): Hoist test dropped on Lift roof offers “${levelFix}”; it leaves no overlap and ticks its step`);
 
+// ---- 0.7.0: the callbacks -------------------------------------------------------------------------------
+// A spot on a row with `room` px clear to its right (optionally on a weekend or after hours).
+const spotAt = (room = 110) => page.evaluate((room) => {
+  for (const row of document.querySelectorAll('[data-demo-box] .tl-row')) {
+    const r = row.getBoundingClientRect();
+    const body = row.closest('.tl-viewport').querySelector('.tl-labels')?.getBoundingClientRect().right ?? r.left;
+    const y = r.top + r.height / 2;
+    for (let x = Math.max(r.left, body) + 20; x < r.right - room; x += 10) {
+      let clear = true;
+      for (let dx = -10; dx <= room && clear; dx += 6) {
+        const el = document.elementFromPoint(x + dx, y);
+        clear = el?.closest('.tl-row') === row && !el.closest('.bar');
+      }
+      if (clear) return { x, y };
+    }
+  }
+  return null;
+}, room);
+const logText = () => page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+// Callbacks (click-hover): a click, a double-click (Handled: no rename box), pointing at a bar and away.
+await open('click-hover');
+let cb = await bar('Podcast record');
+await page.mouse.move(cb.x, cb.y, { steps: 3 });
+await page.mouse.click(cb.x, cb.y);
+const clicked = await tick(1);
+await page.waitForTimeout(500);
+await page.mouse.dblclick(cb.x, cb.y);
+const doubled = await tick(2) && !(await page.$('.tl-rename'));
+await page.mouse.move(cb.x, cb.y - 120, { steps: 4 });
+check(clicked && doubled && await tick(3) && /Entered = false/.test(await logText()), `Callbacks (click-hover): a click, a double-click (handled: no rename box) and pointing away tick all three; the log shows the calls`);
+// Callbacks (date-click): a click on empty space, then one at the weekend; Add 2 h here makes a booking there.
+await open('date-click');
+let spot = await spotAt(40);
+if (spot) await page.mouse.click(spot.x, spot.y);
+const dated = await tick(1);
+const weekend = await page.evaluate(() => {
+  const t = [...document.querySelectorAll('[data-demo-box] .tl-tick.weekend')][0]?.getBoundingClientRect();
+  const row = document.querySelector('[data-demo-box] .tl-row')?.getBoundingClientRect();
+  return t && row ? { x: t.left + t.width / 2, y: row.top + row.height / 2 } : null;
+});
+if (weekend) {
+  await page.evaluate((x) => { const v = document.querySelector('[data-demo-box] .tl-viewport'); const g = v.querySelector('.tl-labels').getBoundingClientRect().right; if (x > v.getBoundingClientRect().right - 20) v.scrollLeft += x - g - 200; }, weekend.x);
+  await settle();
+}
+const we = await page.evaluate(() => {
+  const t = [...document.querySelectorAll('[data-demo-box] .tl-tick.weekend')].map((e) => e.getBoundingClientRect()).find((r) => r.left > document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect().right);
+  const row = [...document.querySelectorAll('[data-demo-box] .tl-row')][2]?.getBoundingClientRect();
+  return t && row ? { x: t.left + t.width / 2, y: row.top + row.height / 2 } : null;
+});
+if (we) await page.mouse.click(we.x, we.y);
+const off = await tick(2);
+await page.click('[data-control="add-2-h-here"]');
+check(!!spot && dated && !!we && off && await tick(3), `Callbacks (date-click): clicks on empty space and at the weekend, and Add 2 h here, tick all three (${(await logText()).split('\n')[0]})`);
+// Callbacks (range-select): a drag draws a range and the page's form opens by it; over a weekend it is refused; Book.
+await open('range-select');
+spot = await spotAt(90);
+if (spot) { await page.mouse.move(spot.x, spot.y); await page.mouse.down(); await page.mouse.move(spot.x + 80, spot.y, { steps: 8 }); await page.mouse.up(); }
+await settle();
+const kept = await page.evaluate(() => !!document.querySelector('[data-demo-box] .tl-new.kept'));
+const formOpen = !!(await page.$('.g-popup'));
+const selected = await tick(1);
+await page.keyboard.press('Escape');
+await settle();
+const cleared = !(await page.$('[data-demo-box] .tl-new.kept'));
+const sat = await page.evaluate(() => {
+  const t = [...document.querySelectorAll('[data-demo-box] .tl-tick.weekend')].map((e) => e.getBoundingClientRect())[0];
+  const row = document.querySelector('[data-demo-box] .tl-row')?.getBoundingClientRect();
+  return t && row ? { x: t.left - 40, y: row.top + row.height - 6 } : null;
+});
+let refusedDrawn = false;
+if (sat) {
+  await page.evaluate((x) => { const v = document.querySelector('[data-demo-box] .tl-viewport'); const g = v.querySelector('.tl-labels').getBoundingClientRect().right; v.scrollLeft += x - g - 100; }, sat.x);
+  await settle();
+  const s2 = await page.evaluate(() => {
+    const t = [...document.querySelectorAll('[data-demo-box] .tl-tick.weekend')].map((e) => e.getBoundingClientRect()).find((r) => r.left > document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect().right + 60);
+    const row = document.querySelector('[data-demo-box] .tl-row')?.getBoundingClientRect();
+    return t && row ? { x: t.left - 50, y: row.top + row.height - 5 } : null;
+  });
+  if (s2) {
+    await page.mouse.move(s2.x, s2.y); await page.mouse.down(); await page.mouse.move(s2.x + 110, s2.y, { steps: 10 });
+    refusedDrawn = await page.evaluate(() => !!document.querySelector('[data-demo-box] .tl-new.refused'));
+    await page.mouse.up();
+  }
+}
+await settle();
+const vetoed = await tick(2) && !(await page.$('.g-popup'));
+await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft = 0; });
+await settle();
+spot = await spotAt(90);
+if (spot) { await page.mouse.move(spot.x, spot.y); await page.mouse.down(); await page.mouse.move(spot.x + 80, spot.y, { steps: 8 }); await page.mouse.up(); }
+await settle();
+await page.fill('.g-popup input', 'Mixdown').catch(() => {});
+await page.click('.g-popup [data-control="book"]').catch(() => {});
+await settle();
+check(kept && formOpen && selected && cleared && refusedDrawn && vetoed && await tick(3) && !!(await bar('Mixdown')), `Callbacks (range-select): a drag keeps its range and opens the form, Escape clears it, a weekend range is drawn refused and opens nothing, Book makes “Mixdown” (kept ${kept}, form ${formOpen}, cleared ${cleared}, refused ${refusedDrawn})`);
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
@@ -777,7 +894,8 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // first step (45 demos, richer calendars, the server contract's calendars), plus 2%; 1,471 KB at its end (51 demos:
 // assignments, effort, splits, buffers, levelling options and conflict prompts), plus 2%. 0.6.1: 1,529 KB (55 demos:
 // the touch model, the touch wording of every step, the four Touch demos and their buttons), plus 1%.
-const GALLERY_BUDGET_KB = 1545;
+// 0.7.0 part 1, step 1: 1,563 KB (58 demos: the click, hover, date click and range callbacks and their three demos), plus 1%.
+const GALLERY_BUDGET_KB = 1579;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);
