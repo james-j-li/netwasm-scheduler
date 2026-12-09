@@ -265,8 +265,10 @@ check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws mile
 // sorts, arrays for splits, bar styles made in the model; the conflict prompts are left out unless OnConflict is set),
 // plus 1%. 0.6.1: 991 KB with the touch model (long press, handles and dots, edge scrolling, selection mode, touch
 // actions, the compact grid; cut from 999 KB: the demo's menu calls the plain API, not RunTouchAction, and its
-// selection bar is one button), plus about 0.7% to stay under 1,000 KB.
-const WASM_BUDGET_KB = 998;
+// selection bar is one button), plus about 0.7% to stay under 1,000 KB. 0.7.0 part 3: 982.5 KB after the headroom cuts
+// (hand-written sorts instead of List.Sort/Array.Sort: 11.4 KB; no enum ToString, ToLowerInvariant or format strings: 4.5 KB),
+// plus 1%.
+const WASM_BUDGET_KB = 992;
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);

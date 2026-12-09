@@ -749,6 +749,9 @@ public sealed class App : Component
         " and its creator ", A(Href("https://github.com/matengo"), "matengo"), ".");
 
     /// <summary>Undo or redo: disabled with nothing to do, and its tooltip names what it would do.</summary>
+    // ASCII only: ToLowerInvariant brings the culture tables' case mapping into the download.
+    private static string Lower(string s) => s.Length > 0 && s[0] >= 'A' && s[0] <= 'Z' ? (char)(s[0] + 32) + s.Substring(1) : s;
+
     private static Node HistoryButton(TimelineModel m, string id, string label, string keys, Func<string?> next, Action run) => Button(
         Type("button"),
         Id(id),
@@ -761,7 +764,7 @@ public sealed class App : Component
         Attr("title", () =>
         {
             _ = m.Revision.Value;
-            return next() is { } what ? $"{label} “{what}” ({keys})" : $"Nothing to {label.ToLowerInvariant()} ({keys})";
+            return next() is { } what ? $"{label} “{what}” ({keys})" : $"Nothing to {Lower(label)} ({keys})";
         }),
         OnClick(run),
         label);
@@ -811,7 +814,7 @@ public sealed class App : Component
     /// <summary>The summary row: off, events running per tick, or hours booked per tick.</summary>
     private static Node SummaryButton(TimelineModel m, SummaryMode mode, string name) => Button(
         Type("button"),
-        Attr("data-summary", mode.ToString()),
+        Attr("data-summary", mode switch { SummaryMode.Events => "Events", SummaryMode.Hours => "Hours", _ => "Off" }),
         Class(() => m.SummaryMode.Value == mode ? "btn active" : "btn"),
         Attr("aria-pressed", () => m.SummaryMode.Value == mode ? "true" : "false"),
         Attr("title", mode switch
@@ -825,7 +828,7 @@ public sealed class App : Component
 
     private static Node DependencyButton(TimelineModel m, DependencyMode mode) => Button(
         Type("button"),
-        Attr("data-deps", mode.ToString()),
+        Attr("data-deps", mode switch { DependencyMode.Off => "Off", DependencyMode.Focus => "Focus", _ => "All" }),
         Class(() => m.DependencyMode.Value == mode ? "btn active" : "btn"),
         Attr("aria-pressed", () => m.DependencyMode.Value == mode ? "true" : "false"),
         Attr("title", () => m.Scale.Value < TimelineModel.CanvasBelow ? "Lines are drawn from Days zoom in" : mode switch

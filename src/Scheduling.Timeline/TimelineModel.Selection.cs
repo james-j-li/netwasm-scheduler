@@ -62,7 +62,7 @@ public sealed partial class TimelineModel
                 }
             }
 
-            ids.Sort();
+            Sorting.Ints(ids);
         }
 
         if (Live(primary))

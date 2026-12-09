@@ -216,7 +216,7 @@ public sealed class EditHistory
             var e = Schedule.Events[id];
             if (!seen.Add(id))
             {
-                throw new ArgumentException($"Event {id} is moved twice.", nameof(moves));
+                throw new ArgumentException("Event " + id.ToString(System.Globalization.CultureInfo.InvariantCulture) + " is moved twice.", nameof(moves));
             }
 
             changes.Add((id, Inputs.Of(e), Schedule.Moved(e, notBefore, resourceId, e.Work)));
@@ -227,7 +227,7 @@ public sealed class EditHistory
             return Array.Empty<int>();
         }
 
-        var edit = new Many(label ?? $"Move {changes.Count} events", changes);
+        var edit = new Many(label ?? "Move " + changes.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " events", changes);
         var changed = ApplyMany(edit, undoing: false);
         Push(edit);
         return changed;

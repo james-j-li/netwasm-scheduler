@@ -160,12 +160,12 @@ internal sealed class ChangeTracker
             }
         }
 
-        added.Sort();
-        removed.Sort();
-        updated.Sort();
-        depAdded.Sort();
-        depRemoved.Sort();
-        depUpdated.Sort();
+        Sorting.Ints(added);
+        Sorting.Ints(removed);
+        Sorting.Ints(updated);
+        Sorting.Pairs(depAdded);
+        Sorting.Pairs(depRemoved);
+        Sorting.Pairs(depUpdated);
         return new ChangeSet(revision, added, removed, updated, depAdded, depRemoved, depUpdated);
     }
 }

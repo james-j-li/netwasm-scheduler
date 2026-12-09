@@ -610,7 +610,7 @@ public sealed partial class TimelineModel
         var resources = Schedule.Resources;
         if (column.Compare is { } compare)
         {
-            Array.Sort(order, (a, b) =>
+            Sorting.By(order, order.Length, (a, b) =>
             {
                 var c = compare(resources[a], resources[b]);
                 return c != 0 ? sign * c : a.CompareTo(b);
@@ -639,7 +639,7 @@ public sealed partial class TimelineModel
                 keys[i] = load.Available.Ticks > 0 ? load.Ratio : load.Booked.Ticks > 0 ? double.MaxValue : -1;
             }
 
-            Array.Sort(order, (a, b) =>
+            Sorting.By(order, order.Length, (a, b) =>
             {
                 var c = keys[a].CompareTo(keys[b]);
                 return c != 0 ? sign * c : a.CompareTo(b);
@@ -653,7 +653,7 @@ public sealed partial class TimelineModel
                 keys[i] = TimeText.TryNum(CellText(column, resources[i]), out var v) ? v : double.NegativeInfinity;
             }
 
-            Array.Sort(order, (a, b) =>
+            Sorting.By(order, order.Length, (a, b) =>
             {
                 var c = keys[a].CompareTo(keys[b]);
                 return c != 0 ? sign * c : a.CompareTo(b);
@@ -667,7 +667,7 @@ public sealed partial class TimelineModel
                 keys[i] = CellText(column, resources[i]);
             }
 
-            Array.Sort(order, (a, b) =>
+            Sorting.By(order, order.Length, (a, b) =>
             {
                 var c = string.Compare(keys[a], keys[b], StringComparison.OrdinalIgnoreCase);
                 return c != 0 ? sign * c : a.CompareTo(b);

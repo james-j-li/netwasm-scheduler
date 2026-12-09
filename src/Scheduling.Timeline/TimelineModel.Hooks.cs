@@ -353,7 +353,7 @@ public sealed partial class TimelineModel
                     list[n++] = id;
                 }
 
-                Array.Sort(list);
+                Sorting.Ints(list);
                 if (!first && primary == lastPrimary && link == lastLink && mode == lastMode && list.AsSpan().SequenceEqual(lastIds))
                 {
                     return;

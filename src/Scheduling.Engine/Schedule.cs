@@ -2919,11 +2919,11 @@ public sealed class Schedule
 
         if (backward)
         {
-            affected.Sort((a, b) => index[b].CompareTo(index[a]));
+            Sorting.Ints(affected, (a, b) => index[b].CompareTo(index[a]));
         }
         else
         {
-            affected.Sort((a, b) => index[a].CompareTo(index[b]));
+            Sorting.Ints(affected, (a, b) => index[a].CompareTo(index[b]));
         }
 
         // Where each was, to tell what moved once "as late as possible" events have settled too.
@@ -3334,7 +3334,7 @@ public sealed class Schedule
     private void SortResource(int r)
     {
         var list = _byResource[r];
-        list.Sort(ByStart);
+        Sorting.Events(list, ByStart);
         var longest = TimeSpan.Zero;
         foreach (var e in list)
         {
