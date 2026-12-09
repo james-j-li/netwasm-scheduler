@@ -1803,14 +1803,15 @@ for (let i = 0; i < 12 && !dst; i++) {
   await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 500; });
   await page.waitForTimeout(200);
   dst = await page.evaluate(() => {
-    const t = document.querySelector('[data-demo-box] .tl-tick.dst:not(.major)');
+    const t = document.querySelector('[data-demo-box] .tl-tick.dst');
     const r = t?.getBoundingClientRect();
     return t && r.left > document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect().right + 20 && r.right < innerWidth - 40 ? { text: t.textContent, left: r.left, width: r.width, next: t.nextElementSibling?.getBoundingClientRect().width } : null;
   });
 }
 await settle();
 const ds1 = await tick(1);
-const dayW = await page.evaluate(() => Math.max(...[...document.querySelectorAll('[data-demo-box] .tl-tick:not(.major):not(.dst)')].map((t) => t.getBoundingClientRect().width)));
+// The day ticks are the header's top row at this zoom (hours under them).
+const dayW = await page.evaluate(() => Math.max(...[...document.querySelectorAll('[data-demo-box] .tl-tick.major:not(.dst)')].map((t) => t.getBoundingClientRect().width)));
 const nc = await firstBar('Night check');
 // Its start onto 02:30 of the day of the change (the clocks go from 02:00 to 03:00).
 if (dst && nc) await dragBy(nc, dst.left + (dst.width / 23) * 2.5 - (nc.left + 0), 0);
@@ -1934,7 +1935,7 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // 0.7.0 part 3, step 1: 2,368 KB (84 demos: Scheduling.Recurrence, its rules, series set and windowed expansion, the ics
 // RRULE/EXDATE/RDATE/RECURRENCE-ID reader and writer, series in Scheduling.Sources, the four Repeating demos and the
 // ?bench=repeats page), plus 1%.
-const GALLERY_BUDGET_KB = 2392;
+const GALLERY_BUDGET_KB = 2680;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

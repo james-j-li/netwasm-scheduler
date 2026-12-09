@@ -10,7 +10,7 @@
     <RootNamespace>Scheduling.Locales</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <PackageId>NetWasmScheduler.Locales</PackageId>
-    <Description>Languages for the NetWasmScheduler timeline: day and month names, first day of the week, clock and every word it draws, in ten languages and Arabic (right to left).</Description>
+    <Description>Languages for the NetWasmScheduler timeline: day and month names, first day of the week, clock and every word it draws, in ten languages beside English, Arabic among them (right to left).</Description>
     <PackageTags>netwasm;scheduler;timeline;localization;rtl</PackageTags>
   </PropertyGroup>
   <ItemGroup>

@@ -53,15 +53,15 @@ internal static class ZoneDemos
         cal.TimeZone = home;
         var awayCal = WorkCalendar.Standard();
         awayCal.TimeZone = away;
-        var schedule = new Schedule(cal, home.ToUtc(ctx.Now.Date)) { TimeKind = TimeKind.Utc, DisplayTimeZone = home };
+        var schedule = new Schedule(cal, home.ToUtc(ctx.Now)) { TimeKind = TimeKind.Utc, DisplayTimeZone = home };
         var sto = schedule.AddResource("Stockholm desk");
         var ny = schedule.AddResource("New York desk", awayCal);
         var both = schedule.AddResource("Shared review");
         schedule.AddEvent("Release notes", sto.Id, TimeSpan.FromHours(6));
         schedule.AddEvent("Translate", sto.Id, TimeSpan.FromHours(5), home.ToUtc(ctx.Now.AddDays(1)));
-        schedule.AddEvent("Customer call", ny.Id, TimeSpan.FromHours(3));
+        schedule.AddEvent("Customer call", ny.Id, TimeSpan.FromHours(4));
         schedule.AddEvent("Fix report", ny.Id, TimeSpan.FromHours(7), home.ToUtc(ctx.Now.AddDays(1)));
-        schedule.AddEvent("Sign-off", both.Id, TimeSpan.FromHours(2), home.ToUtc(ctx.Now.AddHours(6)));
+        schedule.AddEvent("Sign-off", both.Id, TimeSpan.FromHours(3), home.ToUtc(ctx.Now.AddHours(6)));
         schedule.ScheduleAll();
         return schedule;
     }
@@ -83,7 +83,7 @@ internal static class ZoneDemos
         // snippet-show: var timeline = new TimelineModel(schedule, new TimelineOptions { Now = () => DateTime.UtcNow });
         void ShowIn(string id, int hours) => timeline.SetDisplayTimeZone(Zone(id, hours));       // live: nothing moves
         // </snippet>
-        timeline.SetScale(14);                                                                    // snippet-hide
+        timeline.SetScale(24);                                                                    // snippet-hide
 
         return new DemoInstance(schedule, timeline)
         {
@@ -120,7 +120,7 @@ internal static class ZoneDemos
         // snippet-show: var timeline = new TimelineModel(schedule, new TimelineOptions { Now = () => DateTime.UtcNow });
         timeline.SetSecondaryTimeZone(Zone("America/New_York", -5));                              // a third header row
         // </snippet>
-        timeline.SetScale(14);                                                                    // snippet-hide
+        timeline.SetScale(24);                                                                    // snippet-hide
 
         (string Name, string Id, int Hours)[] options = [("New York", "America/New_York", -5), ("Tokyo", "Asia/Tokyo", 9), ("Sydney", "Australia/Sydney", 10), ("None", "", 0)];
         return new DemoInstance(schedule, timeline)
@@ -173,15 +173,15 @@ internal static class ZoneDemos
         var nights = new WorkCalendar(TimeSpan.Zero, TimeSpan.FromDays(1), (DayOfWeek[])Enum.GetValues(typeof(DayOfWeek))) { TimeZone = zone };
         var days = WorkCalendar.Standard();
         days.TimeZone = zone;
-        var schedule = new Schedule(days, zone.ToUtc(day.AddDays(-9))) { TimeKind = TimeKind.Utc, DisplayTimeZone = zone };
+        var schedule = new Schedule(days, zone.ToUtc(day.AddDays(-3))) { TimeKind = TimeKind.Utc, DisplayTimeZone = zone };
         var night = schedule.AddResource("Night shift", nights);                                 // works round the clock
         var crew = schedule.AddResource("Day crew");
-        schedule.AddEvent("Night check", night.Id, TimeSpan.FromHours(4), zone.ToUtc(day.AddDays(-1).AddHours(19)));
+        schedule.AddEvent("Night check", night.Id, TimeSpan.FromHours(5), zone.ToUtc(day.AddDays(-1).AddHours(18)));
         schedule.AddEvent("Boiler watch", night.Id, TimeSpan.FromHours(24), zone.ToUtc(day));   // 24 h of work: to 01:00 the next day
         schedule.AddEvent("Inspection", crew.Id, TimeSpan.FromHours(6), zone.ToUtc(day.AddDays(-2)));
         // snippet-show: var timeline = new TimelineModel(schedule, new TimelineOptions { Now = () => DateTime.UtcNow });
         // </snippet>
-        schedule.AddEvent("Plan the change", crew.Id, TimeSpan.FromHours(5), zone.ToUtc(day.AddDays(-9)));
+        schedule.AddEvent("Plan the change", crew.Id, TimeSpan.FromHours(6), zone.ToUtc(day.AddDays(-3).AddHours(8)));
         schedule.AddEvent("Handover", crew.Id, TimeSpan.FromHours(4), zone.ToUtc(day.AddDays(3)));
         schedule.ScheduleAll();
         var timeline = ctx.Model(schedule, new TimelineOptions
@@ -194,7 +194,7 @@ internal static class ZoneDemos
             },
         });
         DateTime ShortDayUtc() => schedule.DisplayTimeZone!.ToUtc(NextChange(schedule.DisplayTimeZone!, ctx.Now));
-        timeline.SetScale(6);
+        timeline.SetScale(16);
 
         (string Name, string Id, int Hours)[] options = [("Stockholm", "Europe/Stockholm", 1), ("New York", "America/New_York", -5), ("Sydney", "Australia/Sydney", 10)];
         return new DemoInstance(schedule, timeline)

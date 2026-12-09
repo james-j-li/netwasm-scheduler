@@ -10,7 +10,7 @@ internal static class LanguageDemos
     public static IEnumerable<FeatureDemo> All() =>
     [
         new("languages", DemoCatalog.TimeAndLanguage, "Languages",
-            "TimelineLocale gives the header, the cards and the flags their words; Scheduling.Locales ships ten languages and Arabic, and SetLocale switches while the timeline runs.",
+            "TimelineLocale gives the header, the cards and the flags their words; Scheduling.Locales ships ten languages beside English, Arabic among them (right to left), and SetLocale switches while the timeline runs.",
             Languages,
             new DemoStep("Set Language to Deutsch: the header, the cards and the flags are German", (m, p) => p.Count("de") > 0),
             new DemoStep("Set Language to 日本語", (m, p) => p.Count("ja") > 0),

@@ -77,6 +77,89 @@ public class TimeZoneTests
         Assert.Equal(TimeSpan.FromHours(1), e.End - e.Start);
     }
 
+    [Theory]
+    [InlineData("Europe/Stockholm", 2027, 3, 28, 23)]
+    [InlineData("Europe/Stockholm", 2027, 10, 31, 25)]
+    [InlineData("America/New_York", 2027, 3, 14, 23)]
+    [InlineData("Australia/Sydney", 2027, 4, 4, 25)]
+    public void A_round_the_clock_calendar_counts_real_hours_on_a_daylight_saving_day(string id, int y, int m, int d, int hours)
+    {
+        var z = Zone(id);
+        var always = new WorkCalendar(TimeSpan.Zero, TimeSpan.FromDays(1), (DayOfWeek[])Enum.GetValues(typeof(DayOfWeek))) { TimeZone = z };
+        var day = new DateTime(y, m, d);
+        var start = z.ToUtc(day);
+        // The whole day is the day's real length of work; 24 hours of work end at 01:00 (23 h) or 23:00 (25 h) by the clock.
+        Assert.Equal(TimeSpan.FromHours(hours), always.WorkBetween(start, z.ToUtc(day.AddDays(1))));
+        var end = always.AddWork(start, TimeSpan.FromHours(24));
+        Assert.Equal(TimeSpan.FromHours(24), end - start);
+        Assert.Equal(day.AddDays(1).AddHours(24 - hours), z.ToLocal(end));
+        Assert.Equal(start, always.SubtractWork(end, TimeSpan.FromHours(24)));
+    }
+
+    [Theory]
+    [InlineData("Europe/Stockholm", 2027, 3, 20)]
+    [InlineData("Europe/Stockholm", 2027, 10, 24)]
+    [InlineData("America/New_York", 2027, 3, 7)]
+    [InlineData("America/New_York", 2027, 10, 31)]
+    [InlineData("Australia/Sydney", 2027, 3, 28)]
+    [InlineData("Australia/Sydney", 2027, 9, 26)]
+    public void Random_edits_across_daylight_saving_keep_every_event_on_its_calendar(string id, int y, int m, int d)
+    {
+        var z = Zone(id);
+        var days = WorkCalendar.Standard();
+        days.TimeZone = z;
+        var always = new WorkCalendar(TimeSpan.Zero, TimeSpan.FromDays(1), (DayOfWeek[])Enum.GetValues(typeof(DayOfWeek))) { TimeZone = z };
+        var shifts = new WorkCalendar(TimeSpan.FromHours(22), TimeSpan.FromDays(1), (DayOfWeek[])Enum.GetValues(typeof(DayOfWeek))) { TimeZone = z };
+        var from = new DateTime(y, m, d);
+        var s = new Schedule(days, z.ToUtc(from)) { TimeKind = TimeKind.Utc, DisplayTimeZone = z };
+        int[] rows = [s.AddResource("Day crew").Id, s.AddResource("Night shift", always).Id, s.AddResource("Late shift", shifts).Id];
+        var rnd = new Random(id.Length * 1000 + m * 31 + d);
+        var ids = new List<int>();
+        for (var i = 0; i < 40; i++)
+        {
+            ids.Add(s.AddEvent("E" + i, rows[i % 3], TimeSpan.FromMinutes(15 * rnd.Next(1, 120)), z.ToUtc(from.AddMinutes(15 * rnd.Next(0, 14 * 96)))).Id);
+        }
+
+        s.ScheduleAll();
+        for (var i = 0; i < 25; i++)
+        {
+            s.AddDependency(ids[rnd.Next(0, 20)], ids[rnd.Next(20, 40)], TimeSpan.FromMinutes(30 * rnd.Next(0, 6)));
+        }
+
+        s.ScheduleAll();
+
+        for (var step = 0; step < 300; step++)
+        {
+            var e = s.Events[ids[rnd.Next(ids.Count)]];
+            switch (rnd.Next(3))
+            {
+                case 0:
+                    s.Move(e.Id, z.ToUtc(from.AddMinutes(15 * rnd.Next(0, 14 * 96))), rows[rnd.Next(3)]);
+                    break;
+                case 1:
+                    s.Update(e.Id, e.Start.AddMinutes(15 * rnd.Next(-200, 200)), e.ResourceId, TimeSpan.FromMinutes(15 * rnd.Next(1, 120)));
+                    break;
+                default:
+                    s.Update(e.Id, z.ToUtc(from.AddDays(rnd.Next(0, 14)).AddHours(2).AddMinutes(15 * rnd.Next(0, 8))), e.ResourceId, e.Work);
+                    break;
+            }
+
+            foreach (var ev in s.Events.Where(x => !x.IsRemoved))
+            {
+                var cal = s.CalendarOf(ev);
+                Assert.False(z.IsSkipped(z.ToLocal(ev.Start)), ev.Name + " starts in the missing hour");
+                Assert.Equal(ev.Start, cal.NextWorkingInstant(ev.Start));
+                Assert.Equal(ev.End, cal.AddWork(ev.Start, ev.Work));
+                Assert.Equal(ev.Work, cal.WorkBetween(ev.Start, ev.End));
+                Assert.Equal(ev.Start, cal.SubtractWork(ev.End, ev.Work));
+                foreach (var dep in s.PredecessorsOf(ev.Id))
+                {
+                    Assert.True(ev.Start >= s.Events[dep.From].End, ev.Name + " starts before its predecessor ends");
+                }
+            }
+        }
+    }
+
     private static (Schedule S, TimelineModel M) Utc(string zone, DateTime start)
     {
         var z = Zone(zone);
