@@ -165,7 +165,10 @@ internal static class CalendarViewDemos
     private static CalendarOptions Watch(DemoContext ctx, CalendarOptions options)
     {
         // The steps hear navigation through the range reports: on to a later range, or into another view.
+        // A phone narrows the week to fewer days once the width is known (a later start, a shorter range): that is not a
+        // step, so the first start is taken again whenever the range's length changes.
         DateTime? first = null;
+        var span = TimeSpan.Zero;
         var probe = ctx.Probe;
         return new CalendarOptions
         {
@@ -175,6 +178,12 @@ internal static class CalendarViewDemos
             DaysOnPhone = options.DaysOnPhone, NarrowBelow = options.NarrowBelow, MilestonesAllDay = options.MilestonesAllDay,
             OnVisibleRangeChanged = r =>
             {
+                if (r.End - r.Start != span)
+                {
+                    span = r.End - r.Start;
+                    first = r.Start;
+                }
+
                 first ??= r.Start;
                 if (r.Start > first && r.View == options.View)
                 {

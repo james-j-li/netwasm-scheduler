@@ -755,6 +755,9 @@ if (process.env.PHONE) {
     const cwDays = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-dayhead').length);
     const cwT0 = await calTitle();
     const cwGrid = await page.evaluate(() => !!document.querySelector('[data-demo-box] .cal-grid'));
+    // The calendar on screen first (on an iPhone 13 it starts below the fold, under the demo's controls).
+    await page.evaluate(() => document.querySelector('[data-demo-box]')?.scrollIntoView({ block: 'start' }));
+    await wait(150);
     const cwBody = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .cal-scroll').getBoundingClientRect(); return { y: Math.round(Math.min(r.bottom, innerHeight) - 60) }; });
     await drag({ x: width - 30, y: cwBody.y }, { x: Math.round(width / 2) - 40, y: cwBody.y });
     await wait(400);
