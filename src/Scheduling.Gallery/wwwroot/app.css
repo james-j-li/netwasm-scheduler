@@ -259,6 +259,7 @@ html, body { margin: 0; height: 100%; }
   .g-step { font-size: 0.86rem; }
   .g-controls { gap: 0.5rem; }
   .g-field { flex-wrap: wrap; }
+  .g-field .segmented { flex-wrap: wrap; max-width: 100%; }
   .g-box { max-height: max(240px, 72vh); }
   .g-code pre { font-size: 0.72rem; }
   .g-pager a { flex: 1 1 100%; }

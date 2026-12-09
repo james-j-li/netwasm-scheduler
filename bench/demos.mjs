@@ -732,7 +732,7 @@ if (process.env.PHONE) {
       const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect();
       const names = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect();
       const b = [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.getBoundingClientRect())
-        .find((r) => r.width >= 24 && r.left > v.left + 90 && r.right < names.left - 4 && r.top > Math.max(v.top, 0) + 50 && r.bottom < Math.min(v.bottom, innerHeight));
+        .find((r) => r.width >= 24 && r.left + r.width / 2 > v.left + 90 && r.right < names.left - 4 && r.top > Math.max(v.top, 0) + 50 && r.bottom < Math.min(v.bottom, innerHeight));
       return b ? [{ x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }] : [];
     });
     if (rtlTouch.length) await press(rtlTouch[0], [[rtlTouch[0].x - 70, rtlTouch[0].y]]);
