@@ -1,5 +1,6 @@
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
+using Scheduling.Calendar;
 using Scheduling.Locales;
 using Scheduling.Recurrence;
 using Scheduling.Sources;
@@ -35,6 +36,11 @@ internal static class BenchPage
         if (name == "repeats")
         {
             return Repeats(search);
+        }
+
+        if (name == "calendar")
+        {
+            return CalendarBench(search);
         }
 
         var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
@@ -183,6 +189,70 @@ internal static class BenchPage
             El("ul", [Class("g-items bench-items"), Style("max-height:6rem"), .. items]),
             Div(Class("g-box"), Style("height:calc(100vh - 9rem);max-height:none"), new TimelineView(model).Render()),
             P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => model.LastAction.Value)));
+    }
+
+    // 0.8.0: ?bench=calendar&view=month|week|day&events=N: a calendar over N events (a year of them for the month, one week
+    // for the week), for bench/calendar.mjs and the screenshots. &locale=<name> a shipped language, &weeks=iso|locale week
+    // numbers, &allday=N all-day events a day in the week (the strip's "+n more"). Its own arrows (#cal-prev, #cal-next).
+    private static Node CalendarBench(string search)
+    {
+        var view = Word(search, "view") switch { "month" => CalendarViewKind.Month, "day" => CalendarViewKind.Day, _ => CalendarViewKind.Week };
+        var count = Math.Clamp(Number(search, "events", view == CalendarViewKind.Month ? 20000 : 2000), 1, 200000);
+        var allDay = Math.Clamp(Number(search, "allday", 0), 0, 20);
+        var today = TimelineModel.LocalNow().Date;
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        // Working 07:00 to 21:00 every day, so the events stay where they are put.
+        var hours = new WorkCalendar(TimeSpan.FromHours(7), TimeSpan.FromHours(21), Enum.GetValues<DayOfWeek>());
+        var start = view == CalendarViewKind.Month ? new DateTime(monday.Year, monday.Month, 1).AddDays(-7) : monday;
+        var schedule = new Schedule(hours, start);
+        var rows = Math.Max(1, Math.Min(400, count / 50));
+        for (var r = 0; r < rows; r++)
+        {
+            schedule.AddResource("Room " + TimeText.Int(r + 1));
+        }
+
+        var rnd = new Random(1);
+        var days = view == CalendarViewKind.Month ? 380 : 7;
+        for (var i = 0; i < count; i++)
+        {
+            var day = start.AddDays(rnd.Next(days));
+            var kind = rnd.Next(20);
+            // Mostly timed (half an hour to three hours), some all day, a few over several days.
+            var work = kind == 0 ? TimeSpan.FromHours(14 * rnd.Next(2, 5)) : kind == 1 ? TimeSpan.FromHours(14) : TimeSpan.FromMinutes(30 * rnd.Next(1, 7));
+            var at = kind <= 1 ? day.AddHours(7) : day.AddHours(7).AddMinutes(15 * rnd.Next(0, 48));
+            schedule.AddEvent("Event " + TimeText.Int(i + 1), i % rows, work, at);
+        }
+
+        for (var d = 0; d < 7 && allDay > 0; d++)
+        {
+            for (var k = 0; k < allDay; k++)
+            {
+                schedule.AddEvent("All day " + TimeText.Int(d * allDay + k + 1), (d + k) % rows, TimeSpan.FromHours(14), monday.AddDays(d).AddHours(7));
+            }
+        }
+
+        schedule.ScheduleAll();
+        var locale = Word(search, "locale") is { Length: > 0 } ln ? TimelineLocales.All.FirstOrDefault(l => l.Name == ln) : null;
+        var model = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.Id % 8, Now = TimelineModel.LocalNow, Locale = locale });
+        var weeks = Word(search, "weeks") switch { "iso" => WeekNumbering.Iso, "locale" => WeekNumbering.Locale, _ => WeekNumbering.None };
+        var calendar = new CalendarModel(model, new CalendarOptions { View = view, Date = view == CalendarViewKind.Month ? today : monday.AddDays(2), WeekNumbers = weeks, ScrollToHour = 8 });
+        model.Schedule.Changed += set =>
+        {
+            foreach (var id in set.EventsAdded)
+            {
+                Log("added " + model.Schedule.Events[id].Name);
+            }
+        };
+        GalleryJs.SetTitle("Bench: calendar");
+        return Div(
+            Class("gallery"),
+            Div(
+                Class("g-cal-bar"),
+                Button(Type("button"), Id("cal-prev"), Class("btn"), OnClick(calendar.Previous), "‹"),
+                Button(Type("button"), Id("cal-next"), Class("btn"), OnClick(calendar.Next), "›"),
+                El("h2", Class("g-cal-title"), Id("cal-title"), Text(() => calendar.Title))),
+            Div(Class("g-box g-cal-box"), Style("height:calc(100vh - 6rem);max-height:none"), new CalendarView(calendar).Render()),
+            P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => calendar.Status.Value)));
     }
 
     private static ExternalDrag? _drag;

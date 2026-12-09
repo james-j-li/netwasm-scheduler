@@ -442,9 +442,107 @@ New tokens (both themes; a host may set them):
 | `--tl-dst` | `#fde7c2` | `#5a3d0c` | The tag on a daylight saving day in the header. |
 | `--tl-dst-text` | `#7a4a00` | `#ffd89a` | Its text. |
 
+## Calendar
+
+0.8.0 adds `Scheduling.Calendar`: week, day and month views on the timeline's own model. A `CalendarModel` wraps a
+`TimelineModel` (yours, shown beside it, or one it keeps out of sight), so the selection, the undo history, the hooks
+(`OnEventClick`, `OnDateClick`, `OnSelect`, the drag callbacks, `OnSelectionChanged`, `OnEditRequest`,
+`OnContextMenu`), `CanEdit`, the per-event flags, `ConstrainTo`, `ValidRange`, `HiddenDays`, `VisibleHours`, the colours,
+the event sources and the repeating series are the timeline's, unchanged. It is its own assembly: the performance demo
+does not reference it, and the timeline did not grow for it (its edit routes were made `internal` and shared through
+`InternalsVisibleTo`; its words live after the timeline's in the shipped languages).
+
+| Type | Public API |
+|---|---|
+| `CalendarModel` | `new CalendarModel(timeline, options)` or `new CalendarModel(schedule, options, timelineOptions)`. `Timeline`, `Schedule`, `History`, `Options`; `View`, `Date` (signals), `SetView(view)`, `GoTo(date)`, `Next()`, `Previous()`, `Today()`, `Shift(days)` (a month in the month view); `Title` ("8 to 14 December 2026" in the locale), `VisibleRange`, `RangeChanged`; `Days()`, `WeekStart(d)`, `WeekNumber(d)`, `WeekNumbers` (a signal); `Resources`, `SetResources(ids)`, `DefaultResource`; `MoveTo(id, start)`, `ResizeTo(id, end)`, `MakeAllDay(id, day)`, `Create(start, end, resourceId, name)`, `RequestEdit(id)`, `StartRename(id)`, `SelectionRange`, `ClearRange()`; `EventsOn(day)`, `TimeOf(e)`, `IsAllDay(e)`, `Passes(e)`; `Narrow`, `PhoneDay`, `MoreDay`, `Status`, `FocusDay`, `FocusMinute`, `Rtl`, `Word(text)`, `Layout` (everything the view draws, as plain lists). |
+| `CalendarOptions` | `View`, `Date`, `Resources`, `DefaultResource`, `EventFilter`, `SlotMinutes` (30), `SnapMinutes` (15), `HourHeight` (48 px), `ScrollToHour` (7), `WeekNumbers` (`None`, `Iso`, `Locale`), `MaxEventsPerDay`, `OnMoreClick(MoreClickArgs)`, `OnNavLink(NavLinkArgs)`, `OnVisibleRangeChanged(CalendarRangeArgs)`, `DaysOnPhone` (3), `NarrowBelow` (640 px), `MilestonesAllDay` (true). |
+| `CalendarView` | `new CalendarView(calendar).Render()`: the time grid (a day or a week) or the month, with `calendar.mjs` and `scheduler-calendar.css`. No toolbar: the title, the arrows, Today and the view switcher are the host's. |
+| `CalendarLayout` | `Columns(...)` (events side by side in a day), `Lanes(...)` (bars across days), `VisibleLanes(count, capacity)`: the two layouts as plain arrays, public so a host or a test can check them. |
+| `CalendarText`, `CalendarWords` | The calendar's 22 words (`Of(locale, text)`, `With(locale, lines)` for a host's own language, `Complete(locale)`); the ten shipped languages carry them. |
+
+**The week and the day** are a time grid: a sticky header of days (each day's number a link), a gutter of hours, an
+all-day strip in lanes ("+n more" past three, two on a phone) and the days as columns. Events that overlap share a
+day's width, the earlier and longer first, and each spreads over the free columns to its right; a short event keeps
+22 px. Today's column is tinted and the now line has a dot in the gutter. Outside the working hours of the calendars
+shown is shaded, a day off is shaded whole, time ranges are bands, and a daylight saving day is drawn as it is: a
+23-hour day hatches the hour that does not happen, and a 25-hour day repeats its hour in every column of the view (the
+others hatch it). Drag a block to move it, drag either end to resize it, drag on empty time to add an event (or, with
+`SelectMode.Report`, to report the range), drag a block up into the strip to make it all day or a bar down into the
+hours to give it a time; Escape cancels. Every edit is one undo step, and every rule and hook applies.
+
+**The month** is six weeks: other months' days quiet, today marked, bars across the days an event covers (cut where a
+week or a "+n more" ends them, with square ends where they go on) and a dot and a time for an event within a day.
+"+n more" calls `OnMoreClick` or opens the calendar's own list. A drag to another day keeps the time of day; a drag
+across empty days adds an event over them; a bar's ends resize it. Week numbers (`Iso` or `Locale`) and day numbers
+are links: `OnNavLink`, or by default that week or day opens.
+
+**On a phone** (narrower than `NarrowBelow`) the week shows `DaysOnPhone` days: a swipe sideways moves a day at a time
+and snaps, a swipe up and down scrolls, a tap selects, a long press lifts an event or draws a range, and a selected
+event has round handles (44 px targets) at its ends. The month shows dots (three, then a count) for bars, a tap lists
+the day's events under it (or calls `OnMoreClick`), "+n more" opens a panel at the bottom, and a swipe changes month.
+
+**The keyboard**: arrows move between slots (or days, in the month) and, with an event selected, move it; Shift+↑↓
+resize it; Enter adds an event at the focused slot (twice: first it selects what is there); F2 renames; Delete; Page Up
+and Page Down go back and on; Home goes to today; Ctrl+Z, Ctrl+Y, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+A. The grid is an ARIA
+grid (rows of slots, a cell a day, `aria-activedescendant`), and a live region says what happened.
+
+### How work-based scheduling maps to blocks
+
+The engine schedules by work on a working calendar; the calendar draws where that work falls.
+
+- An event's block runs from its start to its end, both shown in `DisplayTimeZone`. When it goes past a day it is cut
+  into a block a day (square ends where it goes on), and the stretches outside its calendar's working time are hatched
+  inside the block, so a 3-hour job started at 16:30 on an 08:00 to 18:00 calendar shows 16:30 to 18:00 worked, the
+  night hatched, and 08:00 to 09:30 worked the next morning.
+- An event is **all day** when it is a milestone (with `MilestonesAllDay`) or when it covers its calendar's whole
+  working time from the first working instant of its first day to the last of its last day; it then sits in the strip
+  (or the month's bars) for those days.
+- **Move**: the drop is the event's "not before"; the engine starts it at the next working instant (a drop at 07:00 on
+  an 08:00 calendar starts at 08:00; on a weekend, on Monday). Links, constraints and levelling apply as they do in the
+  timeline.
+- **Resize the end**: the work becomes the working time between the start and the drop, snapped; where that lands past
+  the working day, the end is where the work ends and the status line says so.
+- **Resize the start**: the start moves and the end stays (`TimelineModel.SetStart`).
+- **Into the strip**: the event starts at the day's first working instant with a whole working day of work; **out of
+  it**: it starts where dropped with an hour of work. Each is one edit, one undo.
+- **Draw**: an event on `DefaultResource` with the work between the two ends on its calendar (at least the snap).
+
+```csharp
+var timeline = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
+var calendar = new CalendarModel(timeline, new CalendarOptions
+{
+    View = CalendarViewKind.Week,
+    WeekNumbers = WeekNumbering.Iso,
+    OnMoreClick = a => ShowDayList(a.Date, a.Events, a.Left, a.Top),
+});
+Div(
+    Div(Button(OnClick(calendar.Previous), "‹"), Button(OnClick(calendar.Today), "Today"), Button(OnClick(calendar.Next), "›"),
+        H2(Text(() => calendar.Title)), Button(OnClick(() => calendar.SetView(CalendarViewKind.Month)), "Month")),
+    new CalendarView(calendar).Render(),
+    new TimelineView(timeline).Render());                          // the same events, selection and undo
+```
+
+What a host brings: the title bar (`calendar.Title`), the arrows and Today, the view switcher, a date picker
+(`GoTo`), and, if it wants its own, the "+n more" popover (`OnMoreClick`) and the editor (`OnEditRequest`).
+
+New tokens (both themes; a host may set them; the calendar also uses the timeline's `--tl-*`):
+
+| Token | Light | Dark | For |
+|---|---|---|---|
+| `--cal-strip` | `rgba(90, 85, 140, 0.035)` | `rgba(200, 196, 255, 0.04)` | The all-day strip's background. |
+| `--cal-quiet` | `rgba(90, 85, 140, 0.035)` | `rgba(0, 0, 0, 0.18)` | Another month's day in the month. |
+| `--cal-quiet-text` | `#9a99ad` | `#6f6e86` | Its number. |
+| `--cal-today-disc` | `var(--tl-accent)` | the same | Today's number. |
+| `--cal-today-text` | `var(--tl-accent-text)` | the same | Its text. |
+| `--cal-skip` | `rgba(90, 85, 140, 0.16)` | `rgba(200, 196, 255, 0.14)` | The hatch of an hour a daylight saving day skips or lacks. |
+| `--cal-draft` | `rgba(124, 58, 237, 0.14)` | `rgba(167, 139, 250, 0.2)` | The range being drawn. |
+| `--cal-draft-edge` | `rgba(124, 58, 237, 0.7)` | `rgba(167, 139, 250, 0.85)` | Its edge. |
+| `--cal-picked` | `rgba(124, 58, 237, 0.1)` | `rgba(167, 139, 250, 0.14)` | Days being picked in the month or the strip. |
+| `--cal-half` | `rgba(90, 85, 140, 0.06)` | `rgba(200, 196, 255, 0.05)` | The half-hour line. |
+
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 90 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 100 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them (worded for a finger on a touch screen), the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -542,6 +640,16 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Languages](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=languages) | `languages` |
 |  | [First day and clock](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=first-day-and-clock) | `first-day-and-clock` |
 |  | [Right to left](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=right-to-left) | `right-to-left` |
+| Calendar | [Week view](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-week) | `calendar-week` |
+|  | [Day view](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-day) | `calendar-day` |
+|  | [All-day strip](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-all-day) | `calendar-all-day` |
+|  | [Overlapping events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-overlap) | `calendar-overlap` |
+|  | [Create and move in the week](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-create-move) | `calendar-create-move` |
+|  | [Month view](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-month) | `calendar-month` |
+|  | [More events in a day](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-more) | `calendar-more` |
+|  | [Day links and week numbers](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-nav-links) | `calendar-nav-links` |
+|  | [One calendar per resource](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-per-resource) | `calendar-per-resource` |
+|  | [Calendar and timeline on one model](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-and-timeline) | `calendar-and-timeline` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of
@@ -558,8 +666,9 @@ them in Chromium on each CI run, on a desktop and on two phones by touch (see [R
 | `src/Scheduling.Export` | 0.7.0 part 2: `TimelineExport` (CSV, PNG, print), with `export.mjs`. |
 | `src/Scheduling.Recurrence` | 0.7.0 part 3: repeating events (`RecurrenceRule`, `RecurringSeries`, `SeriesSet`, `OnRecurringEdit`), netstandard2.1 with no dependencies but the engine. |
 | `src/Scheduling.TimeZones` | 0.7.0 part 3: `TimeZones.Find`, IANA zones from `TimeZoneInfo` or, in a browser with no zone data, from `Intl` (`zones.mjs`). |
-| `src/Scheduling.Locales` | 0.7.0 part 3: `TimelineLocales`, ten languages for the timeline (de, fr, es, it, pt, nl, sv, zh-Hans, ja, ar). |
-| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 90 small demos in seventeen groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Locales` | 0.7.0 part 3: `TimelineLocales`, ten languages for the timeline (de, fr, es, it, pt, nl, sv, zh-Hans, ja, ar), and since 0.8.0 the calendar's words in each. |
+| `src/Scheduling.Calendar` | 0.8.0: the calendar (package `NetWasmScheduler.Calendar`): `CalendarModel` and `CalendarView` (week, day and month) on a `TimelineModel`, with `calendar.mjs` and `scheduler-calendar.css`. |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 100 small demos in eighteen groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
 | `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
 | `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask; since 0.7.0 part 2 it also serves an event feed of 100,000 events by range and takes the edits back. |

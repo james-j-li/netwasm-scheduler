@@ -205,7 +205,9 @@ function pressDelays(st) {
 
 function down(st, e) {
   if (e.button !== 0 && e.pointerType === "mouse") return;
-  if (e.target.closest?.("button, input, .cal-pop, .cal-daylist")) return;
+  // On a phone a month day's number is part of its cell (a tap lists the day; the list's title opens it).
+  const phoneNum = st.root.classList.contains("cal-narrow") && e.target.closest?.(".cal-cell [data-nav]");
+  if (!phoneNum && e.target.closest?.("button, input, .cal-pop, .cal-daylist")) return;
   if (st.drag) return;
   const touch = e.pointerType !== "mouse";
   const readonly = st.root.hasAttribute("data-readonly");
@@ -536,6 +538,7 @@ function swipeEnd(st, dx) {
 
 function click(st, e) {
   const nav = e.target.closest?.("[data-nav]");
+  if (nav && st.root.classList.contains("cal-narrow") && nav.closest(".cal-cell")) { e.preventDefault(); return; }
   if (nav) { e.preventDefault(); st.command(`nav:${nav.dataset.nav}`); return; }
   const wk = e.target.closest?.("[data-navweek]");
   if (wk) { e.preventDefault(); st.command(`navweek:${wk.dataset.navweek}`); return; }

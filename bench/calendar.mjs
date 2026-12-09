@@ -1,0 +1,280 @@
+// 0.8.0: the calendar's benchmark: the gallery's ?bench=calendar page in Chromium, every frame timed while it works.
+//
+//   dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
+//   node bench/calendar.mjs artifacts/gallery [results.txt]
+//
+// A month over 20,000 events: twelve months on with the arrow, a drag of an event to another day. A week of 2,000 events:
+// a scroll through the hours, a drag, a resize and a new event drawn. On a Pixel 7, by touch: a swipe through the days, a
+// long press that draws an event, one that moves an event, a handle that resizes it, and a tap on "+n more".
+// A frame over 33 ms fails a check. Headless Chromium in a container is slower than a laptop: compare runs on one machine,
+// and run a failing check again on its own before concluding (the machine may have been busy).
+import { createServer } from 'node:http';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { chromium, devices } = require('playwright');
+const root = process.argv[2] ?? 'artifacts/gallery';
+const out = process.argv[3];
+const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' };
+const exists = async (p) => { try { return (await stat(p)).isFile(); } catch { return false; } };
+const server = createServer(async (req, res) => {
+  let path = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/demos/, '');
+  if (path.endsWith('/')) path += 'index.html';
+  const file = join(root, path);
+  if (!(await exists(file))) { res.writeHead(404).end(); return; }
+  res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(await readFile(file));
+}).listen(0);
+const base = `http://127.0.0.1:${server.address().port}/demos/`;
+
+const stats = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const at = (q) => s[Math.min(s.length - 1, Math.floor(q * s.length))];
+  return { n: s.length, avg: s.reduce((a, b) => a + b, 0) / Math.max(1, s.length), p50: at(0.5), p95: at(0.95), max: s[s.length - 1] ?? 0, over33: s.filter((x) => x > 33.4).length };
+};
+const ms = (x) => x.toFixed(1);
+const lines = [];
+const checks = [];
+const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
+const row = (name, s) => {
+  const line = `${name.padEnd(40)} avg ${ms(s.avg).padStart(6)}  p50 ${ms(s.p50).padStart(6)}  p95 ${ms(s.p95).padStart(6)}  max ${ms(s.max).padStart(6)}  >33ms ${String(s.over33).padStart(3)}/${s.n}`;
+  lines.push(line);
+  return s;
+};
+
+// Frame times while `work` runs (in Node: mouse, touch, clicks), from requestAnimationFrame in the page.
+const record = async (page, work) => {
+  await page.evaluate(() => {
+    const r = { times: [], running: true, last: performance.now() };
+    const tick = (t) => { r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+    requestAnimationFrame((t) => { r.last = t; requestAnimationFrame(tick); });
+    window.__rec = r;
+  });
+  await work();
+  return page.evaluate(async () => {
+    await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)));
+    window.__rec.running = false;
+    return window.__rec.times.slice(1);
+  });
+};
+const frame = (page) => page.evaluate(() => new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))));
+
+const browser = await chromium.launch();
+const errors = [];
+const watch = (page) => {
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+};
+
+// ---- the month: 20,000 events ----------------------------------------------------------------------------
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  watch(page);
+  const t0 = Date.now();
+  await page.goto(`${base}?bench=calendar&view=month&events=20000`);
+  await page.waitForSelector('.cal-month .cal-ev', { timeout: 120000 });
+  const loadMs = Date.now() - t0;
+  const m0 = await page.evaluate(() => ({ title: document.querySelector('#cal-title').textContent, ev: document.querySelectorAll('.cal-ev').length, more: document.querySelectorAll('.cal-more').length }));
+  lines.push(`month, 20,000 events: loaded in ${loadMs} ms; ${m0.ev} bars and items, ${m0.more} “+n more” for ${m0.title}`);
+  const titles = [];
+  const nav = row('month: twelve months on (a click each)', stats(await record(page, async () => {
+    for (let i = 0; i < 12; i++) {
+      await page.click('#cal-next');
+      await frame(page);
+      titles.push(await page.evaluate(() => document.querySelector('#cal-title').textContent));
+    }
+  })));
+  check(nav.over33 === 0 && new Set(titles).size === 12, `month: twelve months on over 20,000 events paint every frame in time (${nav.over33} of ${nav.n} over 33 ms, max ${ms(nav.max)}; ${titles[0]} to ${titles[11]})`);
+  // Back, and a drag of an item to the next day.
+  const back = row('month: twelve months back', stats(await record(page, async () => { for (let i = 0; i < 12; i++) { await page.click('#cal-prev'); await frame(page); } })));
+  check(back.over33 === 0, `month: twelve months back paint every frame in time (${back.over33} of ${back.n} over 33 ms)`);
+  const item = await page.evaluate(() => {
+    const e = [...document.querySelectorAll('.cal-month .cal-item')].find((x) => { const r = x.getBoundingClientRect(); return r.top > 200 && r.bottom < innerHeight - 100 && r.left > 100 && r.right < innerWidth - 300; });
+    if (!e) return null;
+    const r = e.getBoundingClientRect();
+    return { id: e.dataset.id, x: Math.round(r.left + 30), y: Math.round(r.top + r.height / 2), w: +document.querySelector('.cal-month').dataset.cellW, label: e.getAttribute('aria-label') };
+  });
+  let status = '';
+  const drag = row('month: a drag to the next day', stats(await record(page, async () => {
+    if (!item) return;
+    await page.mouse.move(item.x, item.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 40; i++) { await page.mouse.move(item.x + (item.w * i) / 40, item.y + (i % 3)); await frame(page); }
+    await page.mouse.up();
+    await frame(page);
+    status = await page.evaluate(() => document.querySelector('#bench-status').textContent);
+  })));
+  const time = item?.label.match(/\d\d:\d\d/)?.[0] ?? '?';
+  check(!!item && drag.over33 === 0 && status.includes(time), `month: a drag of an event to the next day paints every frame in time and keeps its time of day (${drag.over33} of ${drag.n} over 33 ms; “${status.slice(0, 70)}”)`);
+  await page.close();
+}
+
+// ---- the week: 2,000 events -------------------------------------------------------------------------------
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  watch(page);
+  const t0 = Date.now();
+  await page.goto(`${base}?bench=calendar&view=week&events=2000&allday=4`);
+  await page.waitForSelector('.cal-grid .cal-ev', { timeout: 120000 });
+  const loadMs = Date.now() - t0;
+  const w0 = await page.evaluate(() => ({ blocks: document.querySelectorAll('.cal-block').length, bars: document.querySelectorAll('.cal-strip .cal-ev').length, title: document.querySelector('#cal-title').textContent }));
+  lines.push(`week, 2,000 events: loaded in ${loadMs} ms; ${w0.blocks} blocks, ${w0.bars} all-day bars for ${w0.title}`);
+  const scroll = row('week: a scroll down and up the hours', stats(await record(page, () => page.evaluate(async () => {
+    const sc = document.querySelector('.cal-scroll');
+    for (let i = 0; i < 240; i++) { await new Promise((r) => requestAnimationFrame(r)); sc.scrollTop += i < 120 ? 9 : -9; }
+  }))));
+  check(scroll.over33 === 0, `week: scrolling the hours of 2,000 events paints every frame in time (${scroll.over33} of ${scroll.n} over 33 ms, max ${ms(scroll.max)})`);
+  // A block in the middle of the screen, wide enough to grab.
+  const pick = () => page.evaluate(() => {
+    const sc = document.querySelector('.cal-scroll').getBoundingClientRect();
+    const e = [...document.querySelectorAll('.cal-block')].find((x) => { const r = x.getBoundingClientRect(); return r.width >= 12 && r.height >= 40 && r.top > sc.top + 160 && r.bottom < sc.bottom - 120 && r.left > sc.left + 80 && r.right < sc.right - 260; });
+    if (!e) return null;
+    const r = e.getBoundingClientRect();
+    return { id: e.dataset.id, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + 12), bottom: Math.round(r.bottom - 2), w: +document.querySelector('.cal-grid').dataset.colW };
+  });
+  const say = () => page.evaluate(() => document.querySelector('#bench-status').textContent);
+  const b1 = await pick();
+  let s1 = '';
+  const drag = row('week: a drag of a block a day on', stats(await record(page, async () => {
+    if (!b1) return;
+    await page.mouse.move(b1.x, b1.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 40; i++) { await page.mouse.move(b1.x + (b1.w * i) / 40, b1.y + i); await frame(page); }
+    await page.mouse.up();
+    await frame(page);
+    s1 = await say();
+  })));
+  check(!!b1 && drag.over33 === 0 && /now starts/.test(s1), `week: a drag among 2,000 events paints every frame in time (${drag.over33} of ${drag.n} over 33 ms, max ${ms(drag.max)}; “${s1.slice(0, 60)}”)`);
+  const b2 = await pick();
+  let s2 = '';
+  const resize = row('week: a resize by the bottom edge', stats(await record(page, async () => {
+    if (!b2) return;
+    await page.mouse.move(b2.x, b2.bottom);
+    await page.mouse.down();
+    for (let i = 1; i <= 30; i++) { await page.mouse.move(b2.x, b2.bottom + (60 * i) / 30); await frame(page); }
+    await page.mouse.up();
+    await frame(page);
+    s2 = await say();
+  })));
+  check(!!b2 && resize.over33 === 0 && /ends/.test(s2), `week: a resize paints every frame in time (${resize.over33} of ${resize.n} over 33 ms, max ${ms(resize.max)}; “${s2.slice(0, 60)}”)`);
+  // Drawn at the bottom of the hours, where the events are fewer (or over them: a drawn range may start on top of one only
+  // where it is empty; the grid's own layer is under the blocks).
+  const spot = await page.evaluate(() => {
+    const g = document.querySelector('.cal-grid');
+    const sc = document.querySelector('.cal-scroll');
+    sc.scrollTop = sc.scrollHeight;
+    const r = g.getBoundingClientRect(), w = +g.dataset.colW;
+    for (let y = Math.min(r.bottom, innerHeight) - 80; y > r.top + 200; y -= 10) {
+      for (let c = 0; c < 7; c++) {
+        const x = r.left + (c + 0.5) * w;
+        let clear = true;
+        for (let dy = 0; dy <= 60 && clear; dy += 6) clear = !document.elementFromPoint(x, y + dy)?.closest('.cal-ev');
+        if (clear) return { x: Math.round(x), y: Math.round(y) };
+      }
+    }
+    return null;
+  });
+  await frame(page);
+  let s3 = '';
+  const create = row('week: a new event drawn', stats(await record(page, async () => {
+    if (!spot) return;
+    await page.mouse.move(spot.x, spot.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 30; i++) { await page.mouse.move(spot.x, spot.y + (48 * i) / 30); await frame(page); }
+    await page.mouse.up();
+    await frame(page);
+    s3 = await say();
+  })));
+  check(!!spot && create.over33 === 0 && /Added/.test(s3), `week: drawing an event paints every frame in time (${create.over33} of ${create.n} over 33 ms, max ${ms(create.max)}; “${s3.slice(0, 60)}”)`);
+  await page.close();
+}
+
+// ---- a Pixel 7, by touch ---------------------------------------------------------------------------------------
+{
+  const device = devices['Pixel 7'];
+  const context = await browser.newContext({ ...device });
+  const page = await context.newPage();
+  watch(page);
+  const cdp = await context.newCDPSession(page);
+  const wait = (t) => page.waitForTimeout(t);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const tap = async ({ x, y }) => { await touch('touchStart', [{ x, y, id: 1 }]); await wait(40); await touch('touchEnd', []); await wait(150); };
+  const path = async ({ x, y }, { x: tx, y: ty }, n, hold) => {
+    await touch('touchStart', [{ x, y, id: 1 }]);
+    await wait(hold);
+    for (let i = 1; i <= n; i++) { await touch('touchMove', [{ x: x + ((tx - x) * i) / n, y: y + ((ty - y) * i) / n, id: 1 }]); await wait(16); }
+    await touch('touchEnd', []);
+    await wait(200);
+  };
+  await page.goto(`${base}?bench=calendar&view=week&events=400&allday=4`);
+  await page.waitForSelector('.cal-grid .cal-ev', { timeout: 120000 });
+  const width = device.viewport.width;
+  const p0 = await page.evaluate(() => ({ days: document.querySelectorAll('.cal-dayhead').length, title: document.querySelector('#cal-title').textContent, wide: document.documentElement.scrollWidth }));
+  const say = () => page.evaluate(() => document.querySelector('#bench-status').textContent);
+  const scrollY = await page.evaluate(() => { const r = document.querySelector('.cal-scroll').getBoundingClientRect(); return Math.round(Math.min(r.bottom, innerHeight) - 80); });
+  let t1 = '';
+  const swipe = row('Pixel 7: a swipe on a day', stats(await record(page, async () => {
+    await path({ x: width - 30, y: scrollY }, { x: 60, y: scrollY }, 16, 20);
+    await wait(400);
+    t1 = await page.evaluate(() => document.querySelector('#cal-title').textContent);
+  })));
+  check(p0.days === 3 && p0.wide <= width && t1 !== p0.title && swipe.over33 === 0, `Pixel 7: three days (${p0.days}), no sideways scroll (${p0.wide} px), a swipe goes on (“${p0.title}” to “${t1}”) with every frame in time (${swipe.over33} of ${swipe.n} over 33 ms)`);
+  // A long press on empty time draws an event.
+  const empty = await page.evaluate(() => {
+    const g = document.querySelector('.cal-grid');
+    const r = g.getBoundingClientRect(), w = +g.dataset.colW;
+    for (let y = Math.max(r.top, 260); y < Math.min(r.bottom, innerHeight) - 90; y += 12) {
+      for (let c = 0; c < +g.dataset.cols; c++) {
+        const x = r.left + (c + 0.5) * w;
+        let clear = true;
+        for (let dy = 0; dy <= 70 && clear; dy += 10) clear = !document.elementFromPoint(x, y + dy)?.closest('.cal-ev');
+        if (clear) return { x: Math.round(x), y: Math.round(y) };
+      }
+    }
+    return null;
+  });
+  let c1 = '';
+  const draw = row('Pixel 7: a long press that draws', stats(await record(page, async () => {
+    if (empty) await path(empty, { x: empty.x, y: empty.y + 60 }, 12, 650);
+    c1 = await say();
+  })));
+  check(!!empty && /Added/.test(c1) && draw.over33 === 0, `Pixel 7: a long press on empty time draws an event (“${c1.slice(0, 50)}”; ${draw.over33} of ${draw.n} over 33 ms)`);
+  // The new event is selected: its round handle resizes it at once.
+  const handle = await page.evaluate(() => { const h = document.querySelector('.cal-block.selected .cal-edge.bottom'); if (!h) return null; const r = h.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: r.width, h: r.height }; });
+  let c2 = '';
+  const resize = row('Pixel 7: a handle that resizes', stats(await record(page, async () => {
+    if (handle) await path(handle, { x: handle.x, y: handle.y + 48 }, 12, 30);
+    c2 = await say();
+  })));
+  check(!!handle && handle.w >= 44 && handle.h >= 44 && /ends/.test(c2) && resize.over33 === 0, `Pixel 7: the selected event's handle (${handle?.w}x${handle?.h} px) resizes it (“${c2.slice(0, 50)}”; ${resize.over33} of ${resize.n} over 33 ms)`);
+  // A long press on an event lifts it; a drag moves it.
+  const block = await page.evaluate(() => {
+    const e = [...document.querySelectorAll('.cal-block:not(.selected)')].find((x) => { const r = x.getBoundingClientRect(); return r.height >= 40 && r.width >= 30 && r.top > 260 && r.bottom < innerHeight - 120; });
+    if (!e) return null;
+    const r = e.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + 14) };
+  });
+  let c3 = '';
+  const move = row('Pixel 7: a long press that moves', stats(await record(page, async () => {
+    if (block) await path(block, { x: block.x, y: block.y + 72 }, 14, 650);
+    c3 = await say();
+  })));
+  check(!!block && /now starts/.test(c3) && move.over33 === 0, `Pixel 7: a long press lifts an event and a drag moves it (“${c3.slice(0, 50)}”; ${move.over33} of ${move.n} over 33 ms)`);
+  // "+n more" in the all-day strip: a bottom panel with the day's events, 44 px rows.
+  await page.evaluate(() => { document.querySelector('.cal-scroll').scrollTop = 0; });
+  const more = await page.evaluate(() => { const b = document.querySelector('.cal-strip .cal-more'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), h: r.height }; });
+  if (more) await tap(more);
+  await frame(page);
+  const sheet = await page.evaluate(() => { const s = document.querySelector('.cal-pop.cal-sheet'); if (!s) return null; const r = s.getBoundingClientRect(); const i = s.querySelector('.cal-pop-item')?.getBoundingClientRect(); return { bottom: Math.round(r.bottom), item: i ? Math.round(i.height) : 0, items: s.querySelectorAll('.cal-pop-item').length }; });
+  check(!!more && !!sheet && sheet.items > 2 && sheet.item >= 44 && Math.abs(sheet.bottom - (await page.evaluate(() => document.querySelector('.cal-viewport').getBoundingClientRect().bottom))) < 2,
+    `Pixel 7: a tap on “+n more” opens a bottom panel of ${sheet?.items} events, ${sheet?.item} px rows`);
+  await context.close();
+}
+
+check(errors.length === 0, `no errors${errors.length ? ': ' + errors.slice(0, 5).join(' | ') : ''}`);
+await browser.close();
+server.close();
+const report = [...lines, '', ...checks, '', `${checks.filter((c) => c.startsWith('ok')).length} of ${checks.length} calendar checks passed`].join('\n');
+console.log(report);
+if (out) await writeFile(out, report + '\n');

@@ -488,7 +488,14 @@ public sealed class CalendarView(CalendarModel model) : Component
             Attr("role", close ? "dialog" : "region"),
             Attr("aria-label", m.Fill(CalendarText.EventsOn, m.Locale.LongDay(day))),
         };
-        var head = new List<Content> { Class("cal-pop-head"), Span(Class("cal-pop-title"), m.Fill(CalendarText.EventsOn, m.Locale.LongDay(day))) };
+        // The phone's list under the month: its title is the day's link (the cell's number lists the day there).
+        var head = new List<Content>
+        {
+            Class("cal-pop-head"),
+            close
+                ? Span(Class("cal-pop-title"), m.Fill(CalendarText.EventsOn, m.Locale.LongDay(day)))
+                : Button(Type("button"), Class("cal-pop-title cal-pop-link"), Attr("data-nav", TimeText.Iso(day)), m.Fill(CalendarText.EventsOn, m.Locale.LongDay(day))),
+        };
         if (close)
         {
             head.Add(Button(Type("button"), Class("cal-pop-close"), Attr("aria-label", m.Word(CalendarText.Close)), Attr("data-close", "1"), OnClick(() => m.MoreDay.Value = null), "×"));

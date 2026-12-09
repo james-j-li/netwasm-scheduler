@@ -230,7 +230,7 @@ if (process.env.PHONE) {
         const v = document.querySelector('[data-demo-box] .tl-viewport, [data-demo-box] .cal-viewport');
         if (!v) return null;
         const r = v.getBoundingClientRect();
-        return { left: r.left, right: r.right, height: r.height, bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev').length };
+        return { left: r.left, right: r.right, height: r.height, bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .cal-dot').length };
       });
       const what = [];
       if (errors.length) what.push(`errors: ${errors.join(' | ')}`);
@@ -754,7 +754,7 @@ if (process.env.PHONE) {
     await open('calendar-week');
     const cwDays = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-dayhead').length);
     const cwT0 = await calTitle();
-    const cwGrid = await calMid('.cal-grid');
+    const cwGrid = await page.evaluate(() => !!document.querySelector('[data-demo-box] .cal-grid'));
     const cwBody = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .cal-scroll').getBoundingClientRect(); return { y: Math.round(Math.min(r.bottom, innerHeight) - 60) }; });
     await drag({ x: width - 30, y: cwBody.y }, { x: Math.round(width / 2) - 40, y: cwBody.y });
     await wait(400);
@@ -767,7 +767,7 @@ if (process.env.PHONE) {
     if (cwEv2) await press(cwEv2, [[cwEv2.x, cwEv2.y + 60]]);
     const cwMoved = await tick(3);
     check(cwDays === 3 && !!cwGrid && cwT0 !== cwT1 && cwSwiped && !!cwEv && cwSel && !!cwEv2 && cwMoved,
-      `${tag} Calendar (calendar-week): ${cwDays} days on a phone, a swipe goes on (“${cwT0}” to “${cwT1}”), a tap selects, a long press lifts and moves; each ticks its step`);
+      `${tag} Calendar (calendar-week): ${cwDays} days on a phone, a swipe goes on (“${cwT0}” to “${cwT1}”), a tap selects, a long press lifts and moves; each ticks its step (${[!!cwGrid, cwSwiped, !!cwEv, cwSel, !!cwEv2, cwMoved].map(Number).join('')})`);
     await open('calendar-create-move');
     const ccEmpty = await page.evaluate(() => {
       document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' });
@@ -795,16 +795,16 @@ if (process.env.PHONE) {
       `${tag} Calendar (calendar-create-move): a long press draws an event, its handle (${ccHandle?.w}x${ccHandle?.h} px) resizes it, Undo; each ticks its step`);
     await open('calendar-month');
     const cmDots = await page.evaluate(() => ({ dots: document.querySelectorAll('[data-demo-box] .cal-dots .cal-dot').length, bars: document.querySelectorAll('[data-demo-box] .cal-ev').length }));
+    const cmCell = await calMid('.cal-cell:not(.quiet):has(.cal-dot) .cal-daynum');
+    if (cmCell) await tap(cmCell);
+    const cmList = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-daylist .cal-pop-item').length);
+    const cmListed = await tick(2);
     const cmT0 = await calTitle();
     const cmBody = await calMid('.cal-cell.today, .cal-cell:not(.quiet)');
     if (cmBody) await drag({ x: width - 30, y: cmBody.y }, { x: 40, y: cmBody.y });
     await wait(400);
     const cmT1 = await calTitle();
     const cmSwiped = await tick(1);
-    const cmCell = await calMid('.cal-cell:not(.quiet):not(.off)');
-    if (cmCell) await tap(cmCell);
-    const cmList = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-daylist .cal-pop-item').length);
-    const cmListed = await tick(2);
     check(cmDots.dots > 10 && cmDots.bars === 0 && cmT0 !== cmT1 && cmSwiped && cmListed && cmList > 0,
       `${tag} Calendar (calendar-month): dots (${cmDots.dots}) for bars, a swipe changes the month (“${cmT0}” to “${cmT1}”), a tap lists the day (${cmList} events); each ticks its step`);
     await open('calendar-more');
