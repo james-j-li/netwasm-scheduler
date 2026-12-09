@@ -183,7 +183,7 @@ function step() {
     carry.frame = requestAnimationFrame(step);
   }
   const b = hit.body.getBoundingClientRect();
-  send(`over:${hit.key}:${(carry.x - b.left - 10).toFixed(1)}:${(carry.y - b.top).toFixed(1)}`);
+  send(`over:${hit.key}:${Math.round(carry.x - b.left - 10)}:${Math.round(carry.y - b.top)}`);
 }
 
 function hitTest(x, y) {
@@ -219,7 +219,7 @@ function finish() {
   const hit = hitTest(carry.x, carry.y);
   if (hit) {
     const b = hit.body.getBoundingClientRect();
-    send(`drop:${hit.key}:${(carry.x - b.left - 10).toFixed(1)}:${(carry.y - b.top).toFixed(1)}`);
+    send(`drop:${hit.key}:${Math.round(carry.x - b.left - 10)}:${Math.round(carry.y - b.top)}`);
   } else {
     send("cancel");
   }

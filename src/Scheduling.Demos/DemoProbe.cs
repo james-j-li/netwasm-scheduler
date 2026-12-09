@@ -169,7 +169,20 @@ public sealed class DemoProbe
         _model = model;
         InitialScale = model.Scale.Peek();
         Remember();
-        model.Schedule.Changed += _pending.Add;
+        model.Schedule.Changed += set =>
+        {
+            if (set.IsLoad)
+            {
+                // 0.7.0 part 2: data a loader brought in or dropped is not something the user did: its events are remembered
+                // as they are now, at once (a loader refreshes rows without a new revision, so a sync may be far off).
+                Grow(model.Schedule.Events.Count);
+                RememberOnly(set.EventsAdded);
+                RememberOnly(set.EventsUpdated);
+                return;
+            }
+
+            _pending.Add(set);
+        };
     }
 
     /// <summary>Counts the change sets raised since the last call. <see cref="DemoInstance.IsDone"/> calls it.</summary>
@@ -183,14 +196,6 @@ public sealed class DemoProbe
         var s = m.Schedule;
         foreach (var set in _pending)
         {
-            if (set.IsLoad)
-            {
-                // 0.7.0 part 2: data a loader brought in or dropped is not something the user did.
-                Grow(s.Events.Count);
-                Remember();
-                continue;
-            }
-
             ChangeSets++;
             LastChange = set;
             EventsAdded += set.EventsAdded.Count;
@@ -252,6 +257,16 @@ public sealed class DemoProbe
         for (var i = old; i < count; i++)
         {
             _names[i] = "";
+        }
+    }
+
+    private void RememberOnly(IEnumerable<int> ids)
+    {
+        var events = _model!.Schedule.Events;
+        foreach (var id in ids)
+        {
+            var e = events[id];
+            (_names[id], _starts[id], _resources[id], _work[id], _done[id]) = (e.Name, e.Start, e.ResourceId, e.Work, e.PercentDone);
         }
     }
 

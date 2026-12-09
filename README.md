@@ -287,7 +287,7 @@ New tokens (both themes; a host may set them):
 
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 72 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 75 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them (worded for a finger on a touch screen), the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -367,6 +367,9 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Failed load and retry](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=load-retry) | `load-retry` |
 |  | [Several sources](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=several-sources) | `several-sources` |
 |  | [Load, edit, save](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=load-edit-save) | `load-edit-save` |
+| Drag in | [Drag in from a list](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=drag-from-list) | `drag-from-list` |
+|  | [Accept or refuse a drop](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=accept-drop) | `accept-drop` |
+|  | [Two timelines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=two-timelines) | `two-timelines` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of

@@ -570,6 +570,42 @@ if (process.env.PHONE) {
     const se2 = await tick(2);
     await button('save');
     check(se1 && se2 && await tick(3), `${tag} Sources (load-edit-save): a held drag, a held drag on empty space and Save tick all three (${se1}, ${se2})`);
+    // 0.7.0 part 2, drag in: a swipe on the list scrolls it (nothing picked up); a long press on a job and a drag onto a crew
+    // drops it; on two timelines, a held booking dragged from one into the other.
+    await open('drag-from-list');
+    const listAt = await at('.g-items');
+    let listScrolled = 0;
+    if (listAt) {
+      await drag({ x: listAt.x, y: listAt.y + 20 }, { x: listAt.x, y: listAt.y - 40 });
+      listScrolled = await page.evaluate(() => document.querySelector('.g-items').scrollTop);
+      await page.evaluate(() => { document.querySelector('.g-items').scrollTop = 0; });
+    }
+    const pickedBySwipe = await tick(1);
+    const job = await at('.g-items [data-drag-key="job-3"]');
+    const crew = await page.evaluate(() => {
+      const l = [...document.querySelectorAll('[data-demo-box] .tl-row-name')].find((e) => e.textContent === 'South crew');
+      const v = document.querySelector('[data-demo-box] .tl-viewport');
+      const g = v.querySelector('.tl-labels').getBoundingClientRect().right, r = l.getBoundingClientRect();
+      return { x: Math.round(g + 60), y: Math.round(r.top + r.height / 2) };
+    });
+    if (job) await press(job, [[job.x, job.y + 40], [crew.x, crew.y]]);
+    check(listScrolled > 0 && !pickedBySwipe && !!job && await tick(1), `${tag} Drag in (drag-from-list): a swipe scrolls the list (${listScrolled} px) and picks nothing up, a long press and a drag drops a job on a crew`);
+    await open('two-timelines');
+    const held = await page.evaluate(() => {
+      document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' });
+      const e = document.querySelector('[data-demo-box] .bar');
+      const r = e.getBoundingClientRect();
+      return { x: Math.round(r.left + Math.min(r.width / 2, 30)), y: Math.round(r.top + r.height / 2) };
+    });
+    await wait(300);
+    const into = await page.evaluate(() => {
+      const l = [...document.querySelectorAll('[data-demo-box2] .tl-row-name')].find((e) => e.textContent === 'South crew');
+      const v = document.querySelector('[data-demo-box2] .tl-viewport');
+      const g = v.querySelector('.tl-labels').getBoundingClientRect().right, r = l.getBoundingClientRect();
+      return { x: Math.round(g + 80), y: Math.round(r.top + r.height / 2) };
+    });
+    if (into.y < device.viewport.height - 10) await press(held, [[held.x + 5, held.y + 30], [into.x, into.y]]);
+    check(into.y < device.viewport.height - 10 && await tick(1), `${tag} Drag in (two-timelines): a held booking dragged out of Requests lands in Plan`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1317,6 +1353,80 @@ await settle();
 const saved = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? document.querySelector('#g-notes')?.textContent ?? '');
 check(le1 && le2 && await tick(3), `Sources (load-edit-save): a job moved, an event drawn, Save ticks all three (${saved.split('\n')[0].slice(0, 80)})`);
 
+// ---- 0.7.0 part 2: drag in --------------------------------------------------------------------------------------
+const itemAt = (label) => page.evaluate((label) => {
+  const e = [...document.querySelectorAll('.g-items [data-drag-key]')].find((e) => e.dataset.dragLabel === label);
+  if (!e) return null;
+  e.scrollIntoView({ block: 'nearest' });
+  const r = e.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}, label);
+const rowAt = (box, name, frac = 0.3) => page.evaluate(([box, name, frac]) => {
+  const l = [...document.querySelectorAll(`[${box}] .tl-row-name`)].find((e) => e.textContent === name);
+  const v = document.querySelector(`[${box}] .tl-viewport`);
+  if (!l || !v) return null;
+  const g = v.querySelector('.tl-labels').getBoundingClientRect().right, r = v.getBoundingClientRect(), lr = l.getBoundingClientRect();
+  return { x: g + (r.right - g) * frac, y: lr.top + lr.height / 2 };
+}, [box, name, frac]);
+const carryTo = async (from, to, look) => {
+  if (!from || !to) return null;
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 14 });
+  await page.waitForTimeout(80);
+  const seen = look ? await page.evaluate(look) : null;
+  await page.mouse.up();
+  await settle();
+  return seen;
+};
+const preview = () => ({ row: !!document.querySelector('[data-demo-box] .tl-drop-row'), bar: document.querySelector('[data-demo-box] .tl-drop-bar')?.textContent ?? '', refused: !!document.querySelector('[data-demo-box] .tl-drop-row.refused') });
+// Drag in (drag-from-list): a job dropped on a crew (row tinted, bar drawn), another on another day, Undo; the keyboard route.
+await open('drag-from-list');
+const dl1Seen = await carryTo(await itemAt('Paint hall'), await rowAt('data-demo-box', 'South crew', 0.3), preview);
+const dg1 = await tick(1);
+await carryTo(await itemAt('Survey loft'), await rowAt('data-demo-box', 'North crew', 0.7));
+const dg2 = await tick(2);
+await page.click('[data-control="undo"]').catch(() => {});
+const dg3 = await tick(3);
+const before2 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar').length);
+await page.focus('.g-items [data-drag-key="job-3"]').catch(() => {});
+await page.keyboard.press('Enter');
+await page.keyboard.press('ArrowDown');
+await page.keyboard.press('ArrowRight');
+await page.waitForTimeout(150);
+const said = await page.evaluate(() => document.querySelector('.tl-live')?.textContent ?? '');
+await page.keyboard.press('Enter');
+await settle();
+const after2 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar').length);
+check(dl1Seen?.row && /Paint hall/.test(dl1Seen?.bar ?? '') && dg1 && dg2 && dg3 && after2 === before2 + 1 && /Strip wallpaper: South crew/.test(said),
+  `Drag in (drag-from-list): a job carried over a crew tints the row and draws the bar (${JSON.stringify(dl1Seen)}), two drops and Undo tick all three, Enter-arrows-Enter places one (“${said}”)`);
+// Drag in (accept-drop): Fit kitchen refused over North crew, dropped on Fitters, any job refused on a Saturday.
+await open('accept-drop');
+const refusedSeen = await carryTo(await itemAt('Fit kitchen'), await rowAt('data-demo-box', 'North crew', 0.3), preview);
+const ad1 = await tick(1);
+await carryTo(await itemAt('Fit kitchen'), await rowAt('data-demo-box', 'Fitters', 0.3));
+const ad2 = await tick(2);
+const satSpot = await page.evaluate(() => {
+  const t = [...document.querySelectorAll('[data-demo-box] .tl-tick')].find((t) => /^Sat/.test(t.textContent.trim()));
+  const l = [...document.querySelectorAll('[data-demo-box] .tl-row-name')].find((e) => e.textContent === 'South crew');
+  if (!t || !l) return null;
+  const r = t.getBoundingClientRect(), lr = l.getBoundingClientRect();
+  return { x: r.left + Math.min(30, r.width / 2) + 10, y: lr.top + lr.height / 2 };
+});
+await carryTo(await itemAt('Paint hall'), satSpot);
+check(refusedSeen?.refused && ad1 && ad2 && !!satSpot && await tick(3), `Drag in (accept-drop): Fit kitchen over North crew is drawn refused, on Fitters it lands, a Saturday refuses any job`);
+// Drag in (two-timelines): a booking out of Requests into Plan; Undo in Requests; one from Plan back up.
+await open('two-timelines');
+await page.waitForSelector('[data-demo-box2] .bar', { timeout: 10000 }).catch(() => {});
+const firstOf = (box) => page.evaluate((box) => { const e = document.querySelector(`[${box}] .bar`); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 }; }, box);
+const planBefore = await page.evaluate(() => document.querySelectorAll('[data-demo-box2] .bar').length);
+await carryTo(await firstOf('data-demo-box'), await rowAt('data-demo-box2', 'South crew', 0.5));
+const planAfter = await page.evaluate(() => document.querySelectorAll('[data-demo-box2] .bar').length);
+const tt1 = await tick(1);
+await page.click('[data-control="undo-in-requests"]').catch(() => {});
+const tt2 = await tick(2);
+await carryTo(await firstOf('data-demo-box2'), await rowAt('data-demo-box', 'Asked for', 0.6));
+check(tt1 && planAfter === planBefore + 1 && tt2 && await tick(3), `Drag in (two-timelines): a booking dragged out of Requests lands in Plan (${planBefore} → ${planAfter} bars), Undo in Requests, one dragged back up tick all three`);
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
@@ -1353,7 +1463,9 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // the rule checks the gallery builds), plus 1%.
 // Step 4: 1,710 KB (67 demos: ValidRange, HiddenDays, VisibleHours and the folded axis, and their three demos), plus 1%.
 // 0.7.0 part 2, step 1: 1,874 KB (72 demos: Scheduling.Sources, its loader and async fetches, and the five Sources demos), plus 1%.
-const GALLERY_BUDGET_KB = 1893;
+// Step 2: 1,953 KB (75 demos: ExternalDrag in Scheduling.Sources, event transfer between timelines, the three Drag in demos,
+// the item lists and second boxes in the gallery, and the ?bench=drag page), plus 1%.
+const GALLERY_BUDGET_KB = 1973;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

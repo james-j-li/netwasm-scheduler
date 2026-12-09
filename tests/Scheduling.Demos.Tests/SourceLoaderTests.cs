@@ -323,6 +323,27 @@ public class SourceLoaderTests
     }
 
     [Fact]
+    public void An_edit_after_loading_is_not_a_load()
+    {
+        var s = new Schedule(WorkCalendar.Standard(), Start.AddHours(8));
+        s.AddResource("A");
+        s.AddResource("B");
+        s.ScheduleAll();
+        var loader = new SourceLoader(s, new SourceLoaderOptions { End = Start.AddDays(364) });
+        loader.Add(new FunctionSource("f", r => [new SourceEvent("x1", "Job", "0", Start.AddHours(9), TimeSpan.FromHours(4))]));
+        var m = new TimelineModel(s, new TimelineOptions());
+        m.OnScroll(0, 0, 1400, 400);
+        loader.Attach(m);
+        SourcesJs.Pump();
+        Assert.False(s.IsLoading);
+        var sets = new List<ChangeSet>();
+        s.Changed += sets.Add;
+        var id = loader.IdOf("f", "x1")!.Value;
+        m.History.Move(id, Start.AddDays(1).AddHours(9), 1);
+        Assert.Contains(sets, c => !c.IsLoad && c.EventsUpdated.Contains(id));
+    }
+
+    [Fact]
     public void AddLoaded_reserves_slots_and_a_batch_reschedule_places_them_once()
     {
         var s = new Schedule(WorkCalendar.Standard(), Start);

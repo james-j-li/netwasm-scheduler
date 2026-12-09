@@ -1086,8 +1086,7 @@ public sealed class SourceLoader : IEventKeys
             }
 
             Held.Value = _held;
-            _timeline?.Refresh(_rowsChanged);
-            _rowsChanged.Clear();
+            _timeline?.Refresh();
         }
     }
 

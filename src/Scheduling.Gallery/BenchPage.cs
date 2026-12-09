@@ -24,6 +24,11 @@ internal static class BenchPage
             return Sources(search);
         }
 
+        if (name == "drag")
+        {
+            return Drag(search);
+        }
+
         var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
         var perResource = Math.Clamp(Number(search, "events", 20), 1, 200);
         var today = TimelineModel.LocalNow().Date;
@@ -103,6 +108,50 @@ internal static class BenchPage
             Div(Class("g-box"), Style("height:calc(100vh - 2rem);max-height:none"), new TimelineView(model).Render()),
             P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => TimeText.Int(loader.Held.Value) + " held · " + TimeText.Int(loader.Requests) + " requests")));
     }
+
+    // 0.7.0 part 2: ?bench=drag: a list of 60 jobs beside a timeline of 1,000 rows of 20 events (20,000 events), with
+    // ExternalDrag onto it. Logs each drop ("drop <key> <resource>") and each event made ("added <name>").
+    private static Node Drag(string search)
+    {
+        var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
+        var perResource = Math.Clamp(Number(search, "events", 20), 1, 200);
+        var today = TimelineModel.LocalNow().Date;
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).AddHours(8);
+        var model = new TimelineModel(DemoProject.Create(resources, perResource, shifts: true, start: monday),
+            new TimelineOptions { ColourOf = e => e.Id % 4, Now = TimelineModel.LocalNow });
+        _drag?.Dispose();
+        _drag = ExternalDrag.Make(".bench-items li", key => key, new ExternalDragOptions
+        {
+            Target = model,
+            OnExternalDrop = a =>
+            {
+                a.Create = new ExternalCreate(a.Label, TimeSpan.FromHours(2));
+                Log("drop " + a.ItemKey + " " + TimeText.Int(a.ResourceId));
+            },
+        });
+        model.Schedule.Changed += set =>
+        {
+            foreach (var id in set.EventsAdded)
+            {
+                Log("added " + model.Schedule.Events[id].Name);
+            }
+        };
+        var items = new Node[60];
+        for (var i = 0; i < items.Length; i++)
+        {
+            var key = "job-" + TimeText.Int(i + 1);
+            items[i] = El("li", Attr("data-drag-key", key), Attr("data-drag-label", "Job " + TimeText.Int(i + 1)), Class("g-item"), "Job " + TimeText.Int(i + 1));
+        }
+
+        GalleryJs.SetTitle("Bench: drag");
+        return Div(
+            Class("gallery"),
+            El("ul", [Class("g-items bench-items"), Style("max-height:6rem"), .. items]),
+            Div(Class("g-box"), Style("height:calc(100vh - 9rem);max-height:none"), new TimelineView(model).Render()),
+            P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => model.LastAction.Value)));
+    }
+
+    private static ExternalDrag? _drag;
 
     // The page's options with the weekend hidden, 07-19 shown and the axis kept to weeks 2 to 9.
     private static TimelineOptions Folded(TimelineOptions o, DateTime start) => new()

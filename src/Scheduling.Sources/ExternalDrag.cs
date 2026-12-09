@@ -262,7 +262,8 @@ public sealed class ExternalDrag : IDisposable
         }
     }
 
-    private static double Num(string s) => double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
+    // Whole pixels and steps (external.mjs rounds them): no floating-point parser in the download.
+    private static int Num(string s) => TimeText.TryInt(s, out var v) ? v : 0;
 
     private static void Begin(ExternalDrag drag, string key, string label, bool touch, bool keyboard)
     {
@@ -457,8 +458,10 @@ public sealed class ExternalDrag : IDisposable
         var x = c.X;
         if (dx != 0)
         {
+            // An arrow is an hour (or the zoom's step, if longer); with Shift (4 from external.mjs), a day.
             var t = m.SnappedTimeAt(x);
-            x = m.X(t.AddMinutes(m.SnapStepMinutes * dx)) + 0.5;
+            t = Math.Abs(dx) >= 4 ? t.AddDays(Math.Sign(dx)) : t.AddMinutes(Math.Max(60, m.SnapStepMinutes) * dx);
+            x = m.X(t) + 0.5;
         }
 
         var row = m.RowOf(c.Resource) + dy;
@@ -479,7 +482,9 @@ public sealed class ExternalDrag : IDisposable
             return;
         }
 
+        // Where it would start: the next working instant of the row's calendar.
         var m = a.Timeline;
-        ExternalJs.Say(lead + c.Label + ": " + m.Schedule.Resources[a.ResourceId].Name + ", " + TimeText.DateAndTime(a.SnappedTime) + (c.Refused ? ", not allowed here" : ""));
+        var calendar = m.Schedule.Resources[a.ResourceId].Calendar ?? m.Schedule.Calendar;
+        ExternalJs.Say(lead + c.Label + ": " + m.Schedule.Resources[a.ResourceId].Name + ", " + TimeText.DateAndTime(calendar.NextWorkingInstant(a.SnappedTime)) + (c.Refused ? ", not allowed here" : ""));
     }
 }

@@ -2258,6 +2258,99 @@ if (hasGallery) {
   await sp.close();
 }
 
+// ---- 0.7.0 part 2: external drag (the gallery's ?bench=drag page: a list beside 20,000 events, ExternalDrag onto it) ----
+if (hasGallery) {
+  const dp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const dErrors = [];
+  dp.on('pageerror', (e) => dErrors.push(String(e)));
+  dp.on('console', (m) => { if (m.type() === 'error') dErrors.push(m.text()); });
+  await dp.goto(`${base}/demos/?bench=drag&resources=1000&events=20`);
+  await dp.waitForSelector('.bar', { timeout: 120000 });
+  await dp.waitForTimeout(800);
+  const itemAt = (key) => dp.evaluate((k) => { const r = document.querySelector(`.bench-items [data-drag-key="${k}"]`).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, key);
+  const rowsAt = () => dp.evaluate(() => {
+    const v = document.querySelector('.tl-viewport'); const vr = v.getBoundingClientRect();
+    const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? vr.left;
+    return [...document.querySelectorAll('.tl-body .tl-row')].map((e) => e.getBoundingClientRect()).filter((r) => r.top > vr.top + 60 && r.bottom < vr.bottom - 30)
+      .map((r) => ({ x: Math.round(grid + 220), y: Math.round(r.top + r.height / 2) }));
+  });
+  await dp.evaluate(() => window.__hooks.splice(0));
+  await dp.evaluate(() => {
+    window.__rec = { times: [], running: true, last: performance.now() };
+    const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+    requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
+  });
+  // Five carries: each picks a job up, wanders up and down the rows shown and across some days (the preview follows), and drops.
+  const rows = await rowsAt();
+  for (let k = 0; k < 5; k++) {
+    const from = await itemAt(`job-${k + 1}`);
+    await dp.mouse.move(from.x, from.y);
+    await dp.mouse.down();
+    let cx = from.x, cy = from.y;
+    const n = rows.length; const at = (i) => rows[i % n];
+    const path = [at(k), at(n - 1 - k), { x: at(k + 2).x + 400, y: at(k + 2).y }, { x: at(k + 3).x + 80 * k, y: at(k + 3).y }];
+    for (const p of path) {
+      for (let i = 1; i <= 15; i++) { await dp.mouse.move(cx + ((p.x - cx) * i) / 15, cy + ((p.y - cy) * i) / 15); await dp.waitForTimeout(16); }
+      cx = p.x; cy = p.y;
+    }
+    await dp.mouse.up();
+    await dp.waitForTimeout(250);
+  }
+  await dp.waitForTimeout(400);
+  const carry = stats(await dp.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); }));
+  results['external drag: five carries onto 20,000 events'] = carry;
+  const dlog = await dp.evaluate(() => window.__hooks.splice(0));
+  const drops = dlog.filter((l) => l.startsWith('drop '));
+  const added = dlog.filter((l) => l.startsWith('added '));
+  check(carry.over33 === 0, `external drag: carrying list items over a timeline of 20,000 events paints every frame in time (${carry.over33} of ${carry.n} over 33 ms, max ${ms(carry.max)})`);
+  check(drops.length === 5 && added.join() === ['added Job 1', 'added Job 2', 'added Job 3', 'added Job 4', 'added Job 5'].join(), `external drag: five drops make five events (${drops.join(' | ')}; ${added.join(', ')})`);
+  check(dErrors.length === 0, `external drag: no page errors${dErrors.length ? ': ' + [...new Set(dErrors)].join(' | ') : ''}`);
+  await dp.close();
+
+  // Pixel 7: a swipe on the list scrolls it and picks nothing up; a long press on an item and a drag drops it on a row.
+  const { devices } = require('playwright');
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  const tp = await phone.newPage();
+  const tErrors = [];
+  tp.on('pageerror', (e) => tErrors.push(String(e)));
+  await tp.goto(`${base}/demos/?bench=drag&resources=1000&events=20`);
+  await tp.waitForSelector('.bar', { timeout: 120000 });
+  await tp.waitForTimeout(800);
+  const tc = await phone.newCDPSession(tp);
+  const wait = (n) => tp.waitForTimeout(n);
+  const t = (type, pts) => tc.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  await tp.evaluate(() => window.__hooks.splice(0));
+  const list = await tp.evaluate(() => { const l = document.querySelector('.bench-items'); const r = l.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height * 0.75), top: l.scrollTop }; });
+  await t('touchStart', [{ x: list.x, y: list.y, id: 1 }]);
+  for (let i = 1; i <= 10; i++) { await t('touchMove', [{ x: list.x, y: list.y - i * 6, id: 1 }]); await wait(16); }
+  await t('touchEnd', []); await wait(500);
+  const scrolled = await tp.evaluate((top) => document.querySelector('.bench-items').scrollTop - top, list.top);
+  const carried = await tp.evaluate(() => !!document.querySelector('.tl-carry, .tl-drop-bar'));
+  const swipeDrops = (await tp.evaluate(() => window.__hooks.splice(0))).filter((l) => l.startsWith('drop '));
+  check(scrolled > 20 && !carried && swipeDrops.length === 0, `external drag, touch: a swipe on the list scrolls it (${scrolled} px) and picks nothing up`);
+  const item = await tp.evaluate(() => {
+    const l = document.querySelector('.bench-items').getBoundingClientRect();
+    const e = [...document.querySelectorAll('.bench-items li')].find((li) => { const r = li.getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; });
+    const r = e.getBoundingClientRect(); return { key: e.dataset.dragKey, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  });
+  const target = await tp.evaluate(() => {
+    const v = document.querySelector('.tl-viewport'); const vr = v.getBoundingClientRect();
+    const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? vr.left;
+    const r = [...document.querySelectorAll('.tl-body .tl-row')].map((e) => e.getBoundingClientRect()).find((r) => r.top > vr.top + 120);
+    return { x: Math.round(Math.min(grid + 120, vr.right - 60)), y: Math.round(r.top + r.height / 2) };
+  });
+  await t('touchStart', [{ x: item.x, y: item.y, id: 1 }]); await wait(650);
+  for (let i = 1; i <= 20; i++) { await t('touchMove', [{ x: item.x + ((target.x - item.x) * i) / 20, y: item.y + ((target.y - item.y) * i) / 20, id: 1 }]); await wait(16); }
+  await wait(100);
+  await t('touchEnd', []); await wait(500);
+  const tlog = await tp.evaluate(() => window.__hooks.splice(0));
+  const touchDrops = tlog.filter((l) => l.startsWith('drop '));
+  const touchAdded = tlog.filter((l) => l.startsWith('added '));
+  check(touchDrops.length === 1 && touchDrops[0].startsWith(`drop ${item.key} `) && touchAdded.length === 1, `external drag, touch: a long press on a list item and a drag drops it on a row (${touchDrops.join(' | ')}; ${touchAdded.join(', ')})`);
+  check(tErrors.length === 0, `external drag, touch: no page errors${tErrors.length ? ': ' + [...new Set(tErrors)].join(' | ') : ''}`);
+  await phone.close();
+}
+
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';
 const lines = [];
