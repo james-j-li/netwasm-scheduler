@@ -169,8 +169,11 @@ internal static class ExportDemos
             {
                 _ = timeline.Revision.Value;
                 var (w, h) = TimelineExport.PictureSize(timeline, Options(false));
-                return "crew-plan.png: " + TimeText.Int(w) + " × " + TimeText.Int(h) + " CSS pixels at " + TimeText.Num(scale.Value, 0) + "x = "
-                    + TimeText.Int((int)(w * scale.Value)) + " × " + TimeText.Int((int)(h * scale.Value)) + " pixels";
+                int pw = (int)(w * scale.Value), ph = (int)(h * scale.Value);
+                var tiles = ((pw + 4095) / 4096) * ((ph + 4095) / 4096);                          // PngOptions.MaxTile: 4,096
+                return (tiles == 1 ? "crew-plan.png: " : "crew-plan-1.png to -" + TimeText.Int(tiles) + ".png: ") + TimeText.Int(w) + " × " + TimeText.Int(h)
+                    + " CSS pixels at " + TimeText.Num(scale.Value, 0) + "x = " + TimeText.Int(pw) + " × " + TimeText.Int(ph) + " pixels"
+                    + (tiles == 1 ? "" : ", in " + TimeText.Int(tiles) + " tiles of at most 4,096 pixels a side");
             },
             Controls =
             [
