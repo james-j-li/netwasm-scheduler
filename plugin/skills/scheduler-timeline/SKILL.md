@@ -1,6 +1,6 @@
 ---
 name: scheduler-timeline
-description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, date rules and pins, several resources per event, split events, buffers, levelling options, conflict prompts (OnConflict), phones and touch (long press, touch handles, selection mode, TouchActions, the compact grid), host callbacks (OnEventClick, OnDateClick, OnSelect with SelectMode.Report, OnDragStart/Move/End, OnResize*, OnSelectionChanged, OnVisibleRangeChanged, OnResource*), per-event edit flags, no-overlap, ConstrainTo areas, a valid range, hidden days and visible hours, density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
+description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, date rules and pins, several resources per event, split events, buffers, levelling options, conflict prompts (OnConflict), phones and touch (long press, touch handles, selection mode, TouchActions, the compact grid), host callbacks (OnEventClick, OnDateClick, OnSelect with SelectMode.Report, OnDragStart/Move/End, OnResize*, OnSelectionChanged, OnVisibleRangeChanged, OnResource*), per-event edit flags, no-overlap, ConstrainTo areas, a valid range, hidden days and visible hours, 0.7.0 part 2's hooks for data in and out (OnEventLeave/OnEventReceive with AllowEventTransfer, OnExport, the --tl-loading and --tl-drop tokens; the data assemblies themselves are the scheduler-data skill), density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
 ---
 
 # The timeline component
@@ -44,6 +44,15 @@ snippet on the page, or the `// <snippet id>` block in `src/Scheduling.Demos/Dem
 | Touch | `touch-gestures`, `long-press-settings`, `compact-grid`, `multi-select-mode` |
 | Callbacks (0.7.0) | `click-hover`, `date-click`, `range-select`, `drag-lifecycle`, `selection-range`, `resources` |
 | Limits (0.7.0) | `edit-flags`, `no-overlap`, `constrain-to`, `valid-range`, `hidden-days`, `visible-hours` |
+| Sources (0.7.0 part 2) | `function-source`, `lazy-loading`, `load-retry`, `several-sources`, `load-edit-save` |
+| Drag in (0.7.0 part 2) | `drag-from-list`, `accept-drop`, `two-timelines` |
+| Import and export (0.7.0 part 2) | `import-ics`, `export-ics`, `export-csv`, `export-png`, `print-pdf` |
+
+The last three groups use `Scheduling.Sources`, `Scheduling.Ics` and `Scheduling.Export`: see the `scheduler-data`
+skill. A demo may also have `run.Preview` (`Action<string>`: call it, inside an effect, with the selector of a box you
+draw, `DemoInstance.PreviewSelector` = `#demo-preview`, for a picture or printed pages), `DemoText` with `Lines` (a
+paste box), `DemoFile` (a file picker: label, accept, `(name, text)` callback) and `DemoDownload` (a button whose
+`DemoFileContent` the host downloads).
 
 The catalog is a library of its own, `src/Scheduling.Demos` (`DemoCatalog.All`, `Groups`,
 `Find(id)`, `InGroup(group)`, `Step(demo, +1)`), with no page or styles, so a site can show the
@@ -248,6 +257,8 @@ argument class is a plain class with internal constructors; the pointer ones car
 | `OnSelectionChanged` | `SelectionChangedArgs` (`EventIds`, `PrimaryId`, `SelectedLink`, `SelectionMode`, `Touch`) | once per change, any source |
 | `OnVisibleRangeChanged` | `VisibleRangeArgs` (`Start`, `End`, `Scale`, `Preset`, `Touch`) | 120 ms after a scroll or zoom rests, and once after the first render |
 | `OnResourceAdded`, `OnResourceChanged`, `OnResourceRemoved` | `ResourceArgs` (`ResourceId`, `Resource`, `OldName`) | `m.AddResource(name, calendar)` (returns `int?`), `m.RenameResource(id, name)`, `m.RemoveResource(id, moveEventsTo)` (both `bool`) and their undo |
+| `OnEventLeave`, `OnEventReceive` (0.7.0 part 2; `AllowEventTransfer = true` on both timelines, `ExternalDrag.Connect(a, b)`) | `EventTransferArgs` (`From`, `To`, `OldEventId`, `NewEventId`, `Name`, `ResourceId`, `Start`, `Work`, `Touch`) | a bar dragged onto another timeline: deleted here / made there, one undo on each side |
+| `OnExport` (0.7.0 part 2) | `ExportArgs` (`Timeline`, `Kind` `Csv`/`Png`/`Print`/`Ics`, `FileName`, `MediaType`, `Text`, `DataUrl`, `Handled`) | before `TimelineExport` saves a file (each PNG tile; a print before the dialog); `Handled = true` stops the download |
 
 Order: a mouse drag is Start (first movement) -> Move (per frame) -> the drop (one undo) -> End (`Committed`). An arrow
 key on a selected bar is Start (`Keyboard`) -> the step -> End, no Move. A finger's long press and drag is the mouse's
@@ -329,6 +340,8 @@ has them:
 | `--tl-lock` | the lock on a bar that may not move, the edges of the valid range and of a seam; light `#6b6a80`, dark `#c9c8d8` (0.7.0) |
 | `--tl-allowed`, `--tl-disallowed` | while a `ConstrainTo` bar is dragged: where it may go, the rest; light `rgba(16,185,129,.1)` / `rgba(60,55,90,.09)`, dark `rgba(52,211,153,.12)` / `rgba(0,0,0,.3)` (0.7.0) |
 | `--tl-out-of-range` | the hatch outside `ValidRange`; light `rgba(90,85,140,.14)`, dark `rgba(255,255,255,.09)` (0.7.0) |
+| `--tl-loading` | the shimmer over time a `SourceLoader` is still loading; light `rgba(110,100,170,.18)`, dark `rgba(255,255,255,.12)` (0.7.0 part 2) |
+| `--tl-drop`, `--tl-drop-refused` | the row an item dragged in from outside would land on, and the same when `AcceptDrop` refuses it; light `rgba(124,58,237,.10)` / `rgba(220,38,38,.10)`, dark `rgba(167,139,250,.16)` / `rgba(248,113,113,.16)` (0.7.0 part 2) |
 | `--tl-step-0..7` | `--chart-1`, `--chart-4`, `--chart-5`, `--chart-3`, `--chart-2`, then plain colours |
 | `--tl-step-0-soft` .. `--tl-step-7-soft` | the Soft bars' tinted fills, plain colours (set them if your `--chart-*` differ) |
 | `--tl-step-0-done` .. `--tl-step-7-done` | the done part of a Soft bar: a mid tone of its colour (the label keeps 4.5:1 or more over it) |
@@ -351,7 +364,7 @@ stretch) and `.tl-dep.broken` (0.6), `.bar.marked` with `.bar-pin`, `.bar-cons` 
 `.violated`), `.bar-deadline` (`.missed`) and `.bar-late` (0.6), `.bar.assist`, `.bar.multi`, `.bar.sibling`, `.bar-units`,
 `.bar.split`, `.tl-seg`, `.tl-seg-line`, `.bar.buffered`, `.tl-buf` (0.6 part 2), `.tl-link-handle.start` (the start dot), `.tl-band` (the selection band),
 `.bar.locked`, `.lock-x`, `.lock-y`, `.lock-s`, `.lock-e`, `.bar.seam`, `.tl-area-in`, `.tl-area-out`, `.tl-out-of-range`,
-`.tl-range-label.in-head` and `.tl-grid-wide` (0.7.0), `.tl-range`, `.tl-deadline`, `.tl-range-label`, `.tl-row-range`, `.tl-row-range-label` and the tone
+`.tl-range-label.in-head` and `.tl-grid-wide` (0.7.0), `.tl-loading-band`, `.tl-drop-row` (`.refused`), `.tl-drop-bar`, `.tl-drag-source` (`.carried`), and for exports `.tl-export-image`, `.tl-print-page`, `.tl-print-preview` (0.7.0 part 2), `.tl-range`, `.tl-deadline`, `.tl-range-label`, `.tl-row-range`, `.tl-row-range-label` and the tone
 classes `.tone-neutral`, `.tone-accent`, `.tone-warning`, `.tone-danger`.
 
 **Dark mode** is in the stylesheet and switched by a class: `.dark` or `[data-theme="dark"]` on any

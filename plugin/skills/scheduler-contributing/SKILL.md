@@ -11,11 +11,14 @@ description: Change the netwasm-scheduler repository itself - the engine, the ti
 |---|---|
 | `src/Scheduling.Engine` | The engine: `Schedule`, `WorkCalendar`, `EditHistory` (with `Batch`), `ChangeSet` (the change log raised by `Schedule.Changed`), `Model.cs`, `DemoProject` (deterministic generated projects). netstandard2.1, no dependencies: keep it that way, it also runs on servers. |
 | `src/Scheduling.Timeline` | `TimelineModel` (C#: window, geometry, edits) split in partial files: `TimelineModel.cs`, `.Links.cs` (link handle, keyboard linking, line hit-testing), `.Ranges.cs` (time ranges), `.Selection.cs` (multi-select, group moves, clipboard, progress, milestones, `Edit`), `.Rows.cs` (the row view), `.Grid.cs`, `.Zoom.cs` (the continuous scale, presets, header units, snap), `.Minimap.cs` (density, the strip), `.Summary.cs` (the summary row, histograms); `TimeText.cs` (every number and date the timeline writes or reads: use it, never format strings or `double.Parse`); `TimelineTypes.cs` (`TimeRange`, `RangeTone`, `RangeBand`, `BarContent`, `DependencyRequestArgs`); `TimelineView` (rendering), `timeline.mjs` (per-frame JS: drags, the link guide, the selection band, the progress grip, pinch), `wwwroot/scheduler-timeline.css`. |
+| `src/Scheduling.Sources` | 0.7.0 part 2: `SourceLoader` (lazy loading by the time on screen, a slice a frame), `EventSource`/`FunctionSource`/`JsonFeedSource`/`IcsFeedSource`, `ExternalDrag` (items from a list, bars between timelines) with `sources.mjs` and `external.mjs`. |
+| `src/Scheduling.Ics` | 0.7.0 part 2: `Ics` (namespace `Scheduling`: inside a `Scheduling.*` namespace `Ics` would be a namespace) with `IcsReader.cs` (its own VTIMEZONE rules: `TimeZoneInfo.CreateCustomTimeZone` throws in NetWasm and any `TimeZoneInfo` use costs about 30 KB) and `IcsWriter.cs`. netstandard2.1, no dependencies. ASCII-only string helpers: culture-aware ones pull in Unicode tables. |
+| `src/Scheduling.Export` | 0.7.0 part 2: `TimelineExport` (`Csv.cs`, `Chart.cs`: the chart as drawing operations in integer CSS pixels with token colour names, `Print.cs`, `TimelineExport.cs`), `ExportJs.cs` and `export.mjs` (canvas, tiles, the print root and `@media print`). The picture's header uses `TimelineModel.TicksBetween`, not a second set of tick rules. |
 | `src/Scheduling.Demos` | The feature demos: `DemoCatalog` (`All`, `Groups`, `Find`), `FeatureDemo`, `DemoStep`, `DemoContext`, `DemoInstance`, the host-neutral controls (`DemoControls.cs`), `DemoProbe` (counts what the user did, for the steps), and `Demos/*.cs`, one file per group. `DemoSnippets.targets` cuts each demo's code from its `// <snippet id>` block at build time. No page and no styles: the site and BlaizioNw each draw them. |
 | `src/Scheduling.Web` | The performance demo at `/` (`?resources=` and `?events=` size it). It does not reference `Scheduling.Demos`; its `index.html` sends an old `?demo=<id>` link on to `demos/`. |
 | `src/Scheduling.Gallery` | The feature demo gallery, its own app, published at `/demos/` of the Pages site (`?demo=<id>`): `Gallery.cs`, `GalleryJs.cs`/`gallery.interop.mjs`, `wwwroot/app.css`. `<base href="./" />`, so it works from any folder. |
-| `samples/Scheduling.Server` | Minimal API: `POST /schedule`. |
-| `tests/Scheduling.Engine.Tests`, `tests/Scheduling.Server.Tests`, `tests/Scheduling.Demos.Tests` | xunit. The demo tests compile the timeline and demo sources for plain net10.0 with a `TimelineJs` stub, and build every demo. |
+| `samples/Scheduling.Server` | Minimal API: `POST /schedule`; 0.7.0 part 2: `GET /events`, `GET /resources`, `POST /events/save` (`FeedStore.cs`). |
+| `tests/Scheduling.Engine.Tests`, `tests/Scheduling.Server.Tests`, `tests/Scheduling.Demos.Tests` | xunit. The demo tests compile the timeline, sources, export and demo sources for plain net10.0 with stubs for their `[JSImport]` classes (`TimelineJsStub.cs`, `SourcesJsStub.cs`, `ExportJsStub.cs`: keep each in step with the real one), and build every demo. |
 | `bench/timeline.mjs` | Playwright benchmark with 129 correctness checks (0.7.0: the callbacks and the folded axis on the gallery's bench pages; navigation since 0.5: header units at ten scales, presets, Fit, snap, a drag between presets, a zoom sweep with 0 frames over 33 ms, the minimap frame (drag, edge, click, keys), the summary row against a count of bars, histogram toggle/H/over-capacity, the Load sort, the pane edge half way down, the download budget (988 KB); 0.6: a right-click straight after load, the canvases repainting on a theme change, `OnRowContextMenu`, links dragged to each half of a bar (SS, FS, FF, SF), an Alt-drag pin and its undo, a drop at 100,000 events with every rule in play (`?rules=1`: link types, constraints, deadlines, pins, ALAP, and since 0.6 part 2 second resources, effort-driven events, splits and buffers) under 16 ms to the next frame; bars on second resources, split parts and buffer tails drawn, a part dragged alone and a second resource's bar dragged, 0 frames over 33 ms; drops, undo, Level, keyboard, find, hover card, wheel zoom, reduced motion, Focus and All dependency lines, create by drag, F2 rename, Delete and undo to the same id, left-edge resize, read-only, the `CanEdit` veto, the context-menu hook, the editor hook, density; link by dragging the handle, the loop refusal, line select + Delete + undo, the progress grip and `.`, milestone create and move, the rubber band, group move = one undo, copy/paste keeping links, `Edit` = one undo, ranges and their toggle, pinch, `SelectMany`, `BarContent`), and a "rich" run (`?ranges=200&select=500&content=1`) that scrolls and drags with 200 time ranges, a 500-event selection and `BarContent`, and drags the whole selection. It waits for animations to finish before reading positions (`settle()`), and for Find's smooth scroll to end (`arm()` before Enter, `scrolled()` after). Save each release's run in `bench/results/`. |
 | `bench/demos.mjs` | The feature demo check (Playwright, not timed, runs in CI) against the gallery app, served at `/demos/` beside the performance demo: a card and a rail entry per demo, each page without errors and with its bars, controls and code, one step per group (and one per newer demo) played until it ticks, Reset, Next/rail/Back without a reload, the gallery's size budget, the links between the two apps and the old `/?demo=` redirect. `node bench/demos.mjs artifacts/gallery [screenshot-dir] [artifacts/web]` (`DARK=1` for dark screenshots). `PHONE=1` runs the phone pass instead (0.6.1, in CI too): an iPhone 13 and a Pixel 7 from Playwright's `devices`, touch only through CDP `Input.dispatchTouchEvent`: every demo without errors, without sideways scroll and with its timeline on screen, then one step per group played with a finger (`PHONE=steps`: the steps only). |
 | `bench/screenshots.mjs` | Retakes `docs/*.png` (1440x860, deviceScaleFactor 2): `OUT=docs node bench/screenshots.mjs artifacts/web`. |
@@ -59,8 +62,9 @@ no sideways scroll at 360 px, its timeline on screen, and each step doable with 
    ten working hours or more so their names show at 6 px an hour), starts at `ctx.Now` (next Monday
    08:00), and makes the model with `ctx.Model(schedule, options)` (never `new TimelineModel`: the
    host's options and the probe go in there). Return a `DemoInstance` with `Controls`
-   (`DemoToggle`, `DemoChoice`, `DemoAction`, `DemoText`, `DemoSlider`, `DemoLink`), `Notes`, and
-   if needed `Log`, `Popup` or `Css` (selectors start with `[data-demo-box]`).
+   (`DemoToggle`, `DemoChoice`, `DemoAction`, `DemoText`, `DemoSlider`, `DemoLink`, and since 0.7.0 part 2 `DemoFile`
+   and `DemoDownload`), `Notes`, and if needed `Log`, `Popup`, `Css` (selectors start with `[data-demo-box]`),
+   `Preview` (draws into the host's `#demo-preview` box), a second timeline (`Second`, `Titles`) or a drag list (`Items`, `ItemsTitle`).
 3. Put the code a reader should copy between `// <snippet my-feature>` and `// </snippet>`; end a
    line with `// snippet-hide` to leave it out, or write `// snippet-show: code` to show code that
    does not run. `ctx.Now` reads as `start`, `ctx.Model(` as `new TimelineModel(`.
@@ -75,8 +79,15 @@ Only a Timeline or Engine API that a demo proves necessary should be added for i
 The benchmark's own pages for features the performance demo must not carry live in the gallery
 (`src/Scheduling.Gallery/BenchPage.cs`): `?bench=callbacks` sets every callback and logs each call to
 `window.__hooks` (Touch marked " touch"); `?bench=timeline` is the plain timeline, `&hidden=1` folds it (weekends
-hidden, 7-19, a valid range). Add a page there rather than options to `src/Scheduling.Web`, whose download must not
+hidden, 7-19, a valid range); `?bench=sources` lazy-loads 100,000 events over a year; `?bench=drag` has a list of 60
+items beside a 1,000-row timeline for external drags. Add a page there rather than options to `src/Scheduling.Web`, whose download must not
 grow for them. Every new callback argument says whether a finger did it (`Touch`).
+
+New features that a timeline may not use go in their own assembly (`Scheduling.Sources`, `Scheduling.Ics`,
+`Scheduling.Export`), with only small hooks in the timeline, so the performance demo does not grow. Check a size change
+by type: publish with `-p:NetWasmDebugInfo=true` before and after and compare the function sizes by name; look for a cut
+(a second copy of something the timeline has, a generic instantiation, a culture-aware string call, a floating-point
+parser where integers do) before raising a budget, and raise it only to the measured size plus 1%.
 
 ## Engine rules
 
@@ -186,7 +197,9 @@ Time zones at the view edge; publishing packages (the owner's decision); draggin
 deadline marks (the Weeks canvas draws only a dot, a start edge and an end edge for them); levelling a backward
 project; ranges drawn by the user and ranges
 the engine schedules around; group roll-ups (a summary bar and a histogram per group); the critical
-path and the selection on the minimap; size (997 KB in 0.7.0, 991 KB in 0.6.1, 978 KB in 0.6.0, 889 KB in 0.5.0; the feature demos are a
+path and the selection on the minimap; size (997 KB in 0.7.0 (1,021,466 bytes after part 2, budget 1,021,952: the data
+assemblies are separate and the timeline keeps only tiny hooks for them); the gallery is 2,096 KB after 0.7.0 part 2,
+budget 2,117 KB; 991 KB in 0.6.1, 978 KB in 0.6.0, 889 KB in 0.5.0; the feature demos are a
 separate app, `src/Scheduling.Gallery`, 1,715 KB, with its own budget in `bench/demos.mjs` (1,727 KB; raise a budget
 only to the measured size plus about 1%); delegates behind
 lambdas are about 60 KB and generic collections about 40 KB; `bench/timeline.mjs` fails above 998 KB, and the
