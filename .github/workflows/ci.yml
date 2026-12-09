@@ -53,8 +53,10 @@ jobs:
           set -o pipefail
           PHONE=1 node bench/demos.mjs artifacts/gallery artifacts/demo-shots-phone 2>&1 | sed -u "s|^FAIL |::error title=demos.mjs (phone)::FAIL |"
       # 0.8.0: the calendar's benchmark (bench/calendar.mjs): a month of 20,000 events and a week of 2,000, by mouse and on
-      # a Pixel 7 by touch. Every gesture and its result are checked; frame times on a shared runner measure the runner, so
-      # a frame over 33 ms is a warning here (FRAMES=warn) and a failure when run locally.
+      # a Pixel 7 by touch. Frame times on a shared runner measure the runner, not the calendar (the timeline's bench is not
+      # run here for the same reason), so a frame over 33 ms is a WARN line here (FRAMES=warn) and a failure locally. Every
+      # gesture's outcome still fails the step: the month's titles on and back, the drop keeping its time, the scroll, the
+      # week's move, resize and drawn event, the phone's swipe, long-press draw and move, handle resize and "+n more" panel.
       - name: Calendar benchmark
         shell: bash
         run: |

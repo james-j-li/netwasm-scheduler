@@ -19,7 +19,7 @@
   --tl-row-height and --tl-bar-height are set on the viewport by the component from its density, and the
   component positions rows and bars from the same numbers: read them, do not override them.
 */
-/* 0.8.0: .tl-tokens carries the same tokens for the calendar (Scheduling.Calendar), so one theme styles both views. */
+/* 0.8.0: .tl-tokens carries the same tokens for the calendar views, so one theme styles both views. */
 .tl-viewport, .tl-tokens {
   --tl-surface: var(--background, #ffffff);
   --tl-text: var(--foreground, #1c1b29);

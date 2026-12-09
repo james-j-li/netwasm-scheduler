@@ -717,6 +717,7 @@ one machine.
 | A drop with the critical path shown, until the next frame | 14 ms (was 27) | 14 ms (was 164) |
 | Critical path, first computation | 21 ms | 112 ms |
 | Level everything (engine; until the glide starts) | 68 ms; 189 ms (10,285 overlaps) | 440 ms; 596 ms (51,443 overlaps) |
+| 0.8.0 part 1, the calendar (`*-calendar-0.8.0-part1.txt`, `bench/calendar.mjs`): a month of 20,000 events, twelve months on and back and a drag; a week of 2,000 (1,824 blocks), a scroll, a drag, a resize and a drawn event; on a Pixel 7 by touch, a swipe, a long press that draws, a handle, a long press that moves and "+n more": frames over 33 ms | 0 of 226; 0 of 558; 0 of 323 | - |
 
 Native .NET, for comparison (the 20,000-event test):
 
@@ -1008,6 +1009,7 @@ dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
 node bench/timeline.mjs artifacts/web 1000 20      # needs the playwright package
 node bench/demos.mjs artifacts/gallery [screenshot-dir] artifacts/web   # every feature demo, as CI runs it
 PHONE=1 node bench/demos.mjs artifacts/gallery [screenshot-dir]          # the same on an iPhone 13 and a Pixel 7, by touch
+node bench/calendar.mjs artifacts/gallery [results.txt]                 # the calendar: a month of 20,000 events, a week of 2,000, a Pixel 7
 dotnet pack src/Scheduling.Engine -c Release -o artifacts/packages
 dotnet pack src/Scheduling.Timeline -c Release -o artifacts/packages
 ```

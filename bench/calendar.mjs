@@ -104,7 +104,8 @@ const watch = (page) => {
   check(inTime(nav) && new Set(titles).size === 12, `month: twelve months on over 20,000 events paint every frame in time (${nav.over33} of ${nav.n} over 33 ms, max ${ms(nav.max)}; ${titles[0]} to ${titles[11]})`);
   // Back, and a drag of an item to the next day.
   const back = row('month: twelve months back', stats(await record(page, async () => { for (let i = 0; i < 12; i++) { await page.click('#cal-prev'); await frame(page); } })));
-  check(inTime(back), `month: twelve months back paint every frame in time (${back.over33} of ${back.n} over 33 ms)`);
+  const backTitle = await page.evaluate(() => document.querySelector('#cal-title').textContent);
+  check(inTime(back) && backTitle === m0.title, `month: twelve months back paint every frame in time and return to ${backTitle} (${back.over33} of ${back.n} over 33 ms)`);
   const item = await page.evaluate(() => {
     const e = [...document.querySelectorAll('.cal-month .cal-item, .cal-month .cal-bar:not(.cont-start)')].find((x) => { const r = x.getBoundingClientRect(); return r.width >= 60 && r.top > 200 && r.bottom < innerHeight - 100 && r.left > 100 && r.left < innerWidth - 400; });
     if (!e) return null;
@@ -136,11 +137,15 @@ const watch = (page) => {
   const loadMs = Date.now() - t0;
   const w0 = await page.evaluate(() => ({ blocks: document.querySelectorAll('.cal-block').length, bars: document.querySelectorAll('.cal-strip .cal-ev').length, title: document.querySelector('#cal-title').textContent }));
   lines.push(`week, 2,000 events: loaded in ${loadMs} ms; ${w0.blocks} blocks, ${w0.bars} all-day bars for ${w0.title}`);
-  const scroll = row('week: a scroll down and up the hours', stats(await record(page, () => page.evaluate(async () => {
+  let reach = { top: 0, deepest: 0, end: 0 };
+  const scroll = row('week: a scroll down and up the hours', stats(await record(page, async () => { reach = await page.evaluate(async () => {
     const sc = document.querySelector('.cal-scroll');
-    for (let i = 0; i < 240; i++) { await new Promise((r) => requestAnimationFrame(r)); sc.scrollTop += i < 120 ? 9 : -9; }
-  }))));
-  check(inTime(scroll), `week: scrolling the hours of 2,000 events paints every frame in time (${scroll.over33} of ${scroll.n} over 33 ms, max ${ms(scroll.max)})`);
+    const top = sc.scrollTop;
+    let deepest = top;
+    for (let i = 0; i < 240; i++) { await new Promise((r) => requestAnimationFrame(r)); sc.scrollTop += i < 120 ? 9 : -9; deepest = Math.max(deepest, sc.scrollTop); }
+    return { top, deepest, end: sc.scrollTop };
+  }); })));
+  check(inTime(scroll) && reach.deepest > reach.top + 40 && reach.end < reach.deepest - 40, `week: scrolling the hours of 2,000 events paints every frame in time (${scroll.over33} of ${scroll.n} over 33 ms, max ${ms(scroll.max)}; ${Math.round(reach.top)} px down to ${Math.round(reach.deepest)} and up to ${Math.round(reach.end)})`);
   // A block in the middle of the screen, wide enough to grab.
   const pick = () => page.evaluate(() => {
     const sc = document.querySelector('.cal-scroll').getBoundingClientRect();
