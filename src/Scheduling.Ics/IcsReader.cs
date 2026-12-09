@@ -24,7 +24,7 @@ public static partial class Ics
             reader.Warnings.Add(new IcsWarning(0, "Stopped reading: " + ex.Message));
         }
 
-        return new IcsImportResult(reader.Events, reader.Warnings, reader.Name);
+        return new IcsImportResult(reader.Events, reader.Warnings, reader.Name) { Changes = reader.Changes };
     }
 
     /// <summary>
@@ -82,6 +82,7 @@ public static partial class Ics
     private sealed class Reader(IcsImportOptions options)
     {
         public readonly List<IcsEvent> Events = new();
+        public readonly List<IcsEvent> Changes = new();
         public readonly List<IcsWarning> Warnings = new();
         public string? Name;
 
@@ -267,8 +268,10 @@ public static partial class Ics
         private void Event(int line, List<Prop> props)
         {
             Prop? start = null, end = null, duration = null;
-            string? uid = null, summary = null, recurrenceId = null;
+            string? uid = null, summary = null;
+            Prop? recurrenceId = null;
             List<string>? exdates = null, rdates = null;
+            List<Prop>? exProps = null, rProps = null;
             foreach (var p in props)
             {
                 switch (p.Name)
@@ -278,9 +281,9 @@ public static partial class Ics
                     case "DTSTART": start = p; break;
                     case "DTEND": end = p; break;
                     case "DURATION": duration = p; break;
-                    case "RECURRENCE-ID": recurrenceId = p.Value; break;
-                    case "EXDATE": (exdates ??= new List<string>()).Add(p.Value); break;
-                    case "RDATE": (rdates ??= new List<string>()).Add(p.Value); break;
+                    case "RECURRENCE-ID": recurrenceId = p; break;
+                    case "EXDATE": (exdates ??= new List<string>()).Add(p.Value); (exProps ??= new List<Prop>()).Add(p); break;
+                    case "RDATE": (rdates ??= new List<string>()).Add(p.Value); (rProps ??= new List<Prop>()).Add(p); break;
                 }
             }
 
@@ -291,10 +294,17 @@ public static partial class Ics
                 return;
             }
 
-            if (recurrenceId is not null)
+            // 0.7.0 part 3: one changed instance of a repeating event (RECURRENCE-ID): kept, for its series (Ics.AddTo with a SeriesSet).
+            DateTime? instance = null;
+            if (recurrenceId is { } rid)
             {
-                Warnings.Add(new IcsWarning(line, "“" + summary + "” changes one instance of a repeating event (RECURRENCE-ID): left out."));
-                return;
+                if (!When(rid, out var at, out _, out _))
+                {
+                    Warnings.Add(new IcsWarning(line, "“" + summary + "”: RECURRENCE-ID “" + rid.Value + "” is not a date: left out."));
+                    return;
+                }
+
+                instance = at;
             }
 
             if (!When(start.Value, out var from, out var allDay, out var zone))
@@ -341,7 +351,11 @@ public static partial class Ics
                 Warnings.Add(new IcsWarning(line, "“" + summary + "” has no UID: given " + uid + "."));
             }
 
-            if (_uids.TryGetValue(uid!, out var seen))
+            if (instance is not null)
+            {
+                // An instance shares its series' UID.
+            }
+            else if (_uids.TryGetValue(uid!, out var seen))
             {
                 _uids[uid!] = seen + 1;
                 Warnings.Add(new IcsWarning(line, "“" + summary + "” has the UID of an event before it: taken as " + uid + "#" + (seen + 1).ToString() + "."));
@@ -352,7 +366,7 @@ public static partial class Ics
                 _uids[uid!] = 1;
             }
 
-            var ev = new IcsEvent(uid!, summary, from, to, allDay, line) { TimeZoneId = zone };
+            var ev = new IcsEvent(uid!, summary, from, to, allDay, line) { TimeZoneId = zone, RecurrenceId = instance };
             foreach (var p in props)
             {
                 switch (p.Name)
@@ -361,18 +375,36 @@ public static partial class Ics
                     case "LOCATION": ev.Location = Unescape(p.Value); break;
                     case ResourceProperty: ev.Resource = Unescape(p.Value); break;
                     case "STATUS": ev.Status = Upper(p.Value.Trim()); break;
-                    case "RRULE": ev.RecurrenceRule = p.Value.Trim(); break;
+                    case "RRULE": ev.RecurrenceRule = LocalUntil(p.Value.Trim()); break;
                 }
             }
 
             if (exdates is not null)
             {
                 ev.ExceptionDates = exdates;
+                ev.ExceptionTimes = Times(exProps!, summary);
             }
 
             if (rdates is not null)
             {
                 ev.RecurrenceDates = rdates;
+                ev.RecurrenceTimes = Times(rProps!, summary);
+            }
+
+            if (ev.RecurrenceRule is { } rrule)
+            {
+                var ruleWarnings = new List<string>();
+                if (!Scheduling.Recurrence.RecurrenceRule.TryParse(rrule, out _, out var said))
+                {
+                    Warnings.Add(new IcsWarning(line, "“" + summary + "”: RRULE “" + rrule + "” has no FREQ: imported once."));
+                }
+                else
+                {
+                    foreach (var w in said)
+                    {
+                        Warnings.Add(new IcsWarning(line, "“" + summary + "”: RRULE: " + w));
+                    }
+                }
             }
 
             if (ev.Status == "CANCELLED" && options.SkipCancelled)
@@ -381,12 +413,61 @@ public static partial class Ics
                 return;
             }
 
-            if (ev.HasRecurrence)
+            if (instance is not null)
             {
-                Warnings.Add(new IcsWarning(line, "“" + summary + "” repeats: only its first time is imported."));
+                Changes.Add(ev);
+                return;
             }
 
             Events.Add(ev);
+        }
+
+        // An RRULE's UNTIL in UTC ("...Z") on the schedule's wall clock, as the event's times are.
+        private string LocalUntil(string rule)
+        {
+            var at = Upper(rule).IndexOf("UNTIL=", StringComparison.Ordinal);
+            if (at < 0)
+            {
+                return rule;
+            }
+
+            var end = rule.IndexOf(';', at);
+            var value = end < 0 ? rule.Substring(at + 6) : rule.Substring(at + 6, end - at - 6);
+            if (!value.EndsWith("Z", StringComparison.OrdinalIgnoreCase) || Scheduling.Recurrence.RecurrenceRule.Parse("FREQ=DAILY;UNTIL=" + value).Until is not DateTime utc)
+            {
+                return rule;
+            }
+
+            var local = Scheduling.Recurrence.RecurrenceRule.Parse("FREQ=DAILY;UNTIL=" + value).WithEnd(null, FromUtc(utc)).ToString();
+            var text = local.Substring(local.IndexOf("UNTIL=", StringComparison.Ordinal) + 6);
+            return rule.Substring(0, at + 6) + text + (end < 0 ? "" : rule.Substring(end));
+        }
+
+        // EXDATE or RDATE values (each property may hold several, comma-separated), in the schedule's wall clock.
+        private List<DateTime> Times(List<Prop> props, string summary)
+        {
+            var list = new List<DateTime>();
+            foreach (var p in props)
+            {
+                foreach (var v in p.Value.Split(','))
+                {
+                    if (v.Trim().Length == 0)
+                    {
+                        continue;
+                    }
+
+                    if (When(p.With(v), out var t, out _, out _))
+                    {
+                        list.Add(t);
+                    }
+                    else
+                    {
+                        Warnings.Add(new IcsWarning(p.Line, "“" + summary + "”: " + p.Name + " “" + v + "” is not a date: left out."));
+                    }
+                }
+            }
+
+            return list;
         }
 
         // A DTSTART or DTEND: in the schedule's wall clock, whether it is a date, and its TZID.
@@ -946,6 +1027,8 @@ public static partial class Ics
         public string Value { get; } = value;
 
         public int Line { get; } = line;
+
+        public Prop With(string value) => new(Name, parameters, value, Line);
 
         public string? Param(string key)
         {

@@ -649,6 +649,34 @@ public sealed class EditHistory
         }
 
         _redo.Clear();
+        StepRecorded?.Invoke();
+    }
+
+    /// <summary>
+    /// 0.7.0 part 3: raised after a step is put on the undo list (an edit, or a batch when it ends), with the edit already
+    /// applied; for something that keeps its own state in step with the schedule's (Scheduling.Recurrence's series).
+    /// </summary>
+    public event Action? StepRecorded;
+
+    /// <summary>
+    /// 0.7.0 part 3: puts a step on the undo list that the caller has already applied and that undoes and redoes itself:
+    /// <paramref name="apply"/> is called with true to undo it and false to redo it, and returns the ids of the events it
+    /// changed. For state outside the schedule that goes with an edit (a repeating series' rule); join it to the edit with
+    /// <see cref="JoinLast"/>.
+    /// </summary>
+    public void Record(string label, Func<bool, IReadOnlyCollection<int>> apply)
+    {
+        if (label is null || apply is null)
+        {
+            throw new ArgumentNullException(label is null ? nameof(label) : nameof(apply));
+        }
+
+        Push(new Custom(label, apply));
+    }
+
+    private sealed class Custom(string label, Func<bool, IReadOnlyCollection<int>> apply) : Edit(label)
+    {
+        public override IReadOnlyCollection<int>? ApplyTo(Schedule schedule, bool undoing) => apply(undoing);
     }
 
     private List<Dependency> DependenciesOf(int eventId)

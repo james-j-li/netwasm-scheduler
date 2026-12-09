@@ -107,10 +107,19 @@ public sealed class IcsEvent
     public string? TimeZoneId { get; internal set; }
 
     /// <summary>
-    /// Whether the event repeats (RRULE or RDATE). Only its first instance (DTSTART) is imported; the rule is kept as text in
-    /// <see cref="RecurrenceRule"/> and the dates left out in <see cref="ExceptionDates"/>.
+    /// Whether the event repeats (RRULE or RDATE). 0.7.0 part 3: <see cref="Ics.AddTo(Schedule, IcsImportResult, Func{IcsEvent, int?}, Scheduling.Recurrence.SeriesSet, string)"/>
+    /// makes it a series; the plain AddTo places its first instance only. The rule is kept as text in <see cref="RecurrenceRule"/>.
     /// </summary>
     public bool HasRecurrence => RecurrenceRule is not null || RecurrenceDates.Count > 0;
+
+    /// <summary>0.7.0 part 3: for a changed instance of a repeating event (RECURRENCE-ID), which one; null otherwise.</summary>
+    public DateTime? RecurrenceId { get; internal set; }
+
+    /// <summary>0.7.0 part 3: the EXDATE values read as times (the schedule's wall clock).</summary>
+    public IReadOnlyList<DateTime> ExceptionTimes { get; internal set; } = Array.Empty<DateTime>();
+
+    /// <summary>0.7.0 part 3: the RDATE values read as times.</summary>
+    public IReadOnlyList<DateTime> RecurrenceTimes { get; internal set; } = Array.Empty<DateTime>();
 
     /// <summary>RRULE as written ("FREQ=WEEKLY;BYDAY=MO"), or null.</summary>
     public string? RecurrenceRule { get; internal set; }
@@ -148,6 +157,9 @@ public sealed class IcsImportResult(IReadOnlyList<IcsEvent> events, IReadOnlyLis
 
     /// <summary>X-WR-CALNAME, or null.</summary>
     public string? CalendarName { get; } = name;
+
+    /// <summary>0.7.0 part 3: changed instances of repeating events (RECURRENCE-ID), by their series' UID; <see cref="Ics.AddTo(Schedule, IcsImportResult, Func{IcsEvent, int?}, Scheduling.Recurrence.SeriesSet, string)"/> applies them.</summary>
+    public IReadOnlyList<IcsEvent> Changes { get; init; } = Array.Empty<IcsEvent>();
 }
 
 /// <summary>0.7.0 part 2: how <see cref="Ics.Import(string, IcsImportOptions?)"/> reads.</summary>
