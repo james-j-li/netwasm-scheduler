@@ -49,10 +49,14 @@ internal static class BenchPage
             monday = new DateTime(2027, 3, 22, 8, 0, 0);
         }
 
-        var schedule = DemoProject.Create(resources, perResource, shifts: true, start: monday);
+        // (With a zone every crew keeps the standard week, in that zone: the shift calendars are shared, and stay as they are.)
+        var schedule = DemoProject.Create(resources, perResource, shifts: zone is null, start: monday);
         if (zone is not null)
         {
             schedule.Calendar.TimeZone = zone;
+            // The weekend of the change is worked round the clock, so a drop can aim at the hour the clocks skip.
+            schedule.Calendar.AddException(new CalendarException("Change weekend", new DateTime(2027, 3, 27), new DateTime(2027, 3, 28), working: true,
+                hours: [new WorkInterval(TimeSpan.Zero, TimeSpan.FromDays(1))]));
             schedule.TimeKind = TimeKind.Utc;
             schedule.DisplayTimeZone = zone;
             schedule.ScheduleAll();

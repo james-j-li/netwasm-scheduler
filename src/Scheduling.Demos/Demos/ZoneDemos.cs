@@ -181,7 +181,7 @@ internal static class ZoneDemos
         schedule.AddEvent("Inspection", crew.Id, TimeSpan.FromHours(6), zone.ToUtc(day.AddDays(-2)));
         // snippet-show: var timeline = new TimelineModel(schedule, new TimelineOptions { Now = () => DateTime.UtcNow });
         // </snippet>
-        schedule.AddEvent("Plan the change", crew.Id, TimeSpan.FromHours(6), zone.ToUtc(day.AddDays(-3).AddHours(8)));
+        schedule.AddEvent("Plan the change", crew.Id, TimeSpan.FromHours(8), zone.ToUtc(day.AddDays(-3).AddHours(8)));
         schedule.AddEvent("Handover", crew.Id, TimeSpan.FromHours(4), zone.ToUtc(day.AddDays(3)));
         schedule.ScheduleAll();
         var timeline = ctx.Model(schedule, new TimelineOptions

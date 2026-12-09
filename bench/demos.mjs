@@ -1799,8 +1799,8 @@ check(tzRow1.length > 0 && tzHead1 === 74 && tz1 && tzRow2 !== tzRow1 && tz2 && 
 // of the change never starts in the missing hour; Sydney shows its day of 25 h.
 await open('dst-day');
 let dst = null;
-for (let i = 0; i < 12 && !dst; i++) {
-  await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 500; });
+for (let i = 0; i < 24 && !dst; i++) {
+  await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 250; });
   await page.waitForTimeout(200);
   dst = await page.evaluate(() => {
     const t = document.querySelector('[data-demo-box] .tl-tick.dst');
