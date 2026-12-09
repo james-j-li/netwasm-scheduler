@@ -11,16 +11,16 @@ internal static class CalendarDemos
         new("work-hours", DemoCatalog.Engine, "Working hours and breaks",
             "A calendar can have several working stretches a day, so the lunch hour is not working time, and an event can carry a calendar of its own that overrides its resource's.",
             WorkHours,
-            new DemoStep("Make Weld frames longer: its end skips the lunch hour", (m, p) => p.Resized > 0),
+            new DemoStep("Make Weld frames longer: its end skips the lunch hour", (m, p) => p.Resized > 0) { Touch = "Tap Weld frames and drag its right handle: its end skips the lunch hour" },
             new DemoStep("Put Cure on nights with the button: it moves to its own hours", (m, p) => Is(m, "Cure", e => e.Calendar is not null)),
-            new DemoStep("Hover Cure: the card names its own calendar", (m, p) => m.Hovered.Value is int id && m.Schedule.Events[id] is { Name: "Cure", Calendar: not null })),
+            new DemoStep("Hover Cure: the card names its own calendar", (m, p) => m.Hovered.Value is int id && m.Schedule.Events[id] is { Name: "Cure", Calendar: not null }) { Touch = "Tap Cure: the card names its own calendar" }),
 
         new("holidays", DemoCatalog.Engine, "Holidays and exceptions",
             "Dates can differ from the week: a holiday or a shutdown is drawn finely hatched and skipped, and a Saturday can be worked, with hours of its own.",
             Holidays,
             new DemoStep("Switch the shutdown off: Overhaul starts two days sooner", (m, p) => p.Count("shutdown") > 0),
             new DemoStep("Work the Saturday: Stocktake finishes before the weekend is out", (m, p) => p.Count("saturday") > 0),
-            new DemoStep("Drag Pour back onto Tuesday's holiday: it starts on Wednesday", (m, p) => p.Moved > 0)),
+            new DemoStep("Drag Pour back onto Tuesday's holiday: it starts on Wednesday", (m, p) => p.Moved > 0) { Touch = "Hold Pour and drag it back onto Tuesday's holiday: it starts on Wednesday" }),
     ];
 
     private static bool Is(TimelineModel m, string name, Func<ScheduledEvent, bool> test) =>

@@ -94,7 +94,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("data-menu", m.Options.OnContextMenu is null ? "false" : "true"),
             Attr("data-row-menu", m.Options.OnRowContextMenu is null ? "false" : "true"),
             // 0.6.1: the long presses of a finger, in ms: on a bar, on empty space.
-            Attr("data-press", TimeText.Int(m.Options.EventLongPressDelay ?? m.Options.LongPressDelay) + "," + TimeText.Int(m.Options.SelectLongPressDelay ?? m.Options.LongPressDelay)),
+            Attr("data-press", () => TimeText.Int(m.LongPressDelays.Event) + "," + TimeText.Int(m.LongPressDelays.Select)),
             Div(
                 Class("tl-canvas"),
                 Style(() => $"width:{TimelineModel.Fmt(m.GridWidth.Value + m.Width)}px"),
@@ -461,11 +461,26 @@ public sealed class TimelineView(TimelineModel model) : Component
     private static string GridStyle(TimelineModel m)
     {
         var sb = new System.Text.StringBuilder(";--tl-grid-width:").Append(m.GridWidth.Value).Append("px");
-        // Compact and folded: the first column takes the narrow pane alone.
+        // Compact and folded: the first column takes the narrow pane alone. Compact and open: the columns shrink together
+        // to the pane, less the handle's 26 px, when they are wider than it.
         var narrow = m.Compact.Value && !m.GridExpanded.Value;
+        var scale = 1.0;
+        if (m.Compact.Value && !narrow)
+        {
+            var sum = 0;
+            for (var i = 0; i < m.Columns.Count; i++)
+            {
+                sum += m.ColumnWidth(m.Columns[i].Id).Value;
+            }
+
+            var room = m.GridWidth.Value - 26;
+            scale = sum > room && sum > 0 ? (double)room / sum : 1.0;
+        }
+
         for (var i = 0; i < m.Columns.Count; i++)
         {
-            sb.Append(";--tl-col-").Append(i).Append(':').Append(narrow && i == 0 ? m.GridWidth.Value : m.ColumnWidth(m.Columns[i].Id).Value).Append("px");
+            var w = narrow && i == 0 ? m.GridWidth.Value : (int)(m.ColumnWidth(m.Columns[i].Id).Value * scale);
+            sb.Append(";--tl-col-").Append(i).Append(':').Append(w).Append("px");
         }
 
         return sb.ToString();

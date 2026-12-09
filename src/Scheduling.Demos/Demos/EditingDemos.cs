@@ -12,49 +12,49 @@ internal static class EditingDemos
         new("create-delete", DemoCatalog.Editing, "Create and delete",
             "Drag across empty space to add an event, type its name, and press Delete to take one away: each is one undo.",
             CreateDelete,
-            new DemoStep("Drag across empty space on a row to add an event, then type its name", (m, p) => p.EventsAdded > 0),
-            new DemoStep("Select an event and press Delete", (m, p) => p.EventsRemoved > 0),
-            new DemoStep("Press Ctrl+Z: it comes back with the same id", (m, p) => p.Undos > 0 && p.EventsRemoved > 0)),
+            new DemoStep("Drag across empty space on a row to add an event, then type its name", (m, p) => p.EventsAdded > 0) { Touch = "Hold empty space on a row until it marks, then drag along the row to add an event" },
+            new DemoStep("Select an event and press Delete", (m, p) => p.EventsRemoved > 0) { Touch = "Tap an event, then press Delete selected" },
+            new DemoStep("Press Ctrl+Z: it comes back with the same id", (m, p) => p.Undos > 0 && p.EventsRemoved > 0) { Touch = "Press Undo: it comes back with the same id" }),
 
         new("rename", DemoCatalog.Editing, "Rename in place",
             "F2 or a double-click opens a box on the bar itself; Enter keeps the new name and Escape lets it be.",
             Rename,
-            new DemoStep("Select a bar, press F2, type a new name and press Enter", (m, p) => p.Renamed > 0),
-            new DemoStep("Double-click another bar and rename it too", (m, p) => p.Renamed > 1),
-            new DemoStep("Undo a rename with Ctrl+Z", (m, p) => p.Renamed > 0 && p.Undos > 0)),
+            new DemoStep("Select a bar, press F2, type a new name and press Enter", (m, p) => p.Renamed > 0) { Touch = "Tap a bar, tap it again, type a new name and press Enter" },
+            new DemoStep("Double-click another bar and rename it too", (m, p) => p.Renamed > 1) { Touch = "Tap another bar twice and rename it too" },
+            new DemoStep("Undo a rename with Ctrl+Z", (m, p) => p.Renamed > 0 && p.Undos > 0) { Touch = "Undo a rename with the Undo button" }),
 
         new("move-resize", DemoCatalog.Editing, "Move and resize",
             "Drag a bar in time or onto another row, and either edge: the right edge changes its work, the left edge its start. Drags snap to the zoom's step.",
             MoveResize,
-            new DemoStep("Drag a bar later in time", (m, p) => p.Tried(EditKind.Move) > 0 && p.Moved > 0),
-            new DemoStep("Drag the right edge of a bar to change its work", (m, p) => p.Tried(EditKind.Resize) > 0 && p.Resized > 0),
-            new DemoStep("Drag a bar onto another row", (m, p) => p.Reassigned > 0)),
+            new DemoStep("Drag a bar later in time", (m, p) => p.Tried(EditKind.Move) > 0 && p.Moved > 0) { Touch = "Hold a bar until it lifts, then drag it later" },
+            new DemoStep("Drag the right edge of a bar to change its work", (m, p) => p.Tried(EditKind.Resize) > 0 && p.Resized > 0) { Touch = "Tap a bar, then drag the handle at its right end" },
+            new DemoStep("Drag a bar onto another row", (m, p) => p.Reassigned > 0) { Touch = "Hold a bar and drag it onto another row" }),
 
         new("keyboard", DemoCatalog.Editing, "The keyboard",
             "Click a bar and every edit has a key: arrows move it, + and − change its work, [ and ] walk its row; each key is one undo.",
             Keyboard,
-            new DemoStep("Click a bar and press → (Shift+→ moves a day)", (m, p) => p.Tried(EditKind.Move) > 0 && p.Moved > 0),
-            new DemoStep("Press ↓ to move it to the row below", (m, p) => p.Reassigned > 0),
-            new DemoStep("Press + to give it another hour of work", (m, p) => p.Tried(EditKind.Resize) > 0 && p.Resized > 0)),
+            new DemoStep("Click a bar and press → (Shift+→ moves a day)", (m, p) => p.Tried(EditKind.Move) > 0 && p.Moved > 0) { Touch = "Tap a bar, then press the → Later button" },
+            new DemoStep("Press ↓ to move it to the row below", (m, p) => p.Reassigned > 0) { Touch = "Press ↓ Row below" },
+            new DemoStep("Press + to give it another hour of work", (m, p) => p.Tried(EditKind.Resize) > 0 && p.Resized > 0) { Touch = "Press + Hour of work" }),
 
         new("undo-redo", DemoCatalog.Editing, "Undo and redo",
             "Every edit is a step in EditHistory, with a label: the list below is the history as you edit, undo and redo.",
             UndoRedo,
-            new DemoStep("Make two edits: drag a bar, resize one, rename one", (m, p) => m.History.UndoCount + m.History.RedoCount >= 2),
-            new DemoStep("Undo one (Ctrl+Z or the Undo button)", (m, p) => p.Undos > 0),
-            new DemoStep("Redo it (Ctrl+Shift+Z or Redo)", (m, p) => p.Redos > 0)),
+            new DemoStep("Make two edits: drag a bar, resize one, rename one", (m, p) => m.History.UndoCount + m.History.RedoCount >= 2) { Touch = "Make two edits: hold and drag a bar, drag a bar's handle, or tap a selected bar to rename it" },
+            new DemoStep("Undo one (Ctrl+Z or the Undo button)", (m, p) => p.Undos > 0) { Touch = "Undo one with the Undo button" },
+            new DemoStep("Redo it (Ctrl+Shift+Z or Redo)", (m, p) => p.Redos > 0) { Touch = "Redo it with Redo" }),
 
         new("read-only-veto", DemoCatalog.Editing, "Read-only and vetoes",
             "CanEdit is asked before every edit the user makes; here nothing may start before Wednesday. ReadOnly refuses everything.",
             ReadOnlyVeto,
-            new DemoStep("Drag a bar onto Monday or Tuesday: it shakes and stays", (m, p) => p.Refused > 0),
-            new DemoStep("Turn on Read-only, select a bar and press Delete", (m, p) => m.ReadOnly.Value && m.LastAction.Value.StartsWith("The timeline is read-only", StringComparison.Ordinal))),
+            new DemoStep("Drag a bar onto Monday or Tuesday: it shakes and stays", (m, p) => p.Refused > 0) { Touch = "Hold a bar and drag it onto Monday or Tuesday: it shakes and stays" },
+            new DemoStep("Turn on Read-only, select a bar and press Delete", (m, p) => m.ReadOnly.Value && m.LastAction.Value.StartsWith("The timeline is read-only", StringComparison.Ordinal)) { Touch = "Turn on Read-only, tap a bar and press Delete selected" }),
 
         new("hooks", DemoCatalog.Editing, "Menu and editor hooks",
             "The timeline brings no menus or forms: it calls OnContextMenu and OnEditRequest, and the page draws its own (here, a plain one).",
             Hooks,
-            new DemoStep("Right-click a bar (or select it and press Shift+F10)", (m, p) => p.ContextMenus > 0),
-            new DemoStep("Select a bar and press Shift+Enter for the editor", (m, p) => p.EditRequests > 0),
+            new DemoStep("Right-click a bar (or select it and press Shift+F10)", (m, p) => p.ContextMenus > 0) { Touch = "Hold a bar still, then let go: the menu" },
+            new DemoStep("Select a bar and press Shift+Enter for the editor", (m, p) => p.EditRequests > 0) { Touch = "Tap a bar, then tap it again for the editor" },
             new DemoStep("Change the work in the editor and Save", (m, p) => p.EditRequests > 0 && (p.Resized > 0 || p.Renamed > 0))),
     ];
 
@@ -79,7 +79,7 @@ internal static class EditingDemos
         // int? id = timeline.Create(resourceId, start, TimeSpan.FromHours(4), "Inspect");
         // timeline.Delete(id.Value);
         // </snippet>
-        return new DemoInstance(schedule, timeline) { Notes = Kit.Status(timeline), Controls = Kit.UndoRedo(timeline) };
+        return new DemoInstance(schedule, timeline) { Notes = Kit.Status(timeline), Controls = [Kit.Key(timeline, "Delete selected", "Delete"), .. Kit.UndoRedo(timeline)] };
     }
 
     private static DemoInstance Rename(DemoContext ctx)
@@ -173,7 +173,8 @@ internal static class EditingDemos
                     + "Enter    bring it to the middle; F2 rename; Delete; Escape lets go\n"
                     + "Ctrl+Z   undo (Ctrl+Shift+Z redo)";
             },
-            Controls = Kit.UndoRedo(timeline),
+            // On a phone the same keys as buttons: each sends the key's command, so the edit and its undo are the same.
+            Controls = [Kit.Key(timeline, "→ Later", "ArrowRight"), Kit.Key(timeline, "↓ Row below", "ArrowDown"), Kit.Key(timeline, "+ Hour of work", "+"), .. Kit.UndoRedo(timeline)],
         };
     }
 
@@ -229,7 +230,7 @@ internal static class EditingDemos
         return new DemoInstance(schedule, timeline)
         {
             Notes = Kit.Status(timeline),
-            Controls = [new DemoToggle("Read-only", () => timeline.ReadOnly.Value, v => timeline.ReadOnly.Value = v) { Title = "timeline.ReadOnly.Value" }],
+            Controls = [new DemoToggle("Read-only", () => timeline.ReadOnly.Value, v => timeline.ReadOnly.Value = v) { Title = "timeline.ReadOnly.Value" }, Kit.Key(timeline, "Delete selected", "Delete")],
         };
     }
 

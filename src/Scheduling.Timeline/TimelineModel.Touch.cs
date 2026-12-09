@@ -65,6 +65,23 @@ public sealed partial class TimelineModel
     /// </summary>
     public Signal<bool> SelectionMode { get; } = new(false);
 
+    // Set by SetLongPressDelays; null keeps the options' delays.
+    private readonly Signal<(int Event, int Select)?> _pressDelays = new(null);
+
+    /// <summary>
+    /// 0.6.1: the long presses in force, in ms: on a bar (<see cref="TimelineOptions.EventLongPressDelay"/>) and on empty
+    /// space (<see cref="TimelineOptions.SelectLongPressDelay"/>), each falling back to <see cref="TimelineOptions.LongPressDelay"/>.
+    /// </summary>
+    public (int Event, int Select) LongPressDelays =>
+        _pressDelays.Value ?? (Options.EventLongPressDelay ?? Options.LongPressDelay, Options.SelectLongPressDelay ?? Options.LongPressDelay);
+
+    /// <summary>0.6.1: changes the two long presses while the timeline runs (a settings page); null keeps one as it is.</summary>
+    public void SetLongPressDelays(int? eventDelay = null, int? selectDelay = null)
+    {
+        var now = LongPressDelays;
+        _pressDelays.Value = (Math.Max(100, eventDelay ?? now.Event), Math.Max(100, selectDelay ?? now.Select));
+    }
+
     /// <summary>0.6.1: true while the timeline is narrower than <see cref="TimelineOptions.CompactBelow"/>: the grid shows its first column, narrow.</summary>
     public Signal<bool> Compact { get; } = new(false);
 

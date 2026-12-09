@@ -74,6 +74,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   const resize = new ResizeObserver(send);
   resize.observe(viewport);
   send();
+  // A finger first (a phone or tablet): the opening hint in touch words.
+  if (matchMedia("(pointer: coarse)").matches) onCommand("coarse");
 
   // ---- pointer gestures -----------------------------------------------------------------------
   // On a bar: drag it (move; several selected bars move together), or its edges (resize the end, move

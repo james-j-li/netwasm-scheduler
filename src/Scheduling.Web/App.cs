@@ -226,7 +226,8 @@ public sealed class App : Component
                     OnClick(() => m.ShowRanges.Value = !m.ShowRanges.Peek()),
                     "Ranges"),
                 ViewMenu(m, protect),
-                Span(Class("hint"), "Drag on empty space to add an event, Alt+click for a milestone · drag the dot at a bar's end to link · F2 renames · right-click for more"),
+                Span(Class("hint desk"), "Drag on empty space to add an event, Alt+click for a milestone · drag the dot at a bar's end to link · F2 renames · right-click for more"),
+                Span(Class("hint touch"), "Swipe to scroll · hold a bar to move it, or empty space to add one · tap a bar for its handles, again to edit · hold still for more"),
                 Div(
                     Class("stats"),
                     Span(Text(() => Stats(m, createMs)))),
@@ -255,6 +256,9 @@ public sealed class App : Component
                 Attr("data-row-menu", () => rowMenu.Value is { } a ? a.ResourceId is int r ? schedule.Resources[r].Name : a.Group ?? "" : ""),
                 // A new element per message, so each one slides in.
                 Each(() => new[] { m.LastAction.Value }, s => s, s => Span(Id("last-action"), Class("status-msg"), s)),
+                // 0.6.1: selection mode (a long press, then taps): how many, and the way out.
+                Button(Type("button"), Id("selecting-done"), Class(() => m.SelectionMode.Value ? "btn selecting" : "btn selecting off"), OnClick(m.ClearSelection),
+                    Text(() => TimeText.Thousands(m.Selection.Value.Count) + " selected · Done")),
                 Each(() => m.Selected.Value is int id ? [id] : Array.Empty<int>(), id => id, id => SelectedDetails(m, id)),
                 Credit()),
             Each(() => menu.Value is { } a ? [a] : Array.Empty<ContextMenuArgs>(), a => a, a => ContextMenu(m, a, menu, editor)),
@@ -438,6 +442,10 @@ public sealed class App : Component
             items.Add(Item("menu-rename", "Rename (F2)", () => m.StartRename(eventId), !m.ReadOnly.Peek()));
             items.Add(Item("menu-edit", "Edit… (Shift+Enter)", () => m.RequestEdit(eventId), !m.ReadOnly.Peek()));
             items.Add(Item("menu-delete", "Delete (Del)", () => m.Delete(eventId), !m.ReadOnly.Peek()));
+            // 0.6.1: what a finger cannot do with a modifier key (TouchActions).
+            // (Plain calls rather than RunTouchAction keep this download small; a.Actions says what applies.)
+            items.Add(Item("menu-several", "Select several (Ctrl+click)", () => m.SetSelectionMode(true)));
+            items.Add(Item("menu-pin", "Pin where it is (Alt-drag pins where dropped)", () => m.Pin(eventId), (a.Actions & TouchActions.PinHere) != 0));
             items.Add(Item("menu-predecessor", predecessor is null ? "Waits for nothing" : $"Go to what it waits for: {predecessor.Name}", () =>
             {
                 if (predecessor is not null)
@@ -458,6 +466,8 @@ public sealed class App : Component
             var at = new DateTime(a.Time.Year, a.Time.Month, a.Time.Day, a.Time.Hour, 0, 0);
             title = $"{s.Resources[a.ResourceId].Name}, {TimeText.DateAndTime(at)}";
             items.Add(Item("menu-new", "New event here (4 h)", () => m.Create(a.ResourceId, at, TimeSpan.FromHours(4)), !m.ReadOnly.Peek()));
+            items.Add(Item("menu-milestone", "Milestone here (Alt+click)", () => m.Create(a.ResourceId, at, TimeSpan.Zero, "Milestone"), (a.Actions & TouchActions.Milestone) != 0));
+            items.Add(Item("menu-paste", "Paste here (Ctrl+V)", () => m.Paste(a.ResourceId, at), (a.Actions & TouchActions.Paste) != 0));
             items.Add(Item("menu-today", "Go to today", m.GoToToday));
         }
 

@@ -12,9 +12,9 @@ internal static class ConflictDemos
         new("conflict-prompts", DemoCatalog.Rules, "Conflict prompts",
             "With OnConflict set, an edit that breaks a rule asks the host first: it says what happened and offers fixes in plain words (remove the constraint, pin it, drop the link, level, cancel); the edit and the fix are one undo.",
             ConflictPrompts,
-            new DemoStep("Stretch Foundations into Tuesday: Frame misses its date; pick a fix", (m, p) => p.Count("Constraint") > 0),
-            new DemoStep("Link Inspect to Foundations: it would close a loop; drop the old link", (m, p) => p.Count("Loop") > 0),
-            new DemoStep("Drag Hoist test onto Lift roof: they overlap; level the Crane", (m, p) => p.Count("Overlap") > 0)),
+            new DemoStep("Stretch Foundations into Tuesday: Frame misses its date; pick a fix", (m, p) => p.Count("Constraint") > 0) { Touch = "Tap Foundations and drag its right handle into Tuesday: Frame misses its date; pick a fix" },
+            new DemoStep("Link Inspect to Foundations: it would close a loop; drop the old link", (m, p) => p.Count("Loop") > 0) { Touch = "Tap Inspect and drag its end dot onto Foundations: it would close a loop; drop the old link" },
+            new DemoStep("Drag Hoist test onto Lift roof: they overlap; level the Crane", (m, p) => p.Count("Overlap") > 0) { Touch = "Hold Hoist test and drag it onto Lift roof: they overlap; level the Crane" }),
     ];
 
     private static DemoInstance ConflictPrompts(DemoContext ctx)

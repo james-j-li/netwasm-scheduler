@@ -597,7 +597,9 @@ public sealed partial class TimelineModel
     /// <summary>Every other row lightly shaded; set it to switch.</summary>
     public Signal<bool> Zebra { get; }
 
-    public Signal<string> LastAction { get; } = new("Drag a bar to move it (up and down changes the resource), drag its edges to change its start or its work, drag on empty space to add an event.");
+    public Signal<string> LastAction { get; } = new(MouseHint);
+
+    private const string MouseHint = "Drag a bar to move it (up and down changes the resource), drag its edges to change its start or its work, drag on empty space to add an event.";
 
     public double Width => (Horizon.Value - Origin).TotalHours * PxPerHour;
 
@@ -2250,6 +2252,14 @@ public sealed partial class TimelineModel
             case "press" when p.Length == 6:
                 // A long press released without moving (touch): select several, and the menu.
                 LongPress(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), Num(p[5]));
+                break;
+            case "coarse":
+                // timeline.mjs on a touch screen, once: the opening hint in a finger's words.
+                if (LastAction.Peek() == MouseHint)
+                {
+                    LastAction.Value = "Swipe to scroll. Tap a bar for its handles, hold it to move it; hold empty space to add an event.";
+                }
+
                 break;
             case "tapsel" when p.Length == 2:
                 // A tap on the selected bar (touch): the host's editor, else rename in place (a double-click's equal).

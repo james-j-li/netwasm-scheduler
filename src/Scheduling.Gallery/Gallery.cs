@@ -41,7 +41,7 @@ internal static class Gallery
                 A(Href("?demo="), Attr("data-nav", ""), Class("g-brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "v" + TimelineModel.Version)),
                 Span(Class("g-top-title"), "Feature demos"),
                 Span(Class("g-spacer")),
-                A(Href("../"), Class("btn"), Id("g-perf"), Attr("title", "20,000 events with every feature on"), "Performance demo"),
+                A(Href("../"), Class("btn"), Id("g-perf"), Attr("title", "20,000 events with every feature on"), "Performance", Span(Class("g-wide"), " demo")),
                 A(Href("https://github.com/james-j-li/netwasm-scheduler"), Class("btn"), "Source"),
                 Button(
                     Type("button"),
@@ -199,7 +199,10 @@ internal static class Gallery
                 Class(() => run.IsDone(n) ? "g-step done" : "g-step"),
                 Attr("data-step", TimeText.Int(n + 1)),
                 Span(Class("g-step-mark"), Attr("aria-hidden", "true"), Text(() => run.IsDone(n) ? "✓" : TimeText.Int(n + 1))),
-                Span(Class("g-step-text"), demo.Steps[n].Text),
+                // A step for a finger (0.6.1) is shown instead on touch devices (app.css).
+                demo.Steps[n].Touch is { } touch
+                    ? Span(Class("g-step-text"), Span(Class("g-desk"), demo.Steps[n].Text), Span(Class("g-touch"), touch))
+                    : Span(Class("g-step-text"), demo.Steps[n].Text),
                 Span(Class("g-sr"), Text(() => run.IsDone(n) ? " (done)" : ""))));
         }
 

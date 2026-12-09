@@ -173,9 +173,9 @@ html, body { margin: 0; height: 100%; }
 .g-code-head { display: flex; align-items: center; justify-content: space-between; font-size: 0.8rem; color: var(--g-muted); }
 .g-code pre { white-space: pre; max-height: none; }
 
-.g-pager { display: flex; justify-content: space-between; gap: 1rem; margin-top: 1.6rem; }
+.g-pager { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.6rem 1rem; margin-top: 1.6rem; }
 .g-pager a {
-  display: flex; flex-direction: column; gap: 0.1rem; padding: 0.6rem 0.9rem; min-width: 12rem; border: 1px solid var(--g-border); border-radius: 0.6rem;
+  display: flex; flex-direction: column; gap: 0.1rem; padding: 0.6rem 0.9rem; min-width: min(12rem, 100%); flex: 0 1 auto; border: 1px solid var(--g-border); border-radius: 0.6rem;
   background: var(--g-surface); color: var(--g-text); text-decoration: none; font-size: 0.9rem;
 }
 .g-pager a:hover { border-color: var(--g-accent); }
@@ -189,4 +189,48 @@ html, body { margin: 0; height: 100%; }
   .g-pick { display: block; width: 100%; font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--g-border); border-radius: 0.5rem; background: var(--g-surface); color: var(--g-text); }
   .g-main { padding: 1rem 1rem 3rem; }
   .g-top-title { display: none; }
+}
+
+/* ---- phones and touch (0.6.1) ----------------------------------------------------------------------
+   A step can say how to do it with a finger: that text replaces the other on touch devices. */
+.g-touch { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .g-step-text .g-desk { display: none; }
+  .g-step-text .g-touch { display: inline; }
+}
+/* Fingers: every control 44 px tall (the segmented options too), the demo select as well. */
+@media (pointer: coarse) {
+  .gallery .btn, .gallery .g-pick, .gallery .find, .gallery .menu-item { min-height: 44px; }
+  .gallery .segmented .btn { min-height: 42px; }
+  .gallery .btn { padding: 0.35rem 0.85rem; }
+  .gallery .zoom-slider { height: 44px; }
+  .g-rail-list a { padding: 0.6rem; }
+  .gallery .ctx-menu { min-width: min(17rem, calc(100vw - 16px)); }
+}
+/* The notch and the home bar: content stays inside the safe area (viewport-fit=cover in index.html). */
+.g-top { padding-left: max(1rem, env(safe-area-inset-left)); padding-right: max(1rem, env(safe-area-inset-right)); }
+@media (max-width: 800px) {
+  .g-rail-wrap { padding-left: max(1rem, env(safe-area-inset-left)); padding-right: max(1rem, env(safe-area-inset-right)); }
+  .g-main { padding-left: max(1rem, env(safe-area-inset-left)); padding-right: max(1rem, env(safe-area-inset-right)); padding-bottom: max(3rem, env(safe-area-inset-bottom)); }
+}
+/* A phone: one line of top bar, a timeline that fits the screen with room to scroll the page past it. */
+@media (max-width: 640px) {
+  .g-top { gap: 0.4rem; padding-top: 0.4rem; padding-bottom: 0.4rem; flex-wrap: nowrap; }
+  .g-top .btn { font-size: 0.78rem; padding: 0.3rem 0.6rem; white-space: nowrap; }
+  .g-top a.btn[href^="https"] { display: none; }
+  .g-brand { min-width: 0; flex: 0 1 auto; overflow: hidden; }
+  .g-brand strong { font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-top .btn { flex: none; }
+  .g-top .g-wide { display: none; }
+  .g-brand .tag { display: none; }
+  .g-main h1 { font-size: 1.35rem; }
+  .g-try { padding: 0.6rem 0.7rem; }
+  .g-try-head { flex-wrap: wrap; }
+  .g-step { font-size: 0.86rem; }
+  .g-controls { gap: 0.5rem; }
+  .g-field { flex-wrap: wrap; }
+  .g-box { max-height: max(240px, 72vh); }
+  .g-code pre { font-size: 0.72rem; }
+  .g-pager a { flex: 1 1 100%; }
+  .g-pager .g-next { text-align: left; }
 }

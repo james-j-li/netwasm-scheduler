@@ -825,8 +825,8 @@
 .tl-narrow .tl-grid-toggle::after { content: ""; position: absolute; right: 0; top: 4px; width: 44px; height: 44px; }
 .tl-narrow .tl-grid-toggle:focus-visible { outline: 2px solid var(--tl-ring); outline-offset: -2px; }
 .tl-narrow:not(.tl-grid-open) .tl-col-head:not(.c0), .tl-narrow:not(.tl-grid-open) .tl-labels .tl-cell:not(.c0),
-.tl-narrow:not(.tl-grid-open) .tl-count, .tl-narrow .tl-pane-resize, .tl-narrow .tl-col-resize { display: none; }
-.tl-narrow .tl-col-head.c0 { padding-right: 30px; }
+.tl-narrow:not(.tl-grid-open) .tl-count, .tl-narrow .tl-pane-resize, .tl-narrow:not(.tl-grid-open) .tl-col-resize { display: none; }
+.tl-narrow:not(.tl-grid-open) .tl-col-head.c0 { padding-right: 30px; }
 .tl-narrow .tl-foot-corner { padding: 0 0.4rem; overflow: hidden; white-space: nowrap; }
 
 /* ---- motion ------------------------------------------------------------------------------ */

@@ -11,9 +11,9 @@ internal static class WorkDemos
         new("assignments", DemoCatalog.Work, "Several resources on one event",
             "An event can take several resources, each with its units (1 is full time): it has a bar on every row it uses, and two half-time jobs on one row do not overlap.",
             Assignments,
-            new DemoStep("Hover Lift beams: its bars on the other rows are outlined", (m, p) => m.Hovered.Value is int id && m.Schedule.Events[id].Name == "Lift beams"),
-            new DemoStep("Drag Lift beams on the Crane row along: all three bars move", (m, p) => p.Moved > 0),
-            new DemoStep("Drop its bar on Ben onto Dana: only that one changes rows", (m, p) => Is(m, "Lift beams", e => e.IsAssignedTo(3)))),
+            new DemoStep("Hover Lift beams: its bars on the other rows are outlined", (m, p) => m.Hovered.Value is int id && m.Schedule.Events[id].Name == "Lift beams") { Touch = "Tap Lift beams: its bars on the other rows are outlined" },
+            new DemoStep("Drag Lift beams on the Crane row along: all three bars move", (m, p) => p.Moved > 0) { Touch = "Hold Lift beams on the Crane row and drag it along: all three bars move" },
+            new DemoStep("Drop its bar on Ben onto Dana: only that one changes rows", (m, p) => Is(m, "Lift beams", e => e.IsAssignedTo(3))) { Touch = "Hold its bar on Ben and drag it onto Dana: only that one changes rows" }),
 
         new("effort-driven", DemoCatalog.Work, "Effort-driven work",
             "An effort-driven event shares its work between its resources: a second full-time resource halves the time it takes, a half-time one cuts it by a third.",
@@ -25,9 +25,9 @@ internal static class WorkDemos
         new("split-events", DemoCatalog.Work, "Split events",
             "An event can pause and go on later: its parts are bars of their own joined by a dotted line, and the pause is free time another job can use.",
             SplitEvents,
-            new DemoStep("Drag the second part of Big order later: its pause grows", (m, p) => Is(m, "Big order", e => e.Splits.Count == 1 && e.Splits[0].Gap > TimeSpan.FromHours(4))),
-            new DemoStep("Drag that part back onto the first: they join", (m, p) => Is(m, "Big order", e => e.Splits.Count == 0)),
-            new DemoStep("Shift-drag Big order: the whole event moves", (m, p) => m.LastAction.Value.StartsWith("Moved “Big order”", StringComparison.Ordinal))),
+            new DemoStep("Drag the second part of Big order later: its pause grows", (m, p) => Is(m, "Big order", e => e.Splits.Count == 1 && e.Splits[0].Gap > TimeSpan.FromHours(4))) { Touch = "Hold the second part of Big order and drag it later: its pause grows" },
+            new DemoStep("Drag that part back onto the first: they join", (m, p) => Is(m, "Big order", e => e.Splits.Count == 0)) { Touch = "Hold that part and drag it back onto the first: they join" },
+            new DemoStep("Shift-drag Big order: the whole event moves", (m, p) => m.LastAction.Value.StartsWith("Moved “Big order”", StringComparison.Ordinal)) { Touch = "Tap Big order, press Move whole on next drag, then hold it and drag: the whole event moves" }),
 
         new("buffers", DemoCatalog.Work, "Buffers",
             "Set-up and clean-up time before and after an event are thin hatched tails: they keep the row busy, so they count for overlaps and levelling, but links ignore them.",
@@ -186,6 +186,7 @@ internal static class WorkDemos
                     Enabled = () => { _ = timeline.Revision.Value; return schedule.Events[order.Id].Splits.Count == 0; },
                 },
                 new DemoAction("Join", () => timeline.Join(order.Id)) { Title = "timeline.Join(order.Id)" },
+                Kit.Touch(timeline, "Move whole on next drag", TouchActions.MoveWhole),
                 .. Kit.UndoRedo(timeline),
             ],
         };
