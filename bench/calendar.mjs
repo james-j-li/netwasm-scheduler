@@ -7,7 +7,8 @@
 // a scroll through the hours, a drag, a resize and a new event drawn. On a Pixel 7, by touch: a swipe through the days, a
 // long press that draws an event, one that moves an event, a handle that resizes it, and a tap on "+n more".
 // A frame over 33 ms fails a check. Headless Chromium in a container is slower than a laptop: compare runs on one machine,
-// and run a failing check again on its own before concluding (the machine may have been busy).
+// and run a failing check again on its own before concluding (the machine may have been busy). CI runs it with
+// FRAMES=warn: every gesture and its result are still checked there, and a slow frame is reported as a WARN line.
 import { createServer } from 'node:http';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -37,9 +38,19 @@ const ms = (x) => x.toFixed(1);
 const lines = [];
 const checks = [];
 const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
+// FRAMES=warn (CI: a shared runner's frame times measure the runner): a frame over 33 ms is a WARN line, every other part
+// of a check still fails it.
+const warnFrames = process.env.FRAMES === 'warn';
+const warnings = [];
+const inTime = (s) => {
+  if (s.over33 === 0) return true;
+  if (warnFrames) { warnings.push(`WARN ${s.over33} of ${s.n} frames over 33 ms (max ${s.max.toFixed(1)}): ${s.name}`); return true; }
+  return false;
+};
 const row = (name, s) => {
   const line = `${name.padEnd(40)} avg ${ms(s.avg).padStart(6)}  p50 ${ms(s.p50).padStart(6)}  p95 ${ms(s.p95).padStart(6)}  max ${ms(s.max).padStart(6)}  >33ms ${String(s.over33).padStart(3)}/${s.n}`;
   lines.push(line);
+  s.name = name;
   return s;
 };
 
@@ -90,10 +101,10 @@ const watch = (page) => {
   });
   const nav = row('month: twelve months on (a click each)', stats(navTimes));
   lines.push(`  (frames over 33 ms at: ${navTimes.map((t, i) => t > 33.4 ? i : -1).filter((i) => i >= 0).join(", ") || "none"})`);
-  check(nav.over33 === 0 && new Set(titles).size === 12, `month: twelve months on over 20,000 events paint every frame in time (${nav.over33} of ${nav.n} over 33 ms, max ${ms(nav.max)}; ${titles[0]} to ${titles[11]})`);
+  check(inTime(nav) && new Set(titles).size === 12, `month: twelve months on over 20,000 events paint every frame in time (${nav.over33} of ${nav.n} over 33 ms, max ${ms(nav.max)}; ${titles[0]} to ${titles[11]})`);
   // Back, and a drag of an item to the next day.
   const back = row('month: twelve months back', stats(await record(page, async () => { for (let i = 0; i < 12; i++) { await page.click('#cal-prev'); await frame(page); } })));
-  check(back.over33 === 0, `month: twelve months back paint every frame in time (${back.over33} of ${back.n} over 33 ms)`);
+  check(inTime(back), `month: twelve months back paint every frame in time (${back.over33} of ${back.n} over 33 ms)`);
   const item = await page.evaluate(() => {
     const e = [...document.querySelectorAll('.cal-month .cal-item, .cal-month .cal-bar:not(.cont-start)')].find((x) => { const r = x.getBoundingClientRect(); return r.width >= 60 && r.top > 200 && r.bottom < innerHeight - 100 && r.left > 100 && r.left < innerWidth - 400; });
     if (!e) return null;
@@ -111,7 +122,7 @@ const watch = (page) => {
     status = await page.evaluate(() => document.querySelector('#bench-status').textContent);
   })));
   const time = item?.label.match(/\d\d:\d\d/)?.[0] ?? '?';
-  check(!!item && drag.over33 === 0 && status.includes(time), `month: a drag of an event to the next day paints every frame in time and keeps its time of day (${drag.over33} of ${drag.n} over 33 ms; “${status.slice(0, 70)}”)`);
+  check(!!item && inTime(drag) && status.includes(time), `month: a drag of an event to the next day paints every frame in time and keeps its time of day (${drag.over33} of ${drag.n} over 33 ms; “${status.slice(0, 70)}”)`);
   await page.close();
 }
 
@@ -129,7 +140,7 @@ const watch = (page) => {
     const sc = document.querySelector('.cal-scroll');
     for (let i = 0; i < 240; i++) { await new Promise((r) => requestAnimationFrame(r)); sc.scrollTop += i < 120 ? 9 : -9; }
   }))));
-  check(scroll.over33 === 0, `week: scrolling the hours of 2,000 events paints every frame in time (${scroll.over33} of ${scroll.n} over 33 ms, max ${ms(scroll.max)})`);
+  check(inTime(scroll), `week: scrolling the hours of 2,000 events paints every frame in time (${scroll.over33} of ${scroll.n} over 33 ms, max ${ms(scroll.max)})`);
   // A block in the middle of the screen, wide enough to grab.
   const pick = () => page.evaluate(() => {
     const sc = document.querySelector('.cal-scroll').getBoundingClientRect();
@@ -150,7 +161,7 @@ const watch = (page) => {
     await frame(page);
     s1 = await say();
   })));
-  check(!!b1 && drag.over33 === 0 && /now starts/.test(s1), `week: a drag among 2,000 events paints every frame in time (${drag.over33} of ${drag.n} over 33 ms, max ${ms(drag.max)}; “${s1.slice(0, 60)}”)`);
+  check(!!b1 && inTime(drag) && /now starts/.test(s1), `week: a drag among 2,000 events paints every frame in time (${drag.over33} of ${drag.n} over 33 ms, max ${ms(drag.max)}; “${s1.slice(0, 60)}”)`);
   const b2 = await pick();
   let s2 = '';
   const resize = row('week: a resize by the bottom edge', stats(await record(page, async () => {
@@ -162,7 +173,7 @@ const watch = (page) => {
     await frame(page);
     s2 = await say();
   })));
-  check(!!b2 && resize.over33 === 0 && /ends/.test(s2), `week: a resize paints every frame in time (${resize.over33} of ${resize.n} over 33 ms, max ${ms(resize.max)}; “${s2.slice(0, 60)}”)`);
+  check(!!b2 && inTime(resize) && /ends/.test(s2), `week: a resize paints every frame in time (${resize.over33} of ${resize.n} over 33 ms, max ${ms(resize.max)}; “${s2.slice(0, 60)}”)`);
   // Drawn at the bottom of the hours, where the events are fewer (or over them: a drawn range may start on top of one only
   // where it is empty; the grid's own layer is under the blocks).
   const spot = await page.evaluate(() => {
@@ -191,7 +202,7 @@ const watch = (page) => {
     await frame(page);
     s3 = await say();
   })));
-  check(!!spot && create.over33 === 0 && /Added/.test(s3), `week: drawing an event paints every frame in time (${create.over33} of ${create.n} over 33 ms, max ${ms(create.max)}; “${s3.slice(0, 60)}”)`);
+  check(!!spot && inTime(create) && /Added/.test(s3), `week: drawing an event paints every frame in time (${create.over33} of ${create.n} over 33 ms, max ${ms(create.max)}; “${s3.slice(0, 60)}”)`);
   await page.close();
 }
 
@@ -224,7 +235,7 @@ const watch = (page) => {
     await wait(400);
     t1 = await page.evaluate(() => document.querySelector('#cal-title').textContent);
   })));
-  check(p0.days === 3 && p0.wide <= width && t1 !== p0.title && swipe.over33 === 0, `Pixel 7: three days (${p0.days}), no sideways scroll (${p0.wide} px), a swipe goes on (“${p0.title}” to “${t1}”) with every frame in time (${swipe.over33} of ${swipe.n} over 33 ms)`);
+  check(p0.days === 3 && p0.wide <= width && t1 !== p0.title && inTime(swipe), `Pixel 7: three days (${p0.days}), no sideways scroll (${p0.wide} px), a swipe goes on (“${p0.title}” to “${t1}”) with every frame in time (${swipe.over33} of ${swipe.n} over 33 ms)`);
   // A long press on empty time draws an event.
   const empty = await page.evaluate(() => {
     const g = document.querySelector('.cal-grid');
@@ -244,7 +255,7 @@ const watch = (page) => {
     if (empty) await path(empty, { x: empty.x, y: empty.y + 60 }, 12, 650);
     c1 = await say();
   })));
-  check(!!empty && /Added/.test(c1) && draw.over33 === 0, `Pixel 7: a long press on empty time draws an event (“${c1.slice(0, 50)}”; ${draw.over33} of ${draw.n} over 33 ms)`);
+  check(!!empty && /Added/.test(c1) && inTime(draw), `Pixel 7: a long press on empty time draws an event (“${c1.slice(0, 50)}”; ${draw.over33} of ${draw.n} over 33 ms)`);
   // The new event is selected: its round handle resizes it at once.
   const handle = await page.evaluate(() => { const h = document.querySelector('.cal-block.selected .cal-edge.bottom'); if (!h) return null; const r = h.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: r.width, h: r.height }; });
   let c2 = '';
@@ -252,7 +263,7 @@ const watch = (page) => {
     if (handle) await path(handle, { x: handle.x, y: handle.y + 48 }, 12, 30);
     c2 = await say();
   })));
-  check(!!handle && handle.w >= 44 && handle.h >= 44 && /ends/.test(c2) && resize.over33 === 0, `Pixel 7: the selected event's handle (${handle?.w}x${handle?.h} px) resizes it (“${c2.slice(0, 50)}”; ${resize.over33} of ${resize.n} over 33 ms)`);
+  check(!!handle && handle.w >= 44 && handle.h >= 44 && /ends/.test(c2) && inTime(resize), `Pixel 7: the selected event's handle (${handle?.w}x${handle?.h} px) resizes it (“${c2.slice(0, 50)}”; ${resize.over33} of ${resize.n} over 33 ms)`);
   // A long press on an event lifts it; a drag moves it.
   const block = await page.evaluate(() => {
     const e = [...document.querySelectorAll('.cal-block:not(.selected)')].find((x) => { const r = x.getBoundingClientRect(); return r.height >= 40 && r.width >= 30 && r.top > 260 && r.bottom < innerHeight - 120; });
@@ -265,7 +276,7 @@ const watch = (page) => {
     if (block) await path(block, { x: block.x, y: block.y + 72 }, 14, 650);
     c3 = await say();
   })));
-  check(!!block && /now starts/.test(c3) && move.over33 === 0, `Pixel 7: a long press lifts an event and a drag moves it (“${c3.slice(0, 50)}”; ${move.over33} of ${move.n} over 33 ms)`);
+  check(!!block && /now starts/.test(c3) && inTime(move), `Pixel 7: a long press lifts an event and a drag moves it (“${c3.slice(0, 50)}”; ${move.over33} of ${move.n} over 33 ms)`);
   // "+n more" in the all-day strip: a bottom panel with the day's events, 44 px rows.
   await page.evaluate(() => { document.querySelector('.cal-scroll').scrollTop = 0; });
   const more = await page.evaluate(() => { const b = document.querySelector('.cal-strip .cal-more'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), h: r.height }; });
@@ -280,6 +291,6 @@ const watch = (page) => {
 check(errors.length === 0, `no errors${errors.length ? ': ' + errors.slice(0, 5).join(' | ') : ''}`);
 await browser.close();
 server.close();
-const report = [...lines, '', ...checks, '', `${checks.filter((c) => c.startsWith('ok')).length} of ${checks.length} calendar checks passed`].join('\n');
+const report = [...lines, '', ...checks, ...warnings, '', `${checks.filter((c) => c.startsWith('ok')).length} of ${checks.length} calendar checks passed`].join('\n');
 console.log(report);
 if (out) await writeFile(out, report + '\n');

@@ -52,6 +52,14 @@ jobs:
         run: |
           set -o pipefail
           PHONE=1 node bench/demos.mjs artifacts/gallery artifacts/demo-shots-phone 2>&1 | sed -u "s|^FAIL |::error title=demos.mjs (phone)::FAIL |"
+      # 0.8.0: the calendar's benchmark (bench/calendar.mjs): a month of 20,000 events and a week of 2,000, by mouse and on
+      # a Pixel 7 by touch. Every gesture and its result are checked; frame times on a shared runner measure the runner, so
+      # a frame over 33 ms is a warning here (FRAMES=warn) and a failure when run locally.
+      - name: Calendar benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          FRAMES=warn node bench/calendar.mjs artifacts/gallery 2>&1 | sed -u -e "s|^FAIL |::error title=calendar.mjs::FAIL |" -e "s|^WARN |::warning title=calendar.mjs::|"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
