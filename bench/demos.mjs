@@ -502,6 +502,74 @@ if (process.env.PHONE) {
     const pw2 = await tick(2);
     await button('visible-hours', '06–22');
     check(pw1 && pw2 && await tick(3), `${tag} Limits (visible-hours): Hours, a held drag of Late call past the fold and 06–22 tick all three (${pw1}, ${pw2})`);
+    // 0.7.0 part 2, sources: swipes ask for more, a held drag moves a loaded job, taps on the buttons.
+    const swipe = async (n, dx = 200) => {
+      for (let i = 0; i < n; i++) {
+        const m = await mid();
+        await drag({ x: m.x + dx / 2, y: m.y }, { x: m.x - dx / 2, y: m.y });
+        await wait(200);
+      }
+    };
+    const slider = async (key, fraction) => {
+      const r = await page.evaluate((key) => { const el = document.querySelector(`[data-control="${key}"] input`); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { left: r.left, width: r.width, y: r.top + r.height / 2 }; }, key);
+      await tap({ x: Math.round(r.left + 8 + (r.width - 16) * fraction), y: Math.round(r.y) });
+    };
+    await open('function-source');
+    await swipe(4);
+    await wait(400);
+    const sf1 = await tick(1);
+    let lb = (await visible(1))[0];
+    if (lb) await press(lb, [[lb.x + 20, lb.y + 64]]);
+    const sf2 = await tick(2);
+    await button('refetch');
+    check(sf1 && sf2 && await tick(3), `${tag} Sources (function-source): swipes ask for the new days, a held drag moves a loaded job to another crew, Refetch tick all three (${sf1}, ${sf2})`);
+    await open('lazy-loading');
+    await swipe(5);
+    await wait(800);
+    const sl1 = await tick(1);
+    await slider('delay', 0.65);
+    await swipe(5);
+    await wait(1800);
+    check(sl1 && await tick(2), `${tag} Sources (lazy-loading): swipes load the next weeks, and again with a delay of a second or more (${await page.evaluate(() => document.querySelector('[data-control="delay"] .g-field-value')?.textContent)})`);
+    await open('load-retry');
+    await swipe(6);
+    await wait(500);
+    const sr1b = await tick(1);
+    await button('server-down');
+    await button('retry');
+    await wait(400);
+    check(sr1b && await tick(2), `${tag} Sources (load-retry): swipes reach time that fails, Server down off and Retry load it`);
+    await open('several-sources');
+    await button('deliveries');
+    const sv1 = await tick(1);
+    await button('deliveries');
+    await wait(500);
+    const sv2 = await tick(2);
+    const findDelivery = () => page.evaluate(() => {
+      document.querySelector('[data-demo-box]').scrollIntoView({ block: 'center' });
+      const v = document.querySelector('[data-demo-box] .tl-viewport');
+      const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+      const right = Math.min(v.getBoundingClientRect().right, innerWidth) - 4;
+      const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => { const r = b.getBoundingClientRect(); return (b.getAttribute('aria-label') ?? '').startsWith('Delivery') && r.left > grid + 2 && r.right < right; });
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    });
+    let del = await findDelivery();
+    for (let i = 0; i < 8 && !del; i++) { await swipe(1, 120); await wait(300); del = await findDelivery(); }
+    if (del) await tap(del);
+    check(sv1 && sv2 && !!del && await tick(3), `${tag} Sources (several-sources): Deliveries off and on, a tap on a delivery tick all three (${sv1}, ${sv2}, ${!!del})`);
+    await open('load-edit-save');
+    lb = (await visible(1))[0];
+    if (lb) await press(lb, [[lb.x + 60, lb.y]]);
+    const se1 = await tick(1);
+    const spare = await empty();
+    if (spare) await press(spare, [[spare.x + 70, spare.y]]);
+    await settle();
+    await page.keyboard.press('Escape').catch(() => {});
+    const se2 = await tick(2);
+    await button('save');
+    check(se1 && se2 && await tick(3), `${tag} Sources (load-edit-save): a held drag, a held drag on empty space and Save tick all three (${se1}, ${se2})`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1174,6 +1242,81 @@ const vh2 = await tick(2);
 await page.click('[data-control="visible-hours"] [data-option="06–22"]').catch(() => {});
 check(vh1 && nightTicks === 0 && vh2 && await tick(3), `Limits (visible-hours): Hours shows no folded hour (${nightTicks}), Late call lands the next morning, 06–22 ticks all three`);
 
+// ---- 0.7.0 part 2: sources ------------------------------------------------------------------------------
+const scrollBy = async (dx, wait = 400) => { await page.evaluate((dx) => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += dx; }, dx); await page.waitForTimeout(wait); };
+const firstBar = (prefix = '') => page.evaluate((prefix) => {
+  const v = document.querySelector('[data-demo-box] .tl-viewport');
+  const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+  const right = v.getBoundingClientRect().right - 40;
+  const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => { const r = b.getBoundingClientRect(); return (b.getAttribute('aria-label') ?? '').startsWith(prefix) && r.left > grid + 10 && r.right < right && r.width > (prefix ? 6 : 24); });
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { name: b.getAttribute('aria-label'), x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, right: r.right };
+}, prefix);
+const dragBy = async (b, dx, dy) => { await page.mouse.move(b.left + 12, b.y); await page.mouse.down(); await page.mouse.move(b.left + 12 + dx, b.y + dy, { steps: 10 }); await page.mouse.up(); await settle(); };
+// Sources (function-source): a scroll asks only for the new days; a loaded job dragged to another crew; Refetch.
+await open('function-source');
+await scrollBy(1500, 600);
+const fs1 = await tick(1);
+let sb = await firstBar();
+if (sb) await dragBy(sb, 40, 64);
+const fs2 = await tick(2);
+await page.click('[data-control="refetch"]').catch(() => {});
+check(fs1 && fs2 && await tick(3), `Sources (function-source): a scroll asks for the new days, a loaded job moves to another crew, Refetch (${await page.evaluate(() => document.querySelector('#g-notes')?.textContent.split(' · ')[0])})`);
+// Sources (lazy-loading): scrolled on, the header shimmers and the jobs arrive; at 1,200 ms again; far on, the first weeks go.
+await open('lazy-loading');
+await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 2500; });
+await page.waitForTimeout(150);
+const shimmer = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-loading-band').length);
+await page.waitForTimeout(800);
+const ll1 = await tick(1);
+await page.fill('[data-control="delay"] input', '1200').catch(() => {});
+await scrollBy(2500, 1800);
+const ll2 = await tick(2);
+await page.fill('[data-control="delay"] input', '0').catch(() => {});
+let heldMax = 0;
+for (let i = 0; i < 30 && !(await done(3)); i++) {
+  await scrollBy(2500, 250);
+  heldMax = Math.max(heldMax, await page.evaluate(() => Number((document.querySelector('#g-notes')?.textContent.match(/([\d,]+) events held/)?.[1] ?? '0').replace(/,/g, ''))));
+}
+check(shimmer > 0 && ll1 && ll2 && await tick(3) && heldMax <= 400, `Sources (lazy-loading): the header shimmers (${shimmer} bands), a slow load lands, far on the first weeks are dropped and at most ${heldMax} of 400 are held`);
+// Sources (load-retry): the server goes down after its first answer; a scroll fails; server on and Retry; a scroll loads.
+await open('load-retry');
+await scrollBy(2500, 600);
+const lr1 = await tick(1);
+const failNote = await page.evaluate(() => document.querySelector('#g-notes')?.textContent ?? '');
+await page.click('[data-control="server-down"]').catch(() => {});
+await page.click('[data-control="retry"]').catch(() => {});
+await page.waitForTimeout(400);
+const lr2 = await tick(2);
+await scrollBy(2500, 600);
+check(lr1 && /Could not load/.test(failNote) && lr2 && await tick(3), `Sources (load-retry): a scroll fails (“${failNote.slice(0, 60)}”), server on and Retry load it, a scroll loads at once`);
+// Sources (several-sources): Deliveries off, on again, a delivery clicked.
+await open('several-sources');
+const before = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].filter((b) => (b.getAttribute('aria-label') ?? '').startsWith('Delivery')).length);
+await page.click('[data-control="deliveries"]').catch(() => {});
+await settle();
+const offCount = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].filter((b) => (b.getAttribute('aria-label') ?? '').startsWith('Delivery')).length);
+const ss1 = await tick(1);
+await page.click('[data-control="deliveries"]').catch(() => {});
+await page.waitForTimeout(500);
+const ss2 = await tick(2);
+sb = await firstBar('Delivery');
+if (sb) await page.mouse.click(sb.x, sb.y);
+check(before > 0 && offCount === 0 && ss1 && ss2 && !!sb && await tick(3), `Sources (several-sources): Deliveries off (${before} → ${offCount}), on again, a delivery selected`);
+// Sources (load-edit-save): a job moved, a new event drawn, Save.
+await open('load-edit-save');
+sb = await firstBar();
+if (sb) await dragBy(sb, 60, 0);
+const le1 = await tick(1);
+spot = await spotAt(110);
+if (spot) { await page.mouse.move(spot.x, spot.y); await page.mouse.down(); await page.mouse.move(spot.x + 90, spot.y, { steps: 8 }); await page.mouse.up(); await settle(); }
+const le2 = await tick(2);
+await page.click('[data-control="save"]').catch(() => {});
+await settle();
+const saved = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? document.querySelector('#g-notes')?.textContent ?? '');
+check(le1 && le2 && await tick(3), `Sources (load-edit-save): a job moved, an event drawn, Save ticks all three (${saved.split('\n')[0].slice(0, 80)})`);
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
@@ -1209,7 +1352,8 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // the bench pages for bench/timeline.mjs), plus 1%. Step 3: 1,673 KB (64 demos: per-event edit flags, no overlap, areas and
 // the rule checks the gallery builds), plus 1%.
 // Step 4: 1,710 KB (67 demos: ValidRange, HiddenDays, VisibleHours and the folded axis, and their three demos), plus 1%.
-const GALLERY_BUDGET_KB = 1727;
+// 0.7.0 part 2, step 1: 1,874 KB (72 demos: Scheduling.Sources, its loader and async fetches, and the five Sources demos), plus 1%.
+const GALLERY_BUDGET_KB = 1893;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

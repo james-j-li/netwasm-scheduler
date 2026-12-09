@@ -183,6 +183,14 @@ public sealed class DemoProbe
         var s = m.Schedule;
         foreach (var set in _pending)
         {
+            if (set.IsLoad)
+            {
+                // 0.7.0 part 2: data a loader brought in or dropped is not something the user did.
+                Grow(s.Events.Count);
+                Remember();
+                continue;
+            }
+
             ChangeSets++;
             LastChange = set;
             EventsAdded += set.EventsAdded.Count;

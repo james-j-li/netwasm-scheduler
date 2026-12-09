@@ -24,11 +24,11 @@ internal static class SourceDemos
             new DemoStep("Keep going until the first weeks are dropped (held stays under the cap)", (m, p) => p.Count("dropped") > 0) { Touch = "Keep swiping until the first weeks are dropped (held stays under the cap)" }),
 
         new("load-retry", DemoCatalog.Sources, "Failed load and retry",
-            "OnSourceFailed gets the source, the range and the error with a Retry: the host says what went wrong and offers it; the time stays unloaded (and shimmering) until then.",
+            "The server answers once, then goes down: OnSourceFailed gets the source, the range and the error with a Retry, and the time stays unloaded (and shimmering) until the host retries.",
             Retry,
-            new DemoStep("Turn the server back on", (m, p) => p.Count("server on") > 0),
-            new DemoStep("Press Retry: the week loads", (m, p) => p.Count("retried") > 0 && p.Count("loaded") > 0),
-            new DemoStep("Scroll on: the next weeks load at once", (m, p) => p.Count("loaded") >= 2) { Touch = "Swipe on: the next weeks load at once" }),
+            new DemoStep("Scroll on: the next weeks fail, and their header keeps shimmering", (m, p) => p.Count("failed") > 0) { Touch = "Swipe on: the next weeks fail, and their header keeps shimmering" },
+            new DemoStep("Turn Server down off and press Retry: the weeks load", (m, p) => p.Count("retried") > 0 && p.Count("loaded after retry") > 0),
+            new DemoStep("Scroll on again: the next weeks load at once", (m, p) => p.Count("loaded after retry") >= 2) { Touch = "Swipe on again: the next weeks load at once" }),
 
         new("several-sources", DemoCatalog.Sources, "Several sources",
             "Two sources on one timeline, each with its own colour and edit flags: crew bookings to edit, deliveries read-only; turn either off and on.",
@@ -66,7 +66,7 @@ internal static class SourceDemos
             for (var c = 0; c < crews; c++)
             {
                 var seed = (n * 7 + c * 13) & 0x7fffffff;
-                var hours = 6 + seed % 5;
+                var hours = 2 + seed % 4;                                                       // done by the end of the day: no overlaps
                 var start = day.AddHours(8 + seed % 2);
                 var e = new SourceEvent(prefix + (c * 100000 + n), Jobs[(seed + c) % Jobs.Length] + " " + (n + 1), TimeText.Int(c), start, TimeSpan.FromHours(hours));
                 if (range.Overlaps(start, start.AddHours(hours)))
@@ -187,7 +187,9 @@ internal static class SourceDemos
     private static DemoInstance Retry(DemoContext ctx)
     {
         var probe = ctx.Probe;                                                                    // snippet-hide
-        var down = new Signal<bool>(true);
+        var down = new Signal<bool>(false);
+        var retried = false;                                                                      // snippet-hide
+        var loads = 0;
         var failed = new Signal<SourceFailedArgs?>(null);
         // <snippet load-retry>
         var schedule = Rows(ctx, 3);                                                              // snippet-hide
@@ -195,8 +197,16 @@ internal static class SourceDemos
         var loader = new SourceLoader(schedule, new SourceLoaderOptions
         {
             End = ctx.Now.AddDays(120),
-            OnSourceFailed = a => failed.Value = a,                                               // the host shows a.Error and offers a.Retry()
-            OnSourceLoaded = a => probe.Mark("loaded"),                                           // snippet-hide
+            OnSourceFailed = a =>
+            {
+                failed.Value = a;                                                                 // the host shows a.Error and offers a.Retry()
+                probe.Mark("failed");                                                             // snippet-hide
+            },
+            OnSourceLoaded = a =>
+            {
+                if (loads++ == 0) down.Value = true;                                              // the server goes down after its first answer
+                if (retried) probe.Mark("loaded after retry");                                    // snippet-hide
+            },
         });
         loader.Add(new FunctionSource("jobs", range => down.Peek()
             ? throw new InvalidOperationException("The server did not answer (503).")
@@ -214,12 +224,12 @@ internal static class SourceDemos
                 new DemoToggle("Server down", () => down.Value, v =>
                 {
                     down.Value = v;
-                    if (!v) probe.Mark("server on");
                 }) { Title = "The source throws while this is on" },
                 new DemoAction("Retry", () =>
                 {
                     if (failed.Peek() is not { } f) return;
                     failed.Value = null;
+                    retried = true;
                     probe.Mark("retried");
                     f.Retry();
                 }) { Enabled = () => failed.Value is not null, Title = "SourceFailedArgs.Retry(): ask for the range again" },
@@ -274,10 +284,10 @@ internal static class SourceDemos
             }
 
             var crew = n % 3;
-            var start = day.AddHours(13);
-            if (range.Overlaps(start, start.AddHours(10)))
+            var start = day.AddHours(15.5);                                                       // after the crew's job
+            if (range.Overlaps(start, start.AddHours(2)))
             {
-                list.Add(new SourceEvent("d" + n, "Delivery " + (n + 1), TimeText.Int(crew), start, TimeSpan.FromHours(10)));
+                list.Add(new SourceEvent("d" + n, "Delivery " + (n + 1), TimeText.Int(crew), start, TimeSpan.FromHours(1.5)));
             }
         }
 
