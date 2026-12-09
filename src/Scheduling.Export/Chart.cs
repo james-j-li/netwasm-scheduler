@@ -188,68 +188,19 @@ internal sealed class Chart
         Rect(body - 1, 0, 1, height, "border");
     }
 
+    // The timeline's own ticks for the time drawn, at the picture's scale: the larger unit above, the smaller below.
     private void Header(DateTime from, DateTime to, int width, int body, int head)
     {
         var mid = head / 2;
-        var dayPx = _m.PxPerHour * 24 * _w.ScaleX;
         Clip(body, 0, width - body, head);
-        if (dayPx >= 26)
+        foreach (var t in _m.TicksBetween(from, to, _w.ScaleX))
         {
-            // Days below, weeks above.
-            for (var day = from.Date; day < to; day = day.AddDays(1))
-            {
-                var x0 = Bx(_m.X(day));
-                var x1 = Bx(_m.X(day.AddDays(1)));
-                if (x1 - x0 < 2)
-                {
-                    continue;
-                }
-
-                Rect(x0, mid, 1, head - mid, "grid");
-                Text(x0 + 5, mid + (head - mid) / 2, x1 - x0 - 8, "muted", false, 11, dayPx >= 60 ? TimeText.Day3(day) + " " + TimeText.Int(day.Day) : TimeText.Int(day.Day));
-                if (day.DayOfWeek == DayOfWeek.Monday || day == from.Date)
-                {
-                    var monday = day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
-                    Rect(x0, 0, 1, mid, "grid");
-                    Text(x0 + 5, mid / 2, Bx(_m.X(monday.AddDays(7))) - x0 - 8, "text", true, 11, "Week of " + TimeText.DayMonth(monday));
-                }
-            }
-        }
-        else if (dayPx >= 3)
-        {
-            // Weeks below, months above.
-            var start = from.Date.AddDays(-(((int)from.DayOfWeek + 6) % 7));
-            for (var week = start; week < to; week = week.AddDays(7))
-            {
-                var x0 = Bx(_m.X(week));
-                var x1 = Bx(_m.X(week.AddDays(7)));
-                Rect(x0, mid, 1, head - mid, "grid");
-                Text(x0 + 4, mid + (head - mid) / 2, x1 - x0 - 6, "muted", false, 11, TimeText.DayMonth(week));
-            }
-
-            for (var month = new DateTime(from.Year, from.Month, 1); month < to; month = month.AddMonths(1))
-            {
-                var x0 = Bx(_m.X(month < from ? from : month));
-                var x1 = Bx(_m.X(month.AddMonths(1)));
-                Rect(x0, 0, 1, mid, "grid");
-                Text(x0 + 5, mid / 2, x1 - x0 - 8, "text", true, 11, TimeText.LongMonth(month) + " " + TimeText.Int(month.Year));
-            }
-        }
-        else
-        {
-            // Months below, years above.
-            for (var month = new DateTime(from.Year, from.Month, 1); month < to; month = month.AddMonths(1))
-            {
-                var x0 = Bx(_m.X(month < from ? from : month));
-                var x1 = Bx(_m.X(month.AddMonths(1)));
-                Rect(x0, mid, 1, head - mid, "grid");
-                Text(x0 + 4, mid + (head - mid) / 2, x1 - x0 - 6, "muted", false, 11, TimeText.Month3(month));
-                if (month.Month == 1 || month == new DateTime(from.Year, from.Month, 1))
-                {
-                    Rect(x0, 0, 1, mid, "grid");
-                    Text(x0 + 5, mid / 2, 200, "text", true, 11, TimeText.Int(month.Year));
-                }
-            }
+            var x0 = Math.Max(body, Bx(t.X));
+            var x1 = Math.Min(width, Bx(t.X + t.Width));
+            var y = t.Major ? 0 : mid;
+            var h = t.Major ? mid : head - mid;
+            Rect(x0, y, 1, h, "grid");
+            Text(x0 + 5, y + h / 2, x1 - x0 - 8, t.Major ? "text" : "muted", t.Major, 11, t.Label);
         }
 
         Unclip();

@@ -123,8 +123,14 @@ function canvas(width, height, scale) {
 export function drawPng(key, width, height, scale, tile, ops, preview, done) {
   const pal = palette(key, false);
   const cols = Math.ceil(width / tile), rows = Math.ceil(height / tile), count = cols * rows;
-  const into = preview ? document.querySelector(preview) : null;
-  into?.replaceChildren();
+  // In a preview the tiles are laid edge to edge, each its share of the width, so that they read as one picture.
+  const box = preview ? document.querySelector(preview) : null;
+  const into = box ? document.createElement("div") : null;
+  if (into) {
+    into.className = "tl-export-tiles";
+    into.style.cssText = `display:flex;flex-wrap:wrap;max-width:${width}px`;
+    box.replaceChildren(into);
+  }
   let index = 0;
   // A tile a task, so that a big picture does not hold the page up in one go.
   const next = () => {
@@ -142,7 +148,7 @@ export function drawPng(key, width, height, scale, tile, ops, preview, done) {
       img.src = url;
       img.alt = count === 1 ? "The chart as a picture" : `The chart as a picture, part ${index + 1} of ${count}`;
       img.className = "tl-export-image";
-      img.style.width = `${w}px`;
+      img.style.cssText = `display:block;width:${(100 * w) / width}%;height:auto;margin:0;border:0`;
       into.append(img);
     }
     done(index, count, url);
@@ -227,8 +233,9 @@ export function print(key, pageCss, width, height, chartHeight, title, date, pag
     root.append(section);
   });
   if (preview) {
-    // Fit two pages across the preview's width (and never larger than the paper).
-    const zoom = Math.min(1, Math.max(0.2, (root.clientWidth - 40) / (list.length > 1 ? 2 : 1) / (width + 72)));
+    // Fit two pages across the preview's width and a page in about 30 rem of height (and never larger than the paper).
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const zoom = Math.min(1, (30 * rem) / (height + 72), Math.max(0.2, (root.clientWidth - 40) / (list.length > 1 ? 2 : 1) / (width + 72)));
     for (const p of root.children) p.style.zoom = String(zoom);
   } else {
     setTimeout(() => window.print(), 0);

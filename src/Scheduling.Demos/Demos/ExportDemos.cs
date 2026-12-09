@@ -80,6 +80,8 @@ internal static class ExportDemos
         // <snippet export-csv>
         var timeline = ctx.Model(schedule, new TimelineOptions
         {
+            HiddenDays = [DayOfWeek.Saturday, DayOfWeek.Sunday],                                 // snippet-hide
+            VisibleHours = new HourRange(7, 19),                                                  // snippet-hide
             Columns = Columns(),                                                                  // Crew, Role, Load
             OnExport = a =>                                                                       // every file, before it is saved
             {
@@ -87,6 +89,7 @@ internal static class ExportDemos
                 probe.Mark("csv saved");                                                          // snippet-hide
             },
         });
+        timeline.SetScale(8);                                                                    // snippet-hide
         string Text()
         {
             var options = new CsvOptions { Separator = semicolon.Value ? ';' : ',', Bom = bom.Value };
@@ -130,15 +133,17 @@ internal static class ExportDemos
         // <snippet export-png>
         var timeline = ctx.Model(schedule, new TimelineOptions
         {
+            HiddenDays = [DayOfWeek.Saturday, DayOfWeek.Sunday],                                 // snippet-hide
+            VisibleHours = new HourRange(7, 19),                                                  // snippet-hide
             Columns = Columns(),
             ColourOf = e => e.ResourceId % 4,
             OnExport = a =>                                                                       // a.DataUrl: the PNG
             {
                 told.Value = "OnExport: " + a.FileName + ", " + TimeText.Int(a.DataUrl?.Length ?? 0) + " characters of data: URL";
-                probe.Mark(saving ? "png saved" : scale.Peek() < 2 ? "drawn at 1x" : "drawn"); // snippet-hide
-                if (!saving) probe.Mark("drawn");                                                 // snippet-hide
+                if (saving) probe.Mark("png saved");                                              // snippet-hide
             },
         });
+        timeline.SetScale(8);                                                                    // snippet-hide
         PngOptions Options(bool download) => new()
         {
             Scale = scale.Value,                                                                  // 1 or 2 device pixels a CSS pixel
@@ -156,6 +161,7 @@ internal static class ExportDemos
                 _ = timeline.Revision.Value;
                 saving = false;
                 TimelineExport.Png(timeline, Options(download: false));
+                probe.Mark(scale.Peek() < 2 ? "drawn at 1x" : "drawn");
             },
             Log = () =>
             {
@@ -181,19 +187,22 @@ internal static class ExportDemos
     {
         var probe = ctx.Probe;                                                                    // snippet-hide
         var schedule = Crews(ctx, 10, 6);
-        var paper = new Signal<PaperSize>(PaperSize.A4);
+        var letter = new Signal<bool>(false);
         var portrait = new Signal<bool>(false);
         var wide = new Signal<int>(1);
         // <snippet print-pdf>
         var timeline = ctx.Model(schedule, new TimelineOptions
         {
+            HiddenDays = [DayOfWeek.Saturday, DayOfWeek.Sunday],                                 // snippet-hide
+            VisibleHours = new HourRange(7, 19),                                                  // snippet-hide
             Columns = Columns(),
             ColourOf = e => e.ResourceId % 4,
             OnExport = a => probe.Mark("printed"),                                                // ExportKind.Print, before the dialog
         });
+        timeline.SetScale(8);                                                                    // snippet-hide
         PrintOptions Options(string? preview) => new()
         {
-            Paper = paper.Value,                                                                  // A4, A3, Letter, Legal
+            Paper = letter.Value ? PaperSize.Letter : PaperSize.A4,                               // or A3, Legal
             Orientation = portrait.Value ? PageOrientation.Portrait : PageOrientation.Landscape,
             PagesWide = wide.Value,                                                               // the time over N pages side by side
             Title = "Crew plan",
@@ -213,12 +222,12 @@ internal static class ExportDemos
                 _ = timeline.Revision.Value;
                 var layout = TimelineExport.PrintPages(timeline, Options(null));
                 var across = wide.Value;
-                return TimeText.Int(layout.Pages.Count) + " pages, " + TimeText.Int(across) + " across and " + TimeText.Int(layout.Pages.Count / across) + " down, "
+                return TimeText.Int(layout.Pages.Count) + (layout.Pages.Count == 1 ? " page, " : " pages, ") + TimeText.Int(across) + " across and " + TimeText.Int(layout.Pages.Count / across) + " down, "
                     + layout.PageCss + "; each with the title, the date, the time header, the names column and its page number";
             },
             Controls =
             [
-                Kit.Choice("Paper", [("A4", PaperSize.A4), ("Letter", PaperSize.Letter)], () => paper.Value, v => paper.Value = v),
+                Kit.Choice("Paper", [("A4", false), ("Letter", true)], () => letter.Value, v => letter.Value = v),
                 Kit.Choice("Orientation", [("Landscape", false), ("Portrait", true)], () => portrait.Value, v =>
                 {
                     portrait.Value = v;

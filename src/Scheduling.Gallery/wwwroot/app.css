@@ -186,7 +186,7 @@ html, body { margin: 0; height: 100%; }
 @media (max-width: 640px) { .g-items { grid-template-columns: 1fr 1fr; max-height: 7.4rem; } }
 /* 0.7.0 part 2: the box an export demo draws into (pictures, print pages). */
 .g-preview { margin: 0.6rem 0 0; padding: 0.6rem; border: 1px solid var(--g-border); border-radius: 0.6rem; background: var(--g-code); overflow: auto; max-height: 34rem; }
-.g-preview .tl-export-image { display: block; max-width: 100%; height: auto; margin: 0 0 0.4rem; border: 1px solid var(--g-border); }
+.g-preview .tl-export-tiles { border: 1px solid var(--g-border); }
 /* 0.7.0 part 2: a text box for pasting a file (DemoText with Lines). */
 .g-field-area { display: flex; flex: 1 1 100%; align-items: flex-start; }
 .g-area {

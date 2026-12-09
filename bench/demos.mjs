@@ -18,7 +18,7 @@
 // played with a finger. Screenshots are the iPhone's. PHONE=steps plays the steps only.
 // Needs the playwright package (NODE_PATH=$(npm root -g) if it is installed globally).
 import { createServer } from 'node:http';
-import { readFile, readdir, stat, mkdir } from 'node:fs/promises';
+import { readFile, readdir, stat, mkdir, writeFile } from 'node:fs/promises';
 import { extname, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -630,6 +630,37 @@ if (process.env.PHONE) {
     const dlAt = await at('[data-control="download-ics"]');
     const [phoneDownload] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), dlAt ? tap(dlAt) : Promise.resolve()]);
     check(pe1 && pe2 && phoneDownload?.suggestedFilename() === 'crew-plan.ics' && await tick(3), `${tag} Import and export (export-ics): a held drag changes the preview, X- property, Download tick all three (${pe1}, ${pe2})`);
+    // 0.7.0 part 2, export: Rows as shown, a held drag, Download CSV; a held drag redraws the picture, 1x, Download PNG;
+    // Pages wide 2, Portrait, Print.
+    await open('export-csv');
+    await button('what', 'Rows as shown');
+    const xpc1 = await tick(1);
+    const xcj = await bar('Survey');
+    if (xcj) await press(xcj, [[xcj.x + 60, xcj.y]]);
+    const xpc2 = await tick(2);
+    const csvAt = await at('[data-control="download-csv"]');
+    const [phoneCsv] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), csvAt ? tap(csvAt) : Promise.resolve()]);
+    check(xpc1 && xpc2 && phoneCsv?.suggestedFilename() === 'crews.csv' && await tick(3), `${tag} Import and export (export-csv): Rows as shown, a held drag, Download tick all three (${xpc1}, ${xpc2})`);
+    await open('export-png');
+    const xpj = await bar('Survey');
+    if (xpj) await press(xpj, [[xpj.x + 60, xpj.y]]);
+    await wait(300);
+    const xpp1 = await tick(1);
+    await button('scale', '1x');
+    const xpp2 = await tick(2);
+    const pngAt = await at('[data-control="download-png"]');
+    const [phonePng] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), pngAt ? tap(pngAt) : Promise.resolve()]);
+    const pngWide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    check(xpp1 && xpp2 && /^crew-plan/.test(phonePng?.suggestedFilename() ?? '') && pngWide && await tick(3), `${tag} Import and export (export-png): a held drag redraws, 1x, Download tick all three, the preview fits the screen (${xpp1}, ${xpp2})`);
+    await open('print-pdf');
+    await page.evaluate(() => { window.print = () => { window.__printed = true; }; });
+    await button('pages-wide', '2');
+    const xpr1 = await tick(1);
+    await button('orientation', 'Portrait');
+    const xpr2 = await tick(2);
+    await button('print-or-save-as-pdf');
+    const printWide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    check(xpr1 && xpr2 && printWide && await tick(3), `${tag} Import and export (print-pdf): Pages wide 2, Portrait, Print tick all three, the page preview fits the screen (${xpr1}, ${xpr2})`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1496,6 +1527,75 @@ check(icsBefore.includes('BEGIN:VEVENT') && icsAfter !== icsBefore && ie1 && !ic
   && icsDownload?.suggestedFilename() === 'crew-plan.ics' && icsFile.startsWith('BEGIN:VCALENDAR\r\n') && icsFile.split('\r\n').every((l) => Buffer.byteLength(l) <= 75) && await tick(3),
   `Import and export (export-ics): a dragged job changes the preview, X- property drops LOCATION, Download saves ${icsDownload?.suggestedFilename()} (${icsFile.length} characters, lines of 75 octets at most)`);
 
+// ---- 0.7.0 part 2: export ---------------------------------------------------------------------------------------
+const readDownload = (d) => d ? new Promise((done) => d.createReadStream().then((st) => { const parts = []; st.on('data', (c) => parts.push(c)); st.on('end', () => done(Buffer.concat(parts))); })) : Promise.resolve(Buffer.alloc(0));
+// Export to CSV (export-csv): Rows as shown, a job dragged changes its line, Download saves a CSV with a byte order mark.
+await open('export-csv');
+const csvEvents = await logText();
+await page.click('[data-control="what"] [data-option="Rows as shown"]').catch(() => {});
+await settle();
+const csvRows = await logText();
+const ec1 = await tick(1);
+await page.click('[data-control="what"] [data-option="Events"]').catch(() => {});
+await settle();
+const csvJob = await firstBar('Survey');
+if (csvJob) await dragBy(csvJob, 160, 0);
+const ec2 = await tick(2);
+const csvMoved = await logText();
+const [csvDownload] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('[data-control="download-csv"]').catch(() => {})]);
+const csvFile = await readDownload(csvDownload);
+check(csvEvents.startsWith('(byte order mark)Resource,Event,Start,End,Work (h),Done (%),Id') && /"Plaster, flat 4 ""B"""/.test(csvEvents) && csvRows.startsWith('(byte order mark)Crew,Role,Load') && ec1
+  && csvMoved !== csvEvents && ec2 && csvDownload?.suggestedFilename() === 'jobs.csv' && csvFile[0] === 0xef && csvFile[1] === 0xbb && csvFile[2] === 0xbf
+  && csvFile.toString('utf8').includes('\r\nCrew 01,') && await tick(3),
+  `Import and export (export-csv): events with a quoted name, Rows as shown, a dragged job's line changes, Download saves ${csvDownload?.suggestedFilename()} (${csvFile.length} bytes, BOM, CRLF)`);
+// Export to an image (export-png): the preview is drawn from the model, again after a drag; 1x; Download saves the PNGs.
+await open('export-png');
+await page.waitForSelector('#demo-preview img', { timeout: 10000 }).catch(() => {});
+const pngFirst = await page.evaluate(() => [...document.querySelectorAll('#demo-preview img')].map((i) => i.src.length).join());
+const pngJob = await firstBar('Survey');
+if (pngJob) await dragBy(pngJob, 160, 0);
+await page.waitForTimeout(400);
+const pngAfter = await page.evaluate(() => [...document.querySelectorAll('#demo-preview img')].map((i) => i.src.length).join());
+const ep1 = await tick(1);
+await page.click('[data-control="scale"] [data-option="1x"]').catch(() => {});
+await page.waitForTimeout(400);
+const ep2 = await tick(2);
+const pngShape = await page.evaluate(() => { const i = document.querySelector('#demo-preview img'); return i ? { w: i.naturalWidth, h: i.naturalHeight, n: document.querySelectorAll('#demo-preview img').length } : null; });
+const pngDownloads = [];
+const onPng = (d) => pngDownloads.push(d);
+page.on('download', onPng);
+await page.click('[data-control="download-png"]').catch(() => {});
+await page.waitForTimeout(1500);
+page.off('download', onPng);
+const pngBytes = pngDownloads.length ? await readDownload(pngDownloads[0]) : Buffer.alloc(0);
+if (shots && pngBytes.length) await writeFile(join(shots, 'exported-crew-plan.png'), pngBytes);
+check(pngFirst.length > 0 && pngAfter !== pngFirst && ep1 && ep2 && pngShape?.h > 100 && pngDownloads.length === pngShape?.n && /^crew-plan(-1)?\.png$/.test(pngDownloads[0]?.suggestedFilename() ?? '')
+  && pngBytes.subarray(1, 4).toString() === 'PNG' && await tick(3),
+  `Import and export (export-png): the preview is drawn again after a drag, 1x (${pngShape?.w} × ${pngShape?.h} in ${pngShape?.n} tile${pngShape?.n === 1 ? "" : "s"}), Download saves ${pngDownloads.map((d) => d.suggestedFilename()).join(', ')} (${pngBytes.length} bytes)`);
+// Print and PDF (print-pdf): Pages wide 2 previews two pages each with the names and header; Portrait; Print fills the print root.
+await open('print-pdf');
+await page.evaluate(() => { window.print = () => { window.__printed = (window.__printed ?? 0) + 1; }; });
+await page.waitForSelector('#demo-preview .tl-print-page', { timeout: 10000 }).catch(() => {});
+const printOne = await page.evaluate(() => document.querySelectorAll('#demo-preview .tl-print-page').length);
+await page.click('[data-control="pages-wide"] [data-option="2"]').catch(() => {});
+await settle();
+const printTwo = await page.evaluate(() => [...document.querySelectorAll('#demo-preview .tl-print-page')].map((p) => p.querySelector('.tl-print-foot')?.textContent ?? ''));
+const pp1 = await tick(1);
+await page.click('[data-control="orientation"] [data-option="Portrait"]').catch(() => {});
+await settle();
+const pp2 = await tick(2);
+const printLog = await logText();
+await page.click('[data-control="print-or-save-as-pdf"]').catch(() => {});
+await page.waitForTimeout(300);
+const printed = await page.evaluate(() => ({ calls: window.__printed ?? 0, pages: document.querySelectorAll('body > .tl-print-root .tl-print-page').length, style: document.getElementById('tl-print-style')?.textContent.includes('@media print') }));
+if (shots) {
+  await page.emulateMedia({ media: 'print' });
+  await page.pdf({ path: join(shots, 'print-layout.pdf'), preferCSSPageSize: true, printBackground: true });
+  await page.emulateMedia({ media: 'screen' });
+}
+check(printOne === 1 && printTwo.length === 2 && printTwo[1] === 'Page 2 of 2' && pp1 && pp2 && /portrait/.test(printLog) && printed.calls === 1 && printed.pages >= 2 && printed.style && await tick(3),
+  `Import and export (print-pdf): 1 page, then 2 wide (${printTwo.join(', ')}), Portrait (“${printLog.split(';')[0]}”), Print lays ${printed.pages} pages out and opens the dialog`);
+
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
 errors = [];
 await open('create-delete');
@@ -1534,7 +1634,9 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // the item lists and second boxes in the gallery, and the ?bench=drag page), plus 1%.
 // Step 3: 2,043 KB (77 demos: Scheduling.Ics, its reader and writer with VTIMEZONE rules of its own (no TimeZoneInfo in the
 // download), IcsFeedSource, file pickers and downloads in the gallery, and the two calendar file demos), plus 1%.
-const GALLERY_BUDGET_KB = 2063;
+// Step 4: 2,096 KB (80 demos: Scheduling.Export's CSV, chart drawing and print layout, the gallery's preview box, and the
+// three export demos; the picture's header reuses the timeline's own ticks rather than a second set), plus 1%.
+const GALLERY_BUDGET_KB = 2117;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);
