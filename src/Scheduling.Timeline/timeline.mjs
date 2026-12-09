@@ -603,6 +603,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       hideCard();
     }
     drag.dx = drag.fixedX && (drag.mode === "move" || drag.mode === "seg") ? 0 : snap(rawX);
+    if (drag.touch && drag.mode === "move" && !drag.fixedX) { dropTarget(drag, e.clientY); drag.dx = magnet(drag, drag.dx); }
     drag.alt = e.altKey || !!drag.armPin; // Alt held (or "pin here" armed): the drop pins the bar where it lands
     if (drag.mode === "seg") {
       // One part of a split event: along its row only; on the part before it, the two join.
@@ -895,7 +896,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     zoomX = clientX;
     viewport.classList.add("tl-zooming");
     clearTimeout(zoomQuiet);
-    zoomQuiet = setTimeout(() => viewport.classList.remove("tl-zooming"), 180);
+    // 0.7.0 part 2: once the zoom rests, C# brings up to date the bars it left off screen while zooming ("zoomrest").
+    zoomQuiet = setTimeout(() => { viewport.classList.remove("tl-zooming"); onCommand("zoomrest"); }, 180);
     if (zoomFrame) return;
     zoomFrame = requestAnimationFrame(() => {
       zoomFrame = 0;
@@ -1624,13 +1626,20 @@ function showCard(bar) {
     parts.push(span);
   }
   card.replaceChildren(...parts);
-  // Below the bar, or above it if there is no room; kept inside the window.
+  // Below the bar, or above it if there is no room; kept inside the chart (clear of the names column, which is drawn
+  // over it: 0.7.0 part 2, a phone's narrow chart cut the card there) and inside the window.
   const r = bar.getBoundingClientRect();
+  const vp = current?.getBoundingClientRect();
+  const pane = current?.querySelector(".tl-labels")?.getBoundingClientRect();
+  const minX = Math.max(8, pane ? pane.right + 6 : (vp?.left ?? 0) + 6);
+  const maxX = Math.min(innerWidth - 8, vp ? vp.right - 6 : innerWidth - 8);
+  card.style.maxWidth = maxX - minX < 320 ? `${Math.max(160, Math.round(maxX - minX))}px` : "";
+  card.style.minWidth = maxX - minX < 200 ? "0" : "";
   const w = card.offsetWidth, h = card.offsetHeight;
   // A finger: clear of the link dots when they sit under the bar, and of the selected bar's handles.
   const gap = touchUI ? (card.dataset.room === "below" ? 44 : 14) : 8;
   const below = r.bottom + gap + h <= innerHeight;
-  card.style.left = `${Math.round(Math.max(8, Math.min(r.left, innerWidth - w - 8)))}px`;
+  card.style.left = `${Math.round(Math.max(minX, Math.min(Math.max(r.left, minX), maxX - w)))}px`;
   card.style.top = `${Math.round(below ? r.bottom + gap : Math.max(8, r.top - h - (touchUI ? 44 : 8)))}px`;
   card.dataset.side = below ? "below" : "above";
   card.classList.add("open");
@@ -1682,6 +1691,35 @@ function newBar(d, x1, e) {
 }
 
 /** The resource under the pointer: its name in the time pill, its row picked out. */
+/**
+ * 0.7.0 part 2: a finger's drag sticks to an edge of another bar on the row under it only within MAGNET px, so that a bar
+ * can be laid end to end with a neighbour; a little further and it moves on freely (an overlap is as easy as with a mouse).
+ * The row's edges are read once each time the row under the finger changes.
+ */
+const MAGNET = 6;
+function magnet(d, dx) {
+  const key = d.target?.dataset.key ?? null;
+  if (key !== d.edgesKey) {
+    d.edgesKey = key;
+    d.edges = [];
+    const row = key !== null && currentBody ? currentBody.querySelector(`.tl-row[data-key="${key}"]`) : null;
+    if (row) {
+      for (const b of row.querySelectorAll(".bar")) {
+        if (b === d.bar || d.others.includes(b) || b.dataset.id === d.id) continue;
+        const l = parseFloat(b.style.left) || 0;
+        d.edges.push(l, l + b.offsetWidth);
+      }
+    }
+  }
+  const l = d.left + dx, r = l + d.width;
+  let best = MAGNET + 1, fix = 0;
+  for (const x of d.edges) {
+    if (Math.abs(x - l) < best) { best = Math.abs(x - l); fix = x - l; }
+    if (Math.abs(x - r) < best) { best = Math.abs(x - r); fix = x - r; }
+  }
+  return best <= MAGNET ? dx + fix : dx;
+}
+
 function dropTarget(d, clientY) {
   const v = current.getBoundingClientRect();
   const label = document.elementsFromPoint(v.left + 12, clientY).find((el) => el.classList?.contains("tl-row-label"));

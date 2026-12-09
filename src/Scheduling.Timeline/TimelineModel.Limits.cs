@@ -48,16 +48,22 @@ public sealed partial class TimelineModel
     /// <summary>0.7.0: bumped when the limits change: the widths, the ticks and the shading read it.</summary>
     private readonly Signal<int> _axisVersion = new(0);
 
+    /// <summary>
+    /// 0.7.0 part 2: a signal bumped whenever <see cref="ValidRange"/>, <see cref="HiddenDays"/> or <see cref="VisibleHours"/>
+    /// change. Those three read it too, so a host's computed value or view that reads them runs again when they change.
+    /// </summary>
+    public Signal<int> AxisRevision => _axisVersion;
+
     internal static AxisLimits NewLimits(TimelineModel model) => new RangeLimits(model);
 
-    /// <summary>0.7.0: where the axis may go (null: anywhere). Set it with <see cref="SetValidRange"/>.</summary>
-    public TimeWindow? ValidRange => _limits?.Valid;
+    /// <summary>0.7.0: where the axis may go (null: anywhere). Set it with <see cref="SetValidRange"/>. A reactive read (see <see cref="AxisRevision"/>).</summary>
+    public TimeWindow? ValidRange => _axisVersion.Value >= 0 ? _limits?.Valid : null;
 
     /// <summary>0.7.0: the days of the week with no width (null: none). Set them with <see cref="SetHiddenDays"/>.</summary>
-    public IReadOnlyList<DayOfWeek>? HiddenDays => _limits?.HiddenDays;
+    public IReadOnlyList<DayOfWeek>? HiddenDays => _axisVersion.Value >= 0 ? _limits?.HiddenDays : null;
 
     /// <summary>0.7.0: the hours shown at Hours and Days zoom (null: all 24). Set them with <see cref="SetVisibleHours"/>.</summary>
-    public HourRange? VisibleHours => _limits?.Hours;
+    public HourRange? VisibleHours => _axisVersion.Value >= 0 ? _limits?.Hours : null;
 
     /// <summary>0.7.0: limits the axis to <paramref name="range"/> (null: none), keeping the time in the middle of the screen where it is if it may.</summary>
     public void SetValidRange(TimeWindow? range) => ChangeLimits(l => l.Valid = range);

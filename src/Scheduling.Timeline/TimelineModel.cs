@@ -1006,7 +1006,7 @@ public sealed partial class TimelineModel
         // After a big edit (a group drop) only what is on screen is rebuilt at once; the rest of the
         // rendered window catches up after that frame is painted (see AfterEdit).
         _ = row.Refresh.Value;
-        var deferring = _deferOffscreen;
+        var deferring = _deferOffscreen || _zoomDefer;
         var (visLeft, visRight) = (_viewport.Left - 40, _viewport.Left + Math.Max(0, _viewport.Width - LabelWidth) + 40);
         if (deferring && row.Last is { } last
             && (row.Top.Peek() >= _viewport.Top + _viewport.Height || row.Top.Peek() + row.Height.Peek() <= _viewport.Top))
@@ -1048,6 +1048,25 @@ public sealed partial class TimelineModel
             var milestone = e.IsMilestone;
             var x = milestone ? F(X(e.Start)) - MilestoneHalf : X(e.Start);
             var width = milestone ? 2 * MilestoneHalf : Math.Max(3, _fold is null ? (e.End - e.Start).TotalHours * pph : X(e.End) - x);
+            if (deferring && (x + width < visLeft || x > visRight))
+            {
+                // Off screen to the side: keep the bar as it was if that was off screen too (it is
+                // brought up to date after the frame), else build it now.
+                if (row.Bars.TryGetValue(e.Id, out var kept) && (kept.X + kept.Width < visLeft || kept.X > visRight))
+                {
+                    MarkStale(row);
+                    row.NextBars[e.Id] = kept;
+                    bars.Add(kept);
+                    continue;
+                }
+
+                if (kept is null)
+                {
+                    MarkStale(row);
+                    continue;
+                }
+            }
+
             var assist = e.ResourceId != row.Index;
             var lane = assist ? e.LaneOn(row.Index) : e.Lane;
             var (y, height) = BarY(lane, lanes, layout);
@@ -1072,25 +1091,6 @@ public sealed partial class TimelineModel
                 + (content is { CssClass: { Length: > 0 } css } ? " " + css : "")
                 + _rules.Classes(e)
                 + (_fold is not null && !milestone && X(e.End) - x < 1 ? " seam" : ""); // 0.7.0: on a hidden day or hour
-            if (deferring && (x + width < visLeft || x > visRight))
-            {
-                // Off screen to the side: keep the bar as it was if that was off screen too (it is
-                // brought up to date after the frame), else build it now.
-                if (row.Bars.TryGetValue(e.Id, out var kept) && (kept.X + kept.Width < visLeft || kept.X > visRight))
-                {
-                    MarkStale(row);
-                    row.NextBars[e.Id] = kept;
-                    bars.Add(kept);
-                    continue;
-                }
-
-                if (kept is null)
-                {
-                    MarkStale(row);
-                    continue;
-                }
-            }
-
             var done = milestone ? 0 : (int)Math.Round(e.PercentDone * 100);
             var room = milestone ? MilestoneLabelRoom(i, e) : 0;
             // Everything visible is in the key, so that a change rebuilds the bar and nothing else does; except
@@ -1272,6 +1272,9 @@ public sealed partial class TimelineModel
     private const int DeferAbove = 200, CatchUpRows = 12;
     private readonly List<Row> _stale = new();
     private bool _deferOffscreen;
+
+    // 0.7.0 part 2: set during a wheel or pinch zoom step (a folded axis has about 1.4 times the bars on screen).
+    private bool _zoomDefer;
 
     private void MarkStale(Row row)
     {
@@ -2445,8 +2448,18 @@ public sealed partial class TimelineModel
                 ZoomTo(ZoomIndex.Peek() - (int)Num(p[1]), Num(p[2]));
                 break;
             case "zoomby" when p.Length == 3:
-                // Ctrl+wheel, pinch, Ctrl+= and Ctrl+-: a factor about a body x, at most once a frame.
+                // Ctrl+wheel, pinch, Ctrl+= and Ctrl+-: a factor about a body x, at most once a frame. 0.7.0 part 2: only the
+                // bars on screen follow each step; the rest of the rendered window catches up once the zoom rests.
+                _zoomDefer = true;
                 SetScale(_pph * Num(p[1]), Num(p[2]));
+                _zoomDefer = false;
+                break;
+            case "zoomrest":
+                if (_stale.Count > 0)
+                {
+                    CatchUp();
+                }
+
                 break;
             case "glide" when p.Length == 3:
                 GlideTo(Num(p[1]), Num(p[2]));

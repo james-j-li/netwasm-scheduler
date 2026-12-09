@@ -119,7 +119,11 @@ public sealed partial class TimelineModel
             }
 
             _batchChanged = null;
-            CheckNow(changed, _batchFocus);
+            if (!m.History.IsQuiet)
+            {
+                // 0.7.0 part 2: History.Batch(label, quiet: true) - the caller answers for this batch itself.
+                CheckNow(changed, _batchFocus);
+            }
         }
 
         private void CheckNow(IReadOnlyCollection<int> changed, int focus)

@@ -145,8 +145,9 @@ public sealed class DateClickArgs
 /// </summary>
 public sealed class SelectArgs
 {
-    internal SelectArgs(DateTime start, DateTime end, int resourceId, bool touch)
+    internal SelectArgs(DateTime start, DateTime end, int resourceId, bool touch, DateTime workingStart)
     {
+        WorkingStart = workingStart;
         Start = start;
         End = end;
         ResourceId = resourceId;
@@ -161,6 +162,12 @@ public sealed class SelectArgs
 
     /// <summary>The row it was drawn on.</summary>
     public int ResourceId { get; }
+
+    /// <summary>
+    /// 0.7.0 part 2: where an event created from this range would start: <see cref="Start"/>, or the next working time of the
+    /// row's calendar when the range starts in time off (the engine moves a new event there). Show it before creating.
+    /// </summary>
+    public DateTime WorkingStart { get; }
 
     /// <summary>Drawn with a finger (a long press, then a drag).</summary>
     public bool Touch { get; }
