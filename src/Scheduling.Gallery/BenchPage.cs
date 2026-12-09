@@ -6,7 +6,9 @@ namespace Scheduling.Gallery;
 
 /// <summary>
 /// 0.7.0: pages for bench/timeline.mjs only (<c>?bench=callbacks&amp;resources=1000&amp;events=20</c>): a big schedule with
-/// every callback set, each call logged to <c>window.__hooks</c>. They live here, not in the performance demo, so that
+/// every callback set, each call logged to <c>window.__hooks</c>; <c>?bench=timeline</c> sets none. <c>&amp;hidden=1</c> on
+/// either hides the weekend and folds the hours to 07-19 (HiddenDays, VisibleHours) and limits the axis to its second to
+/// ninth weeks (ValidRange). They live here, not in the performance demo, so that
 /// the demo's download carries none of the callbacks' code (it sets none of them).
 /// </summary>
 internal static class BenchPage
@@ -21,10 +23,9 @@ internal static class BenchPage
         var today = TimelineModel.LocalNow().Date;
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).AddHours(8);
         var schedule = DemoProject.Create(resources, perResource, shifts: true, start: monday);
-        var model = new TimelineModel(schedule, name switch
-        {
-            _ => Callbacks(),
-        });
+        var hidden = Number(search, "hidden", 0) == 1;
+        var options = name == "timeline" ? new TimelineOptions { ColourOf = e => e.Id % 4, Now = TimelineModel.LocalNow } : Callbacks();
+        var model = new TimelineModel(schedule, hidden ? Folded(options, monday) : options);
         GalleryJs.SetTitle("Bench: " + name);
         return Div(
             Class("gallery"),
@@ -33,6 +34,35 @@ internal static class BenchPage
     }
 
     private static void Log(string line) => GalleryJs.HookLog(line);
+
+    // The page's options with the weekend hidden, 07-19 shown and the axis kept to weeks 2 to 9.
+    private static TimelineOptions Folded(TimelineOptions o, DateTime start) => new()
+    {
+        ColourOf = o.ColourOf,
+        Now = o.Now,
+        OnEventClick = o.OnEventClick,
+        OnEventDoubleClick = o.OnEventDoubleClick,
+        OnEventHover = o.OnEventHover,
+        OnDateClick = o.OnDateClick,
+        SelectMode = o.SelectMode,
+        CanSelect = o.CanSelect,
+        OnSelect = o.OnSelect,
+        OnUnselect = o.OnUnselect,
+        OnDragStart = o.OnDragStart,
+        OnDragMove = o.OnDragMove,
+        OnDragEnd = o.OnDragEnd,
+        OnResizeStart = o.OnResizeStart,
+        OnResizeMove = o.OnResizeMove,
+        OnResizeEnd = o.OnResizeEnd,
+        OnSelectionChanged = o.OnSelectionChanged,
+        OnVisibleRangeChanged = o.OnVisibleRangeChanged,
+        OnResourceAdded = o.OnResourceAdded,
+        OnResourceChanged = o.OnResourceChanged,
+        OnResourceRemoved = o.OnResourceRemoved,
+        HiddenDays = new[] { DayOfWeek.Saturday, DayOfWeek.Sunday },
+        VisibleHours = new HourRange(7, 19),
+        ValidRange = new TimeWindow { Start = start.Date.AddDays(7), End = start.Date.AddDays(63) },
+    };
 
     private static string When(DateTime t) => TimeText.Date(t) + " " + TimeText.Clock(t);
 

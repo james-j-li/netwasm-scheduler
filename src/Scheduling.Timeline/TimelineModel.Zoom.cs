@@ -109,7 +109,7 @@ public sealed partial class TimelineModel
             return;
         }
 
-        var newLeft = ScaleAbout(Math.Min(Math.Max(pxPerHour, MinScale), MaxScale), anchorX);
+        var newLeft = ScaleAbout(ClampScale(Math.Min(Math.Max(pxPerHour, MinScale), MaxScale)), anchorX);
         TimelineJs.ScrollToLeft(newLeft);
     }
 
@@ -130,7 +130,7 @@ public sealed partial class TimelineModel
             TimelineJs.Fx("zoom");
         }
 
-        TimelineJs.ScrollToLeft(ScaleAbout(Presets[index].PxPerHour, anchorX));
+        TimelineJs.ScrollToLeft(ScaleAbout(ClampScale(Presets[index].PxPerHour), anchorX));
     }
 
     /// <summary>Jumps to a preset by name ("Hours", "Days", "Weeks", "Months", "Quarters"; any case). Returns whether there is one.</summary>
@@ -156,7 +156,7 @@ public sealed partial class TimelineModel
     /// was on screen (by default the centre of the screen). Returns the new scrollLeft (it does not scroll).
     /// </summary>
     public double SetZoom(int index, double? anchorX = null) =>
-        index < 0 || index >= Presets.Length ? _viewport.Left : ScaleAbout(Presets[index].PxPerHour, anchorX);
+        index < 0 || index >= Presets.Length ? _viewport.Left : ScaleAbout(ClampScale(Presets[index].PxPerHour), anchorX);
 
     /// <summary>Glides so that the whole project, start to end, fits the visible width. Returns false before the timeline has a size.</summary>
     public bool ZoomToFit() => ZoomToRange(Schedule.ProjectStart, Schedule.ProjectEnd);
@@ -199,6 +199,11 @@ public sealed partial class TimelineModel
             (from, to) = (to, from);
         }
 
+        if (_limits is not null)
+        {
+            return _limits.ZoomToRange(from, to, body);
+        }
+
         var hours = Math.Max(1.0 / 60, (to - from).TotalHours);
         var scale = Math.Min(Math.Max(body / (hours * 1.04), MinScale), MaxScale);
         var mid = ((from - Origin).TotalHours + hours / 2) * scale;
@@ -218,8 +223,9 @@ public sealed partial class TimelineModel
     /// <summary>One step of a glide (from timeline.mjs) or its end: this scale, and this time at the left edge.</summary>
     private void GlideTo(double scale, double leftHours)
     {
-        scale = Math.Min(Math.Max(scale, MinScale), MaxScale);
-        var left = Math.Max(0, leftHours * scale);
+        scale = ClampScale(Math.Min(Math.Max(scale, MinScale), MaxScale));
+        // 0.7.0: with limits the hours are a time (from the origin), placed on the axis as it is at that scale.
+        var left = _limits is null ? Math.Max(0, leftHours * scale) : _limits.LeftAt(Origin.AddHours(leftHours), 0, scale);
         ApplyScale(scale, left);
         TimelineJs.ScrollToLeft(left);
     }
@@ -231,7 +237,7 @@ public sealed partial class TimelineModel
         var body = Math.Max(0, width - GridWidth.Peek());
         var onScreen = anchorX is double a ? Math.Min(Math.Max(a - left, 0), body) : body / 2;
         var anchorHours = (left + onScreen) / _pph;
-        var newLeft = Math.Max(0, anchorHours * scale - onScreen);
+        var newLeft = _limits is null ? Math.Max(0, anchorHours * scale - onScreen) : _limits.LeftAt(TimeAt(left + onScreen), onScreen, scale);
         ApplyScale(scale, newLeft);
         return newLeft;
     }
@@ -360,6 +366,7 @@ public sealed partial class TimelineModel
     public IReadOnlyList<Tick> VisibleTicks()
     {
         var w = Rendered.Value;
+        _ = _axisVersion.Value;
         var pph = _pph;
         var (minor, major) = UnitsAt(pph);
         var from = TimeAt(w.X0);
@@ -383,13 +390,21 @@ public sealed partial class TimelineModel
         for (var t = Floor(from, unit); t < to; t = Next(t, unit))
         {
             var next = Next(t, unit);
-            var x = (t - Origin).TotalHours * pph;
+            var x = _fold is null ? (t - Origin).TotalHours * pph : X(t);
             var isToday = unit == TickUnit.Day && t == today;
             var weekend = unit == TickUnit.Day && !Schedule.Calendar.IsWorkingDayOfWeek(t.DayOfWeek);
             var key = string.Concat(major ? "M" : "m", TimeText.Int(t.Ticks), "|", TimeText.Int(_scaleVersion), isToday ? "|today" : "");
             if (!_ticks.TryGetValue(key, out var tick))
             {
-                tick = new Tick(key, x, (next - t).TotalHours * pph, TickLabel(t, unit, major, width), major, isToday, weekend);
+                var tw = _fold is null ? (next - t).TotalHours * pph : X(next) - x;
+                if (tw < 0.5)
+                {
+                    // 0.7.0: a hidden day or hour has no tick.
+                    continue;
+                }
+
+                // A tick whose start is folded away is labelled with the first time that shows (07 rather than 06).
+                tick = new Tick(key, x, tw, TickLabel(_fold is null ? t : TimeAt(x), unit, major, width), major, isToday, weekend);
             }
 
             _nextTicks[key] = tick;

@@ -76,6 +76,18 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   // The window's size goes with each report (for the compact grid and popup points); read on resize only.
   let win = `${innerWidth},${innerHeight}`;
   const send = () => {
+    // 0.7.0: kept inside the valid range (C# gives its ends in body pixels at this scale); the clamp scrolls again.
+    const valid = body.dataset.valid;
+    if (valid) {
+      const [a, b] = validOf(valid);
+      const grid = parseFloat(viewport.style.getPropertyValue("--tl-grid-width")) || 0;
+      const lo = Math.max(0, a), hi = Math.max(lo, b - (viewport.clientWidth - grid));
+      const left = viewport.scrollLeft;
+      if (left < lo - 1 || left > hi + 1) {
+        viewport.scrollLeft = Math.min(Math.max(left, lo), hi);
+        return;
+      }
+    }
     perf.scrolls++;
     lastTop = viewport.scrollTop;
     drawOverview();
@@ -128,7 +140,12 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   let pinch = null;
 
   const pxPerHour = () => Number(body.dataset.pxPerHour);
-  const snapStep = () => (pxPerHour() * Number(body.dataset.snapMinutes)) / 60;
+  // 0.7.0: with visible hours folded (6 px an hour and closer) an hour is wider: 24 over the hours that show.
+  const snapStep = () => {
+    const pph = pxPerHour(), fold = body.dataset.fold;
+    const stretch = fold && pph >= 6 ? 24 / (foldOf(fold)[3] - foldOf(fold)[2]) : 1;
+    return (pph * stretch * Number(body.dataset.snapMinutes)) / 60;
+  };
   const snap = (dx) => {
     const step = snapStep();
     return step > 0 ? Math.round(dx / step) * step : dx;
@@ -1600,7 +1617,7 @@ function newBar(d, x1, e) {
   d.ghost.style.left = `${left}px`;
   d.ghost.style.width = `${Math.max(2, width)}px`;
   const pph = Number(currentBody.dataset.pxPerHour);
-  const at = (x) => timeFormat.format(new Date(fx.origin + (x / pph) * 3600e3)).replace(",", "");
+  const at = (x) => timeFormat.format(new Date(msAt(x, pph))).replace(",", "");
   fx.pill.textContent = `New event · ${at(left)} – ${at(left + width).replace(/^\w+ \d+ \w+ /, "")}`;
   fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
   fx.pill.style.top = `${Math.round(e.clientY + 18)}px`;
@@ -1617,6 +1634,37 @@ function dropTarget(d, clientY) {
   label?.classList.add("drop-target");
 }
 
+// 0.7.0: the limits' numbers ("a,b,c,d" from a data attribute), parsed once per value: no allocation while scrolling.
+function numbersOf() {
+  let last = "", nums = [];
+  return (text) => {
+    if (text !== last) { last = text; nums = text.split(",").map(Number); }
+    return nums;
+  };
+}
+const validOf = numbersOf(), foldOf = numbersOf();
+
+/**
+ * 0.7.0: the time (UTC ms, as fx.origin) at body x. On a folded axis (data-fold "dow,mask,from,to": the origin's weekday,
+ * the hidden days as bits by weekday, the visible hours) as C#'s RangeLimits works it out: hours fold at 6 px an hour and
+ * closer, stretched over the day's width; hidden days have no width.
+ */
+function msAt(x, pph) {
+  const origin = fx?.origin ?? 0;
+  const fold = currentBody?.dataset.fold;
+  if (!fold) return origin + (x / pph) * 3600e3;
+  const [dow0, mask, from, to] = foldOf(fold);
+  const h0 = pph >= 6 ? from : 0, span = pph >= 6 ? to - from : 24;
+  let perWeek = 0;
+  for (let r = 0; r < 7; r++) if (!((mask >> ((dow0 + r) % 7)) & 1)) perWeek++;
+  // Every day that shows is 24 hours wide, its visible hours stretched over it.
+  const hours = x / pph, k = Math.floor(hours / 24), within = ((hours - k * 24) * span) / 24;
+  const week = Math.floor(k / perWeek);
+  let n = k - week * perWeek, r = 0;
+  for (; r < 7; r++) if (!((mask >> ((dow0 + r) % 7)) & 1) && n-- === 0) break;
+  return origin + ((week * 7 + r) * 24 + h0 + within) * 3600e3;
+}
+
 const timeFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 
 /** Beside the pointer: when the bar would start (or end, resizing), and where. */
@@ -1624,7 +1672,7 @@ function dragTime(d, e) {
   if (!fx) return;
   const pph = Number(currentBody.dataset.pxPerHour);
   const x = d.mode === "resize" ? d.left + Math.max(4, d.width + d.dx) : d.mode === "seg" ? d.left + d.seg.offsetLeft + d.dx : d.left + d.dx;
-  const when = timeFormat.format(new Date(fx.origin + (x / pph) * 3600e3)).replace(",", "");
+  const when = timeFormat.format(new Date(msAt(x, pph))).replace(",", "");
   const where = d.mode === "move" ? d.target?.querySelector(".tl-row-name")?.textContent : null;
   fx.pill.textContent = d.mode === "seg" ? `Part ${Number(d.seg.dataset.seg) + 1} starts ${when}` : d.mode === "move" ? `${d.alt ? "Pin at" : "Not before"} ${when}${where ? " · " + where : ""}` : d.mode === "start" ? `Starts ${when}, same end` : `Ends ${when}`;
   fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
@@ -2125,6 +2173,7 @@ function minimapColours(host) {
     now: colour("--tl-now"),
     end: colour("--tl-accent"),
     ranges: ["neutral", "accent", "warning", "danger"].map((t) => colour(`--tl-range-${t}-hatch`)),
+    out: colour("--tl-out-of-range"),
   };
 }
 
@@ -2191,6 +2240,8 @@ export function minimapAttach(host) {
     // The left edge keeps the right one where it is; the right edge keeps the left.
     if (d.mode === "left") t0 = Math.max(0, t1 - g.visible / scale);
     perf.minimapZooms = (perf.minimapZooms ?? 0) + 1;
+    // On a folded axis C# takes a time: the one at that x now.
+    if (currentBody?.dataset.fold) t0 = (msAt(t0 * g.pph, g.pph) - (fx?.origin ?? 0)) / 3600e3;
     command?.(`glide:${scale}:${t0}`);
   };
   const onMove = (e) => {
@@ -2278,7 +2329,7 @@ function minimapPlace() {
   m.frame.style.transform = `translateX(${Math.round(Math.min(x, w - fw))}px)`;
   m.frame.style.width = `${Math.round(fw)}px`;
   const pph = Number(body.dataset.pxPerHour) || 1;
-  const at = (px) => timeFormat.format(new Date((fx?.origin ?? 0) + (px / pph) * 3600e3)).replace(",", "");
+  const at = (px) => timeFormat.format(new Date(msAt(px, pph))).replace(",", "");
   const text = `${at(vp.scrollLeft)} – ${at(vp.scrollLeft + visible)}`;
   if (m.frame.getAttribute("aria-valuetext") !== text) {
     m.frame.setAttribute("aria-valuetext", text);
@@ -2309,7 +2360,7 @@ function minimapDraw() {
   const px = (hours) => (hours / m.axis) * w;
   for (let i = 0; i + 2 < m.ranges.length; i += 3) {
     const x0 = px(m.ranges[i]), x1 = px(m.ranges[i + 1]);
-    ctx.fillStyle = c.ranges[m.ranges[i + 2] & 3];
+    ctx.fillStyle = m.ranges[i + 2] & 8 ? c.out : c.ranges[m.ranges[i + 2] & 3];
     ctx.fillRect(Math.floor(x0), 0, Math.max(1, Math.round(x1 - x0)), h);
   }
   const d = m.data, n = d.length / 2;

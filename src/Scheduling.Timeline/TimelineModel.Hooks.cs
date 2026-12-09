@@ -185,7 +185,7 @@ public sealed partial class TimelineModel
         private void Measure(DragArgs d, double dx, double dy)
         {
             var e = d.Event;
-            var shift = TimeSpan.FromMinutes(Math.Round(dx / m._pph * 60 / m.Snap) * m.Snap);
+            var shift = m._fold is null ? TimeSpan.FromMinutes(Math.Round(dx / m._pph * 60 / m.Snap) * m.Snap) : m._fold.Shift(d.Edge == DragEdge.End ? e.End : e.Start, dx, m.Snap);
             switch (d.Edge)
             {
                 case DragEdge.End:

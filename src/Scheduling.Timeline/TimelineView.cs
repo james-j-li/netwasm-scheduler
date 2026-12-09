@@ -46,9 +46,14 @@ public sealed class TimelineView(TimelineModel model) : Component
             // 0.6.1: selection mode (a tap adds or takes out), and an event whose next drag pins it or moves it whole.
             Attr("data-selecting", () => m.SelectionMode.Value ? "true" : null),
             Attr("data-arm", () => m.Armed.Value),
+            // 0.7.0: a folded axis (hidden days, visible hours) and the valid range, for timeline.mjs.
+            Attr("data-fold", () => m.FoldAttr),
+            Attr("data-valid", () => m.ValidAttr),
             Style(() => $"width:{TimelineModel.Fmt(m.Width)}px;" + BodyStyle(m)),
             // First, so the rows' backgrounds are under them and every bar over them.
             Div(Class("tl-today"), Attr("aria-hidden", "true"), Style(() => m.TodayColumn is { } c ? $"transform:translateX({c.X}px);width:{c.Width}px" : "display:none")),
+            // 0.7.0: hatched outside the valid range (its ::before and ::after).
+            Div(Class("tl-out-of-range"), Attr("aria-hidden", "true"), Style(() => m.OutOfRangeStyle)),
             // Time ranges across every row: over the rows' shading, under every bar.
             Each(m.GlobalRanges, b => b.Key, RenderBand),
             Div(Class("tl-marker end"), Attr("aria-hidden", "true"), Style(() => $"transform:translateX({m.ProjectEndX}px)")),
@@ -167,6 +172,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             _ = m.Horizon.Value;
             _ = m.Ranges.Value;
             _ = m.ShowRanges.Value;
+            _ = m.MinimapAxisKey;
             if (m.ShowMinimap.Value)
             {
                 m.QueueMinimap();
@@ -799,6 +805,11 @@ public sealed class TimelineView(TimelineModel model) : Component
     /// </summary>
     private static string CalendarBackground(TimelineModel m, WorkCalendar calendar)
     {
+        if (m.FoldedBackground(calendar) is { } folded)
+        {
+            return folded;
+        }
+
         var pph = m.PxPerHour;
         var day = 24 * pph;
         var f = (Func<double, string>)TimelineModel.Fmt;

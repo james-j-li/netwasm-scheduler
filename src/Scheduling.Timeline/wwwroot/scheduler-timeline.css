@@ -142,6 +142,7 @@
   --tl-lock: #6b6a80;
   --tl-allowed: rgba(16, 185, 129, 0.1);
   --tl-disallowed: rgba(60, 55, 90, 0.09);
+  --tl-out-of-range: rgba(90, 85, 140, 0.14);
 }
 
 /* Dark: the same tokens, for a dark page. Two copies of one block, because CSS cannot share it between a
@@ -222,6 +223,7 @@
   --tl-lock: #c9c8d8;
   --tl-allowed: rgba(52, 211, 153, 0.12);
   --tl-disallowed: rgba(0, 0, 0, 0.3);
+  --tl-out-of-range: rgba(255, 255, 255, 0.09);
 }
 @media (prefers-color-scheme: dark) {
   .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
@@ -300,6 +302,7 @@
     --tl-lock: #c9c8d8;
     --tl-allowed: rgba(52, 211, 153, 0.12);
     --tl-disallowed: rgba(0, 0, 0, 0.3);
+    --tl-out-of-range: rgba(255, 255, 255, 0.09);
 }
 }
 
@@ -456,6 +459,17 @@
 .tl-zebra .tl-row.odd:not(.own-calendar), .tl-zebra .tl-row-label.odd { background-color: var(--tl-zebra); }
 /* Today's column: one element behind every row. */
 .tl-today { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; background: var(--tl-today); }
+/* 0.7.0: outside the valid range (ValidRange), hatched: a small tile, cheap at any width. */
+.tl-out-of-range { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.tl-out-of-range::before, .tl-out-of-range::after {
+  content: ""; position: absolute; top: 0; bottom: 0;
+  background: linear-gradient(135deg, var(--tl-out-of-range) 25%, transparent 25% 50%, var(--tl-out-of-range) 50% 75%, transparent 75%) 0 0 / 8px 8px;
+}
+.tl-out-of-range::before { left: 0; width: var(--tl-x0, 0); box-shadow: inset -1px 0 var(--tl-lock); }
+.tl-out-of-range::after { left: var(--tl-x1, 0); right: 0; box-shadow: inset 1px 0 var(--tl-lock); }
+/* 0.7.0: an event on a hidden day or hour (HiddenDays, VisibleHours): a thin seam mark where it would be. */
+.bar.seam { width: 6px !important; margin-left: -3px; padding: 0; font-size: 0; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--tl-surface), 0 0 0 2.5px var(--tl-lock); }
+.bar.seam > * { display: none; }
 .tl-cal { font-size: 0.68rem; color: var(--tl-muted); padding: 0 0.3rem; border: 1px solid var(--tl-border); border-radius: 999px; line-height: 1.5; }
 
 /* 0.6.1: a finger scrolls (the browser's own scroll, with momentum, on to the page at the end); timeline.mjs takes a

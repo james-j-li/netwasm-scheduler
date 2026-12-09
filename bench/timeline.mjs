@@ -5,7 +5,7 @@
 //   dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery   # 0.7.0: the callback pages
 //   node bench/timeline.mjs artifacts/web [resources=1000] [eventsPerResource=20] [gallery=artifacts/gallery]
 //
-// 0.7.0's checks of the callbacks (?bench=callbacks) and the folded time (?bench=hidden) run on the gallery's bench
+// 0.7.0's checks of the callbacks (?bench=callbacks) and the folded time (?bench=timeline&hidden=1) run on the gallery's bench
 // pages (src/Scheduling.Gallery/BenchPage.cs), served at /demos/: the performance demo sets no callback, so its
 // download carries none of their code.
 //
@@ -2050,6 +2050,111 @@ if (!hasGallery) {
     `callbacks, touch: a long press and a drag on a bar is OnDragStart, OnDragMove, OnDragEnd with Touch, committed (${tdrag.length} calls)`);
   check(tErrors.length === 0, `callbacks, touch: no page errors${tErrors.length ? ': ' + [...new Set(tErrors)].join(' | ') : ''}`);
   await phone.close();
+}
+
+// ---- 0.7.0: the folded time (the gallery's ?bench=timeline&hidden=1 page: weekends hidden, 07-19 shown, weeks 2 to 9 valid) ----
+if (hasGallery) {
+  const hp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const hErrors = [];
+  hp.on('pageerror', (e) => hErrors.push(String(e)));
+  hp.on('console', (m) => { if (m.type() === 'error') hErrors.push(m.text()); });
+  await hp.goto(`${base}/demos/?bench=timeline&hidden=1&resources=${resources}&events=${perResource}`);
+  await hp.waitForSelector('.bar', { timeout: 120000 });
+  await hp.waitForTimeout(600);
+  const record = () => hp.evaluate(() => {
+    window.__rec = { times: [], running: true, last: performance.now() };
+    const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+    requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
+  });
+  const stop = () => hp.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); });
+  const attrs = await hp.evaluate(() => ({ fold: document.querySelector('.tl-body').dataset.fold, valid: document.querySelector('.tl-body').dataset.valid }));
+  check(!!attrs.fold && !!attrs.valid, `hidden: the folded axis and the valid range reach timeline.mjs (fold ${attrs.fold}, valid ${attrs.valid})`);
+  // Ticks: none for a hidden day or hour, none narrower than a pixel.
+  const tickInfo = () => hp.evaluate(() => {
+    const ticks = [...document.querySelectorAll('.tl-tick')];
+    return { n: ticks.length, weekend: ticks.filter((t) => /^(Sat|Sun)/.test(t.textContent.trim()) || /^(Saturday|Sunday)/.test(t.textContent.trim())).length, thin: ticks.filter((t) => parseFloat(t.style.width) < 1).length, night: ticks.filter((t) => /^(0[0-6]|19|2\d)$/.test(t.textContent.trim())).length };
+  });
+  const daysTicks = await tickInfo();
+  check(daysTicks.n > 0 && daysTicks.weekend === 0 && daysTicks.thin === 0, `hidden: at Days no tick for Saturday or Sunday and none thinner than a pixel (${daysTicks.n} ticks)`);
+  // Sideways and diagonal flings, then a zoom in to Hours and out to Weeks with Ctrl+wheel: every frame in time.
+  await hp.evaluate(() => { document.querySelector('.tl-viewport').scrollLeft = 400; });
+  await record();
+  await hp.evaluate(async () => {
+    const vp = document.querySelector('.tl-viewport');
+    for (let i = 0; i < 120; i++) { vp.scrollLeft += i < 60 ? 45 : -45; vp.scrollTop += i % 2 ? 30 : 0; await new Promise((r) => requestAnimationFrame(r)); }
+  });
+  const flingFrames = stats(await stop());
+  results['hidden: fling sideways and down'] = flingFrames;
+  check(flingFrames.over33 === 0, `hidden: scrolling the folded axis paints every frame in time (${flingFrames.over33} of ${flingFrames.n} over 33 ms, max ${ms(flingFrames.max)})`);
+  const box = await hp.evaluate(() => { const r = document.querySelector('.tl-body').getBoundingClientRect(); const v = document.querySelector('.tl-viewport').getBoundingClientRect(); return { x: Math.round(v.left + v.width * 0.6), y: Math.round(Math.max(r.top, v.top) + 200) }; });
+  await hp.mouse.move(box.x, box.y);
+  await record();
+  for (let i = 0; i < 16; i++) { await hp.keyboard.down('Control'); await hp.mouse.wheel(0, -60); await hp.keyboard.up('Control'); await hp.waitForTimeout(16); }
+  const zoomIn = await stop();
+  await hp.waitForTimeout(300);
+  const hoursTicks = await tickInfo();
+  await record();
+  for (let i = 0; i < 32; i++) { await hp.keyboard.down('Control'); await hp.mouse.wheel(0, 60); await hp.keyboard.up('Control'); await hp.waitForTimeout(16); }
+  for (let i = 0; i < 16; i++) { await hp.keyboard.down('Control'); await hp.mouse.wheel(0, -60); await hp.keyboard.up('Control'); await hp.waitForTimeout(16); }
+  const zoomFrames = stats([...zoomIn, ...(await stop())]);
+  results['hidden: Ctrl+wheel in and out'] = zoomFrames;
+  check(zoomFrames.over33 === 0, `hidden: zooming the folded axis paints every frame in time (${zoomFrames.over33} of ${zoomFrames.n} over 33 ms, max ${ms(zoomFrames.max)})`);
+  check(hoursTicks.thin === 0 && hoursTicks.night === 0, `hidden: zoomed in, no tick for a folded hour (${hoursTicks.n} ticks, ${hoursTicks.night} at night)`);
+  await hp.evaluate(() => document.querySelector('.tl-body') && window.scrollTo(0, 0));
+  // Drags across the fold: frames, and every drop lands on a weekday in the visible hours (no seam mark after it).
+  await hp.keyboard.press('Escape');
+  const dragFrames = [];
+  let landedVisible = 0, dragged = 0;
+  for (let i = 0; i < 6; i++) {
+    const b = await hp.evaluate((i) => {
+      const vp = document.querySelector('.tl-viewport');
+      vp.scrollTop = 500 + i * 700;
+      const v = vp.getBoundingClientRect();
+      const pane = document.querySelector('.tl-labels').getBoundingClientRect().right;
+      const bars = [...document.querySelectorAll('.tl-body .bar:not(.milestone):not(.seam):not(.selected)')].map((b) => ({ id: b.dataset.id, r: b.getBoundingClientRect() }))
+        .filter((b) => b.r.width > 40 && b.r.left > pane + 60 && b.r.right < v.right - 320 && b.r.top > v.top + 140 && b.r.bottom < v.bottom - 140);
+      const b = bars[Math.floor(bars.length / 2)];
+      return b ? { id: b.id, x: b.r.left + 15, y: b.r.top + b.r.height / 2 } : null;
+    }, i);
+    if (!b) continue;
+    await hp.waitForTimeout(150);
+    await record();
+    await hp.mouse.move(b.x, b.y);
+    await hp.mouse.down();
+    await hp.mouse.move(b.x + 260, b.y, { steps: 30 });
+    await hp.mouse.up();
+    await hp.waitForTimeout(200);
+    dragFrames.push(...(await stop()));
+    dragged++;
+    const ok = await hp.evaluate((id) => {
+      const bar = document.querySelector(`.tl-body .bar[data-id="${id}"]`);
+      return !!bar && !bar.classList.contains('seam') && /^(Moved|Not allowed|Nothing)/.test(document.querySelector('#bench-status')?.textContent ?? '');
+    }, b.id);
+    if (ok) landedVisible++;
+    await hp.keyboard.press('Escape');
+  }
+  const dragStats = stats(dragFrames);
+  results['hidden: drag across the fold'] = dragStats;
+  check(dragged >= 4 && dragStats.over33 === 0, `hidden: dragging on the folded axis paints every frame in time (${dragged} drags, ${dragStats.over33} of ${dragStats.n} over 33 ms, max ${ms(dragStats.max)})`);
+  check(landedVisible === dragged, `hidden: every drop lands on a day and an hour that show (${landedVisible} of ${dragged})`);
+  // The valid range: the scroll stops at its ends (a little of the hatch shows), and Home on the minimap too.
+  const ends = await hp.evaluate(async () => {
+    const vp = document.querySelector('.tl-viewport'), body = document.querySelector('.tl-body');
+    const [a, b] = body.dataset.valid.split(',').map(Number);
+    const grid = parseFloat(vp.style.getPropertyValue('--tl-grid-width')) || 0;
+    vp.scrollLeft = 0;
+    await new Promise((r) => setTimeout(r, 120));
+    const low = vp.scrollLeft;
+    vp.scrollLeft = 1e9;
+    await new Promise((r) => setTimeout(r, 120));
+    const high = vp.scrollLeft;
+    const hatch = getComputedStyle(document.querySelector('.tl-out-of-range')).display !== 'none';
+    return { a, b, low, high, max: Math.min(b - (vp.clientWidth - grid), vp.scrollWidth - vp.clientWidth), hatch, width: parseFloat(body.style.width) };
+  });
+  check(ends.a > 0 && Math.abs(ends.low - ends.a) <= 2 && Math.abs(ends.high - Math.max(ends.a, ends.max)) <= 2 && ends.hatch,
+    `hidden: the scroll stops at the valid range's ends (${ends.low.toFixed(0)} from ${ends.a}, ${ends.high.toFixed(0)} up to ${ends.max.toFixed(0)}, body ${ends.width.toFixed(0)} px) with the hatch drawn`);
+  check(hErrors.length === 0, `hidden: no page errors${hErrors.length ? ': ' + [...new Set(hErrors)].join(' | ') : ''}`);
+  await hp.close();
 }
 
 // ---- report -----------------------------------------------------------------------------------------

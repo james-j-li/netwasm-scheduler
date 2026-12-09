@@ -445,6 +445,45 @@ if (process.env.PHONE) {
     const pc1 = await tick(1);
     await button('lift-the-limit');
     check(pc1 && await tick(3), `${tag} Limits (constrain-to): a held drag inside the area lands, and Lift the limit ticks`);
+    // Valid range: swipes to the left until it stops at the hatch; Today; Open the end.
+    await open('valid-range');
+    let lastLeft = -1, swipes = 0;
+    for (; swipes < 14; swipes++) {
+      const sp = await empty();
+      if (!sp) break;
+      await drag({ x: sp.x + 90, y: sp.y }, { x: sp.x - 60, y: sp.y });
+      await wait(250);
+      const left = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-viewport').scrollLeft);
+      if (Math.abs(left - lastLeft) < 1) break;
+      lastLeft = left;
+    }
+    await wait(300);
+    const pv1 = await tick(1);
+    await button('today');
+    const pv2 = await tick(2);
+    await button('open-the-end');
+    check(pv1 && pv2 && await tick(3), `${tag} Limits (valid-range): swipes stop at the end of the range (${swipes} swipes), Today and Open the end tick all three`);
+    // Hidden days: a tap on the seam mark; a held drag of Wrap-up a day on; the toggle.
+    await open('hidden-days');
+    b = await bar('Weekend delivery', 60);
+    if (b) await tap(b);
+    const ph1 = await tick(1);
+    const clearH = await empty();
+    if (clearH) await tap(clearH);
+    b = await bar('Wrap-up', 30);
+    if (b) await press(b, [[b.x + 150, b.y]]);
+    const ph2 = await tick(2);
+    await button('hide-the-weekend');
+    check(ph1 && ph2 && await tick(3), `${tag} Limits (hidden-days): a tap on the seam mark, a held drag of Wrap-up past it and the toggle tick all three (${ph1}, ${ph2})`);
+    // Visible hours: Hours; a held drag of Late call past 18:00; 06–22.
+    await open('visible-hours');
+    await button('zoom', 'Hours');
+    const pw1 = await tick(1);
+    b = await bar('Late call', 20);
+    if (b) await press(b, [[b.x + 160, b.y]]);
+    const pw2 = await tick(2);
+    await button('visible-hours', '06–22');
+    check(pw1 && pw2 && await tick(3), `${tag} Limits (visible-hours): Hours, a held drag of Late call past the fold and 06–22 tick all three (${pw1}, ${pw2})`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1038,6 +1077,53 @@ await settle();
 const ct2 = await tick(2);
 await page.click('[data-control="lift-the-limit"]').catch(() => {});
 check(tinted && ct1 && ct2 && await tick(3), `Limits (constrain-to): the area is tinted while Fitting is dragged (${tinted}), a move inside lands, one onto Workshop is refused, Lift the limit`);
+// Limits (valid-range): scrolled far right it stops at the hatch; Today is refused; Open the end lets it scroll on.
+await open('valid-range');
+const vrBefore = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport'); return { left: v.scrollLeft, valid: v.querySelector('.tl-body').dataset.valid }; });
+await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft = 1e9; });
+await page.waitForTimeout(400);
+const vrEnd = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport'); const grid = parseFloat(v.style.getPropertyValue('--tl-grid-width')) || 0; return { left: v.scrollLeft, max: v.scrollWidth - v.clientWidth, hi: Number(v.querySelector('.tl-body').dataset.valid.split(',')[1]) - (v.clientWidth - grid), hatch: getComputedStyle(v.querySelector('.tl-out-of-range')).display !== 'none' }; });
+const vr1 = await tick(1);
+await page.click('[data-control="today"]').catch(() => {});
+const vr2 = await tick(2);
+await page.click('[data-control="open-the-end"]').catch(() => {});
+await settle();
+const vrOpen = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-body').dataset.valid);
+check(vr1 && vr2 && Math.abs(vrEnd.left - vrEnd.hi) <= 2 && vrEnd.left < vrEnd.max && vrEnd.hatch && vrBefore.left > 0 && await tick(3) && vrOpen !== vrBefore.valid,
+  `Limits (valid-range): the scroll starts at the range (${vrBefore.left}) and stops at its end (${vrEnd.left.toFixed(0)} of ${vrEnd.max}), the hatch shows, Today is refused, Open the end ticks all three`);
+// Limits (hidden-days): the seam mark of Weekend delivery clicked; Wrap-up dragged a day on lands on Monday; the toggle off.
+await open('hidden-days');
+cb = await bar('Weekend delivery');
+const seam = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((e) => e.getAttribute('aria-label') === 'Weekend delivery'); return !!b && b.classList.contains('seam') && b.getBoundingClientRect().width <= 16; });
+if (cb) await page.mouse.click(cb.x, cb.y);
+const hd1 = await tick(1);
+cb = await bar('Wrap-up');
+if (cb) { await page.mouse.move(cb.left + 15, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 15 + 150, cb.y, { steps: 12 }); await page.mouse.up(); }
+await settle();
+const hd2 = await tick(2);
+const weekendTicks = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick')].filter((t) => /^(Sat|Sun)/.test(t.textContent.trim())).length);
+await page.click('[data-control="hide-the-weekend"]').catch(() => {});
+await settle();
+const weekendBack = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick')].filter((t) => /^(Sat|Sun)/.test(t.textContent.trim())).length);
+check(seam && hd1 && hd2 && weekendTicks === 0 && weekendBack > 0 && await tick(3), `Limits (hidden-days): Weekend delivery is a seam mark (${seam}) and clicks, Wrap-up lands on Monday, no Saturday tick until the toggle (${weekendTicks} → ${weekendBack})`);
+// Limits (visible-hours): Hours; Late call dragged past 18:00 lands the next morning; 06–22.
+await open('visible-hours');
+await page.click('[data-control="zoom"] [data-option="Hours"]').catch(() => {});
+await settle();
+const vh1 = await tick(1);
+const nightTicks = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick')].filter((t) => /^(0[0-7]|1[89]|2\d)$/.test(t.textContent.trim())).length);
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((e) => e.getAttribute('aria-label') === 'Late call');
+  const v = b?.closest('.tl-viewport');
+  if (v) v.scrollLeft += b.getBoundingClientRect().left - v.querySelector('.tl-labels').getBoundingClientRect().right - 60;
+});
+await page.waitForTimeout(300);
+cb = await bar('Late call');
+if (cb) { await page.mouse.move(cb.left + 10, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 10 + 300, cb.y, { steps: 14 }); await page.mouse.up(); }
+await settle();
+const vh2 = await tick(2);
+await page.click('[data-control="visible-hours"] [data-option="06–22"]').catch(() => {});
+check(vh1 && nightTicks === 0 && vh2 && await tick(3), `Limits (visible-hours): Hours shows no folded hour (${nightTicks}), Late call lands the next morning, 06–22 ticks all three`);
 
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
@@ -1073,7 +1159,8 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // Step 2: 1,627 KB (61 demos: the drag, selection, visible range and resource callbacks, AddResource and the others, and
 // the bench pages for bench/timeline.mjs), plus 1%. Step 3: 1,673 KB (64 demos: per-event edit flags, no overlap, areas and
 // the rule checks the gallery builds), plus 1%.
-const GALLERY_BUDGET_KB = 1690;
+// Step 4: 1,710 KB (67 demos: ValidRange, HiddenDays, VisibleHours and the folded axis, and their three demos), plus 1%.
+const GALLERY_BUDGET_KB = 1727;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

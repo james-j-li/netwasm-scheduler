@@ -27,7 +27,9 @@ internal static class TimelineJs
     public static void HistogramSet(double[] strips) { }
     public static void ScrollTo(double left, double top, bool smooth) { }
     public static void Detach() { }
-    public static void ScrollToLeft(double left) { }
+    public static void ScrollToLeft(double left) => LastScrollLeft = left;
+
+    public static double LastScrollLeft;
     public static string Search() => "";
     public static void Mark(string name) { }
     public static void Report(string json) { }

@@ -336,5 +336,8 @@ public static class DemoOptions
             DurationEditable = o.DurationEditable,
             ResourceEditable = o.ResourceEditable,
             AllowOverlap = o.AllowOverlap,
+            ValidRange = o.ValidRange,
+            HiddenDays = o.HiddenDays,
+            VisibleHours = o.VisibleHours,
         };
 }

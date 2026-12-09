@@ -456,6 +456,33 @@ public sealed class TimelineOptions
     // 0.7.0: set by a default above that is false; builds the timeline's rule checks (pay for play).
     internal Func<TimelineModel, TimelineModel.EditRules>? Rules;
 
+    /// <summary>
+    /// 0.7.0: where the time axis may go: scrolling, zooming out, GoTo, Today and ZoomToFit stop at its ends, and outside it
+    /// is hatched (<c>--tl-out-of-range</c>), on the minimap too. Null: anywhere. Change it with <see cref="TimelineModel.SetValidRange"/>.
+    /// </summary>
+    public TimeWindow? ValidRange { get => _validRange; init { _validRange = value; if (value is not null) { Limits = TimelineModel.NewLimits; } } }
+
+    private TimeWindow? _validRange;
+
+    /// <summary>
+    /// 0.7.0: days of the week with no width (a weekend away); an event on one shows as a thin seam mark where the day
+    /// would be. Not all seven. Change them with <see cref="TimelineModel.SetHiddenDays"/>.
+    /// </summary>
+    public IReadOnlyList<DayOfWeek>? HiddenDays { get => _hiddenDays; init { _hiddenDays = value; if (value is { Count: > 0 }) { Limits = TimelineModel.NewLimits; } } }
+
+    private IReadOnlyList<DayOfWeek>? _hiddenDays;
+
+    /// <summary>
+    /// 0.7.0: the hours of each day shown at Hours and Days zoom (the rest folded away; further out every hour shows), such as
+    /// new HourRange(8, 18). Change them with <see cref="TimelineModel.SetVisibleHours"/>.
+    /// </summary>
+    public HourRange? VisibleHours { get => _visibleHours; init { _visibleHours = value; if (value is not null) { Limits = TimelineModel.NewLimits; } } }
+
+    private HourRange? _visibleHours;
+
+    // 0.7.0: set by any of the three above; builds the range limits (pay for play).
+    internal Func<TimelineModel, TimelineModel.AxisLimits>? Limits;
+
     /// <summary>0.7.0: a click on an event's bar (a tap with a finger), after it is selected.</summary>
     public Action<EventClickArgs>? OnEventClick { get => _onEventClick; init { _onEventClick = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
 
@@ -666,6 +693,17 @@ public sealed partial class TimelineModel
         EnsureLayout();
         WatchRowInputs();
         _hooks = Options.Hooks?.Invoke(this);
+        if (Options.Limits is { } limits)
+        {
+            // 0.7.0: ValidRange, HiddenDays, VisibleHours.
+            _limits = limits(this);
+            _limits.Valid = Options.ValidRange;
+            _limits.SetHidden(Options.HiddenDays);
+            _limits.Hours = Options.VisibleHours;
+            _limits.Changed();
+            _fold = _limits.Folds ? _limits : null;
+        }
+
         if (Options.Rules is { } rules)
         {
             _rules = rules(this);
@@ -739,7 +777,15 @@ public sealed partial class TimelineModel
 
     private const string MouseHint = "Drag a bar to move it (up and down changes the resource), drag its edges to change its start or its work, drag on empty space to add an event.";
 
-    public double Width => (Horizon.Value - Origin).TotalHours * PxPerHour;
+    public double Width
+    {
+        get
+        {
+            // 0.7.0: read so that limits set later widen or narrow it.
+            _ = _axisVersion.Value;
+            return _fold is null ? (Horizon.Value - Origin).TotalHours * PxPerHour : _fold.X(Horizon.Value, PxPerHour);
+        }
+    }
 
     public double Height
     {
@@ -838,10 +884,11 @@ public sealed partial class TimelineModel
     }
 
     /// <summary>A time's x in body pixels at the current scale.</summary>
-    public double X(DateTime t) => (t - Origin).TotalHours * _pph;
+    public double X(DateTime t) => _fold is null ? (t - Origin).TotalHours * _pph : _fold.X(t, _pph);
 
     /// <summary>The time at body x.</summary>
-    public DateTime TimeAt(double x) => Origin + TimeSpan.FromTicks((long)(x / _pph * TimeSpan.TicksPerHour));
+    public DateTime TimeAt(double x) => _fold is null ? Origin + TimeSpan.FromTicks((long)(x / _pph * TimeSpan.TicksPerHour)) : _fold.TimeAt(x, _pph);
+
 
     // ---- the rendered window ----------------------------------------------------------------------
 
@@ -889,7 +936,7 @@ public sealed partial class TimelineModel
     public void GoTo(DateTime time)
     {
         var bodyWidth = Math.Max(0, _viewport.Width - GridWidth.Peek());
-        var left = Math.Max(0, X(time) - bodyWidth / 3);
+        var left = ClampLeft(X(time) - bodyWidth / 3);
         TimelineJs.ScrollTo(left, _viewport.Top, true);
     }
 
@@ -897,6 +944,11 @@ public sealed partial class TimelineModel
     public void GoToToday()
     {
         var now = Now();
+        if (_limits is not null && _limits.RefusesToday(now))
+        {
+            return;
+        }
+
         GoTo(now);
         LastAction.Value = now < Origin || now > Horizon.Peek()
             ? $"Today ({TimeText.Date(now)}) is outside this schedule."
@@ -995,7 +1047,7 @@ public sealed partial class TimelineModel
 
             var milestone = e.IsMilestone;
             var x = milestone ? F(X(e.Start)) - MilestoneHalf : X(e.Start);
-            var width = milestone ? 2 * MilestoneHalf : Math.Max(3, (e.End - e.Start).TotalHours * pph);
+            var width = milestone ? 2 * MilestoneHalf : Math.Max(3, _fold is null ? (e.End - e.Start).TotalHours * pph : X(e.End) - x);
             var assist = e.ResourceId != row.Index;
             var lane = assist ? e.LaneOn(row.Index) : e.Lane;
             var (y, height) = BarY(lane, lanes, layout);
@@ -1018,7 +1070,8 @@ public sealed partial class TimelineModel
                 + (e.IsPinned || e.Deadline is not null || e.ConstraintDate is not null && e.Constraint != ConstraintType.StartNoEarlierThan ? " marked" : "")
                 + (layout == Timeline.EventLayout.Stack ? "" : LayoutClass(lane, lanes, layout, height))
                 + (content is { CssClass: { Length: > 0 } css } ? " " + css : "")
-                + _rules.Classes(e);
+                + _rules.Classes(e)
+                + (_fold is not null && !milestone && X(e.End) - x < 1 ? " seam" : ""); // 0.7.0: on a hidden day or hour
             if (deferring && (x + width < visLeft || x > visRight))
             {
                 // Off screen to the side: keep the bar as it was if that was off screen too (it is
@@ -1325,8 +1378,9 @@ public sealed partial class TimelineModel
         get
         {
             _ = Scale.Value;
+            _ = _axisVersion.Value;
             var today = Now().Date;
-            return today < Origin || today >= Horizon.Value ? null : (F(X(today)), F(24 * _pph));
+            return today < Origin || today >= Horizon.Value ? null : (F(X(today)), _fold is null ? F(24 * _pph) : F(X(today.AddDays(1))) - F(X(today)));
         }
     }
 
@@ -1390,7 +1444,7 @@ public sealed partial class TimelineModel
                     | (e.IsMilestone ? FlagMilestone : (int)Math.Round(e.PercentDone * 100) << DoneShift)
                     | (e.IsPinned ? FlagPinned : 0) | (e.ConstraintViolated ? FlagRuleBroken : 0) | (e.MissesDeadline ? FlagLate : 0);
                 var (y, height) = BarY(e.LaneOn(r), lanes, layout);
-                var width = (e.End - e.Start).TotalHours * pph;
+                var width = _fold is null ? (e.End - e.Start).TotalHours * pph : X(e.End) - X(e.Start);
                 // Whole pixels, two at least, down to Weeks (1 px an hour or more); further out the true
                 // place and width, to a quarter pixel (the canvas adds up the bars that share a pixel).
                 var coarse = pph >= 1;
@@ -1874,7 +1928,7 @@ public sealed partial class TimelineModel
         }
 
         var snap = Snap;
-        var shift = TimeSpan.FromMinutes(Math.Round(dx / _pph * 60 / snap) * snap);
+        var shift = _fold is null ? TimeSpan.FromMinutes(Math.Round(dx / _pph * 60 / snap) * snap) : _fold.Shift(p[1] == "resize" ? e.End : e.Start, dx, snap);
         var onRow = at < 0 ? e.ResourceId : TimeText.ParseInt(p[0].Substring(at + 1));
         if (p[1].StartsWith("seg", StringComparison.Ordinal) && TimeText.ParseInt(p[1].Substring(3)) is var part and > 0)
         {

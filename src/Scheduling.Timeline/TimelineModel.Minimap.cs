@@ -32,6 +32,8 @@ public sealed partial class TimelineModel
         var over = new int[buckets + 1];
         var from = Origin.Ticks;
         var k = buckets / (double)Math.Max(1, Horizon.Peek().Ticks - from);
+        // 0.7.0: on a folded axis the strip follows the body's pixels, not the clock.
+        var kx = _fold is null ? 0 : buckets / Math.Max(1, X(Horizon.Peek()));
         var events = Schedule.Events;
         for (var i = 0; i < events.Count; i++)
         {
@@ -41,8 +43,8 @@ public sealed partial class TimelineModel
                 continue;
             }
 
-            var b0 = (int)((e.Start.Ticks - from) * k);
-            var b1 = (int)Math.Ceiling((e.End.Ticks - from) * k);
+            var b0 = _fold is null ? (int)((e.Start.Ticks - from) * k) : (int)(X(e.Start) * kx);
+            var b1 = _fold is null ? (int)Math.Ceiling((e.End.Ticks - from) * k) : (int)Math.Ceiling(X(e.End) * kx);
             b0 = b0 < 0 ? 0 : b0 >= buckets ? buckets - 1 : b0;
             b1 = b1 <= b0 ? b0 + 1 : b1 > buckets ? buckets : b1;
             running[b0]++;
@@ -115,17 +117,23 @@ public sealed partial class TimelineModel
             {
                 if (r.ResourceId is null && IsToneVisible(r.Tone))
                 {
-                    ranges.Add((r.Start - Origin).TotalHours);
-                    ranges.Add((r.End - Origin).TotalHours);
+                    ranges.Add(Hours(r.Start));
+                    ranges.Add(Hours(r.End));
                     ranges.Add((int)r.Tone);
                 }
             }
         }
 
-        var now = Options.Now is { } clock ? (clock() - Origin).TotalHours : -1;
-        TimelineJs.MinimapSet(data, (Horizon.Peek() - Origin).TotalHours, now, (Schedule.ProjectEnd - Origin).TotalHours, ranges.ToArray());
+        // 0.7.0: outside the valid range, hatched.
+        _limits?.MinimapRanges(ranges);
+
+        var now = Options.Now is { } clock ? Hours(clock()) : -1;
+        TimelineJs.MinimapSet(data, Hours(Horizon.Peek()), now, Hours(Schedule.ProjectEnd), ranges.ToArray());
         TimelineJs.Report("{\"minimapMs\":" + Fmt(MinimapMs) + ",\"minimapBuckets\":" + TimeText.Int(running.Length) + "}");
     }
+
+    // Hours from the origin for the strip; on a folded axis the body's pixels in hours at this scale, so the strip and the frame agree.
+    private double Hours(DateTime t) => _fold is null ? (t - Origin).TotalHours : X(t) / _pph;
 
     /// <summary>Shows or hides the minimap.</summary>
     public void SetMinimap(bool show)
