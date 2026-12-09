@@ -658,6 +658,34 @@ public sealed class EditHistory
     /// </summary>
     public event Action? StepRecorded;
 
+    // The events the newest step names (its undo touches them), for Scheduling.Recurrence to hold on to.
+    internal void NamedByLast(HashSet<int> into)
+    {
+        if (_undo.Count > 0)
+        {
+            Named(_undo[_undo.Count - 1], into);
+        }
+    }
+
+    private static void Named(Edit edit, HashSet<int> into)
+    {
+        switch (edit)
+        {
+            case Single x: into.Add(x.EventId); break;
+            case Bulk x: foreach (var c in x.Changes) { into.Add(c.EventId); } break;
+            case Many x: foreach (var c in x.Changes) { into.Add(c.EventId); } break;
+            case Group x: foreach (var g in x.Edits) { Named(g, into); } break;
+            case Added x: into.Add(x.EventId); break;
+            case Removed x: into.Add(x.EventId); break;
+            case Renamed x: into.Add(x.EventId); break;
+            case Progressed x: into.Add(x.EventId); break;
+            case RulesChanged x: into.Add(x.EventId); break;
+            case Linked x: into.Add(x.Dependency.From); into.Add(x.Dependency.To); break;
+            case Unlinked x: foreach (var d in x.Dependencies) { into.Add(d.From); into.Add(d.To); } break;
+            case LagChanged x: into.Add(x.Before.From); into.Add(x.Before.To); break;
+        }
+    }
+
     /// <summary>
     /// 0.7.0 part 3: puts a step on the undo list that the caller has already applied and that undoes and redoes itself:
     /// <paramref name="apply"/> is called with true to undo it and false to redo it, and returns the ids of the events it

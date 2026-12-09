@@ -415,8 +415,14 @@ public static partial class Ics
 
             if (instance is not null)
             {
+                Warnings.Add(new IcsWarning(line, "“" + summary + "” changes one instance of a repeating event (RECURRENCE-ID): kept for its series (Ics.AddTo with a SeriesSet), left out otherwise."));
                 Changes.Add(ev);
                 return;
+            }
+
+            if (ev.HasRecurrence)
+            {
+                Warnings.Add(new IcsWarning(line, "“" + summary + "” repeats: every time with a SeriesSet (Ics.AddTo with a SeriesSet), only its first time otherwise."));
             }
 
             Events.Add(ev);

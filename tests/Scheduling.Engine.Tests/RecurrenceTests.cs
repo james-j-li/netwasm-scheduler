@@ -116,7 +116,8 @@ public class RecurrenceTests
         $"{x.Id}|{x.Name}|{x.ResourceId}|{x.Start:s}|{x.Work}|{x.Rule}|ex:{string.Join(",", x.Exceptions.OrderBy(d => d).Select(d => d.ToString("s")))}" +
         $"|ov:{string.Join(",", x.Overrides.OrderBy(p => p.Key).Select(p => $"{p.Key:s}>{p.Value.Start:s}/{p.Value.Work}/{p.Value.Name}/{p.Value.ResourceId}"))}"));
 
-    private static string Events(Schedule s) => string.Join("\n", s.Events.Where(e => !e.IsRemoved).OrderBy(e => e.Start).ThenBy(e => e.Name)
+    // Events in the range shown (an edit may leave occurrences held further out, each where its series says: Check sees to that).
+    private static string Events(Schedule s, DateTime? before = null) => string.Join("\n", s.Events.Where(e => !e.IsRemoved && (before is null || e.Start < before)).OrderBy(e => e.Start).ThenBy(e => e.Name)
         .Select(e => $"{e.Name}|{e.ResourceId}|{e.Start:s}|{e.End:s}|{e.SeriesId}|{e.OccurrenceDate:s}"));
 
     [Fact]
@@ -239,7 +240,6 @@ public class RecurrenceTests
     // Every held occurrence is where its series says, under its own date.
     private static void Check(Schedule s, SeriesSet set, List<string> log, string when)
     {
-        if (s.Events.Count > 18) { var x = s.Events[18]; log.Add($"  {when}: #18 {x.IsRemoved} {x.SeriesId} {x.OccurrenceDate:s} at {x.NotBefore:s} {x.Work}; held a@Feb15={set.EventOf("a", new DateTime(2027,2,15,9,0,0))} a@Mar8={set.EventOf("a", new DateTime(2027,3,8,9,0,0))} | {string.Join(" ", set.Series.Select(z => z.Id))} gone {set.DebugGone()}"); }
         foreach (var e in s.Events)
         {
             if (e.IsRemoved || e.SeriesId is null)
@@ -259,7 +259,7 @@ public class RecurrenceTests
     public void Random_edits_undo_to_the_exact_original()
     {
         var rng = new Random(5);
-        for (var run = 0; run < 25; run++)
+        for (var run = 0; run < 60; run++)
         {
             var (s, h) = NewSchedule();
             var choice = RecurringEditChoice.ThisOne;
@@ -269,7 +269,7 @@ public class RecurrenceTests
             set.ShowRange(D(2027, 1, 4), D(2027, 2, 15));
             h.Clear();
             var series0 = Snapshot(set);
-            var events0 = Events(s);
+            var events0 = Events(s, D(2027, 2, 16));
             var steps = 0;
             var log = new List<string>();
             for (var i = 0; i < 12; i++)
@@ -303,7 +303,8 @@ public class RecurrenceTests
             }
 
             Assert.True(series0 == Snapshot(set), "run " + run + "\n" + string.Join("\n", log) + "\n" + Snapshot(set));
-            Assert.True(events0 == Events(s), "run " + run + "\n" + string.Join("\n", log) + "\nEXPECTED\n" + events0 + "\nACTUAL\n" + Events(s));
+            var events1 = Events(s, D(2027, 2, 16));
+            Assert.True(events0 == events1, "run " + run + "\n" + string.Join("\n", log) + "\nMISSING\n" + string.Join("\n", events0.Split('\n').Except(events1.Split('\n'))) + "\nEXTRA\n" + string.Join("\n", events1.Split('\n').Except(events0.Split('\n'))));
         }
     }
 }

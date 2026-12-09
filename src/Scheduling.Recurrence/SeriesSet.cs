@@ -110,6 +110,8 @@ public sealed class SeriesSet : IEventKeys
     private readonly Dictionary<(string, DateTime), int> _loaded = new();
     private readonly Dictionary<int, Expected> _expected = new();
     private readonly HashSet<int> _kept = new();
+    private readonly HashSet<int> _named = new();
+    private readonly Dictionary<string, int> _removedAt = new(StringComparer.Ordinal);
     // Occurrences the user deleted: an undo may bring the event back, so the date is not loaded again meanwhile.
     private readonly Dictionary<(string, DateTime), (int Id, Expected Was, bool ByUser, Dependency[]? Links)> _gone = new();
     private readonly HashSet<int> _rows = new();
@@ -567,12 +569,22 @@ public sealed class SeriesSet : IEventKeys
                 if (at >= 0)
                 {
                     _series.RemoveAt(at);
+                    _removedAt[from.Id] = at;
                 }
             }
 
             if (to is not null)
             {
-                _series.Add(to);
+                // Brought back by an undo: where it was in the list.
+                if (_removedAt.TryGetValue(to.Id, out var was) && was <= _series.Count)
+                {
+                    _series.Insert(was, to);
+                }
+                else
+                {
+                    _series.Add(to);
+                }
+
                 _byId[to.Id] = to;
             }
         }
@@ -718,6 +730,20 @@ public sealed class SeriesSet : IEventKeys
         }
 
         Reclaim();
+
+        // Whatever the step names is held from now on, even when it changed nothing: its undo touches that id.
+        if (_history is not null)
+        {
+            _named.Clear();
+            _history.NamedByLast(_named);
+            foreach (var id in _named)
+            {
+                if (_expected.ContainsKey(id))
+                {
+                    _kept.Add(id);
+                }
+            }
+        }
 
         if (_pending is { Answered: false } stale)
         {
@@ -872,7 +898,7 @@ public sealed class SeriesSet : IEventKeys
                 return s;
             }
 
-            var r = s.WithStart(s.Start + shift).WithRule(Shifted(s.Rule, (newStart.Date - x.Start.Date).Days));
+            var r = s.WithStart(s.Start + shift).WithRule(Shifted(s.Rule, (newStart.Date - x.Start.Date).Days, shift));
             if (ev.Work != x.Work)
             {
                 r = r.WithWork(ev.Work);
@@ -964,12 +990,13 @@ public sealed class SeriesSet : IEventKeys
         return s.Rule;
     }
 
-    // A weekly rule's weekdays (and a monthly rule's days) move with a move of whole days.
-    private static RecurrenceRule Shifted(RecurrenceRule r, int days)
+    // A weekly rule's weekdays (and a monthly rule's days) move with a move of whole days; its until moves with the times.
+    private static RecurrenceRule Shifted(RecurrenceRule r, int days, TimeSpan shift)
     {
+        var until = r.Until is { } u ? u + shift : (DateTime?)null;
         if (days == 0 || (r.ByDay.Count == 0 && r.ByMonthDay.Count == 0))
         {
-            return r;
+            return shift == TimeSpan.Zero || until is null ? r : r.WithEnd(r.Count, until);
         }
 
         var byDay = new List<WeekdayRule>();
@@ -984,7 +1011,7 @@ public sealed class SeriesSet : IEventKeys
             byMonthDay.Add(d > 0 ? Math.Min(31, Math.Max(1, d + days)) : d);
         }
 
-        return new RecurrenceRule(r.Frequency, r.Interval, byDay, byMonthDay, r.ByMonth, r.Count, r.Until, r.WeekStart);
+        return new RecurrenceRule(r.Frequency, r.Interval, byDay, byMonthDay, r.ByMonth, r.Count, until, r.WeekStart);
     }
 
     private static Dictionary<DateTime, OccurrenceOverride> ShiftKeys(IReadOnlyDictionary<DateTime, OccurrenceOverride> o, TimeSpan shift, DateTime from)
@@ -1044,17 +1071,6 @@ public sealed class SeriesSet : IEventKeys
         _expected.TryGetValue(eventId, out var x) ? x.SeriesId + "@" + RecurrenceRule.StampText(x.Date) : _previousKeys?.KeyOf(eventId);
 
     public string? SourceOf(int eventId) => _expected.ContainsKey(eventId) ? "series" : _previousKeys?.SourceOf(eventId);
-
-    internal string DebugGone()
-    {
-        var parts = new List<string>();
-        foreach (var g in _gone)
-        {
-            parts.Add(g.Key.Item1 + "@" + g.Key.Item2.ToString("s") + "=" + g.Value.Id + (g.Value.ByUser ? "u" : "k"));
-        }
-
-        return string.Join(" ", parts);
-    }
 
     private readonly record struct Expected(string SeriesId, DateTime Date, DateTime Start, TimeSpan Work, string Name, int ResourceId, double Progress);
 }
