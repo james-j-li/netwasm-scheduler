@@ -1,3 +1,4 @@
+using Scheduling.Calendar;
 using Scheduling.Locales;
 using Scheduling.Timeline;
 
@@ -29,6 +30,11 @@ public class LocaleTests
         var count = Enum.GetValues<TimelineText>().Length;
         var english = TimelineLocale.English;
         Assert.Equal(count, english.Words.Length);
+        // 0.8.0: the calendar's words follow the timeline's in every shipped language but English (whose calendar words
+        // live in Scheduling.Calendar, so the timeline alone does not carry them).
+        var calendar = Enum.GetValues<CalendarText>().Length;
+        Assert.Equal(calendar, CalendarWords.English.Length);
+        Assert.Equal(count, CalendarWords.Offset);
         foreach (var l in TimelineLocales.All)
         {
             Assert.Equal(7, l.Days.Length);
@@ -36,7 +42,20 @@ public class LocaleTests
             Assert.Equal(12, l.Months.Length);
             Assert.Equal(12, l.ShortMonths.Length);
             Assert.Equal(2, l.AmPm.Length);
-            Assert.Equal(count, l.Words.Length);
+            Assert.Equal(l.Name == "en" ? count : count + calendar, l.Words.Length);
+            Assert.True(l.Name == "en" || CalendarWords.Complete(l), l.Name + " lacks calendar words");
+            foreach (var t in Enum.GetValues<CalendarText>())
+            {
+                var w = CalendarWords.Of(l, t);
+                var en = CalendarWords.English[(int)t];
+                Assert.False(string.IsNullOrWhiteSpace(w), l.Name + " " + t + " is empty");
+                for (var i = 0; i < 4; i++)
+                {
+                    var p = "{" + i + "}";
+                    Assert.True(en.Contains(p) == w.Contains(p), l.Name + " " + t + ": " + p + " in \"" + w + "\"");
+                }
+            }
+
             foreach (var t in Enum.GetValues<TimelineText>())
             {
                 var w = l[t];
@@ -57,7 +76,7 @@ public class LocaleTests
     // Words that may read the same as English: symbols, units, key names and words those languages share with English.
     private static readonly HashSet<string> SameAsEnglish =
     [
-        "{0} h", "{0} min", "Q", "W", ".", "“{0}”", "“{0}”: {1}", "Histogram (H)", "Start", "Deadline", "Buffers", "buffers", "Planning",
+        "{0} h", "{0} min", "Q", "W", ".", "{0}", "{0} {1}", "“{0}”", "“{0}”: {1}", "Histogram (H)", "Start", "Deadline", "Buffers", "buffers", "Planning",
     ];
 
     [Fact]
@@ -73,6 +92,19 @@ public class LocaleTests
                 var w = l[t];
                 var en = TimelineLocale.English[t];
                 Assert.False(w == en && !SameAsEnglish.Contains(w), l.Name + " " + t + " is still English: " + w);
+                foreach (var word in System.Text.RegularExpressions.Regex.Split(w.ToLowerInvariant(), @"[^\p{L}]+"))
+                {
+                    Assert.False(tell.Contains(word) && !(word == "of" && l.Name == "nl") && !(word == "start" && l.Name == "sv"), l.Name + " " + t + " has English (" + word + "): " + w);
+                }
+            }
+
+            // 0.8.0: the calendar's words too.
+            foreach (var t in Enum.GetValues<CalendarText>())
+            {
+                var w = CalendarWords.Of(l, t);
+                var en = CalendarWords.English[(int)t];
+                Assert.False(w == en && !SameAsEnglish.Contains(w) && !(l.Name == "nl" && w.StartsWith("Week", StringComparison.Ordinal)) && w != "Wk",
+                    l.Name + " " + t + " is still English: " + w);
                 foreach (var word in System.Text.RegularExpressions.Regex.Split(w.ToLowerInvariant(), @"[^\p{L}]+"))
                 {
                     Assert.False(tell.Contains(word) && !(word == "of" && l.Name == "nl") && !(word == "start" && l.Name == "sv"), l.Name + " " + t + " has English (" + word + "): " + w);

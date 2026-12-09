@@ -3,7 +3,7 @@
     The feature demos, built and checked in memory. Scheduling.Demos and Scheduling.Timeline target
     net10.0-netwasm, which a test host cannot load, so their sources are compiled here for net10.0
     against NetWasm.UI's portable build: every TimelineModel file (the view, which needs the browser, is
-    left out) with TimelineJsStub.cs in place of the [JSImport] declarations.
+    left out) with TimelineJsStub.cs in place of the [JSImport] declarations; the calendar likewise (CalendarJsStub.cs).
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -26,6 +26,7 @@
     <Compile Include="../../src/Scheduling.Sources/*.cs" Exclude="../../src/Scheduling.Sources/SourcesJs.cs;../../src/Scheduling.Sources/ExternalJs.cs" Link="Sources/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Export/*.cs" Exclude="../../src/Scheduling.Export/ExportJs.cs" Link="Export/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.TimeZones/*.cs" Exclude="../../src/Scheduling.TimeZones/ZonesJs.cs" Link="TimeZones/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Scheduling.Calendar/*.cs" Exclude="../../src/Scheduling.Calendar/CalendarView.cs;../../src/Scheduling.Calendar/CalendarJs.cs" Link="Calendar/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Locales/*.cs" Link="Locales/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Demos/*.cs" Link="Demos/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Demos/Demos/*.cs" Link="Demos/Demos/%(Filename)%(Extension)" />

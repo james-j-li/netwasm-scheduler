@@ -270,5 +270,27 @@ internal static class SwedishWords
         Planen som bild, del {0} av {1}
         Ny händelse
         Sida {0} av {1}
+        Heldag
+        +{0} till
+        Vecka
+        Dag
+        Månad
+        Vecka {0}
+        V.
+        {0}–{1}
+        {0} {1}
+        {0}
+        Visar {0}
+        ”{0}” börjar nu {1}
+        ”{0}” slutar nu {1}
+        ”{0}” slutar {1}: slutet flyttades till där arbetstiden slutar
+        ”{0}” är nu heldag den {1}
+        {0} ligger utanför datumen som får visas
+        Händelser {0}
+        Stäng
+        Inga händelser
+        {0} händelser
+        kalender
+        Piltangenterna byter dag och tid, Retur lägger till eller öppnar, Page Up och Page Down bläddrar bakåt och framåt
         """);
 }

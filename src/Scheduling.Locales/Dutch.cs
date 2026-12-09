@@ -270,5 +270,27 @@ internal static class DutchWords
         De planning als afbeelding, deel {0} van {1}
         Nieuwe afspraak
         Pagina {0} van {1}
+        Hele dag
+        +{0} meer
+        Week
+        Dag
+        Maand
+        Week {0}
+        Wk
+        {0} tot {1}
+        {0} {1}
+        {0}
+        Toont {0}
+        ‘{0}’ begint nu {1}
+        ‘{0}’ eindigt nu {1}
+        ‘{0}’ eindigt {1}: het einde is verplaatst naar het einde van de werktijd
+        ‘{0}’ duurt nu de hele dag op {1}
+        {0} valt buiten de datums die getoond mogen worden
+        Afspraken op {0}
+        Sluiten
+        Geen afspraken
+        {0} afspraken
+        agenda
+        Pijltjestoetsen wisselen van dag en tijd, Enter voegt toe of opent, Page Up en Page Down gaan terug en verder
         """);
 }

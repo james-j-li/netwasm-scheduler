@@ -193,7 +193,7 @@ public sealed partial class CalendarModel
 
     // ---- commands from calendar.mjs ----------------------------------------------------------------------------------
 
-    internal bool _mounted;
+    internal bool _mounted = false;
 
     /// <summary>
     /// A command from calendar.mjs, ':'-separated. "size:w:h"; "sel:id:keys:x:y:t" (a click or tap on an event);

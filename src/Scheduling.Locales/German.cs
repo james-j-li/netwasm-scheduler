@@ -270,5 +270,27 @@ internal static class GermanWords
         Der Plan als Bild, Teil {0} von {1}
         Neuer Termin
         Seite {0} von {1}
+        Ganztägig
+        +{0} weitere
+        Woche
+        Tag
+        Monat
+        KW {0}
+        KW
+        {0} bis {1}
+        {0} {1}
+        {0}.
+        Angezeigt: {0}
+        „{0}“ beginnt jetzt {1}
+        „{0}“ endet jetzt {1}
+        „{0}“ endet {1}: Das Ende liegt jetzt am Ende der Arbeitszeit
+        „{0}“ ist jetzt ganztägig am {1}
+        {0} liegt außerhalb der Daten, die angezeigt werden dürfen
+        Termine am {0}
+        Schließen
+        Keine Termine
+        {0} Termine
+        Kalender
+        Pfeiltasten wechseln Tag und Uhrzeit, Eingabe fügt hinzu oder öffnet, Bild auf und Bild ab blättern zurück und vor
         """, dayMonth: "{d}. {m}", dayTick: "{w} {d}.");
 }

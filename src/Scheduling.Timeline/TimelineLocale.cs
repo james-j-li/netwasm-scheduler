@@ -343,10 +343,11 @@ public sealed class TimelineLocale
     /// <summary>A copy with one word changed (a host's own wording, in any locale).</summary>
     public TimelineLocale With(TimelineText text, string word)
     {
-        var words = new string[EnglishWords.Length];
+        // Words past the timeline's (a calendar's, 0.8.0) are kept.
+        var words = new string[Math.Max(EnglishWords.Length, Words.Length)];
         for (var i = 0; i < words.Length; i++)
         {
-            words[i] = this[(TimelineText)i];
+            words[i] = i < EnglishWords.Length ? this[(TimelineText)i] : Words[i];
         }
 
         words[(int)text] = word;
