@@ -782,7 +782,7 @@ public sealed class SourceLoader : IEventKeys
             return;
         }
 
-        var placed = _schedule.AddEvent(e.Name, resource, e.Work, e.Start);
+        var placed = _schedule.AddLoaded(e.Name, resource, e.Work, e.Start);
         _schedule.Reschedule(placed.Id);
         if (e.PercentDone > 0)
         {

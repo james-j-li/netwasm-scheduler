@@ -291,21 +291,6 @@ public sealed class Schedule
             throw new ArgumentOutOfRangeException(nameof(work), "Work cannot be negative.");
         }
 
-        if (_free is { Count: > 0 } free)
-        {
-            // 0.7.0 part 2: a slot that Unload gave up (never one an undo may bring back) takes the new event.
-            var slot = free[free.Count - 1];
-            free.RemoveAt(free.Count - 1);
-            var reused = new ScheduledEvent(slot, name ?? throw new ArgumentNullException(nameof(name)), resourceId, work, notBefore);
-            BeginChanges();
-            _events[slot] = reused;
-            _removedCount--;
-            _tracker?.Event(slot, wasLive: false);
-            _byResource[resourceId].Add(reused);
-            EndChanges();
-            return reused;
-        }
-
         var e = new ScheduledEvent(_events.Count, name ?? throw new ArgumentNullException(nameof(name)), resourceId, work, notBefore);
         BeginChanges();
         _events.Add(e);
@@ -406,12 +391,37 @@ public sealed class Schedule
         return changed;
     }
 
-    // 0.7.0 part 2: slots given up by Unload, taken again by AddEvent.
+    /// <summary>
+    /// 0.7.0 part 2: adds an event as <see cref="AddEvent"/> does, in a slot that <see cref="Unload"/> gave up when there is
+    /// one (a new event under a reused id), so that a loader that keeps loading and dropping data keeps its memory bounded.
+    /// </summary>
+    public ScheduledEvent AddLoaded(string name, int resourceId, TimeSpan work, DateTime? notBefore = null)
+    {
+        if (_free is not { Count: > 0 } free || work < TimeSpan.Zero)
+        {
+            return AddEvent(name, resourceId, work, notBefore);
+        }
+
+        CheckResource(resourceId);
+        // A slot that Unload gave up (never one an undo may bring back) takes the new event.
+        var slot = free[free.Count - 1];
+        free.RemoveAt(free.Count - 1);
+        var reused = new ScheduledEvent(slot, name ?? throw new ArgumentNullException(nameof(name)), resourceId, work, notBefore);
+        BeginChanges();
+        _events[slot] = reused;
+        _removedCount--;
+        _tracker?.Event(slot, wasLive: false);
+        _byResource[resourceId].Add(reused);
+        EndChanges();
+        return reused;
+    }
+
+    // 0.7.0 part 2: slots given up by Unload, taken again by AddLoaded.
     private List<int>? _free;
 
     /// <summary>
     /// 0.7.0 part 2: takes events out of the schedule as <see cref="RemoveEvent"/> does (one <see cref="Changed"/> set for
-    /// all of them), and gives their slots up: a later <see cref="AddEvent"/> may take a slot again, with a new event under
+    /// all of them), and gives their slots up: a later <see cref="AddLoaded"/> may take a slot again, with a new event under
     /// the same id. For data that a loader holds for a while and drops again (an event source, <c>SourceLoader</c>), so
     /// that memory stays bounded. Never unload an event that an <see cref="EditHistory"/> step refers to: its undo would
     /// reach the new event in that slot.

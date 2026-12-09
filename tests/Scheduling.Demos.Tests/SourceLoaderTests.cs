@@ -337,7 +337,7 @@ public class SourceLoaderTests
         s.EndLoad();
         Assert.True(Assert.Single(sets).IsLoad);
         Assert.True(s.Events[a.Id].IsRemoved);
-        var c = s.AddEvent("C", r.Id, TimeSpan.FromHours(2));
+        var c = s.AddLoaded("C", r.Id, TimeSpan.FromHours(2));
         Assert.Equal(a.Id, c.Id);
         Assert.Same(c, s.Events[a.Id]);
         s.Reschedule(c.Id);
