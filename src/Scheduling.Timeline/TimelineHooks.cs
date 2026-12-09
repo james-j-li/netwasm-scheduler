@@ -388,3 +388,41 @@ public sealed class ResourceArgs
     /// <summary>For a rename: the name it had.</summary>
     public string? OldName { get; }
 }
+
+/// <summary>0.7.0 part 2: what <see cref="TimelineOptions.OnExport"/> is told about.</summary>
+public enum ExportKind
+{
+    /// <summary>Comma-separated values: the events, or the grid's rows as shown.</summary>
+    Csv,
+
+    /// <summary>A picture of the chart (one per tile when it is too big for one).</summary>
+    Png,
+
+    /// <summary>The print layout, about to go to the browser's print dialog (and from there to a printer or a PDF).</summary>
+    Print,
+
+    /// <summary>An iCalendar file.</summary>
+    Ics,
+}
+
+/// <summary>0.7.0 part 2: a file about to be saved (<see cref="TimelineOptions.OnExport"/>).</summary>
+public sealed class ExportArgs(TimelineModel timeline, ExportKind kind, string fileName, string mediaType, string? text, string? dataUrl)
+{
+    public TimelineModel Timeline { get; } = timeline;
+
+    public ExportKind Kind { get; } = kind;
+
+    /// <summary>The name it is saved under ("plan.csv", "plan-2.png").</summary>
+    public string FileName { get; } = fileName;
+
+    public string MediaType { get; } = mediaType;
+
+    /// <summary>The text of a text file (CSV, iCalendar); null for a picture.</summary>
+    public string? Text { get; } = text;
+
+    /// <summary>A picture as a data: URL (base64 PNG); null for text and for <see cref="ExportKind.Print"/>.</summary>
+    public string? DataUrl { get; } = dataUrl;
+
+    /// <summary>Set it to keep the browser from saving (or printing) it: the host takes care of it.</summary>
+    public bool Handled { get; set; }
+}

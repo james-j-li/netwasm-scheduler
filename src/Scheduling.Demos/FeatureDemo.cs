@@ -165,6 +165,16 @@ public sealed class DemoInstance(Schedule schedule, TimelineModel model)
     /// <summary>0.7.0 part 2: the headings over the two timelines when there is a <see cref="Second"/>.</summary>
     public (string First, string Second)? Titles { get; init; }
 
+    /// <summary>
+    /// 0.7.0 part 2: the demo draws into a box of the host's: the host puts an element with the id of
+    /// <see cref="PreviewSelector"/> below the timeline and, once it is in the page, runs this with that selector inside an
+    /// effect (so it runs again when a signal it read changes).
+    /// </summary>
+    public Action<string>? Preview { get; init; }
+
+    /// <summary>The selector of the host's preview box (<see cref="Preview"/>).</summary>
+    public const string PreviewSelector = "#demo-preview";
+
     /// <summary>The demo this was built from (set by <see cref="FeatureDemo.Start"/>).</summary>
     public FeatureDemo Demo { get; internal set; } = null!;
 

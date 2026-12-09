@@ -1,0 +1,24 @@
+<Project Sdk="NetWasm.Sdk">
+  <!--
+    0.7.0 part 2: data out of the timeline. CSV of the events and of the grid's rows as shown; a PNG of the chart drawn from
+    the model onto canvases in the theme's own colours (1x or 2x, capped, in tiles when it is big); and a print layout
+    (paper, orientation, N pages wide, header and names repeated on every page) that the browser prints or saves as PDF.
+    Every file goes through TimelineOptions.OnExport first. A separate assembly: an app that exports nothing carries none of it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Scheduling.Export</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageId>NetWasmScheduler.Export</PackageId>
+    <Description>Export for the NetWasmScheduler timeline: CSV, PNG pictures of the chart and a print layout for paper or PDF.</Description>
+    <PackageTags>netwasm;netwasm-ui;scheduler;timeline;export;csv;png;print;pdf</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <NwUiAsset Include="export.mjs" Module="export" />
+  </ItemGroup>
+</Project>

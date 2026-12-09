@@ -91,6 +91,15 @@ public sealed partial class TimelineModel
     /// <summary>The resource on view row <paramref name="row"/>, or null on a group header (or out of range).</summary>
     public int? ResourceOfRow(int row) => (uint)row < (uint)_viewRes.Length && _viewRes[row] >= 0 ? _viewRes[row] : null;
 
+    /// <summary>0.7.0 part 2 (exports): the name of the group whose header is row <paramref name="row"/>, or null for a resource row.</summary>
+    public string? GroupOfRow(int row) => (uint)row < (uint)_viewRes.Length && _viewRes[row] < 0 ? _groupNamesById[_viewGroup[row]] : null;
+
+    /// <summary>0.7.0 part 2 (exports): the depth of row <paramref name="row"/> in a tree (0 at the top).</summary>
+    public int LevelOfRow(int row) => (uint)row < (uint)_viewLevel.Length ? _viewLevel[row] : 0;
+
+    /// <summary>0.7.0 part 2 (exports): where row <paramref name="row"/> (in the order shown) is, in body pixels.</summary>
+    public (int Top, int Height) RowSpan(int row) => (uint)row < (uint)_viewRes.Length ? (_rowTop[row], _rowTop[row + 1] - _rowTop[row]) : (0, 0);
+
     /// <summary>The view row of a resource, or -1 when it has no row (filtered out or folded away).</summary>
     public int RowOf(int resourceId) => (uint)resourceId < (uint)_rowOfRes.Length ? _rowOfRes[resourceId] : -1;
 

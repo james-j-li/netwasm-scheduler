@@ -53,6 +53,7 @@ public static class DemoCatalog
         .. SourceDemos.All(),
         .. ExternalDemos.All(),
         .. IcsDemos.All(),
+        .. ExportDemos.All(),
     ];
 
     /// <summary>The demo with this id, or null.</summary>

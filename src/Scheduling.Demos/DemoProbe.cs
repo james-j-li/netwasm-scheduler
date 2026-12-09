@@ -365,5 +365,6 @@ public static class DemoOptions
             AllowEventTransfer = o.AllowEventTransfer,
             OnEventLeave = o.OnEventLeave,
             OnEventReceive = o.OnEventReceive,
+            OnExport = o.OnExport,
         };
 }

@@ -259,6 +259,7 @@ internal static class Gallery
                 : Spread(),
             run.Css is { } css ? El("style", Text(css)) : Spread(),
             run.Notes is { } notes ? P(Class("g-notes"), Id("g-notes"), Attr("role", "status"), Attr("aria-live", "polite"), Text(notes)) : Spread(),
+            run.Preview is { } preview ? new PreviewBox(preview).Render() : Spread(),
             run.Log is { } log ? El("pre", Class("g-log"), Id("g-log"), Text(log)) : Spread(),
             Each(() => run.Popup?.Invoke() is { } p ? [p] : Array.Empty<DemoPopup>(), p => p, Popup),
             Div(
@@ -458,5 +459,15 @@ internal static class Gallery
                 }
             }),
             Div([.. items]));
+    }
+}
+
+/// <summary>0.7.0 part 2: the box a demo draws into (DemoInstance.Preview): once it is in the page, the demo runs in an effect.</summary>
+internal sealed class PreviewBox(Action<string> preview) : Component
+{
+    protected override Node Build()
+    {
+        OnMount(() => _ = new Effect(() => preview(DemoInstance.PreviewSelector)));
+        return Div(Class("g-preview"), Id(DemoInstance.PreviewSelector.Substring(1)), Attr("aria-label", "Preview"));
     }
 }

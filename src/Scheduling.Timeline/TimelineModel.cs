@@ -564,6 +564,13 @@ public sealed class TimelineOptions
     public Action<EventTransferArgs>? OnEventReceive { get; init; }
 
     /// <summary>
+    /// 0.7.0 part 2: a file is about to be saved from this timeline (Scheduling.Export: CSV, PNG, the print layout; or a
+    /// .ics a host saves through it). Set <see cref="ExportArgs.Handled"/> to keep the browser from downloading it, for
+    /// instance to upload it instead.
+    /// </summary>
+    public Action<ExportArgs>? OnExport { get; init; }
+
+    /// <summary>
     /// 0.7.0: what is selected changed: the events, the primary one, the selected dependency line, the touch selection mode.
     /// Called once for each change, by mouse, finger, keyboard or code.
     /// </summary>
