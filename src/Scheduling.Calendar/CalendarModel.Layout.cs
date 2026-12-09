@@ -581,14 +581,23 @@ public sealed partial class CalendarModel
             var time = e.IsMilestone ? l.Clock(s) : l.Clock(s) + " – " + l.Clock(t);
             var hatch = Hatch(e, axis, c, axisTop[i], axisBottom[i]);
             var classes = EventClasses(e, "cal-ev cal-block") + (h < 40 ? " short" : "") + (firstPiece ? "" : " cont-top") + (lastPiece ? "" : " cont-bottom");
-            var key = TimeText.Int(e.Id) + "|" + TimeText.Int(c) + "|" + TimeText.Int(x) + "," + TimeText.Int(y) + "," + TimeText.Int(w) + "," + TimeText.Int(h) + "|" + classes + "|" + e.Name + "|" + time + "|" + hatch + "|" + l.Name;
+            // x and width are not in the key: a block whose neighbours changed keeps its element and moves (Moved).
+            var key = TimeText.Int(e.Id) + "|" + TimeText.Int(c) + "|" + TimeText.Int(y) + "," + TimeText.Int(h) + "|" + classes + "|" + e.Name + "|" + time + "|" + hatch + "|" + l.Name;
             var a0 = (int)axisTop[i];
             var a1 = (int)axisBottom[i];
-            into.Add(Keep(_blocks, _nextBlocks, key, k => new CalendarBlock(k)
+            var block = Keep(_blocks, _nextBlocks, key, k => new CalendarBlock(k)
             {
                 Id = e.Id, Column = c, X = x, Y = y, Width = w, Height = h, Classes = classes, Name = e.Name, Time = time, Hatch = hatch,
                 First = firstPiece, Last = lastPiece, TopMinutes = a0, Minutes = a1 - a0, Label = LabelOf(e),
-            }));
+            });
+            if (block.X != x || block.Width != w)
+            {
+                block.X = x;
+                block.Width = w;
+                block.Moved.Value = block.Moved.Peek() + 1;
+            }
+
+            into.Add(block);
         }
     }
 

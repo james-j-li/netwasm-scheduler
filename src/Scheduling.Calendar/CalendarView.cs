@@ -278,7 +278,11 @@ public sealed class CalendarView(CalendarModel model) : Component
             Attr("role", "button"),
             Attr("aria-label", b.Label),
             Attr("aria-pressed", b.Classes.Contains(" selected", StringComparison.Ordinal) ? "true" : "false"),
-            Style(Pos(b.X, b.Y, b.Width, b.Height)),
+            Style(() =>
+            {
+                _ = b.Moved.Value;
+                return Pos(b.X, b.Y, b.Width, b.Height);
+            }),
         };
         if (b.Hatch is { } hatch)
         {

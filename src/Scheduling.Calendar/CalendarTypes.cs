@@ -203,13 +203,18 @@ public sealed class CalendarBlock
 
     public int Column { get; init; }
 
-    public int X { get; init; }
+    /// <summary>Its x and width change with its neighbours (an overlap that comes or goes): the instance is kept and
+    /// <see cref="Moved"/> rises, so only its style is written again.</summary>
+    public int X { get; internal set; }
 
     public int Y { get; init; }
 
-    public int Width { get; init; }
+    public int Width { get; internal set; }
 
     public int Height { get; init; }
+
+    /// <summary>Rises when <see cref="X"/> or <see cref="Width"/> changed on the same block.</summary>
+    public NetWasm.UI.Reactive.Signal<int> Moved { get; } = new(0);
 
     public string Classes { get; init; } = "";
 

@@ -140,7 +140,11 @@ export function renameStart(key, id, name) {
   requestAnimationFrame(open);
 }
 
-function focusGrid(st) { st.root.querySelector(".cal-grid, .cal-month")?.focus({ preventScroll: true }); }
+// Only when the focus is elsewhere: a focus() call right after C# redrew forces the style and layout of every block at once.
+function focusGrid(st) {
+  const g = st.root.querySelector(".cal-grid, .cal-month");
+  if (g && document.activeElement !== g) g.focus({ preventScroll: true });
+}
 
 // ---- geometry --------------------------------------------------------------------------------------------------------
 
@@ -453,6 +457,8 @@ function finish(st, d) {
   const l = d.last;
   reset(st, d);
   st.drag = null;
+  // Focus first, while the page is still as it was: after the command C# has redrawn and focus() would lay it all out.
+  focusGrid(st);
   if (!l) { if (d.id >= 0) st.command("de"); return; }
   if (d.id >= 0) {
     if (d.month) {
@@ -463,7 +469,6 @@ function finish(st, d) {
     else if (d.strip && d.kind === "move") st.command(`drop:${d.id}:days:${l.day}:0:${d.start.day}`);
     else if (d.strip && l.day != null) st.command(`drop:${d.id}:${d.kind === "end" ? "allday" : "allday"}:${l.day}:0:0`);
     else st.command(`drop:${d.id}:${d.kind}:${l.col}:${l.min}:${l.grab ?? l.col}`);
-    focusGrid(st);
     return;
   }
   if (d.kind === "draw") {
@@ -471,7 +476,6 @@ function finish(st, d) {
   } else if (l.d0 != null) {
     st.command(`createday:${l.d0}:${l.d1}:${t}`);
   }
-  focusGrid(st);
 }
 
 // Puts everything a drag changed back (C# redraws what was dropped).
