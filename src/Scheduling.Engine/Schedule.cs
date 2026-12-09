@@ -291,10 +291,11 @@ public sealed class Schedule
             throw new ArgumentOutOfRangeException(nameof(work), "Work cannot be negative.");
         }
 
-        if (_free is { Count: > 0 })
+        if (_free is { Count: > 0 } free)
         {
             // 0.7.0 part 2: a slot that Unload gave up (never one an undo may bring back) takes the new event.
-            var slot = _free.Pop();
+            var slot = free[free.Count - 1];
+            free.RemoveAt(free.Count - 1);
             var reused = new ScheduledEvent(slot, name ?? throw new ArgumentNullException(nameof(name)), resourceId, work, notBefore);
             BeginChanges();
             _events[slot] = reused;
@@ -406,7 +407,7 @@ public sealed class Schedule
     }
 
     // 0.7.0 part 2: slots given up by Unload, taken again by AddEvent.
-    private Stack<int>? _free;
+    private List<int>? _free;
 
     /// <summary>
     /// 0.7.0 part 2: takes events out of the schedule as <see cref="RemoveEvent"/> does (one <see cref="Changed"/> set for
@@ -427,7 +428,7 @@ public sealed class Schedule
         BeginChanges();
         try
         {
-            _free ??= new Stack<int>();
+            _free ??= new List<int>();
             foreach (var id in eventIds)
             {
                 if ((uint)id >= (uint)_events.Count || _events[id].IsRemoved)
@@ -436,7 +437,7 @@ public sealed class Schedule
                 }
 
                 changed.UnionWith(RemoveEventCore(id));
-                _free.Push(id);
+                _free.Add(id);
             }
         }
         finally
