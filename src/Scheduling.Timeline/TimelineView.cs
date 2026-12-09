@@ -46,9 +46,14 @@ public sealed class TimelineView(TimelineModel model) : Component
             // 0.6.1: selection mode (a tap adds or takes out), and an event whose next drag pins it or moves it whole.
             Attr("data-selecting", () => m.SelectionMode.Value ? "true" : null),
             Attr("data-arm", () => m.Armed.Value),
+            // 0.7.0: a folded axis (hidden days, visible hours) and the valid range, for timeline.mjs.
+            Attr("data-fold", () => m.FoldAttr),
+            Attr("data-valid", () => m.ValidAttr),
             Style(() => $"width:{TimelineModel.Fmt(m.Width)}px;" + BodyStyle(m)),
             // First, so the rows' backgrounds are under them and every bar over them.
             Div(Class("tl-today"), Attr("aria-hidden", "true"), Style(() => m.TodayColumn is { } c ? $"transform:translateX({c.X}px);width:{c.Width}px" : "display:none")),
+            // 0.7.0: hatched outside the valid range (its ::before and ::after).
+            Div(Class("tl-out-of-range"), Attr("aria-hidden", "true"), Style(() => m.OutOfRangeStyle)),
             // Time ranges across every row: over the rows' shading, under every bar.
             Each(m.GlobalRanges, b => b.Key, RenderBand),
             Div(Class("tl-marker end"), Attr("aria-hidden", "true"), Style(() => $"transform:translateX({m.ProjectEndX}px)")),
@@ -93,6 +98,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("aria-activedescendant", () => m.Selected.Value is int id ? BarId(id) : null),
             Attr("data-menu", m.Options.OnContextMenu is null ? "false" : "true"),
             Attr("data-row-menu", m.Options.OnRowContextMenu is null ? "false" : "true"),
+            // 0.7.0: the host callbacks set (letters), so timeline.mjs sends only what someone hears.
+            Attr("data-hooks", m.HookFlags),
             // 0.6.1: the long presses of a finger, in ms: on a bar, on empty space.
             Attr("data-press", () => TimeText.Int(m.LongPressDelays.Event) + "," + TimeText.Int(m.LongPressDelays.Select)),
             Div(
@@ -165,6 +172,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             _ = m.Horizon.Value;
             _ = m.Ranges.Value;
             _ = m.ShowRanges.Value;
+            _ = m.MinimapAxisKey;
             if (m.ShowMinimap.Value)
             {
                 m.QueueMinimap();
@@ -201,7 +209,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         classes += m.BarStyle.Value == BarStyle.Solid ? " tl-solid" : "";
         classes += m.Zebra.Value ? " tl-zebra" : "";
         classes += m.ReadOnly.Value ? " tl-readonly" : "";
-        classes += m.Compact.Value ? (m.GridExpanded.Value ? " tl-narrow tl-grid-open" : " tl-narrow") : "";
+        classes += m.Compact.Value ? (m.GridExpanded.Value ? (m.Columns.Count >= 6 ? " tl-narrow tl-grid-open tl-grid-wide" : " tl-narrow tl-grid-open") : " tl-narrow") : "";
         return classes + m.Density.Value switch
         {
             TimelineDensity.Compact => " tl-compact",
@@ -465,7 +473,8 @@ public sealed class TimelineView(TimelineModel model) : Component
         // to the pane, less the handle's 26 px, when they are wider than it.
         var narrow = m.Compact.Value && !m.GridExpanded.Value;
         var scale = 1.0;
-        if (m.Compact.Value && !narrow)
+        // 0.7.0: six columns or more keep their widths and scroll sideways instead (timeline.mjs, --tl-grid-x).
+        if (m.Compact.Value && !narrow && m.Columns.Count < 6)
         {
             var sum = 0;
             for (var i = 0; i < m.Columns.Count; i++)
@@ -797,6 +806,11 @@ public sealed class TimelineView(TimelineModel model) : Component
     /// </summary>
     private static string CalendarBackground(TimelineModel m, WorkCalendar calendar)
     {
+        if (m.FoldedBackground(calendar) is { } folded)
+        {
+            return folded;
+        }
+
         var pph = m.PxPerHour;
         var day = 24 * pph;
         var f = (Func<double, string>)TimelineModel.Fmt;

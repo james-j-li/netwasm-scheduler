@@ -347,6 +347,35 @@ public sealed class TimelineOptions
     public bool ReadOnly { get; init; }
 
     /// <summary>
+    /// 0.7.0: the default for events whose <see cref="ScheduledEvent.Editable"/> is null: false locks them all (an event set to true
+    /// stays editable). The same for <see cref="StartEditable"/>, <see cref="DurationEditable"/>, <see cref="ResourceEditable"/>
+    /// and <see cref="AllowOverlap"/>. <see cref="CanEdit"/> is still asked after them.
+    /// </summary>
+    public bool Editable { get => _editable; init { _editable = value; if (!value) { Rules = TimelineModel.NewRules; } } }
+
+    private bool _editable = true;
+
+    /// <summary>0.7.0: the default for <see cref="ScheduledEvent.StartEditable"/>: may a bar move in time (and its start edge)?</summary>
+    public bool StartEditable { get => _startEditable; init { _startEditable = value; if (!value) { Rules = TimelineModel.NewRules; } } }
+
+    private bool _startEditable = true;
+
+    /// <summary>0.7.0: the default for <see cref="ScheduledEvent.DurationEditable"/>: may a bar's edges change its work?</summary>
+    public bool DurationEditable { get => _durationEditable; init { _durationEditable = value; if (!value) { Rules = TimelineModel.NewRules; } } }
+
+    private bool _durationEditable = true;
+
+    /// <summary>0.7.0: the default for <see cref="ScheduledEvent.ResourceEditable"/>: may a bar move to another row?</summary>
+    public bool ResourceEditable { get => _resourceEditable; init { _resourceEditable = value; if (!value) { Rules = TimelineModel.NewRules; } } }
+
+    private bool _resourceEditable = true;
+
+    /// <summary>0.7.0: the default for <see cref="ScheduledEvent.AllowOverlap"/>: false refuses any drop onto another event.</summary>
+    public bool AllowOverlap { get => _allowOverlap; init { _allowOverlap = value; if (!value) { Rules = TimelineModel.NewRules; } } }
+
+    private bool _allowOverlap = true;
+
+    /// <summary>
     /// Asked before every edit a user makes in the timeline (move, resize, a moved start, create, delete,
     /// rename); return false to refuse it. The refused bar shakes and <see cref="TimelineModel.LastAction"/>
     /// says so. Edits made from code (<see cref="TimelineModel.Move"/> and the rest) are not asked: the
@@ -420,6 +449,130 @@ public sealed class TimelineOptions
 
     // Set only by OnConflict's setter, so the prompts are left out of a build whose host never sets it.
     internal Func<TimelineModel, TimelineModel.IConflictPrompts>? Prompts { get; private init; }
+
+    // 0.7.0: set only by the setters of the callbacks below (pay for play: a host that sets none carries none of their code).
+    internal Func<TimelineModel, TimelineModel.IHostHooks>? Hooks;
+
+    // 0.7.0: set by a default above that is false; builds the timeline's rule checks (pay for play).
+    internal Func<TimelineModel, TimelineModel.EditRules>? Rules;
+
+    /// <summary>
+    /// 0.7.0: where the time axis may go: scrolling, zooming out, GoTo, Today and ZoomToFit stop at its ends, and outside it
+    /// is hatched (<c>--tl-out-of-range</c>), on the minimap too. Null: anywhere. Change it with <see cref="TimelineModel.SetValidRange"/>.
+    /// </summary>
+    public TimeWindow? ValidRange { get => _validRange; init { _validRange = value; if (value is not null) { Limits = TimelineModel.NewLimits; } } }
+
+    private TimeWindow? _validRange;
+
+    /// <summary>
+    /// 0.7.0: days of the week with no width (a weekend away); an event on one shows as a thin seam mark where the day
+    /// would be. Not all seven. Change them with <see cref="TimelineModel.SetHiddenDays"/>.
+    /// </summary>
+    public IReadOnlyList<DayOfWeek>? HiddenDays { get => _hiddenDays; init { _hiddenDays = value; if (value is { Count: > 0 }) { Limits = TimelineModel.NewLimits; } } }
+
+    private IReadOnlyList<DayOfWeek>? _hiddenDays;
+
+    /// <summary>
+    /// 0.7.0: the hours of each day shown at Hours and Days zoom (the rest folded away; further out every hour shows), such as
+    /// new HourRange(8, 18). Change them with <see cref="TimelineModel.SetVisibleHours"/>.
+    /// </summary>
+    public HourRange? VisibleHours { get => _visibleHours; init { _visibleHours = value; if (value is not null) { Limits = TimelineModel.NewLimits; } } }
+
+    private HourRange? _visibleHours;
+
+    // 0.7.0: set by any of the three above; builds the range limits (pay for play).
+    internal Func<TimelineModel, TimelineModel.AxisLimits>? Limits;
+
+    /// <summary>0.7.0: a click on an event's bar (a tap with a finger), after it is selected.</summary>
+    public Action<EventClickArgs>? OnEventClick { get => _onEventClick; init { _onEventClick = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>
+    /// 0.7.0: a double-click on an event's bar (a finger: a tap on the bar that is already selected), before the timeline
+    /// renames it or calls <see cref="OnEditRequest"/>; set <see cref="EventClickArgs.Handled"/> to stop that.
+    /// </summary>
+    public Action<EventClickArgs>? OnEventDoubleClick { get => _onEventDoubleClick; init { _onEventDoubleClick = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: the pointer came onto a bar or left it (<see cref="EventHoverArgs.Entered"/>); with a finger, a bar was selected or let go.</summary>
+    public Action<EventHoverArgs>? OnEventHover { get => _onEventHover; init { _onEventHover = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: a click or tap on empty chart space: the time (exact and snapped), the row, and whether it is working time there.</summary>
+    public Action<DateClickArgs>? OnDateClick { get => _onDateClick; init { _onDateClick = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>
+    /// 0.7.0: what a drag on empty space does (a long press and a drag with a finger): <see cref="Timeline.SelectMode.Create"/>
+    /// makes an event (the default, as before), <see cref="Timeline.SelectMode.Report"/> only draws the range and calls
+    /// <see cref="OnSelect"/>.
+    /// </summary>
+    public SelectMode SelectMode { get => _selectMode; init { _selectMode = value; if (value != SelectMode.Create) Hooks = TimelineModel.NewHooks; } }
+
+    /// <summary>0.7.0: asked while a range is drawn on empty space (in either mode): false turns it to the refused style, and letting go then does nothing.</summary>
+    public Func<SelectArgs, bool>? CanSelect { get => _canSelect; init { _canSelect = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: a range was drawn on empty space and let go, in <see cref="Timeline.SelectMode.Report"/>: its start, end, row and rectangle.</summary>
+    public Action<SelectArgs>? OnSelect { get => _onSelect; init { _onSelect = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: the drawn range was cleared (Escape, a click elsewhere, <see cref="TimelineModel.ClearSelectionRange"/>).</summary>
+    public Action<SelectArgs>? OnUnselect { get => _onUnselect; init { _onUnselect = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    private readonly Action<EventClickArgs>? _onEventClick, _onEventDoubleClick;
+    private readonly Action<EventHoverArgs>? _onEventHover;
+    private readonly Action<DateClickArgs>? _onDateClick;
+    private readonly SelectMode _selectMode;
+    private readonly Func<SelectArgs, bool>? _canSelect;
+    private readonly Action<SelectArgs>? _onSelect, _onUnselect;
+
+    /// <summary>
+    /// 0.7.0: a bar starts to move (its first movement with a mouse or a lifted finger; before each arrow-key step). Set
+    /// <see cref="DragArgs.Cancel"/> to stop it. Touch: <see cref="DragArgs.Touch"/>; keyboard: <see cref="DragArgs.Keyboard"/>.
+    /// </summary>
+    public Action<DragArgs>? OnDragStart { get => _onDragStart; init { _onDragStart = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>
+    /// 0.7.0: while a bar is dragged, at most once an animation frame, with where it would land (<see cref="DragArgs.Start"/>,
+    /// <see cref="DragArgs.ResourceId"/>). Built and called only when set; never for the keyboard.
+    /// </summary>
+    public Action<DragArgs>? OnDragMove { get => _onDragMove; init { _onDragMove = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>
+    /// 0.7.0: a move ended: let go (after the edit), cancelled with Escape, or refused. <see cref="DragArgs.Committed"/> says
+    /// whether it changed anything, and <see cref="DragArgs.Revert"/> undoes it.
+    /// </summary>
+    public Action<DragArgs>? OnDragEnd { get => _onDragEnd; init { _onDragEnd = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: an edge of a bar starts to move (<see cref="DragArgs.Edge"/>; + and - on the keyboard move the end). Cancellable.</summary>
+    public Action<DragArgs>? OnResizeStart { get => _onResizeStart; init { _onResizeStart = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: while an edge is dragged, at most once a frame; only when set.</summary>
+    public Action<DragArgs>? OnResizeMove { get => _onResizeMove; init { _onResizeMove = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: a resize ended (see <see cref="OnDragEnd"/>).</summary>
+    public Action<DragArgs>? OnResizeEnd { get => _onResizeEnd; init { _onResizeEnd = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>
+    /// 0.7.0: what is selected changed: the events, the primary one, the selected dependency line, the touch selection mode.
+    /// Called once for each change, by mouse, finger, keyboard or code.
+    /// </summary>
+    public Action<SelectionChangedArgs>? OnSelectionChanged { get => _onSelectionChanged; init { _onSelectionChanged = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>
+    /// 0.7.0: the time on screen changed, once it settled (about 120 ms after the last scroll or zoom step), and once when the
+    /// timeline is first shown.
+    /// </summary>
+    public Action<VisibleRangeArgs>? OnVisibleRangeChanged { get => _onVisibleRangeChanged; init { _onVisibleRangeChanged = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: a resource was added (<see cref="TimelineModel.AddResource"/>), or its removal undone.</summary>
+    public Action<ResourceArgs>? OnResourceAdded { get => _onResourceAdded; init { _onResourceAdded = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: a resource was renamed (<see cref="TimelineModel.RenameResource"/>, or an undo of it).</summary>
+    public Action<ResourceArgs>? OnResourceChanged { get => _onResourceChanged; init { _onResourceChanged = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: a resource was removed (<see cref="TimelineModel.RemoveResource"/>), or its adding undone.</summary>
+    public Action<ResourceArgs>? OnResourceRemoved { get => _onResourceRemoved; init { _onResourceRemoved = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    private readonly Action<DragArgs>? _onDragStart, _onDragMove, _onDragEnd, _onResizeStart, _onResizeMove, _onResizeEnd;
+    private readonly Action<SelectionChangedArgs>? _onSelectionChanged;
+    private readonly Action<VisibleRangeArgs>? _onVisibleRangeChanged;
+    private readonly Action<ResourceArgs>? _onResourceAdded, _onResourceChanged, _onResourceRemoved;
 
     /// <summary>
     /// What each bar shows (its label, a second line at Comfortable density, a badge at its right end, extra
@@ -539,6 +692,29 @@ public sealed partial class TimelineModel
         Selection = new Computed<IReadOnlyCollection<int>>(EffectiveSelection);
         EnsureLayout();
         WatchRowInputs();
+        _hooks = Options.Hooks?.Invoke(this);
+        if (Options.Limits is { } limits)
+        {
+            // 0.7.0: ValidRange, HiddenDays, VisibleHours.
+            _limits = limits(this);
+            _limits.Valid = Options.ValidRange;
+            _limits.SetHidden(Options.HiddenDays);
+            _limits.Hours = Options.VisibleHours;
+            _limits.Changed();
+            _fold = _limits.Folds ? _limits : null;
+        }
+
+        if (Options.Rules is { } rules)
+        {
+            _rules = rules(this);
+        }
+
+        schedule.WatchRules(this);
+        if (!Options.Editable || !Options.StartEditable)
+        {
+            // 0.7.0: levelling keeps the events these defaults lock where they are.
+            schedule.EditableByDefault = false;
+        }
     }
 
     public Schedule Schedule { get; }
@@ -601,7 +777,15 @@ public sealed partial class TimelineModel
 
     private const string MouseHint = "Drag a bar to move it (up and down changes the resource), drag its edges to change its start or its work, drag on empty space to add an event.";
 
-    public double Width => (Horizon.Value - Origin).TotalHours * PxPerHour;
+    public double Width
+    {
+        get
+        {
+            // 0.7.0: read so that limits set later widen or narrow it.
+            _ = _axisVersion.Value;
+            return _fold is null ? (Horizon.Value - Origin).TotalHours * PxPerHour : _fold.X(Horizon.Value, PxPerHour);
+        }
+    }
 
     public double Height
     {
@@ -649,7 +833,7 @@ public sealed partial class TimelineModel
     /// <summary>Rebuilds row positions if a lane count (or the density) changed. Returns whether it did.</summary>
     private bool EnsureLayout()
     {
-        var resourcesChanged = _rowsBuiltFor != Schedule.Resources.Count;
+        var resourcesChanged = _rowsBuiltFor != Schedule.ResourceVersion;
         if (Schedule.LayoutVersion == _layoutVersion && !resourcesChanged)
         {
             return false;
@@ -657,6 +841,8 @@ public sealed partial class TimelineModel
 
         if (resourcesChanged)
         {
+            // 0.7.0: a resource renamed (or added, removed, back again): the rows on screen are made again.
+            _rows.Clear();
             BuildRows();
             if (_rowsBuiltFor >= 0)
             {
@@ -698,10 +884,11 @@ public sealed partial class TimelineModel
     }
 
     /// <summary>A time's x in body pixels at the current scale.</summary>
-    public double X(DateTime t) => (t - Origin).TotalHours * _pph;
+    public double X(DateTime t) => _fold is null ? (t - Origin).TotalHours * _pph : _fold.X(t, _pph);
 
     /// <summary>The time at body x.</summary>
-    public DateTime TimeAt(double x) => Origin + TimeSpan.FromTicks((long)(x / _pph * TimeSpan.TicksPerHour));
+    public DateTime TimeAt(double x) => _fold is null ? Origin + TimeSpan.FromTicks((long)(x / _pph * TimeSpan.TicksPerHour)) : _fold.TimeAt(x, _pph);
+
 
     // ---- the rendered window ----------------------------------------------------------------------
 
@@ -749,7 +936,7 @@ public sealed partial class TimelineModel
     public void GoTo(DateTime time)
     {
         var bodyWidth = Math.Max(0, _viewport.Width - GridWidth.Peek());
-        var left = Math.Max(0, X(time) - bodyWidth / 3);
+        var left = ClampLeft(X(time) - bodyWidth / 3);
         TimelineJs.ScrollTo(left, _viewport.Top, true);
     }
 
@@ -757,6 +944,11 @@ public sealed partial class TimelineModel
     public void GoToToday()
     {
         var now = Now();
+        if (_limits is not null && _limits.RefusesToday(now))
+        {
+            return;
+        }
+
         GoTo(now);
         LastAction.Value = now < Origin || now > Horizon.Peek()
             ? $"Today ({TimeText.Date(now)}) is outside this schedule."
@@ -855,7 +1047,7 @@ public sealed partial class TimelineModel
 
             var milestone = e.IsMilestone;
             var x = milestone ? F(X(e.Start)) - MilestoneHalf : X(e.Start);
-            var width = milestone ? 2 * MilestoneHalf : Math.Max(3, (e.End - e.Start).TotalHours * pph);
+            var width = milestone ? 2 * MilestoneHalf : Math.Max(3, _fold is null ? (e.End - e.Start).TotalHours * pph : X(e.End) - x);
             var assist = e.ResourceId != row.Index;
             var lane = assist ? e.LaneOn(row.Index) : e.Lane;
             var (y, height) = BarY(lane, lanes, layout);
@@ -877,7 +1069,9 @@ public sealed partial class TimelineModel
                 + (filtered ? " filtered" : "")
                 + (e.IsPinned || e.Deadline is not null || e.ConstraintDate is not null && e.Constraint != ConstraintType.StartNoEarlierThan ? " marked" : "")
                 + (layout == Timeline.EventLayout.Stack ? "" : LayoutClass(lane, lanes, layout, height))
-                + (content is { CssClass: { Length: > 0 } css } ? " " + css : "");
+                + (content is { CssClass: { Length: > 0 } css } ? " " + css : "")
+                + _rules.Classes(e)
+                + (_fold is not null && !milestone && X(e.End) - x < 1 ? " seam" : ""); // 0.7.0: on a hidden day or hour
             if (deferring && (x + width < visLeft || x > visRight))
             {
                 // Off screen to the side: keep the bar as it was if that was off screen too (it is
@@ -1184,8 +1378,9 @@ public sealed partial class TimelineModel
         get
         {
             _ = Scale.Value;
+            _ = _axisVersion.Value;
             var today = Now().Date;
-            return today < Origin || today >= Horizon.Value ? null : (F(X(today)), F(24 * _pph));
+            return today < Origin || today >= Horizon.Value ? null : (F(X(today)), _fold is null ? F(24 * _pph) : F(X(today.AddDays(1))) - F(X(today)));
         }
     }
 
@@ -1249,7 +1444,7 @@ public sealed partial class TimelineModel
                     | (e.IsMilestone ? FlagMilestone : (int)Math.Round(e.PercentDone * 100) << DoneShift)
                     | (e.IsPinned ? FlagPinned : 0) | (e.ConstraintViolated ? FlagRuleBroken : 0) | (e.MissesDeadline ? FlagLate : 0);
                 var (y, height) = BarY(e.LaneOn(r), lanes, layout);
-                var width = (e.End - e.Start).TotalHours * pph;
+                var width = _fold is null ? (e.End - e.Start).TotalHours * pph : X(e.End) - X(e.Start);
                 // Whole pixels, two at least, down to Weeks (1 px an hour or more); further out the true
                 // place and width, to a quarter pixel (the canvas adds up the bars that share a pixel).
                 var coarse = pph >= 1;
@@ -1655,6 +1850,12 @@ public sealed partial class TimelineModel
             return false;
         }
 
+        if (fromUi && request.EventId is int flagged && Live(flagged) && _rules.LockedOut(request, Schedule.Events[flagged]) is { } why)
+        {
+            Refuse(flagged, why);
+            return false;
+        }
+
         if (fromUi && Options.CanEdit is { } canEdit && !canEdit(request))
         {
             LastAction.Value = $"Not allowed: {Describe(request)}.";
@@ -1664,6 +1865,12 @@ public sealed partial class TimelineModel
             }
 
             return false;
+        }
+
+        if (fromUi && request.EventId is int rules && (request.Kind is EditKind.Move or EditKind.Resize or EditKind.ResizeStart) && _rules.HasRules(Schedule.Events[rules]))
+        {
+            // Overlap and the event's area are checked on the result, after the edit (AfterEdit undoes a breach).
+            _checkRules = true;
         }
 
         return true;
@@ -1693,6 +1900,16 @@ public sealed partial class TimelineModel
     /// <summary>"id,move|resize|start,dx,dy" from timeline.mjs: the bar's snapped pixel offset when it was dropped.</summary>
     public void Drop(string message)
     {
+        DropCore(message);
+        if (_hooks is { } hooks)
+        {
+            var p = message.Split(',');
+            hooks.Dropped(p.Length > 3 ? Num(p[2]) : 0, p.Length > 3 ? Num(p[3]) : 0);
+        }
+    }
+
+    private void DropCore(string message)
+    {
         var p = message.Split(',');
         // "id@row": the bar on another of the event's rows than its primary one.
         var at = p[0].IndexOf('@');
@@ -1711,7 +1928,7 @@ public sealed partial class TimelineModel
         }
 
         var snap = Snap;
-        var shift = TimeSpan.FromMinutes(Math.Round(dx / _pph * 60 / snap) * snap);
+        var shift = _fold is null ? TimeSpan.FromMinutes(Math.Round(dx / _pph * 60 / snap) * snap) : _fold.Shift(p[1] == "resize" ? e.End : e.Start, dx, snap);
         var onRow = at < 0 ? e.ResourceId : TimeText.ParseInt(p[0].Substring(at + 1));
         if (p[1].StartsWith("seg", StringComparison.Ordinal) && TimeText.ParseInt(p[1].Substring(3)) is var part and > 0)
         {
@@ -1727,6 +1944,9 @@ public sealed partial class TimelineModel
 
         switch (p[1])
         {
+            case "resize" or "start" when shift == TimeSpan.Zero:
+                // 0.7.0: let go where it began: nothing changes, and no undo step is made.
+                break;
             case "resize":
                 SetWorkCore(id, SnapWork(WorkFor(e, Schedule.CalendarOf(e).WorkBetween(e.Start, e.End + shift))), fromUi: true, "drop", $"Resized “{e.Name}” to");
                 break;
@@ -1737,6 +1957,11 @@ public sealed partial class TimelineModel
                 // The resource row under the middle of the bar where it was let go; over a group header (not
                 // a drop target) it stays on its own.
                 var row = MiddleY(e) is var middle and >= 0 ? ResourceAt(middle + dy) ?? e.ResourceId : e.ResourceId;
+                if (shift == TimeSpan.Zero && row == e.ResourceId && !(p.Length > 4 && p[4] == "pin"))
+                {
+                    break;
+                }
+
                 if (p.Length > 4 && p[4] == "pin")
                 {
                     // Alt held: pinned where it landed, one undo.
@@ -2202,6 +2427,9 @@ public sealed partial class TimelineModel
             case "undo":
                 Undo();
                 break;
+            case "h":
+                _hooks?.Command(p);
+                break;
             case "catchup":
                 // The rows and bars a big edit left for later (off screen): brought up to date now.
                 CatchUp();
@@ -2226,6 +2454,10 @@ public sealed partial class TimelineModel
             case "fit":
                 ZoomToFit();
                 break;
+            case "gridx" when p.Length == 2:
+                // 0.7.0: the open compact grid's columns scrolled sideways (six or more).
+                GridScroll.Value = (int)Num(p[1]);
+                break;
             case "minimap":
                 SendMinimap(p.Length == 2 ? (int)Num(p[1]) : 0);
                 break;
@@ -2241,7 +2473,11 @@ public sealed partial class TimelineModel
 
                 break;
             case "create" when p.Length == 4:
-                CreateByDrag(Num(p[1]), Num(p[2]), Num(p[3]));
+                if (_hooks?.Create(Num(p[1]), Num(p[2]), Num(p[3])) != true)
+                {
+                    CreateByDrag(Num(p[1]), Num(p[2]), Num(p[3]));
+                }
+
                 break;
             case "milestone" when p.Length == 3:
                 CreateMilestoneAt(Num(p[1]), Num(p[2]));
@@ -2261,9 +2497,14 @@ public sealed partial class TimelineModel
                 }
 
                 break;
-            case "tapsel" when p.Length == 2:
+            case "tapsel" when p.Length >= 2:
                 // A tap on the selected bar (touch): the host's editor, else rename in place (a double-click's equal).
                 var tapped = TimeText.ParseInt(p[1]);
+                if (_hooks?.DoubleClick(p) == true)
+                {
+                    break;
+                }
+
                 if (!RequestEdit(tapped))
                 {
                     StartRename(tapped);
@@ -2273,15 +2514,20 @@ public sealed partial class TimelineModel
             case "rowmenu" when p.Length == 4:
                 RowContextMenu(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]));
                 break;
-            case "dblclick" when p.Length == 2:
+            case "dblclick" when p.Length >= 2:
                 var id = TimeText.ParseInt(p[1]);
+                if (_hooks?.DoubleClick(p) == true)
+                {
+                    break;
+                }
+
                 if (!(Options.EditOnDoubleClick && RequestEdit(id)))
                 {
                     StartRename(id);
                 }
 
                 break;
-            case "hover" when p.Length == 2:
+            case "hover" when p.Length >= 2:
                 var hovered = TimeText.ParseInt(p[1]);
                 int? value = hovered >= 0 && Live(hovered) ? hovered : null;
                 if (Hovered.Peek() != value)
@@ -2289,12 +2535,18 @@ public sealed partial class TimelineModel
                     Hovered.Value = value;
                 }
 
+                _hooks?.Hover(value, p);
+
                 break;
-            case "click" when p.Length == 6:
-                ClickEmpty(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5][0] == '2', p[5].Length > 1);
+            case "click" when p.Length >= 6:
+                ClickEmpty(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5][0] == '2', p[5].Length > 1, p.Length > 6 ? (int)Num(p[6]) : 0);
                 break;
             case "band" when p.Length == 6:
                 SelectBand(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5] == "a");
+                break;
+            case "area" when p.Length == 2:
+                // A bar with an area (ConstrainTo) starts to move: where it may go is tinted.
+                _rules.ShowArea(TimeText.ParseInt(p[1]));
                 break;
             case "linkstart" when p.Length == 2:
                 LinkStart(TimeText.ParseInt(p[1]));
@@ -2433,6 +2685,7 @@ public sealed partial class TimelineModel
 
             SelectedDependency.Value = null;
             ClearSelection();
+            _hooks?.Escape();
             return;
         }
 
@@ -2468,6 +2721,22 @@ public sealed partial class TimelineModel
         var step = shift ? coarse : fine;
         var workStep = ZoomIndex.Peek() == 0 ? TimeSpan.FromMinutes(SnapMinutes) : TimeSpan.FromHours(1);
         var group = SelectionCount > 1;
+        // 0.7.0: an arrow-key step (or + and -) is a drag of its own for the host's callbacks: a start and an end around it.
+        var life = key is "ArrowRight" or "ArrowLeft" or "ArrowUp" or "ArrowDown" ? 1 : key is "+" or "=" or "-" && !e.IsMilestone && !group ? 2 : 0;
+        if (life != 0 && _hooks is { } hooks && !hooks.KeyStart(id, life == 2))
+        {
+            return;
+        }
+
+        KeyStep(key, shift, e, id, step, workStep, group);
+        if (life != 0)
+        {
+            _hooks?.KeyEnd();
+        }
+    }
+
+    private void KeyStep(string key, bool shift, ScheduledEvent e, int id, TimeSpan step, TimeSpan workStep, bool group)
+    {
         switch (key)
         {
             case "ArrowRight" when group:
@@ -2691,6 +2960,19 @@ public sealed partial class TimelineModel
     /// </summary>
     private void AfterEdit(IReadOnlyCollection<int> changed, string what, Stopwatch sw, string kind = "edit", int focus = -1)
     {
+        if (_checkRules)
+        {
+            _checkRules = false;
+            if (_rules.BrokenRule(focus) is { } why)
+            {
+                // 0.7.0: it landed over an event that allows no overlap, or outside its area: put back, no redo, and say why.
+                History.Undo();
+                History.ForgetRedo();
+                what = "Not allowed: " + why;
+                TimelineJs.Shake(focus);
+            }
+        }
+
         var engineMs = sw.Elapsed.TotalMilliseconds;
         var horizon = AxisEnd(Schedule.ProjectEnd);
         if (horizon > Horizon.Peek())
@@ -2727,7 +3009,7 @@ public sealed partial class TimelineModel
 
         var totalMs = sw.Elapsed.TotalMilliseconds;
 
-        LastAction.Value = $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {TimeText.Num(engineMs, 1)} ms, re-render {TimeText.Num(totalMs - engineMs, 1)} ms.";
+        LastAction.Value = what.StartsWith("Not allowed: ", StringComparison.Ordinal) ? what + "." : $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {TimeText.Num(engineMs, 1)} ms, re-render {TimeText.Num(totalMs - engineMs, 1)} ms.";
         TimelineJs.Report($"{{\"lastEngineMs\":{Fmt(engineMs)},\"lastRenderMs\":{Fmt(totalMs - engineMs)},\"lastChanged\":{changed.Count}}}");
         if (Animating)
         {
@@ -2738,6 +3020,8 @@ public sealed partial class TimelineModel
         {
             _prompts?.Check(changed, focus);
         }
+
+        _hooks?.Edited();
     }
 
     /// <summary>

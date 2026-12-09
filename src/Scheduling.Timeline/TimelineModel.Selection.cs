@@ -576,6 +576,11 @@ public sealed partial class TimelineModel
     private DateTime SnapTime(double x)
     {
         var snap = Snap;
+        if (_fold is not null)
+        {
+            return _fold.Snapped(TimeAt(x), snap);
+        }
+
         return Origin + TimeSpan.FromMinutes(Math.Round(x / _pph * 60 / snap) * snap);
     }
 

@@ -1,6 +1,6 @@
 ---
 name: scheduler-timeline
-description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, date rules and pins, several resources per event, split events, buffers, levelling options, conflict prompts (OnConflict), phones and touch (long press, touch handles, selection mode, TouchActions, the compact grid), density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
+description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, date rules and pins, several resources per event, split events, buffers, levelling options, conflict prompts (OnConflict), phones and touch (long press, touch handles, selection mode, TouchActions, the compact grid), host callbacks (OnEventClick, OnDateClick, OnSelect with SelectMode.Report, OnDragStart/Move/End, OnResize*, OnSelectionChanged, OnVisibleRangeChanged, OnResource*), per-event edit flags, no-overlap, ConstrainTo areas, a valid range, hidden days and visible hours, density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
 ---
 
 # The timeline component
@@ -42,6 +42,8 @@ snippet on the page, or the `// <snippet id>` block in `src/Scheduling.Demos/Dem
 | Grid | `columns`, `filter`, `groups`, `tree`, `row-menu`, `layouts` |
 | Navigation | `zoom`, `minimap`, `summary`, `histograms`, `find`, `big-data` |
 | Touch | `touch-gestures`, `long-press-settings`, `compact-grid`, `multi-select-mode` |
+| Callbacks (0.7.0) | `click-hover`, `date-click`, `range-select`, `drag-lifecycle`, `selection-range`, `resources` |
+| Limits (0.7.0) | `edit-flags`, `no-overlap`, `constrain-to`, `valid-range`, `hidden-days`, `visible-hours` |
 
 The catalog is a library of its own, `src/Scheduling.Demos` (`DemoCatalog.All`, `Groups`,
 `Find(id)`, `InGroup(group)`, `Step(demo, +1)`), with no page or styles, so a site can show the
@@ -226,6 +228,50 @@ from `env(safe-area-inset-*)`, controls at least 44 px under `(pointer: coarse)`
 toolbar wraps or scrolls on its own), menus that fit the screen, and touch wording where the page tells the user
 what to do. Check a page at `devices['iPhone 13']` and `devices['Pixel 7']` with CDP `Input.dispatchTouchEvent`.
 
+## Callbacks (0.7.0)
+
+Plain `TimelineOptions` properties; set only what you need (a timeline with none carries none of their code). Every
+argument class is a plain class with internal constructors; the pointer ones carry `ClientX`, `ClientY` (clamped so a
+320 x 300 popup fits) and `Touch`.
+
+| Callback | Argument (members) | Fires |
+|---|---|---|
+| `OnEventClick` | `EventClickArgs` (`EventId`, `Event`, `ResourceId`, `Time`, `ClientX`, `ClientY`, `Touch`, `Shift`, `Ctrl`, `Alt`, `Handled`) | a click or tap on a bar, after it is selected |
+| `OnEventDoubleClick` | `EventClickArgs` | a double-click, or a tap on the selected bar, before rename/`OnEditRequest`; `Handled = true` stops those |
+| `OnEventHover` | `EventHoverArgs` (`EventId`, `Event`, `Entered`, `ClientX`, `ClientY`, `Touch`) | pointer onto / off a bar; a finger: selected / let go |
+| `OnDateClick` | `DateClickArgs` (`Time`, `SnappedTime`, `ResourceId`, `IsWorkingTime`, `ClientX`, `ClientY`, `Touch`, `Shift`, `Ctrl`, `Alt`) | a click or tap on empty chart space |
+| `SelectMode` | `SelectMode.Create` (default) or `Report` | Report: a drag on empty space draws a range and makes nothing; it stays drawn until Escape, a click elsewhere or `m.ClearSelectionRange()` (`m.SelectionRange` reads it) |
+| `CanSelect` | `Func<SelectArgs, bool>` | while a range is drawn (either mode); false shows it refused and the release does nothing |
+| `OnSelect`, `OnUnselect` | `SelectArgs` (`Start`, `End`, `ResourceId`, `Touch`, `Left`, `Top`, `Width`, `Height`) | Report mode: the range was let go; it was cleared |
+| `OnDragStart`, `OnDragMove`, `OnDragEnd` | `DragArgs` (`EventId`, `Event`, `Edge`, `Touch`, `Keyboard`, `OldStart`, `OldWork`, `OldResourceId`, `Start`, `Work`, `ResourceId`, `Cancel`, `Committed`, `Revert()`) | first movement (cancellable; and before each arrow-key step), at most once a frame (never for keys), release or Escape |
+| `OnResizeStart`, `OnResizeMove`, `OnResizeEnd` | `DragArgs` with `Edge` `Start` or `End` | the same for an edge (+ and - are the keyboard's) |
+| `OnSelectionChanged` | `SelectionChangedArgs` (`EventIds`, `PrimaryId`, `SelectedLink`, `SelectionMode`, `Touch`) | once per change, any source |
+| `OnVisibleRangeChanged` | `VisibleRangeArgs` (`Start`, `End`, `Scale`, `Preset`, `Touch`) | 120 ms after a scroll or zoom rests, and once after the first render |
+| `OnResourceAdded`, `OnResourceChanged`, `OnResourceRemoved` | `ResourceArgs` (`ResourceId`, `Resource`, `OldName`) | `m.AddResource(name, calendar)` (returns `int?`), `m.RenameResource(id, name)`, `m.RemoveResource(id, moveEventsTo)` (both `bool`) and their undo |
+
+Order: a mouse drag is Start (first movement) -> Move (per frame) -> the drop (one undo) -> End (`Committed`). An arrow
+key on a selected bar is Start (`Keyboard`) -> the step -> End, no Move. A finger's long press and drag is the mouse's
+order with `Touch`. `DragArgs` is one object per drag, so a host may keep it and call `Revert()` later (one undo step,
+only while it is the latest edit). See the demos `drag-lifecycle` and `range-select`.
+
+## Edit rules and the time axis (0.7.0)
+
+- Defaults: `TimelineOptions.Editable`, `StartEditable`, `DurationEditable`, `ResourceEditable`, `AllowOverlap` (all
+  true). Per event: `ScheduledEvent.Editable` ... `AllowOverlap` (`bool?`, null = the default), set with
+  `m.SetEditFlags(id, new EventEditFlags { ... })` (one undo). A locked bar gets `.bar.locked`, `.lock-x` (no time
+  move), `.lock-y` (no row move), `.lock-s` / `.lock-e` (no handle there); a refused drop says why in the status.
+- `m.SetConstrainTo(id, new EventArea { From, To, ResourceIds, Calendar })`: while the bar is dragged the allowed area
+  is drawn (`.tl-area-in`, `--tl-allowed`) and the rest dimmed (`.tl-area-out`, `--tl-disallowed`); a drop outside is
+  refused.
+- `ValidRange = new TimeWindow { Start, End }` (`m.SetValidRange`): outside is hatched (`.tl-out-of-range`,
+  `--tl-out-of-range`), scroll, zoom, Fit and Today stop at it (Today says when today is outside).
+- `HiddenDays = [DayOfWeek.Saturday, DayOfWeek.Sunday]` (`m.SetHiddenDays`; all seven throws): those days take no
+  width; an event on them is a 6 px `.bar.seam`; drops and new events skip them.
+- `VisibleHours = new HourRange(8, 18)` (`m.SetVisibleHours`; 0 <= from < to <= 24): at Days and closer each day
+  shows only those hours, stretched over the day's width (density does not jump between presets).
+- All three are read back from `m.ValidRange`, `m.HiddenDays`, `m.VisibleHours`; changing them keeps the time at the
+  centre. The plain axis does not carry any of this code until one is set.
+
 ## Options
 
 `TimelineOptions`: `ColourOf` (above); `Now` (a `Func<DateTime>` for the now line and the today
@@ -280,6 +326,9 @@ has them:
 | `--tl-worked-edge` | the line on top of a day worked out of the week; light `rgba(124,58,237,.45)`, dark `rgba(167,139,250,.55)` |
 | `--tl-buffer` | the hatch of an event's buffers; light `rgba(90,85,140,.38)`, dark `rgba(255,255,255,.3)` |
 | `--tl-sibling` | the dashed outline on an event's other bars while one is hovered; light `rgba(124,58,237,.7)`, dark `rgba(196,181,253,.8)` |
+| `--tl-lock` | the lock on a bar that may not move, the edges of the valid range and of a seam; light `#6b6a80`, dark `#c9c8d8` (0.7.0) |
+| `--tl-allowed`, `--tl-disallowed` | while a `ConstrainTo` bar is dragged: where it may go, the rest; light `rgba(16,185,129,.1)` / `rgba(60,55,90,.09)`, dark `rgba(52,211,153,.12)` / `rgba(0,0,0,.3)` (0.7.0) |
+| `--tl-out-of-range` | the hatch outside `ValidRange`; light `rgba(90,85,140,.14)`, dark `rgba(255,255,255,.09)` (0.7.0) |
 | `--tl-step-0..7` | `--chart-1`, `--chart-4`, `--chart-5`, `--chart-3`, `--chart-2`, then plain colours |
 | `--tl-step-0-soft` .. `--tl-step-7-soft` | the Soft bars' tinted fills, plain colours (set them if your `--chart-*` differ) |
 | `--tl-step-0-done` .. `--tl-step-7-done` | the done part of a Soft bar: a mid tone of its colour (the label keeps 4.5:1 or more over it) |
@@ -301,7 +350,8 @@ CSS classes you can style (plain values only): `.bar.milestone` with its `.tl-di
 stretch) and `.tl-dep.broken` (0.6), `.bar.marked` with `.bar-pin`, `.bar-cons` (`.ne`, `.nl`, `.must`,
 `.violated`), `.bar-deadline` (`.missed`) and `.bar-late` (0.6), `.bar.assist`, `.bar.multi`, `.bar.sibling`, `.bar-units`,
 `.bar.split`, `.tl-seg`, `.tl-seg-line`, `.bar.buffered`, `.tl-buf` (0.6 part 2), `.tl-link-handle.start` (the start dot), `.tl-band` (the selection band),
-`.tl-range`, `.tl-deadline`, `.tl-range-label`, `.tl-row-range`, `.tl-row-range-label` and the tone
+`.bar.locked`, `.lock-x`, `.lock-y`, `.lock-s`, `.lock-e`, `.bar.seam`, `.tl-area-in`, `.tl-area-out`, `.tl-out-of-range`,
+`.tl-range-label.in-head` and `.tl-grid-wide` (0.7.0), `.tl-range`, `.tl-deadline`, `.tl-range-label`, `.tl-row-range`, `.tl-row-range-label` and the tone
 classes `.tone-neutral`, `.tone-accent`, `.tone-warning`, `.tone-danger`.
 
 **Dark mode** is in the stylesheet and switched by a class: `.dark` or `[data-theme="dark"]` on any

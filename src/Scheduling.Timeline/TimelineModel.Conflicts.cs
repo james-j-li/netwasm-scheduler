@@ -29,8 +29,19 @@ public sealed partial class TimelineModel
         // The undo count a raised conflict's fixes belong to (-1: none open): a fix applies once, and not after other edits.
         private int _conflictStep = -1;
 
+        // 0.7.0: inside History.Batch the check waits for the batch's end and runs once, on every event the batch changed
+        // (the state before is the one before its first edit).
+        private HashSet<int>? _batchChanged;
+        private int _batchFocus = -1;
+        private bool _listening;
+
         public void Watch()
         {
+            if (_batchChanged is not null)
+            {
+                return;
+            }
+
             _wasViolated = null;
             if (m.Options.OnConflict is null)
             {
@@ -74,6 +85,44 @@ public sealed partial class TimelineModel
 
         /// <summary>After an edit on the timeline: the first rule it broke, if any, goes to the host with its fixes.</summary>
         public void Check(IReadOnlyCollection<int> changed, int focus)
+        {
+            if (m.Options.OnConflict is null || _wasViolated is null)
+            {
+                return;
+            }
+
+            if (m.History.IsBatching)
+            {
+                if (_batchChanged is null)
+                {
+                    _batchChanged = new HashSet<int>();
+                    _batchFocus = focus;
+                    if (!_listening)
+                    {
+                        _listening = true;
+                        m.History.BatchEnded += BatchEnded;
+                    }
+                }
+
+                _batchChanged.UnionWith(changed);
+                return;
+            }
+
+            CheckNow(changed, focus);
+        }
+
+        private void BatchEnded()
+        {
+            if (_batchChanged is not { } changed)
+            {
+                return;
+            }
+
+            _batchChanged = null;
+            CheckNow(changed, _batchFocus);
+        }
+
+        private void CheckNow(IReadOnlyCollection<int> changed, int focus)
         {
             if (m.Options.OnConflict is not { } hook || _wasViolated is not { } wasViolated)
             {

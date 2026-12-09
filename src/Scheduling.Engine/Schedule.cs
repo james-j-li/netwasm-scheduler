@@ -26,6 +26,7 @@ namespace Scheduling;
 public sealed class Schedule
 {
     private readonly List<Resource> _resources = new();
+    private int _removedResources;
     private readonly List<ScheduledEvent> _events = new();
     private readonly List<List<Dependency>> _successors = new();
     private readonly List<List<Dependency>> _predecessors = new();
@@ -52,7 +53,24 @@ public sealed class Schedule
     /// <summary>Events without a constraint or predecessors start here.</summary>
     public DateTime ProjectStart { get; }
 
+    /// <summary>Every resource slot by id, <b>including removed ones</b> (<see cref="Resource.IsRemoved"/>).</summary>
     public IReadOnlyList<Resource> Resources => _resources;
+
+    /// <summary>
+    /// 0.7.0: what levelling takes an event whose <see cref="ScheduledEvent.Editable"/> and <see cref="ScheduledEvent.StartEditable"/>
+    /// are null to be: movable (true, the default) or fixed. A timeline sets it from its own defaults (TimelineOptions.Editable and
+    /// StartEditable). An event set to false is fixed whatever this says.
+    /// </summary>
+    public bool EditableByDefault { get; set; } = true;
+
+    /// <summary>0.7.0: how many resources there are, not counting removed ones.</summary>
+    public int ResourceCount => _resources.Count - _removedResources;
+
+    /// <summary>
+    /// 0.7.0: goes up whenever a resource is added, removed, restored or renamed: a timeline compares it to know when
+    /// to build its rows again.
+    /// </summary>
+    public int ResourceVersion { get; private set; }
 
     /// <summary>
     /// Every event slot by id, <c>Events[id]</c>, <b>including removed ones</b>
@@ -216,7 +234,47 @@ public sealed class Schedule
         _resources.Add(r);
         _byResource.Add(new List<ScheduledEvent>());
         _longestOnResource.Add(TimeSpan.Zero);
+        ResourceVersion++;
         return r;
+    }
+
+    /// <summary>0.7.0: renames a resource (<see cref="EditHistory.RenameResource"/> remembers it).</summary>
+    public void RenameResource(int resourceId, string name)
+    {
+        CheckResource(resourceId);
+        _resources[resourceId].Name = name ?? throw new ArgumentNullException(nameof(name));
+        ResourceVersion++;
+    }
+
+    /// <summary>
+    /// 0.7.0: takes a resource away. It must have no events (move them first: <see cref="EditHistory.RemoveResource"/> can);
+    /// its slot stays, so ids do not change, and <see cref="RestoreResource"/> brings it back.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Events are still on it.</exception>
+    public void RemoveResource(int resourceId)
+    {
+        CheckResource(resourceId);
+        if (_byResource[resourceId].Count > 0)
+        {
+            throw new InvalidOperationException(_resources[resourceId].Name + " still has events: move them first.");
+        }
+
+        _resources[resourceId].IsRemoved = true;
+        _removedResources++;
+        ResourceVersion++;
+    }
+
+    /// <summary>0.7.0: brings back a removed resource (what undoing its removal does).</summary>
+    public void RestoreResource(int resourceId)
+    {
+        if ((uint)resourceId >= (uint)_resources.Count || !_resources[resourceId].IsRemoved)
+        {
+            return;
+        }
+
+        _resources[resourceId].IsRemoved = false;
+        _removedResources--;
+        ResourceVersion++;
     }
 
     /// <summary>
@@ -1010,6 +1068,69 @@ public sealed class Schedule
         }
 
         return ApplyInputs(eventId, EventInputs.Of(_events[eventId]).WithBuffers(before, after));
+    }
+
+    /// <summary>
+    /// 0.7.0: sets the event's edit flags (<see cref="ScheduledEvent.Editable"/> and the others). They change what a user may do
+    /// on a timeline, not the schedule, so nothing is rescheduled; levelling keeps a locked event where it is.
+    /// </summary>
+    public void SetEditFlags(int eventId, EventEditFlags flags)
+    {
+        CheckLive(eventId);
+        BeginChanges();
+        TouchEvent(eventId);
+        var e = _events[eventId];
+        e.Editable = flags.Editable;
+        e.StartEditable = flags.StartEditable;
+        e.DurationEditable = flags.DurationEditable;
+        e.ResourceEditable = flags.ResourceEditable;
+        e.AllowOverlap = flags.AllowOverlap;
+        RulesInUse();
+        EndChanges();
+    }
+
+    /// <summary>0.7.0: where the event may be dropped or resized to (null: anywhere). Nothing is rescheduled.</summary>
+    public void SetConstrainTo(int eventId, EventArea? area)
+    {
+        CheckLive(eventId);
+        BeginChanges();
+        TouchEvent(eventId);
+        _events[eventId].ConstrainTo = area;
+        RulesInUse();
+        EndChanges();
+    }
+
+    // 0.7.0: the first event with flags or an area leaves a mark, and the timelines watching are told then (or as they start
+    // to watch). Through a virtual call on the mark, so that a timeline's rule checks are not in a download that sets no rules.
+    private RulesMark? _rulesMark;
+    private List<IRulesWatcher>? _rulesWatchers;
+
+    internal void WatchRules(IRulesWatcher watcher)
+    {
+        (_rulesWatchers ??= new List<IRulesWatcher>()).Add(watcher);
+        _rulesMark?.Tell(watcher);
+    }
+
+    private void RulesInUse()
+    {
+        if (_rulesMark is null)
+        {
+            _rulesMark = new RulesSet();
+            foreach (var w in _rulesWatchers ?? new List<IRulesWatcher>())
+            {
+                _rulesMark.Tell(w);
+            }
+        }
+    }
+
+    private abstract class RulesMark
+    {
+        public abstract void Tell(IRulesWatcher watcher);
+    }
+
+    private sealed class RulesSet : RulesMark
+    {
+        public override void Tell(IRulesWatcher watcher) => watcher.RulesInUse();
     }
 
     /// <summary>Its priority, 0 to 1,000 (500 by default): levelling books the higher first. Nothing moves now.</summary>
@@ -1806,8 +1927,14 @@ public sealed class Schedule
         return new LevelResult(delayed, moves);
     }
 
-    private static bool Movable(ScheduledEvent e, LevelOptions? options, HashSet<int>? onlyEvents, HashSet<int>? onlyRows)
+    private bool Movable(ScheduledEvent e, LevelOptions? options, HashSet<int>? onlyEvents, HashSet<int>? onlyRows)
     {
+        // 0.7.0: a locked event (or one whose start is) stays where it is; the others are levelled around it.
+        if ((e.Editable ?? e.StartEditable ?? EditableByDefault) == false || e.StartEditable == false)
+        {
+            return false;
+        }
+
         if (options is null)
         {
             return true;
@@ -3437,7 +3564,7 @@ public sealed class Schedule
 
     private void CheckResource(int id)
     {
-        if ((uint)id >= (uint)_resources.Count)
+        if ((uint)id >= (uint)_resources.Count || _resources[id].IsRemoved)
         {
             throw new ArgumentOutOfRangeException(nameof(id), "No resource " + id + ".");
         }

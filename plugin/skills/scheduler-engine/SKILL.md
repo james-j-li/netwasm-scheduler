@@ -1,6 +1,6 @@
 ---
 name: scheduler-engine
-description: Schedule resources and events with the NetWasm Scheduler engine (namespace Scheduling) - working-time calendars, dependencies of four types with lag or lead (adding, removing, changing lag or type, refusing loops), date constraints, deadlines, pinned events, backward and as-late-as-possible scheduling, calendars with breaks and exceptions, several resources per event with units, effort-driven work, split events, buffers, priorities, levelling options, milestones, progress, conflicts and lanes, levelling, critical path, undo/redo with batches, a change log, and the JSON server API. Use for any scheduling logic in C#, in the browser or on a server.
+description: Schedule resources and events with the NetWasm Scheduler engine (namespace Scheduling) - working-time calendars, dependencies of four types with lag or lead (adding, removing, changing lag or type, refusing loops), date constraints, deadlines, pinned events, backward and as-late-as-possible scheduling, calendars with breaks and exceptions, several resources per event with units, effort-driven work, split events, buffers, priorities, levelling options, milestones, progress, conflicts and lanes, levelling, critical path, undo/redo with batches (and BatchEnded), a change log, 0.7.0's resource add/rename/remove, per-event edit flags (Editable, StartEditable, DurationEditable, ResourceEditable, AllowOverlap) and EventArea limits, and the JSON server API. Use for any scheduling logic in C#, in the browser or on a server.
 ---
 
 # The scheduling engine
@@ -134,6 +134,23 @@ It records inputs, not results, so undo costs the same as the edit. Undo of an a
 event; redo brings the same id back. Ids never change. `TimelineModel.History` is one
 of these; use it when a timeline shows the schedule.
 
+## Resources and edit rules (0.7.0)
+
+| Want | Call |
+|---|---|
+| Add a resource | `schedule.AddResource(name, calendar)`; `history.AddResource(...)` is one undo (redo brings back the same id) |
+| Rename it | `RenameResource(id, name)` (both) |
+| Remove it | `schedule.RemoveResource(id)` throws while it has events; `bool history.RemoveResource(id, moveEventsTo)` moves them there first (an event already on that one just loses this one), one undo; false and nothing changed when it has events and no valid target. The slot stays (`Resource.IsRemoved`, `schedule.RestoreResource(id)`), so ids never change; `Resources` includes removed slots, `ResourceCount` does not; `ResourceVersion` rises on every change. |
+| Lock an event, or part of it | `SetEditFlags(id, new EventEditFlags { Editable, StartEditable, DurationEditable, ResourceEditable, AllowOverlap })` (`bool?` each; null = the timeline's default); read `e.Editable` ... `e.AllowOverlap` and `e.EditFlags`. `history.SetEditFlags` is one undo. |
+| Where it may go | `SetConstrainTo(id, new EventArea { From, To, ResourceIds, Calendar })` (null: anywhere); `area.Allows(start, end, resourceId)`, `area.AllowsResource(id)`; `e.ConstrainTo` |
+| Levelling and locks | `Level` never moves an event with `Editable` or `StartEditable` false; null takes `schedule.EditableByDefault` (true; a timeline with `Editable = false` sets it false) |
+
+The engine stores the flags and areas and honours them in levelling; refusing a user's drag or drop by them is the
+timeline's job (the engine's `Move` still moves a locked event when code calls it).
+
+`history.BatchEnded` (event) is raised after the outermost batch closes (after its `Changed`): something that reacts per
+edit (the timeline's conflict prompt) waits for it while `IsBatching`, so a batch prompts once.
+
 ## The change log
 
 `schedule.Changed += set => ...` raises one `ChangeSet` per edit, per `EditHistory` edit, undo or
@@ -221,7 +238,7 @@ request format is in the repository README, section "On a server".
 
 ## Not supported yet (say so rather than work around it silently)
 
-Time zones; levelling a backward project; levelling that splits an event with buffers or splits of its own; deleting resources; thread safety (one schedule per request or per UI).
+Time zones; levelling a backward project; levelling that splits an event with buffers or splits of its own; thread safety (one schedule per request or per UI).
 
 ## Performance notes
 

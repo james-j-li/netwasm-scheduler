@@ -166,6 +166,10 @@ time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>`
   it; the edited bar lands with a spring, and shakes if it now overlaps something. After Level the
   bars move as a wave across the screen. Zooming eases the bars in; showing the critical path fades
   the rest back. A system setting for reduced motion (or `Animate = false`) turns all of it off.
+- **Callbacks** (0.7.0) for clicks, hovers, date clicks, drawn ranges, each drag's start, move and end, the
+  selection, the time on screen and resources; see [Callbacks](#callbacks).
+- **Edit rules and the time axis** (0.7.0): per-event and default edit flags, no-overlap events, an area an event
+  must stay in, a valid range, hidden days and visible hours; see [Edit rules and the time axis](#edit-rules-and-the-time-axis).
 
 ## Phones and touch
 
@@ -215,9 +219,75 @@ scroll at 360 px, and its own menus inside the screen. The audit before and afte
 
 **The rule:** a demo is not done until it passes at phone size by touch (`PHONE=1 node bench/demos.mjs`, in CI).
 
+## Callbacks
+
+Since 0.7.0 a host can hear what the user does, as it happens. Each is a `TimelineOptions` property; set only the ones
+you need, since a timeline with none carries none of their code. Every argument says whether a finger did it (`Touch`),
+and the pointer ones carry `ClientX`/`ClientY` (moved where a 320 × 300 px popup fits).
+
+| Callback | Argument | When it fires | Touch |
+|---|---|---|---|
+| `OnEventClick` | `EventClickArgs` | A click on a bar, after it is selected. | A tap on a bar. |
+| `OnEventDoubleClick` | `EventClickArgs` | A double-click on a bar, before rename in place; `Handled = true` stops the rename. | A tap on the selected bar. |
+| `OnEventHover` | `EventHoverArgs` | The pointer comes onto a bar or leaves it (`Entered`). | A bar is selected or let go. |
+| `OnDateClick` | `DateClickArgs` | A click on empty chart space: `Time`, `SnappedTime`, `ResourceId`, `IsWorkingTime`. | A tap on empty space. |
+| `CanSelect` | `SelectArgs` → `bool` | While a range is drawn on empty space (either mode): false shows it refused, and letting go does nothing. | While a long press and drag draws it. |
+| `OnSelect` | `SelectArgs` | A range drawn on empty space was let go, with `SelectMode = SelectMode.Report`: `Start`, `End`, `ResourceId` and its rectangle. Nothing is made, and the range stays drawn. | A long press, a drag, let go. |
+| `OnUnselect` | `SelectArgs` | The drawn range was cleared: Escape, a click elsewhere, `ClearSelectionRange()`. | A tap elsewhere. |
+| `OnDragStart` | `DragArgs` | A bar's first movement (not the press), and before each arrow-key step (`Keyboard`). `Cancel = true` stops it. | The long press lifts the bar and it moves. |
+| `OnDragMove` | `DragArgs` | While it moves, at most once a frame, with the snapped `Start`, `Work` and `ResourceId` it would drop at. Never for the keyboard. | The same. |
+| `OnDragEnd` | `DragArgs` | It was let go (`Committed`), or Escape put it back (not committed). `Revert()` undoes a committed one. | The same. |
+| `OnResizeStart`, `OnResizeMove`, `OnResizeEnd` | `DragArgs` | The same for an edge (`Edge` is `Start` or `End`; + and − are the keyboard's). | Dragging a handle. |
+| `OnSelectionChanged` | `SelectionChangedArgs` | Once per change of what is selected, by any source: `EventIds`, `PrimaryId`, `SelectedLink`, `SelectionMode`. | `Touch`: the last pointer was a finger. |
+| `OnVisibleRangeChanged` | `VisibleRangeArgs` | Once a scroll or zoom has rested 120 ms, and once after the first render: `Start`, `End`, `Scale`, `Preset`. | `Touch`: a swipe or pinch. |
+| `OnResourceAdded`, `OnResourceChanged`, `OnResourceRemoved` | `ResourceArgs` | `AddResource`, `RenameResource` (`OldName`), `RemoveResource`, and their undo. | From code, not a gesture. |
+
+The order, for a mouse drag: `OnDragStart` on the first movement, `OnDragMove` up to once a frame, the drop (one undo),
+`OnDragEnd` with `Committed`. For an arrow key on a selected bar: `OnDragStart` (`Keyboard`), the step, `OnDragEnd`,
+and no move. For a long press and drag with a finger: the same as the mouse, with `Touch`. A click selects first
+(`OnSelectionChanged`), then `OnEventClick`.
+
+```csharp
+var timeline = new TimelineModel(schedule, new TimelineOptions
+{
+    OnEventClick = a => panel.Show(a.EventId, a.ClientX, a.ClientY),
+    OnDateClick = a => status.Value = $"{a.SnappedTime:g} on {a.ResourceId}{(a.IsWorkingTime ? "" : " (off)")}",
+    SelectMode = SelectMode.Report,                 // a drag on empty space draws a range; nothing is made
+    CanSelect = a => a.End - a.Start <= TimeSpan.FromDays(5),
+    OnSelect = a => form.OpenAt(a.Start, a.End, a.ResourceId, a.Left, a.Top),
+    OnDragStart = a => a.Cancel = a.Event.Name == "Fixed",
+    OnDragEnd = a => { if (a.Committed && !server.Accepts(a)) a.Revert(); },
+    OnVisibleRangeChanged = a => LoadMore(a.Start, a.End),
+});
+timeline.AddResource("Night crew");              // and RenameResource, RemoveResource(id, moveEventsTo)
+```
+
+## Edit rules and the time axis
+
+Also since 0.7.0, the timeline can say what may be edited and which time is shown.
+
+| Option or method | What it does |
+|---|---|
+| `Editable`, `StartEditable`, `DurationEditable`, `ResourceEditable`, `AllowOverlap` (`TimelineOptions`, all true by default) | The defaults for every event. A bar that may not move shows a lock and refuses with a reason; `AllowOverlap = false` refuses a drop onto another event. |
+| `ScheduledEvent.Editable` … `AllowOverlap` (`bool?`), set with `Schedule.SetEditFlags(id, EventEditFlags)` or `timeline.SetEditFlags` | One event's own choice; null takes the default. One undo. |
+| `ScheduledEvent.ConstrainTo` (`EventArea`: `From`, `To`, `ResourceIds`, `Calendar`), set with `SetConstrainTo(id, area)` | Where it may go. While it is dragged the allowed area is lit and the rest dimmed; a drop outside is refused with what it broke. |
+| `Schedule.EditableByDefault` | The engine's default for `Editable` (the timeline's `Editable = false` sets it). |
+| `ValidRange` (`TimeWindow`: `Start`, `End`), `SetValidRange` | Time outside is hatched; the scroll, zoom and Today stop at it. |
+| `HiddenDays` (`DayOfWeek[]`), `SetHiddenDays` | Those days take no width (an event on them shows as a thin seam); drags and new events skip them. |
+| `VisibleHours` (`HourRange(from, to)`), `SetVisibleHours` | At Days and closer, each day shows only those hours, stretched over its width (a drag past the last hour lands the next morning); further out every hour shows. |
+
+New tokens (both themes; a host may set them):
+
+| Token | Light | Dark | For |
+|---|---|---|---|
+| `--tl-lock` | `#6b6a80` | `#c9c8d8` | The lock on a bar that may not move; the edges of the valid range and of a hidden-day seam. |
+| `--tl-allowed` | `rgba(16, 185, 129, 0.1)` | `rgba(52, 211, 153, 0.12)` | The area an event may go to, while it is dragged. |
+| `--tl-disallowed` | `rgba(60, 55, 90, 0.09)` | `rgba(0, 0, 0, 0.3)` | The rest, while it is dragged. |
+| `--tl-out-of-range` | `rgba(90, 85, 140, 0.14)` | `rgba(255, 255, 255, 0.09)` | The hatch over time outside `ValidRange`. |
+
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 55 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 67 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them (worded for a finger on a touch screen), the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -280,6 +350,18 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Long press settings](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=long-press-settings) | `long-press-settings` |
 |  | [Compact grid on small screens](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=compact-grid) | `compact-grid` |
 |  | [Multi-select mode](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=multi-select-mode) | `multi-select-mode` |
+| Callbacks | [Click and hover callbacks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=click-hover) | `click-hover` |
+|  | [Date click](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=date-click) | `date-click` |
+|  | [Range select](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=range-select) | `range-select` |
+|  | [Drag lifecycle](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=drag-lifecycle) | `drag-lifecycle` |
+|  | [Selection and visible range callbacks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=selection-range) | `selection-range` |
+|  | [Add and remove resources](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=resources) | `resources` |
+| Limits | [Per-event edit flags](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=edit-flags) | `edit-flags` |
+|  | [No-overlap events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=no-overlap) | `no-overlap` |
+|  | [Constrain to a window](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=constrain-to) | `constrain-to` |
+|  | [Valid range](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=valid-range) | `valid-range` |
+|  | [Hidden days](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=hidden-days) | `hidden-days` |
+|  | [Visible hours](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=visible-hours) | `visible-hours` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of
@@ -291,12 +373,12 @@ them in Chromium on each CI run, on a desktop and on two phones by touch (see [R
 |---|---|
 | `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays); the four dependency types with lag or lead; date constraints, deadlines and pinned events; and forward or backward scheduling. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
-| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 55 small demos in ten groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 67 small demos in twelve groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
 | `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
 | `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
-| `tests/` | 105 engine tests, 11 server tests and 66 demo catalog tests (see [Tests](#tests)). |
-| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 92 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down; and since 0.6: the four link types by the half of the target, an Alt-drag pin and its undo, bars on second resources, split events in parts and buffers, dragging a part and a second resource's bar, and a drop at 100,000 events with every rule in play (assignments, effort, splits and buffers included) under 16 ms; and since 0.6.1, on a Pixel 7 by touch: the page fits, a swipe on a bar scrolls and changes nothing, a long press moves a bar, the end handle resizes, a dot links, a pinch zooms, a long press held still opens the menu in selection mode, and swiping at 20,000 events keeps every frame under 33 ms. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
+| `tests/` | 111 engine tests, 12 server tests and 105 demo catalog tests (see [Tests](#tests)). |
+| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 129 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down; and since 0.6: the four link types by the half of the target, an Alt-drag pin and its undo, bars on second resources, split events in parts and buffers, dragging a part and a second resource's bar, and a drop at 100,000 events with every rule in play (assignments, effort, splits and buffers included) under 16 ms; and since 0.6.1, on a Pixel 7 by touch: the page fits, a swipe on a bar scrolls and changes nothing, a long press moves a bar, the end handle resizes, a dot links, a pinch zooms, a long press held still opens the menu in selection mode, and swiping at 20,000 events keeps every frame under 33 ms; and since 0.7.0, on the gallery's bench page (`?bench=callbacks`, every callback set and logged): each callback's order and arguments for a mouse drag, a resize, Escape, `Revert()`, a click, an arrow key and a scroll, no frame over 33 ms while `OnDragMove` runs, and by touch on a Pixel 7 the tap, empty-space tap, long-press range, long-press drag and swipe, each with `Touch`; and on a folded axis (`?bench=timeline&hidden=1`: no weekends, 7–19, a valid range): no weekend or night ticks, flings, Ctrl+wheel zooms and drags under 33 ms, drops that land on shown time, a bar dragged one day from a Friday that starts on the Monday at the same time of day, and the scroll stopping at the valid range. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
 
 ### How the timeline divides the work
 
@@ -563,7 +645,10 @@ levelling moved (`id`, `from`, `to`, `delayHours`, `split`).
    from code now), and ranges the engine schedules around.
 6. **Roll-ups:** a group's bars summarised into one bar on its header row, and a histogram per group.
 7. **The minimap's detail:** the critical path and the selection marked on it.
-8. **Size.** 991 KB in 0.6.1 (978 KB in 0.6.0, 889 KB in 0.5.0; the 0.6 rules added about 34 KB, the richer calendars,
+8. **Size.** 997 KB in 0.7.0 (1,021,100 bytes, against a 998 KB budget; the gallery, its own app, is 1,715 KB against
+   1,727 KB). The callbacks, the edit rules and the axis limits are each built only from their own options' setters,
+   so the performance demo, which sets none of them, grew by 6 KB, mostly the selection range, the wide compact grid
+   and the batched conflict prompt. 991 KB in 0.6.1 (978 KB in 0.6.0, 889 KB in 0.5.0; the 0.6 rules added about 34 KB, the richer calendars,
    assignments, effort, splits, buffers and levelling options about 47 KB more, the touch model about 13 KB; the conflict
    prompts are left out of an app that does not set `OnConflict`; the gallery is its own app of 1,529 KB). The biggest parts left are the delegates behind lambdas (about 60 KB) and
    generic collections (about 40 KB); fewer closures in the view would take some of that.
@@ -649,6 +734,9 @@ The engine tests cover:
   full reschedule and 150 undone for calendars, assignments, splits, buffers and levelling; the generated rules
   project (`DemoProject.Create(rules: true)`) moved incrementally against a full pass; an edit and its fix joined
   into one undo step at the history's limit (`JoinLast`);
+- 0.7.0: edit flags and areas (one undo each, no dates changed), an area's window, resources and calendar, levelling
+  around locked events and a locking default, and adding, renaming and removing resources (one undo each, an event on
+  two resources losing only the removed one, 150 random edits with resources undone back to the exact original);
 - a 20,000-event run.
 
 The demo catalog tests (`tests/Scheduling.Demos.Tests`) build every demo outside a browser: ids are
@@ -657,7 +745,14 @@ reads as plain C# (`new TimelineModel(`, no `ctx.`), its schedule reproduces its
 its rows fit its box, no step is done before anything is tried, and the steps of `create-delete`, a
 refused drop and a link tick through the probe. Since 0.6.1 they also cover the touch model without a browser: a
 long press starting selection mode and adding to it, the long press delays, each touch action (and what read-only
-leaves), and the compact grid folding, opening and coming back, with popup points kept on a 360 px screen.
+leaves), and the compact grid folding, opening and coming back, with popup points kept on a 360 px screen. Since
+0.7.0: each callback's arguments and order (clicks, double-click `Handled`, hovers, date clicks, both select modes and
+the veto, drags, resizes, keyboard steps, Escape, `Revert()`, the visible range, resources and their undo), that a
+timeline with no callback builds none of their code, the edit flags and `AllowOverlap` refusing before `CanEdit`,
+areas, levelling leaving a locked event, the valid range, hidden days and visible hours (a drop across the fold, the
+setters keeping the middle of the screen, nothing set keeping the plain axis), a conflict inside a batch raised once,
+and the time-range labels and wide compact grid. The server tests round-trip the new event fields (edit flags,
+`AllowOverlap`, `ConstrainTo`).
 
 ## Releasing
 

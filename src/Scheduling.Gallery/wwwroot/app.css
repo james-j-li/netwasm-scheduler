@@ -78,6 +78,7 @@ html, body { margin: 0; height: 100%; }
   --g-bg: #0f0e15; --g-surface: #17161f; --g-text: #ecebf3; --g-muted: #a3a2b8; --g-border: #2d2c3a;
   --g-soft: #23222e; --g-accent: #a78bfa; --g-accent-text: #14131b; --g-done: #4ade80; --g-code: #1c1b26;
   --primary: #a78bfa; --primary-foreground: #14131b;
+  --border: #2d2c3a; /* the page's light --border would show through to the timeline's lines */
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -85,6 +86,7 @@ html, body { margin: 0; height: 100%; }
     --g-bg: #0f0e15; --g-surface: #17161f; --g-text: #ecebf3; --g-muted: #a3a2b8; --g-border: #2d2c3a;
     --g-soft: #23222e; --g-accent: #a78bfa; --g-accent-text: #14131b; --g-done: #4ade80; --g-code: #1c1b26;
     --primary: #a78bfa; --primary-foreground: #14131b;
+    --border: #2d2c3a;
     color-scheme: dark;
   }
 }

@@ -137,6 +137,12 @@
   --tl-minimap-over: #dc2626;
   --tl-minimap-frame: #6d28d9;
   color: var(--tl-text);
+  /* 0.7.0: an event's rules: the lock mark on a bar that cannot move; while a bar with an area is dragged, where it may go
+     (tinted) and the rest (dimmed). */
+  --tl-lock: #6b6a80;
+  --tl-allowed: rgba(16, 185, 129, 0.1);
+  --tl-disallowed: rgba(60, 55, 90, 0.09);
+  --tl-out-of-range: rgba(90, 85, 140, 0.14);
 }
 
 /* Dark: the same tokens, for a dark page. Two copies of one block, because CSS cannot share it between a
@@ -214,6 +220,10 @@
   --tl-minimap-fill: #a78bfa;
   --tl-minimap-over: #f87171;
   --tl-minimap-frame: #c4b5fd;
+  --tl-lock: #c9c8d8;
+  --tl-allowed: rgba(52, 211, 153, 0.12);
+  --tl-disallowed: rgba(0, 0, 0, 0.3);
+  --tl-out-of-range: rgba(255, 255, 255, 0.09);
 }
 @media (prefers-color-scheme: dark) {
   .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
@@ -289,6 +299,10 @@
   --tl-minimap-fill: #a78bfa;
   --tl-minimap-over: #f87171;
   --tl-minimap-frame: #c4b5fd;
+    --tl-lock: #c9c8d8;
+    --tl-allowed: rgba(52, 211, 153, 0.12);
+    --tl-disallowed: rgba(0, 0, 0, 0.3);
+    --tl-out-of-range: rgba(255, 255, 255, 0.09);
 }
 }
 
@@ -428,6 +442,8 @@
 .tl-compact .tl-row-label { font-size: 0.75rem; }
 .tl-row-name { overflow: hidden; text-overflow: ellipsis; min-width: 2.5rem; }
 .tl-cell-name .tl-cal { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The narrow (phone) names column has no room for a calendar chip (it would read "0..." and squeeze the name): the opened grid shows it. */
+.tl-narrow:not(.tl-grid-open) .tl-cell-name .tl-cal { display: none; }
 .tl-labels:focus { outline: none; }
 .tl-labels > [role=row]:focus { outline: none; }
 .tl-labels > [role=row]:focus-visible, .tl-labels > [role=row].focused:focus { box-shadow: inset 0 0 0 2px var(--tl-ring); }
@@ -445,6 +461,17 @@
 .tl-zebra .tl-row.odd:not(.own-calendar), .tl-zebra .tl-row-label.odd { background-color: var(--tl-zebra); }
 /* Today's column: one element behind every row. */
 .tl-today { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; background: var(--tl-today); }
+/* 0.7.0: outside the valid range (ValidRange), hatched: a small tile, cheap at any width. */
+.tl-out-of-range { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.tl-out-of-range::before, .tl-out-of-range::after {
+  content: ""; position: absolute; top: 0; bottom: 0;
+  background: linear-gradient(135deg, var(--tl-out-of-range) 25%, transparent 25% 50%, var(--tl-out-of-range) 50% 75%, transparent 75%) 0 0 / 8px 8px;
+}
+.tl-out-of-range::before { left: 0; width: var(--tl-x0, 0); box-shadow: inset -1px 0 var(--tl-lock); }
+.tl-out-of-range::after { left: var(--tl-x1, 0); right: 0; box-shadow: inset 1px 0 var(--tl-lock); }
+/* 0.7.0: an event on a hidden day or hour (HiddenDays, VisibleHours): a thin seam mark where it would be. */
+.bar.seam { width: 6px !important; margin-left: -3px; padding: 0; font-size: 0; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--tl-surface), 0 0 0 2.5px var(--tl-lock); }
+.bar.seam > * { display: none; }
 .tl-cal { font-size: 0.68rem; color: var(--tl-muted); padding: 0 0.3rem; border: 1px solid var(--tl-border); border-radius: 999px; line-height: 1.5; }
 
 /* 0.6.1: a finger scrolls (the browser's own scroll, with momentum, on to the page at the end); timeline.mjs takes a
@@ -498,11 +525,16 @@
   color: var(--tl-r-text); background: var(--tl-surface); border: 1px solid var(--tl-r-hatch); border-top: 0; border-radius: 0 0 0.4rem 0.4rem;
 }
 .tl-range-label.deadline span { position: absolute; left: 0; border-radius: 0 0.4rem 0.4rem 0; border-left: 2px solid var(--tl-r-text); }
+/* 0.7.0: with no groups the first row has bars: the names sit in the header's top band instead of hanging over them. */
+.tl-range-label.in-head { top: 0; height: 26px; z-index: 1; }
+.tl-range-label.in-head span { position: absolute; left: 0; top: 50%; translate: 0 -50%; border-top: 1px solid var(--tl-r-hatch); border-radius: 0.4rem; }
+.tl-range-label.in-head.deadline span { border-radius: 0 0.4rem 0.4rem 0; }
 /* A pill that would cover the one before it is a dot on its time; its name is in the tooltip. */
 .tl-range-label.dot span {
   position: absolute; left: -4px; top: 3px; width: 9px; height: 9px; max-width: none; padding: 0; font-size: 0; line-height: 0;
   border: 1px solid var(--tl-surface); border-radius: 50%; background: var(--tl-r-text); pointer-events: auto; cursor: default;
 }
+.tl-range-label.in-head.dot span { top: 50%; }
 /* 0.6: a calendar's day off, hatched finely at 45 degrees (ranges are hatched at 135 degrees, wider): a small tile,
    not a repeating gradient over a tall band. Across every row for the schedule's calendar; inside a row for a
    resource on its own. A day worked out of the week covers the weekend's shading, with a line along its top. */
@@ -564,6 +596,18 @@
 .bar::before { left: 0; width: 4px; } /* with the 3px edge beside it: the 6px timeline.mjs takes for the left edge */
 .bar::after { right: 0; width: 8px; }
 .tl-readonly .bar { cursor: default; }
+/* 0.7.0: an event's rules. A locked edge has no handle; a bar that cannot move shows the not-allowed cursor and, on hover or
+   selected, a small lock at its end. */
+.bar.lock-s::before, .bar.lock-e::after { display: none; }
+.bar.lock-x.lock-y { cursor: not-allowed; }
+.bar.lock-x.lock-y:hover::after, .bar.lock-x.lock-y.selected::after {
+  display: block; right: 4px; top: 50%; width: 8px; height: 9px; margin-top: -5px; cursor: not-allowed; background: var(--tl-lock);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 9'%3E%3Cpath d='M1 4V2.5a3 3 0 0 1 6 0V4h1v5H0V4zm1.5 0h3V2.5a1.5 1.5 0 0 0-3 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 9'%3E%3Cpath d='M1 4V2.5a3 3 0 0 1 6 0V4h1v5H0V4zm1.5 0h3V2.5a1.5 1.5 0 0 0-3 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.tl-area { position: absolute; top: 0; pointer-events: none; }
+.tl-area-out { fill: var(--tl-disallowed); }
+.tl-area-in { fill: var(--tl-allowed); }
 .tl-readonly .bar::before, .tl-readonly .bar::after { display: none; }
 /* ---- milestones: a diamond at its instant, its label beside it ---------------------------- */
 .tl-viewport .bar.milestone {
@@ -725,6 +769,9 @@
   position: absolute; height: var(--tl-bar-height); border-radius: var(--tl-bar-radius); pointer-events: none;
   box-sizing: border-box; border: 1.5px dashed var(--tl-accent); background: var(--tl-today);
 }
+/* 0.7.0: a range refused by CanSelect while it is drawn; a range kept in Report mode until it is cleared. */
+.tl-new.refused { border-color: var(--tl-conflict); background: var(--tl-conflict-chip); }
+.tl-new.kept { border-style: solid; background: var(--tl-range-accent); }
 /* Renaming in place: a text box over the bar. */
 .tl-rename {
   position: absolute; box-sizing: border-box; height: var(--tl-bar-height); pointer-events: auto;
@@ -828,6 +875,12 @@
 .tl-narrow .tl-count, .tl-narrow:not(.tl-grid-open) .tl-lanes, .tl-narrow .tl-pane-resize, .tl-narrow:not(.tl-grid-open) .tl-col-resize { display: none; }
 .tl-narrow:not(.tl-grid-open) .tl-col-head.c0 { padding-right: 30px; }
 .tl-narrow .tl-foot-corner { padding: 0 0.4rem; overflow: hidden; white-space: nowrap; }
+/* 0.7.0: open with six columns or more: they keep their widths and scroll sideways under the first, which stays. */
+.tl-grid-wide .tl-corner { overflow: hidden; }
+.tl-grid-wide .tl-labels, .tl-grid-wide .tl-corner { touch-action: pan-y; }
+.tl-grid-wide .tl-row-label > :not(.c0), .tl-grid-wide .tl-corner > .tl-col-head:not(.c0) { translate: calc(-1 * var(--tl-grid-x, 0px)) 0; }
+.tl-grid-wide .tl-cell.last, .tl-grid-wide .tl-col-head.last { flex: none; }
+.tl-grid-wide .tl-cell.c0, .tl-grid-wide .tl-col-head.c0 { position: relative; z-index: 1; background: var(--tl-surface); box-shadow: 1px 0 0 var(--tl-grid); }
 
 /* ---- motion ------------------------------------------------------------------------------ */
 .bar { transition: box-shadow 0.15s ease-out; }

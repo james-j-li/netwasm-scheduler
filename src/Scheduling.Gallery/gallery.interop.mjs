@@ -43,3 +43,13 @@ export function getPref(key) {
 export function setPref(key, value) {
   try { localStorage.setItem(key, value); } catch { /* private mode */ }
 }
+
+// 0.7.0: the bench pages (?bench=, BenchPage.cs): every callback's line, for bench/timeline.mjs to read.
+export function hookLog(line) {
+  (globalThis.__hooks ??= []).push(line);
+}
+
+export function benchStart(onRevert) {
+  globalThis.__hooks ??= [];
+  globalThis.__revert = onRevert;
+}

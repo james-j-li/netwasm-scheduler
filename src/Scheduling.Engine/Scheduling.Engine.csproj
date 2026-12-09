@@ -13,5 +13,8 @@
   <ItemGroup>
     <!-- The change-log replay test brings removed events back as an undo does. -->
     <InternalsVisibleTo Include="Scheduling.Engine.Tests" />
+    <!-- 0.7.0: the timeline (and the demo tests, which compile its sources) watches for events with edit rules (IRulesWatcher), to build its checks only then. -->
+    <InternalsVisibleTo Include="Scheduling.Timeline" />
+    <InternalsVisibleTo Include="Scheduling.Demos.Tests" />
   </ItemGroup>
 </Project>

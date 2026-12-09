@@ -113,6 +113,12 @@ public sealed class EditHistory
         }
     }
 
+    /// <summary>
+    /// 0.7.0: raised once after the outermost <see cref="Batch(string)"/> ends (its edits are one undo step by then), so a
+    /// check made for each edit can wait for the end and run once.
+    /// </summary>
+    public event Action? BatchEnded;
+
     private void EndBatch()
     {
         if (--_batchDepth > 0)
@@ -133,6 +139,8 @@ public sealed class EditHistory
         {
             Schedule.EndChanges();
         }
+
+        BatchEnded?.Invoke();
     }
 
     private sealed class BatchScope(EditHistory history) : IDisposable
@@ -364,6 +372,78 @@ public sealed class EditHistory
         return changed;
     }
 
+    /// <summary>0.7.0: <see cref="Schedule.AddResource"/>, remembered: an undo takes it away again, a redo brings back the same id.</summary>
+    public Resource AddResource(string name, WorkCalendar? calendar = null)
+    {
+        var r = Schedule.AddResource(name, calendar);
+        Push(new ResourceEdit("Add " + name, r.Id, null, null));
+        return r;
+    }
+
+    /// <summary>0.7.0: <see cref="Schedule.RenameResource"/>, remembered.</summary>
+    public void RenameResource(int resourceId, string name)
+    {
+        var before = Schedule.Resources[resourceId].Name;
+        Schedule.RenameResource(resourceId, name);
+        Push(new ResourceEdit("Rename " + before, resourceId, before, name));
+    }
+
+    /// <summary>
+    /// 0.7.0: takes a resource away, one undo step. A resource with events is refused (false, nothing changes) unless
+    /// <paramref name="moveEventsTo"/> names another: they move there first (an event already on that one only leaves
+    /// this one), in the same step.
+    /// </summary>
+    public bool RemoveResource(int resourceId, int? moveEventsTo = null)
+    {
+        var r = Schedule.Resources[resourceId];
+        var events = Schedule.EventsOn(resourceId);
+        if (r.IsRemoved || (events.Count > 0 && (moveEventsTo is not int to || to == resourceId || (uint)to >= (uint)Schedule.Resources.Count || Schedule.Resources[to].IsRemoved)))
+        {
+            return false;
+        }
+
+        using (Batch("Remove " + r.Name))
+        {
+            if (moveEventsTo is int target)
+            {
+                foreach (var e in new List<ScheduledEvent>(events))
+                {
+                    if (e.IsAssignedTo(target))
+                    {
+                        RemoveAssignment(e.Id, resourceId);
+                    }
+                    else
+                    {
+                        Reassign(e.Id, resourceId, target);
+                    }
+                }
+            }
+
+            Schedule.RemoveResource(resourceId);
+            Push(new ResourceEdit("Remove " + r.Name, resourceId, null, null) { Removing = true });
+        }
+
+        return true;
+    }
+
+    /// <summary>0.7.0: <see cref="Schedule.SetEditFlags"/>, remembered.</summary>
+    public void SetEditFlags(int eventId, EventEditFlags flags)
+    {
+        var e = Schedule.Events[eventId];
+        var edit = new RulesChanged("Edit rules of " + e.Name, eventId, e.EditFlags, flags, e.ConstrainTo, e.ConstrainTo);
+        Schedule.SetEditFlags(eventId, flags);
+        Push(edit);
+    }
+
+    /// <summary>0.7.0: <see cref="Schedule.SetConstrainTo"/>, remembered.</summary>
+    public void SetConstrainTo(int eventId, EventArea? area)
+    {
+        var e = Schedule.Events[eventId];
+        var edit = new RulesChanged("Limit " + e.Name, eventId, e.EditFlags, e.EditFlags, e.ConstrainTo, area);
+        Schedule.SetConstrainTo(eventId, area);
+        Push(edit);
+    }
+
     /// <summary><see cref="Schedule.Rename"/>, remembered.</summary>
     public void Rename(int eventId, string name)
     {
@@ -581,6 +661,13 @@ public sealed class EditHistory
 
     private IReadOnlyCollection<int> Apply(Edit edit, bool undoing)
     {
+        if (edit.ApplyTo(Schedule, undoing) is { } done)
+        {
+            // An edit that applies itself (0.7.0 rules): a virtual call, so that what only it needs stays out of a download
+            // that never makes one.
+            return done;
+        }
+
         switch (edit)
         {
             case Group group:
@@ -645,6 +732,16 @@ public sealed class EditHistory
 
             case Unlinked unlinked:
                 return Schedule.RemoveDependency(unlinked.Dependencies[0].From, unlinked.Dependencies[0].To);
+            case ResourceEdit res when res.Before is not null:
+                Schedule.RenameResource(res.ResourceId, undoing ? res.Before : res.After!);
+                return Array.Empty<int>();
+            case ResourceEdit res when res.Removing != undoing:
+                // Undoing an add, or redoing a removal: the slot is taken away again.
+                Schedule.RemoveResource(res.ResourceId);
+                return Array.Empty<int>();
+            case ResourceEdit res:
+                Schedule.RestoreResource(res.ResourceId);
+                return Array.Empty<int>();
             case LagChanged lag:
             {
                 var d = undoing ? lag.Before : lag.After;
@@ -684,6 +781,9 @@ public sealed class EditHistory
     private abstract class Edit(string label)
     {
         public string Label { get; } = label;
+
+        // Null: Apply's switch applies it.
+        public virtual IReadOnlyCollection<int>? ApplyTo(Schedule schedule, bool undoing) => null;
     }
 
     private sealed class Single(string label, int eventId, Inputs before, Inputs after) : Edit(label)
@@ -750,6 +850,39 @@ public sealed class EditHistory
     private sealed class Unlinked(string label, List<Dependency> dependencies) : Edit(label)
     {
         public List<Dependency> Dependencies { get; } = dependencies;
+    }
+
+    /// <summary>0.7.0: an event's edit flags or its area changed.</summary>
+    private sealed class RulesChanged(string label, int eventId, EventEditFlags before, EventEditFlags after, EventArea? areaBefore, EventArea? areaAfter) : Edit(label)
+    {
+        public int EventId { get; } = eventId;
+
+        public EventEditFlags Before { get; } = before;
+
+        public EventEditFlags After { get; } = after;
+
+        public EventArea? AreaBefore { get; } = areaBefore;
+
+        public EventArea? AreaAfter { get; } = areaAfter;
+
+        public override IReadOnlyCollection<int> ApplyTo(Schedule schedule, bool undoing)
+        {
+            schedule.SetEditFlags(EventId, undoing ? Before : After);
+            schedule.SetConstrainTo(EventId, undoing ? AreaBefore : AreaAfter);
+            return new[] { EventId };
+        }
+    }
+
+    /// <summary>0.7.0: a resource added (or removed, <see cref="Removing"/>), or renamed (<see cref="Before"/> set).</summary>
+    private sealed class ResourceEdit(string label, int resourceId, string? before, string? after) : Edit(label)
+    {
+        public int ResourceId { get; } = resourceId;
+
+        public string? Before { get; } = before;
+
+        public string? After { get; } = after;
+
+        public bool Removing { get; init; }
     }
 
     /// <summary>A dependency's lag or type changed.</summary>

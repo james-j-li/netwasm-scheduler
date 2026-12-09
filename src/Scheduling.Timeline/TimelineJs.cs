@@ -126,6 +126,14 @@ internal static partial class TimelineJs
     [JSImport("histogramSet", Module)]
     public static partial void HistogramSet([JSMarshalAs<JSType.Array<JSType.Number>>] double[] strips);
 
+    /// <summary>0.7.0: the callbacks' answer to timeline.mjs: "ok" or "no" (a range being drawn may be, or not), "clear" (the drawn range goes).</summary>
+    /// <summary>0.7.0: while a bar with an area is dragged, tint "x,y,w,h;..." (body px) and dim the rest of x0..x1 by height.</summary>
+    [JSImport("areaShow", Module)]
+    public static partial void AreaShow(string rects, double x0, double x1, double height);
+
+    [JSImport("hookSay", Module)]
+    public static partial void HookSay(string what);
+
     [JSImport("scrollTo", Module)]
     public static partial void ScrollTo(double left, double top, bool smooth);
 

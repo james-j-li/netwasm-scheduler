@@ -123,10 +123,12 @@ if (process.env.PHONE) {
     }, selector);
     // The demo's box in the middle of the screen and the bar (by name) scrolled into the timeline's visible part (a
     // finger would swipe there first); its middle, or null.
-    const bar = async (name) => {
+    // With lead, it is scrolled to that far right of the grid whether it shows or not (away from the edge that scrolls on
+    // its own while a bar is held near it).
+    const bar = async (name, lead) => {
       await page.evaluate(() => document.querySelector('[data-demo-box]')?.scrollIntoView({ block: 'center' }));
       await wait(100);
-      await page.evaluate((name) => {
+      await page.evaluate(([name, lead]) => {
         const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name);
         if (!b) return;
         const v = b.closest('.tl-viewport');
@@ -134,8 +136,8 @@ if (process.env.PHONE) {
         const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? body.left;
         const r = b.getBoundingClientRect();
         const right = Math.min(v.getBoundingClientRect().right, innerWidth);
-        if (r.left < grid + 4 || r.right > right - 4) v.scrollLeft += r.left - grid - 24;
-      }, name);
+        if (r.left < grid + 4 || r.right > right - 4 || lead != null) v.scrollLeft += r.left - grid - (lead ?? 24);
+      }, [name, lead]);
       await wait(250);
       return page.evaluate((name) => {
         const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name);
@@ -311,9 +313,18 @@ if (process.env.PHONE) {
     const toggle = await at('[data-demo-box] .tl-grid-toggle');
     if (toggle) await tap(toggle);
     await settle();
+    // 0.7.0: six columns keep their widths; a swipe over the grid brings Role clear of its edge first.
+    const roleOff = await page.evaluate(() => {
+      const corner = document.querySelector('[data-demo-box] .tl-corner').getBoundingClientRect();
+      const role = document.querySelector('[data-demo-box] .tl-col-head[data-col="role"]').getBoundingClientRect();
+      const cell = document.querySelector('[data-demo-box] .tl-labels .tl-row-label .tl-cell.c1').getBoundingClientRect();
+      return { over: Math.max(0, role.right - (corner.right - 34)), y: Math.round(cell.top + cell.height / 2), x: Math.round(corner.right - 60) };
+    });
+    if (roleOff.over > 0) await drag({ x: roleOff.x, y: roleOff.y }, { x: roleOff.x - Math.ceil(roleOff.over) - 10, y: roleOff.y });
+    await settle();
     const sort = await at('[data-demo-box] .tl-col-head[data-col="role"] .tl-sort');
     if (sort) await tap(sort);
-    check(!!toggle && !!sort && await tick(1), `${tag} Grid (columns): › opens the compact grid and tapping Role sorts`);
+    check(!!toggle && !!sort && await tick(1), `${tag} Grid (columns): › opens the compact grid, a swipe brings Role into view (${Math.round(roleOff.over)} px) and tapping it sorts`);
 
     // Navigation: a pinch apart over the bars.
     await open('zoom');
@@ -335,7 +346,15 @@ if (process.env.PHONE) {
     const open1 = await tick(1);
     const handleAt = await at('[data-demo-box] .tl-grid-toggle');
     if (handleAt) await tap(handleAt);
-    check(open1 && !!handleAt && await tick(2), `${tag} Touch (compact-grid): compact on a phone, and › opens the grid`);
+    // 0.7.0: six columns, so the open grid scrolls sideways under a finger.
+    const gridAt = await page.evaluate(() => {
+      const cell = document.querySelector('[data-demo-box] .tl-labels .tl-row-label .tl-cell.c2');
+      const r = cell?.getBoundingClientRect();
+      return r ? { x: Math.round(Math.min(r.left + r.width / 2, innerWidth - 40)), y: Math.round(r.top + r.height / 2) } : null;
+    });
+    if (gridAt) await drag(gridAt, { x: gridAt.x - 140, y: gridAt.y });
+    const gridX = await page.evaluate(() => parseFloat(document.querySelector('[data-demo-box] .tl-viewport').style.getPropertyValue('--tl-grid-x')) || 0);
+    check(open1 && !!handleAt && await tick(2) && gridX > 0 && await tick(3), `${tag} Touch (compact-grid): compact on a phone, › opens the grid, and a swipe scrolls its six columns (${gridX} px)`);
     await open('multi-select-mode');
     const three = await visible(3);
     if (three.length === 3) { await press(three[0]); }
@@ -345,6 +364,144 @@ if (process.env.PHONE) {
     await open('long-press-settings');
     await button('on-a-bar', '800 ms');
     check(await tick(1), `${tag} Touch (long-press-settings): tapping 800 ms ticks its step`);
+    // Callbacks (0.7.0): a tap is a click, a tap on the selected bar a double-click, a tap on empty space lets it go
+    // (hover false); a tap on empty space is a date click; a long press and a drag draws a range and opens the form.
+    await open('click-hover');
+    b = await bar('Podcast record');
+    if (b) { await tap(b); await wait(500); await tap(b); }
+    const cbTaps = await tick(1) && await tick(2);
+    let room2 = await empty();
+    if (room2) await tap(room2);
+    check(!!b && cbTaps && await tick(3), `${tag} Callbacks (click-hover): a tap, a tap on the selected bar and a tap on empty space tick all three (touch)`);
+    await open('date-click');
+    room2 = await empty();
+    if (room2) await tap(room2);
+    const dateTap = await tick(1);
+    await button('add-2-h-here');
+    check(!!room2 && dateTap && await tick(3), `${tag} Callbacks (date-click): a tap on empty space and Add 2 h here tick their steps`);
+    await open('range-select');
+    room2 = await empty();
+    if (room2) await press(room2, [[room2.x + 70, room2.y]]);
+    await settle();
+    const touchForm = !!(await page.$('.g-popup')) && !!(await page.$('[data-demo-box] .tl-new.kept'));
+    check(!!room2 && touchForm && await tick(1), `${tag} Callbacks (range-select): a long press and a drag on empty space keeps the range and opens the form`);
+    // Drag lifecycle: a held drag of a bar commits; one put back where it began does not; Revert last.
+    await open('drag-lifecycle');
+    b = await bar('Band session');
+    if (b) await press(b, [[b.x + 90, b.y]]);
+    const dragged = await tick(1);
+    b = await bar('Rough cut');
+    if (b) await press(b, [[b.x + 50, b.y], [b.x, b.y]]);
+    const putBack = await tick(2);
+    await button('revert-last');
+    check(!!b && dragged && putBack && await tick(3), `${tag} Callbacks (drag-lifecycle): a held drag commits, one put back does not, Revert last ticks all three (${dragged}, ${putBack})`);
+    // Selection and visible range: a long press and a tap select two; a swipe reports the range; empty space, twice, none.
+    await open('selection-range');
+    const twoBars = await visible(2);
+    if (twoBars.length === 2) {
+      await press(twoBars[0]);
+      await wait(300);
+      // The second bar where nothing of the first one's handles covers it.
+      const free = await page.evaluate(([x, y]) => {
+        const bar = document.elementFromPoint(x, y)?.closest('.bar') ?? [...document.querySelectorAll('[data-demo-box] .bar:not(.selected)')].find((b) => { const r = b.getBoundingClientRect(); return r.left <= x && r.right >= x && r.top <= y && r.bottom >= y; });
+        if (!bar) return { x, y };
+        const r = bar.getBoundingClientRect();
+        for (let px = Math.min(r.right, innerWidth) - 6; px > r.left; px -= 6) if (document.elementFromPoint(px, y)?.closest('.bar') === bar) return { x: Math.round(px), y };
+        return { x, y };
+      }, [twoBars[1].x, twoBars[1].y]);
+      await tap(free);
+    }
+    const several = await tick(1);
+    const swipeAt = await empty();
+    if (swipeAt) await drag({ x: swipeAt.x + 90, y: swipeAt.y }, { x: swipeAt.x - 30, y: swipeAt.y });
+    await wait(500);
+    const ranged = await tick(2);
+    room2 = await empty();
+    if (room2) { await tap(room2); await wait(300); await tap(room2); }
+    check(twoBars.length === 2 && several && ranged && await tick(3), `${tag} Callbacks (selection-range): a long press and a tap select two, a swipe reports the range, taps on empty space clear (touch; ${twoBars.length}, ${several}, ${ranged}, ${!!room2})`);
+    // Resources: Add, then a tapped bar's row removed, then Undo.
+    await open('resources');
+    await button('add-resource');
+    const addedRow = await tick(1);
+    b = await bar('Rough cut');
+    if (b) await tap(b);
+    await button('remove-its-row');
+    const removedRow = await tick(2);
+    await button('undo');
+    check(!!b && addedRow && removedRow && await tick(3), `${tag} Callbacks (resources): Add resource, Remove its row and Undo tick all three`);
+    // Limits: a tap on Audit selects it (locked); a held drag of Mixdown; Booked slot's end handle.
+    await open('edit-flags');
+    b = await bar('Audit');
+    if (b) await tap(b);
+    const pf1 = await tick(1);
+    b = await bar('Mixdown');
+    if (b) await press(b, [[b.x + 80, b.y + 30]]);
+    const pf2 = await tick(2);
+    // Empty space first: Audit's link dots sit below it (it is on the top row), over Booked slot.
+    const clear = await empty();
+    if (clear) await tap(clear);
+    b = await bar('Booked slot', 40);
+    if (b) await tap(b);
+    const noStartGrip = await page.evaluate(() => !document.querySelector('.tl-touch-grip.start.open'));
+    const endGrip = await at('.tl-touch-grip:not(.start).open');
+    if (endGrip) await drag(endGrip, { x: endGrip.x + 60, y: endGrip.y });
+    check(pf1 && pf2 && noStartGrip && !!endGrip && await tick(3), `${tag} Limits (edit-flags): a tap on Audit, a held drag of Mixdown, and Booked slot's end handle (no start handle: ${noStartGrip}) tick all three (${pf1}, ${pf2}, ${!!endGrip})`);
+    await open('no-overlap');
+    // Demo starts when Live show does: straight up onto its row. Then along its own row, later.
+    b = await bar('Demo', 30);
+    let live = await bar('Live show');
+    if (b && live) await press(b, [[b.x, live.y]]);
+    const pn1 = await tick(1);
+    b = await bar('Demo', 30);
+    if (b) await press(b, [[b.x + 60, b.y]]);
+    const pn2 = await tick(2);
+    check(pn1 && pn2, `${tag} Limits (no-overlap): a held drag onto Live show is refused, one beside it lands`);
+    await open('constrain-to');
+    b = await bar('Fitting');
+    if (b) await press(b, [[b.x + 40, b.y]]);
+    const pc1 = await tick(1);
+    await button('lift-the-limit');
+    check(pc1 && await tick(3), `${tag} Limits (constrain-to): a held drag inside the area lands, and Lift the limit ticks`);
+    // Valid range: swipes to the left until it stops at the hatch; Today; Open the end.
+    await open('valid-range');
+    let lastLeft = -1, swipes = 0;
+    for (; swipes < 14; swipes++) {
+      const sp = await empty();
+      if (!sp) break;
+      await drag({ x: sp.x + 90, y: sp.y }, { x: sp.x - 60, y: sp.y });
+      await wait(250);
+      const left = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-viewport').scrollLeft);
+      if (Math.abs(left - lastLeft) < 1) break;
+      lastLeft = left;
+    }
+    await wait(300);
+    const pv1 = await tick(1);
+    await button('today');
+    const pv2 = await tick(2);
+    await button('open-the-end');
+    check(pv1 && pv2 && await tick(3), `${tag} Limits (valid-range): swipes stop at the end of the range (${swipes} swipes), Today and Open the end tick all three`);
+    // Hidden days: a tap on the seam mark; a held drag of Wrap-up a day on; the toggle.
+    await open('hidden-days');
+    b = await bar('Weekend delivery', 60);
+    if (b) await tap(b);
+    const ph1 = await tick(1);
+    const clearH = await empty();
+    if (clearH) await tap(clearH);
+    // Held near its start: Wrap-up runs on over the weekend, and its middle would drag into the edge scroll.
+    b = await bar('Wrap-up', 30);
+    if (b) await press({ x: b.left + 15, y: b.y }, [[b.left + 165, b.y]]);
+    const ph2 = await tick(2);
+    await button('hide-the-weekend');
+    check(ph1 && ph2 && await tick(3), `${tag} Limits (hidden-days): a tap on the seam mark, a held drag of Wrap-up past it and the toggle tick all three (${ph1}, ${ph2})`);
+    // Visible hours: Hours; a held drag of Late call past 18:00; 06–22.
+    await open('visible-hours');
+    await button('hours');
+    const pw1 = await tick(1);
+    b = await bar('Late call', 20);
+    if (b) await press(b, [[b.x + 160, b.y]]);
+    const pw2 = await tick(2);
+    await button('visible-hours', '06–22');
+    check(pw1 && pw2 && await tick(3), `${tag} Limits (visible-hours): Hours, a held drag of Late call past the fold and 06–22 tick all three (${pw1}, ${pw2})`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -747,6 +904,276 @@ await settle();
 const levelFix = await choose('Level');
 check(!!levelFix && await tick(3) && (await page.$$('[data-demo-box] .bar.conflict')).length === 0, `Rules (conflict-prompts): Hoist test dropped on Lift roof offers “${levelFix}”; it leaves no overlap and ticks its step`);
 
+// ---- 0.7.0: the callbacks -------------------------------------------------------------------------------
+// A spot on a row with `room` px clear to its right (optionally on a weekend or after hours).
+const spotAt = (room = 110) => page.evaluate((room) => {
+  for (const row of document.querySelectorAll('[data-demo-box] .tl-row')) {
+    const r = row.getBoundingClientRect();
+    const body = row.closest('.tl-viewport').querySelector('.tl-labels')?.getBoundingClientRect().right ?? r.left;
+    const y = r.top + r.height / 2;
+    for (let x = Math.max(r.left, body) + 20; x < r.right - room; x += 10) {
+      let clear = true;
+      for (let dx = -10; dx <= room && clear; dx += 6) {
+        const el = document.elementFromPoint(x + dx, y);
+        clear = el?.closest('.tl-row') === row && !el.closest('.bar');
+      }
+      if (clear) return { x, y };
+    }
+  }
+  return null;
+}, room);
+const logText = () => page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+// Callbacks (click-hover): a click, a double-click (Handled: no rename box), pointing at a bar and away.
+await open('click-hover');
+let cb = await bar('Podcast record');
+await page.mouse.move(cb.x, cb.y, { steps: 3 });
+await page.mouse.click(cb.x, cb.y);
+const clicked = await tick(1);
+await page.waitForTimeout(500);
+await page.mouse.dblclick(cb.x, cb.y);
+const doubled = await tick(2) && !(await page.$('.tl-rename'));
+await page.mouse.move(cb.x, cb.y - 120, { steps: 4 });
+check(clicked && doubled && await tick(3) && /Entered = false/.test(await logText()), `Callbacks (click-hover): a click, a double-click (handled: no rename box) and pointing away tick all three; the log shows the calls`);
+// Callbacks (date-click): a click on empty space, then one at the weekend; Add 2 h here makes a booking there.
+await open('date-click');
+let spot = await spotAt(40);
+if (spot) await page.mouse.click(spot.x, spot.y);
+const dated = await tick(1);
+const weekend = await page.evaluate(() => {
+  const t = [...document.querySelectorAll('[data-demo-box] .tl-tick.weekend')][0]?.getBoundingClientRect();
+  const row = document.querySelector('[data-demo-box] .tl-row')?.getBoundingClientRect();
+  return t && row ? { x: t.left + t.width / 2, y: row.top + row.height / 2 } : null;
+});
+if (weekend) {
+  await page.evaluate((x) => { const v = document.querySelector('[data-demo-box] .tl-viewport'); const g = v.querySelector('.tl-labels').getBoundingClientRect().right; if (x > v.getBoundingClientRect().right - 20) v.scrollLeft += x - g - 200; }, weekend.x);
+  await settle();
+}
+const we = await page.evaluate(() => {
+  const t = [...document.querySelectorAll('[data-demo-box] .tl-tick.weekend')].map((e) => e.getBoundingClientRect()).find((r) => r.left > document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect().right);
+  const row = [...document.querySelectorAll('[data-demo-box] .tl-row')][2]?.getBoundingClientRect();
+  return t && row ? { x: t.left + t.width / 2, y: row.top + row.height / 2 } : null;
+});
+if (we) await page.mouse.click(we.x, we.y);
+const off = await tick(2);
+await page.click('[data-control="add-2-h-here"]');
+check(!!spot && dated && !!we && off && await tick(3), `Callbacks (date-click): clicks on empty space and at the weekend, and Add 2 h here, tick all three (${(await logText()).split('\n')[0]})`);
+// Callbacks (range-select): a drag draws a range and the page's form opens by it; over a weekend it is refused; Book.
+await open('range-select');
+spot = await spotAt(90);
+if (spot) { await page.mouse.move(spot.x, spot.y); await page.mouse.down(); await page.mouse.move(spot.x + 80, spot.y, { steps: 8 }); await page.mouse.up(); }
+await settle();
+const kept = await page.evaluate(() => !!document.querySelector('[data-demo-box] .tl-new.kept'));
+const formOpen = !!(await page.$('.g-popup'));
+const selected = await tick(1);
+await page.keyboard.press('Escape');
+await settle();
+const cleared = !(await page.$('[data-demo-box] .tl-new.kept'));
+const sat = await page.evaluate(() => {
+  const t = [...document.querySelectorAll('[data-demo-box] .tl-tick.weekend')].map((e) => e.getBoundingClientRect())[0];
+  const row = document.querySelector('[data-demo-box] .tl-row')?.getBoundingClientRect();
+  return t && row ? { x: t.left - 40, y: row.top + row.height - 6 } : null;
+});
+let refusedDrawn = false;
+if (sat) {
+  await page.evaluate((x) => { const v = document.querySelector('[data-demo-box] .tl-viewport'); const g = v.querySelector('.tl-labels').getBoundingClientRect().right; v.scrollLeft += x - g - 100; }, sat.x);
+  await settle();
+  const s2 = await page.evaluate(() => {
+    const t = [...document.querySelectorAll('[data-demo-box] .tl-tick.weekend')].map((e) => e.getBoundingClientRect()).find((r) => r.left > document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect().right + 60);
+    const row = document.querySelector('[data-demo-box] .tl-row')?.getBoundingClientRect();
+    return t && row ? { x: t.left - 50, y: row.top + row.height - 5 } : null;
+  });
+  if (s2) {
+    await page.mouse.move(s2.x, s2.y); await page.mouse.down(); await page.mouse.move(s2.x + 110, s2.y, { steps: 10 });
+    refusedDrawn = await page.evaluate(() => !!document.querySelector('[data-demo-box] .tl-new.refused'));
+    await page.mouse.up();
+  }
+}
+await settle();
+const vetoed = await tick(2) && !(await page.$('.g-popup'));
+await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft = 0; });
+await settle();
+spot = await spotAt(90);
+if (spot) { await page.mouse.move(spot.x, spot.y); await page.mouse.down(); await page.mouse.move(spot.x + 80, spot.y, { steps: 8 }); await page.mouse.up(); }
+await settle();
+await page.fill('.g-popup input', 'Mixdown').catch(() => {});
+await page.click('.g-popup [data-control="book"]').catch(() => {});
+await settle();
+check(kept && formOpen && selected && cleared && refusedDrawn && vetoed && await tick(3) && !!(await bar('Mixdown')), `Callbacks (range-select): a drag keeps its range and opens the form, Escape clears it, a weekend range is drawn refused and opens nothing, Book makes “Mixdown” (kept ${kept}, form ${formOpen}, cleared ${cleared}, refused ${refusedDrawn})`);
+
+// Callbacks (drag-lifecycle): a drag commits; Escape during one does not; Revert last.
+await open('drag-lifecycle');
+cb = await bar('Band session');
+if (cb) { await page.mouse.move(cb.left + 20, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 140, cb.y, { steps: 10 }); await page.mouse.up(); }
+await settle();
+const dl1 = await tick(1);
+cb = await bar('Rough cut');
+if (cb) { await page.mouse.move(cb.left + 20, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 90, cb.y, { steps: 8 }); await page.keyboard.press('Escape'); await page.mouse.up(); }
+await settle();
+const dl2 = await tick(2);
+await page.click('[data-control="revert-last"]').catch(() => {});
+await settle();
+check(dl1 && dl2 && await tick(3) && /Revert\(\)/.test(await logText()), `Callbacks (drag-lifecycle): a drag, an Escaped drag and Revert last tick all three (${(await logText()).split('\n')[0]})`);
+// Callbacks (selection-range): a click and a Ctrl+click, a scroll, a click on empty space.
+await open('selection-range');
+cb = await bar('Podcast record');
+if (cb) await page.mouse.click(cb.left + 20, cb.y);
+cb = await bar('Band session');
+if (cb) { await page.keyboard.down('Control'); await page.mouse.click(cb.left + 20, cb.y); await page.keyboard.up('Control'); }
+const sr1 = await tick(1);
+await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 300; });
+await page.waitForTimeout(400);
+const sr2 = await tick(2);
+spot = await spotAt(40);
+if (spot) await page.mouse.click(spot.x, spot.y);
+check(sr1 && sr2 && await tick(3), `Callbacks (selection-range): selecting two, scrolling and clicking empty space tick all three (${(await logText()).split('\n')[0]})`);
+// Callbacks (resources): Add resource, Remove its row (a bar selected), Undo.
+await open('resources');
+await page.click('[data-control="add-resource"]').catch(() => {});
+const rs1 = await tick(1);
+cb = await bar('Rough cut');
+if (cb) await page.mouse.click(cb.left + 20, cb.y);
+await page.click('[data-control="remove-its-row"]').catch(() => {});
+await settle();
+const rs2 = await tick(2) && !(await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-row-name')].some((e) => e.textContent === 'Edit suite')));
+await page.click('[data-control="undo"]').catch(() => {});
+await settle();
+const rs3 = await tick(3) && await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-row-name')].some((e) => e.textContent === 'Edit suite'));
+check(rs1 && rs2 && rs3, `Callbacks (resources): Add resource, Remove its row (the row goes, its events move) and Undo (it comes back) tick all three`);
+
+// Limits (edit-flags): Audit selected shows its lock; Mixdown dragged along its row; Booked slot's end dragged longer.
+await open('edit-flags');
+cb = await bar('Audit');
+if (cb) { await page.mouse.move(cb.left + 20, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 120, cb.y + 30, { steps: 8 }); await page.mouse.up(); }
+await settle();
+const lockShown = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((e) => e.getAttribute('aria-label') === 'Audit'); return !!b && b.classList.contains('locked') && b.classList.contains('selected') && getComputedStyle(b, '::after').display === 'block' && getComputedStyle(b).cursor === 'not-allowed'; });
+const ef1 = await tick(1);
+cb = await bar('Mixdown');
+if (cb) { await page.mouse.move(cb.left + 20, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 130, cb.y + 40, { steps: 10 }); await page.mouse.up(); }
+await settle();
+const ef2 = await tick(2);
+cb = await bar('Booked slot');
+const startHandle = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((e) => e.getAttribute('aria-label') === 'Booked slot'); return b ? getComputedStyle(b, '::before').display : 'none'; });
+if (cb) { await page.mouse.move(cb.right - 3, cb.y); await page.mouse.down(); await page.mouse.move(cb.right + 60, cb.y, { steps: 8 }); await page.mouse.up(); }
+await settle();
+check(lockShown && ef1 && ef2 && startHandle === 'none' && await tick(3), `Limits (edit-flags): Audit shows a lock and does not move, Mixdown moves along its row, Booked slot has no start handle and its end resizes (lock ${lockShown}, start handle ${startHandle})`);
+// Limits (no-overlap): Demo dropped onto Live show is refused; beside it is fine; with overlap allowed, onto it.
+await open('no-overlap');
+const dropOn = async (name, target, dx = 0) => {
+  const d = await bar(name);
+  const t = await bar(target);
+  if (!d || !t) return false;
+  await page.mouse.move(d.left + 15, d.y); await page.mouse.down();
+  await page.mouse.move(t.left + 15 + dx, t.y, { steps: 12 }); await page.mouse.up();
+  await settle();
+  return true;
+};
+await dropOn('Demo', 'Live show');
+const no1 = await tick(1);
+const shook = /would overlap/.test(await page.evaluate(() => document.querySelector('#g-notes')?.textContent ?? ''));
+const lb = await bar('Live show');
+await dropOn('Demo', 'Live show', lb ? lb.right - lb.left + 40 : 300);
+const no2 = await tick(2);
+await page.click('[data-control="live-show-may-overlap"]').catch(() => {});
+await settle();
+await dropOn('Demo', 'Live show');
+check(no1 && shook && no2 && await tick(3), `Limits (no-overlap): a drop onto Live show is refused with the reason, beside it is fine, allowed it overlaps`);
+// Limits (constrain-to): the area tinted while Fitting is dragged; inside moves, outside refused; Lift the limit.
+await open('constrain-to');
+cb = await bar('Fitting');
+let tinted = false;
+if (cb) {
+  await page.mouse.move(cb.left + 15, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 75, cb.y, { steps: 8 });
+  tinted = await page.evaluate(() => { const a = document.querySelector('[data-demo-box] .tl-area'); return !!a && !!a.querySelector('.tl-area-in')?.getAttribute('d')?.includes('M'); });
+  await page.mouse.up();
+}
+await settle();
+const ct1 = await tick(1) && !(await page.$('[data-demo-box] .tl-area'));
+cb = await bar('Fitting');
+const shop = await page.evaluate(() => { const r = [...document.querySelectorAll('[data-demo-box] .tl-row')][2]?.getBoundingClientRect(); return r ? r.top + r.height / 2 : null; });
+if (cb && shop) { await page.mouse.move(cb.left + 15, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 15, shop, { steps: 10 }); await page.mouse.up(); }
+await settle();
+const ct2 = await tick(2);
+await page.click('[data-control="lift-the-limit"]').catch(() => {});
+check(tinted && ct1 && ct2 && await tick(3), `Limits (constrain-to): the area is tinted while Fitting is dragged (${tinted}), a move inside lands, one onto Workshop is refused, Lift the limit`);
+// 0.7.0 polish: the compact grid's six columns scroll sideways (Shift+wheel); range names sit in the header with no groups;
+// an Escape the page has handled is not the timeline's.
+await open('compact-grid');
+await page.click('[data-control="narrow-360-px"]').catch(() => {});
+await settle();
+await page.click('[data-demo-box] .tl-grid-toggle').catch(() => {});
+await settle();
+const cgCell = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .tl-labels .tl-row-label .tl-cell.c1')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
+if (cgCell) { await page.mouse.move(cgCell.x, cgCell.y); await page.keyboard.down('Shift'); await page.mouse.wheel(0, 120); await page.keyboard.up('Shift'); }
+await page.waitForTimeout(300);
+const cgWide = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport'); return { wide: v.classList.contains('tl-grid-wide'), x: parseFloat(v.style.getPropertyValue('--tl-grid-x')) || 0 }; });
+check(cgWide.wide && cgWide.x > 0 && await tick(3), `Touch (compact-grid): open with six columns the grid scrolls sideways (Shift+wheel: ${cgWide.x} px) and ticks its step`);
+await open('time-ranges');
+const inHead = await page.evaluate(() => {
+  const head = document.querySelector('[data-demo-box] .tl-header').getBoundingClientRect();
+  const labels = [...document.querySelectorAll('[data-demo-box] .tl-range-label')];
+  return { n: labels.length, inside: labels.filter((l) => l.classList.contains('in-head') && l.querySelector('span').getBoundingClientRect().bottom <= head.bottom + 0.5).length };
+});
+check(inHead.n > 0 && inHead.inside === inHead.n, `time-ranges: with no groups every range name sits inside the header (${inHead.inside} of ${inHead.n}), not over the first row's bars`);
+cb = await bar('Batch 41');
+if (cb) await page.mouse.click(cb.x, cb.y);
+await settle();
+await page.evaluate(() => { window.__escTaken = (e) => { if (e.key === 'Escape') e.preventDefault(); }; document.addEventListener('keydown', window.__escTaken); });
+await page.keyboard.press('Escape');
+await settle();
+const keptSelection = await page.evaluate(() => !!document.querySelector('[data-demo-box] .bar.selected'));
+await page.evaluate(() => document.removeEventListener('keydown', window.__escTaken));
+await page.keyboard.press('Escape');
+await settle();
+const escCleared = await page.evaluate(() => !document.querySelector('[data-demo-box] .bar.selected'));
+check(!!cb && keptSelection && escCleared, `Escape that the page handled (defaultPrevented) leaves the selection; a plain Escape clears it (${keptSelection}, ${escCleared})`);
+// Limits (valid-range): scrolled far right it stops at the hatch; Today is refused; Open the end lets it scroll on.
+await open('valid-range');
+const vrBefore = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport'); return { left: v.scrollLeft, valid: v.querySelector('.tl-body').dataset.valid }; });
+await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft = 1e9; });
+await page.waitForTimeout(400);
+const vrEnd = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport'); const grid = parseFloat(v.style.getPropertyValue('--tl-grid-width')) || 0; return { left: v.scrollLeft, max: v.scrollWidth - v.clientWidth, hi: Number(v.querySelector('.tl-body').dataset.valid.split(',')[1]) - (v.clientWidth - grid), hatch: getComputedStyle(v.querySelector('.tl-out-of-range')).display !== 'none' }; });
+const vr1 = await tick(1);
+await page.click('[data-control="today"]').catch(() => {});
+const vr2 = await tick(2);
+await page.click('[data-control="open-the-end"]').catch(() => {});
+await settle();
+const vrOpen = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-body').dataset.valid);
+check(vr1 && vr2 && Math.abs(vrEnd.left - vrEnd.hi) <= 2 && vrEnd.left < vrEnd.max && vrEnd.hatch && vrBefore.left > 0 && await tick(3) && vrOpen !== vrBefore.valid,
+  `Limits (valid-range): the scroll starts at the range (${vrBefore.left}) and stops at its end (${vrEnd.left.toFixed(0)} of ${vrEnd.max}), the hatch shows, Today is refused, Open the end ticks all three`);
+// Limits (hidden-days): the seam mark of Weekend delivery clicked; Wrap-up dragged a day on lands on Monday; the toggle off.
+await open('hidden-days');
+cb = await bar('Weekend delivery');
+const seam = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((e) => e.getAttribute('aria-label') === 'Weekend delivery'); return !!b && b.classList.contains('seam') && b.getBoundingClientRect().width <= 16; });
+if (cb) await page.mouse.click(cb.x, cb.y);
+const hd1 = await tick(1);
+cb = await bar('Wrap-up');
+if (cb) { await page.mouse.move(cb.left + 15, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 15 + 150, cb.y, { steps: 12 }); await page.mouse.up(); }
+await settle();
+const hd2 = await tick(2);
+const weekendTicks = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick')].filter((t) => /^(Sat|Sun)/.test(t.textContent.trim())).length);
+await page.click('[data-control="hide-the-weekend"]').catch(() => {});
+await settle();
+const weekendBack = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick')].filter((t) => /^(Sat|Sun)/.test(t.textContent.trim())).length);
+check(seam && hd1 && hd2 && weekendTicks === 0 && weekendBack > 0 && await tick(3), `Limits (hidden-days): Weekend delivery is a seam mark (${seam}) and clicks, Wrap-up lands on Monday, no Saturday tick until the toggle (${weekendTicks} → ${weekendBack})`);
+// Limits (visible-hours): Hours; Late call dragged past 18:00 lands the next morning; 06–22.
+await open('visible-hours');
+await page.click('[data-control="hours"]').catch(() => {});
+await settle();
+const vh1 = await tick(1);
+const nightTicks = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick')].filter((t) => /^(0[0-7]|1[89]|2\d)$/.test(t.textContent.trim())).length);
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((e) => e.getAttribute('aria-label') === 'Late call');
+  const v = b?.closest('.tl-viewport');
+  if (v) v.scrollLeft += b.getBoundingClientRect().left - v.querySelector('.tl-labels').getBoundingClientRect().right - 60;
+});
+await page.waitForTimeout(300);
+cb = await bar('Late call');
+if (cb) { await page.mouse.move(cb.left + 10, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 10 + 300, cb.y, { steps: 14 }); await page.mouse.up(); }
+await settle();
+const vh2 = await tick(2);
+await page.click('[data-control="visible-hours"] [data-option="06–22"]').catch(() => {});
+check(vh1 && nightTicks === 0 && vh2 && await tick(3), `Limits (visible-hours): Hours shows no folded hour (${nightTicks}), Late call lands the next morning, 06–22 ticks all three`);
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
@@ -777,7 +1204,12 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // first step (45 demos, richer calendars, the server contract's calendars), plus 2%; 1,471 KB at its end (51 demos:
 // assignments, effort, splits, buffers, levelling options and conflict prompts), plus 2%. 0.6.1: 1,529 KB (55 demos:
 // the touch model, the touch wording of every step, the four Touch demos and their buttons), plus 1%.
-const GALLERY_BUDGET_KB = 1545;
+// 0.7.0 part 1, step 1: 1,563 KB (58 demos: the click, hover, date click and range callbacks and their three demos), plus 1%.
+// Step 2: 1,627 KB (61 demos: the drag, selection, visible range and resource callbacks, AddResource and the others, and
+// the bench pages for bench/timeline.mjs), plus 1%. Step 3: 1,673 KB (64 demos: per-event edit flags, no overlap, areas and
+// the rule checks the gallery builds), plus 1%.
+// Step 4: 1,710 KB (67 demos: ValidRange, HiddenDays, VisibleHours and the folded axis, and their three demos), plus 1%.
+const GALLERY_BUDGET_KB = 1727;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

@@ -79,7 +79,19 @@ public sealed record EventDto(
     IReadOnlyList<SplitDto>? Splits = null,
     double BufferBeforeHours = 0,
     double BufferAfterHours = 0,
-    int Priority = 500);
+    int Priority = 500,
+    bool? Editable = null,
+    bool? StartEditable = null,
+    bool? DurationEditable = null,
+    bool? ResourceEditable = null,
+    bool? AllowOverlap = null,
+    AreaDto? ConstrainTo = null);
+
+/// <summary>
+/// 0.7.0: where an event may be dropped or resized to on a timeline: not before <paramref name="From"/>, not after
+/// <paramref name="To"/>, on <paramref name="Resources"/> only, inside <paramref name="Calendar"/>'s working time. All optional.
+/// </summary>
+public sealed record AreaDto(DateTime? From = null, DateTime? To = null, IReadOnlyList<int>? Resources = null, CalendarDto? Calendar = null);
 
 /// <summary>
 /// A link between two events (indexes into events): by <paramref name="Type"/>, <paramref name="From"/>'s finish
@@ -129,6 +141,12 @@ public sealed record ScheduledEventDto(
     double BufferAfterHours = 0,
     DateTime? BufferStart = null,
     DateTime? BufferEnd = null,
-    int Priority = 500);
+    int Priority = 500,
+    bool? Editable = null,
+    bool? StartEditable = null,
+    bool? DurationEditable = null,
+    bool? ResourceEditable = null,
+    bool? AllowOverlap = null,
+    AreaDto? ConstrainTo = null);
 
 public sealed record Problem(string Error, IReadOnlyList<int>? EventIds = null);

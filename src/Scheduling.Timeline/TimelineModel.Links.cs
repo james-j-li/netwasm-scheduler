@@ -372,7 +372,7 @@ public sealed partial class TimelineModel
     /// A click on empty space (body pixels): a dependency line within 5 px of it (among those drawn) is
     /// selected, and a double-click on one asks the host about it; anywhere else lets go of everything.
     /// </summary>
-    private void ClickEmpty(double x, double y, double clientX, double clientY, bool twice, bool touch = false)
+    private void ClickEmpty(double x, double y, double clientX, double clientY, bool twice, bool touch = false, int keys = 0)
     {
         _enterArmed = -1;
         // A finger is wider than a pointer: 12 px either side of a line instead of 5.
@@ -400,6 +400,8 @@ public sealed partial class TimelineModel
             // A double tap on empty space (touch): one preset closer, about the finger.
             ZoomInAt(x);
         }
+
+        _hooks?.DateClick(x, y, clientX, clientY, touch, keys);
     }
 
     /// <summary>The drawn link nearest to (x, y) within <paramref name="within"/> px, or null.</summary>

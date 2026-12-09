@@ -81,7 +81,7 @@ public sealed partial class TimelineModel
         get
         {
             _ = RowList.Value;
-            var all = Schedule.Resources.Count;
+            var all = Schedule.ResourceCount;
             return _passCount == all
                 ? TimeText.Thousands(all) + " rows"
                 : TimeText.Thousands(_passCount) + " of " + TimeText.Thousands(all) + " rows";
@@ -352,7 +352,7 @@ public sealed partial class TimelineModel
         var pass = 0;
         for (var r = 0; r < n; r++)
         {
-            var ok = (filter is null || filter(resources[r])) && (text is null || TextMatches(resources[r], text));
+            var ok = !resources[r].IsRemoved && (filter is null || filter(resources[r])) && (text is null || TextMatches(resources[r], text));
             _resPass[r] = ok;
             pass += ok ? 1 : 0;
         }
@@ -550,7 +550,7 @@ public sealed partial class TimelineModel
 
         Array.Resize(ref resOrder, shown);
         _resOrder = resOrder;
-        _rowsBuiltFor = n;
+        _rowsBuiltFor = Schedule.ResourceVersion;
     }
 
     /// <summary>A group's id, stable for as long as the model lives (rows and folds are kept by it).</summary>
