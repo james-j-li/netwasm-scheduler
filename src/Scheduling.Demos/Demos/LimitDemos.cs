@@ -12,7 +12,7 @@ internal static class LimitDemos
             EditFlags,
             new DemoStep("Select Audit: it is locked, and shows a lock", (m, p) => Is(m, "Audit", e => m.Selected.Value == e.Id)) { Touch = "Tap Audit: it is locked, and shows a lock" },
             new DemoStep("Drag Mixdown later: it moves along its row only", (m, p) => Is(m, "Mixdown", e => e.NotBefore != m.Schedule.ProjectStart.AddDays(1) && e.ResourceId == 0)) { Touch = "Hold Mixdown and drag it later: it moves along its row only" },
-            new DemoStep("Drag the end of Booked slot: its work changes, its start cannot", (m, p) => Is(m, "Booked slot", e => e.Work != TimeSpan.FromHours(6))) { Touch = "Tap Booked slot and drag its right handle: its work changes, its start cannot" }),
+            new DemoStep("Drag the end of Booked slot: its work changes, its start cannot", (m, p) => Is(m, "Booked slot", e => e.Work != TimeSpan.FromHours(7))) { Touch = "Tap Booked slot and drag its right handle: its work changes, its start cannot" }),
 
         new("no-overlap", DemoCatalog.Limits, "No-overlap events",
             "AllowOverlap = false on an event: a drop over it (or of it over another) is refused, the bar goes back and the status line says why.",
@@ -45,7 +45,7 @@ internal static class LimitDemos
         new("visible-hours", DemoCatalog.Limits, "Visible hours",
             "VisibleHours folds the night away at Hours and Days zoom: 08 to 18 here, stretched over the day, so a drag past the fold lands the next morning.",
             VisibleHours,
-            new DemoStep("Pick Hours: only 08 to 18 show", (m, p) => m.Preset.Value?.Name == "Hours") { Touch = "Tap Hours: only 08 to 18 show" },
+            new DemoStep("Press Hours: only 08 to 18 show", (m, p) => m.Preset.Value?.Name == "Hours") { Touch = "Tap Hours: only 08 to 18 show" },
             new DemoStep("Drag Late call past the fold: it lands the next morning", (m, p) => Is(m, "Late call", e => e.Start.Date != m.Schedule.ProjectStart.Date)) { Touch = "Hold Late call and drag it past the fold: it lands the next morning" },
             new DemoStep("Pick 06–22 in Visible hours", (m, p) => m.VisibleHours is { From: 6 })),
     ];
@@ -59,10 +59,10 @@ internal static class LimitDemos
         var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
         var a = schedule.AddResource("Studio A");
         var b = schedule.AddResource("Studio B");
-        var audit = schedule.AddEvent("Audit", a.Id, TimeSpan.FromHours(5));
+        var audit = schedule.AddEvent("Audit", a.Id, TimeSpan.FromHours(9));
         var mix = schedule.AddEvent("Mixdown", a.Id, TimeSpan.FromHours(8), ctx.Now.AddDays(1));
-        var slot = schedule.AddEvent("Booked slot", b.Id, TimeSpan.FromHours(6), ctx.Now.AddHours(2));
-        schedule.AddEvent("Free session", b.Id, TimeSpan.FromHours(6), ctx.Now.AddDays(2));
+        var slot = schedule.AddEvent("Booked slot", b.Id, TimeSpan.FromHours(7), ctx.Now.AddHours(1));
+        schedule.AddEvent("Free session", b.Id, TimeSpan.FromHours(8), ctx.Now.AddDays(2));
         schedule.SetEditFlags(audit.Id, new EventEditFlags { Editable = false });                    // nothing: a lock
         schedule.SetEditFlags(mix.Id, new EventEditFlags { ResourceEditable = false });              // along its row only
         schedule.SetEditFlags(slot.Id, new EventEditFlags { StartEditable = false });                // its end only
@@ -94,7 +94,7 @@ internal static class LimitDemos
         var hall = schedule.AddResource("Hall");
         var live = schedule.AddEvent("Live show", stage.Id, TimeSpan.FromHours(6), ctx.Now.AddDays(1));
         schedule.AddEvent("Demo", hall.Id, TimeSpan.FromHours(4), ctx.Now.AddDays(1));
-        schedule.AddEvent("Sound check", stage.Id, TimeSpan.FromHours(4));
+        schedule.AddEvent("Sound check", stage.Id, TimeSpan.FromHours(8));
         schedule.SetEditFlags(live.Id, new EventEditFlags { AllowOverlap = false });
         schedule.ScheduleAll();
         // Or for every event: new TimelineOptions { AllowOverlap = false }.
@@ -125,7 +125,7 @@ internal static class LimitDemos
         var shop = schedule.AddResource("Workshop");
         var fitting = schedule.AddEvent("Fitting", a.Id, TimeSpan.FromHours(5), ctx.Now.AddHours(1));
         schedule.AddEvent("Alterations", shop.Id, TimeSpan.FromHours(10));
-        schedule.AddEvent("Pick-up", b.Id, TimeSpan.FromHours(5), ctx.Now.AddDays(2));
+        schedule.AddEvent("Pick-up", b.Id, TimeSpan.FromHours(8), ctx.Now.AddDays(2));
         // Between now and Thursday evening, in either fitting room.
         schedule.SetConstrainTo(fitting.Id, new EventArea
         {
@@ -200,7 +200,7 @@ internal static class LimitDemos
             DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday);
         var vans = schedule.AddResource("Vans", everyDay);
         schedule.AddEvent("Build", crew.Id, TimeSpan.FromHours(24));
-        schedule.AddEvent("Wrap-up", crew.Id, TimeSpan.FromHours(6), ctx.Now.AddDays(4));
+        schedule.AddEvent("Wrap-up", crew.Id, TimeSpan.FromHours(12), ctx.Now.AddDays(4));   // Friday to Monday
         schedule.AddEvent("Weekend delivery", vans.Id, TimeSpan.FromHours(5), ctx.Now.AddDays(5));   // Saturday: hidden
         schedule.AddEvent("Collection", vans.Id, TimeSpan.FromHours(4), ctx.Now.AddDays(7));
         schedule.ScheduleAll();
@@ -244,13 +244,15 @@ internal static class LimitDemos
             ColourOf = e => e.ResourceId + 4,
             VisibleHours = new HourRange(8, 18),
         });
+        timeline.SetScale(15);                                                       // snippet-hide
         // </snippet>
         return new DemoInstance(schedule, timeline)
         {
             Notes = Kit.Status(timeline),
             Controls =
             [
-                Kit.Choice("Zoom", [("Days", "Days"), ("Hours", "Hours")], () => timeline.Preset.Value?.Name ?? "", v => timeline.ZoomToPreset(v)),
+                new DemoAction("Days", () => timeline.ZoomToPreset("Days")) { Title = "timeline.ZoomToPreset(\"Days\"): a day as wide as without the fold" },
+                new DemoAction("Hours", () => timeline.ZoomToPreset("Hours")) { Title = "timeline.ZoomToPreset(\"Hours\")" },
                 Kit.Choice("Visible hours", [("08–18", "8"), ("06–22", "6"), ("All", "")], () =>
                 {
                     _ = timeline.Revision.Value;

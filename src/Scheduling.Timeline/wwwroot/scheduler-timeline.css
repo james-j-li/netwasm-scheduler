@@ -442,6 +442,8 @@
 .tl-compact .tl-row-label { font-size: 0.75rem; }
 .tl-row-name { overflow: hidden; text-overflow: ellipsis; min-width: 2.5rem; }
 .tl-cell-name .tl-cal { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The narrow (phone) names column has no room for a calendar chip (it would read "0..." and squeeze the name): the opened grid shows it. */
+.tl-narrow:not(.tl-grid-open) .tl-cell-name .tl-cal { display: none; }
 .tl-labels:focus { outline: none; }
 .tl-labels > [role=row]:focus { outline: none; }
 .tl-labels > [role=row]:focus-visible, .tl-labels > [role=row].focused:focus { box-shadow: inset 0 0 0 2px var(--tl-ring); }

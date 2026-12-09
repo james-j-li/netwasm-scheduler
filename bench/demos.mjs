@@ -487,14 +487,15 @@ if (process.env.PHONE) {
     const ph1 = await tick(1);
     const clearH = await empty();
     if (clearH) await tap(clearH);
+    // Held near its start: Wrap-up runs on over the weekend, and its middle would drag into the edge scroll.
     b = await bar('Wrap-up', 30);
-    if (b) await press(b, [[b.x + 150, b.y]]);
+    if (b) await press({ x: b.left + 15, y: b.y }, [[b.left + 165, b.y]]);
     const ph2 = await tick(2);
     await button('hide-the-weekend');
     check(ph1 && ph2 && await tick(3), `${tag} Limits (hidden-days): a tap on the seam mark, a held drag of Wrap-up past it and the toggle tick all three (${ph1}, ${ph2})`);
     // Visible hours: Hours; a held drag of Late call past 18:00; 06–22.
     await open('visible-hours');
-    await button('zoom', 'Hours');
+    await button('hours');
     const pw1 = await tick(1);
     b = await bar('Late call', 20);
     if (b) await press(b, [[b.x + 160, b.y]]);
@@ -1156,7 +1157,7 @@ const weekendBack = await page.evaluate(() => [...document.querySelectorAll('[da
 check(seam && hd1 && hd2 && weekendTicks === 0 && weekendBack > 0 && await tick(3), `Limits (hidden-days): Weekend delivery is a seam mark (${seam}) and clicks, Wrap-up lands on Monday, no Saturday tick until the toggle (${weekendTicks} → ${weekendBack})`);
 // Limits (visible-hours): Hours; Late call dragged past 18:00 lands the next morning; 06–22.
 await open('visible-hours');
-await page.click('[data-control="zoom"] [data-option="Hours"]').catch(() => {});
+await page.click('[data-control="hours"]').catch(() => {});
 await settle();
 const vh1 = await tick(1);
 const nightTicks = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick')].filter((t) => /^(0[0-7]|1[89]|2\d)$/.test(t.textContent.trim())).length);
