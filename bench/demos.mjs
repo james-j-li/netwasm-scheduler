@@ -697,6 +697,26 @@ if (process.env.PHONE) {
     const repCrew = await bar('Crew stand-up');
     if (repCrew) await press(repCrew, [[repCrew.x + 40, repCrew.y]]);
     check(repIp1 && !!repCrew && await tick(2), `${tag} Repeating (ics-repeats): Import the sample and a held drag of a stand-up tick their steps (${repIp1}, ${!!repCrew})`);
+    // 0.7.0 part 3, time zones: New York tapped and a bar tapped (its card); Tokyo; swipes on to the day of 23 h and a held
+    // drag of Night check.
+    await open('display-time-zone');
+    await button('show-in', 'New York');
+    const tzP1 = await tick(1);
+    const tzRel = await bar('Release notes');
+    if (tzRel) await tap(tzRel);
+    check(tzP1 && !!tzRel && await tick(2), `${tag} Time and language (display-time-zone): New York and a tap on a bar tick their steps (${tzP1}, ${!!tzRel})`);
+    await open('two-zones');
+    await button('second-zone', 'Tokyo');
+    const tzRow = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-tick.zone2').length);
+    check(tzRow > 0 && await tick(1), `${tag} Time and language (two-zones): Tokyo ticks its step, the second zone's row shows (${tzRow} ticks)`);
+    await open('dst-day');
+    const tzSwipe = await empty();
+    let tzSeen = false;
+    if (tzSwipe) for (let i = 0; i < 16 && !tzSeen; i++) { await drag({ x: width - 20, y: tzSwipe.y }, { x: Math.round(width / 2), y: tzSwipe.y }); await wait(700); tzSeen = await page.evaluate(() => document.querySelector('.g-step[data-step="1"]')?.classList.contains('done')); }
+    const tzP3 = await tick(1);
+    const tzNight = await bar('Night check');
+    if (tzNight) await press(tzNight, [[tzNight.x + 40, tzNight.y]]);
+    check(tzP3 && !!tzNight && await tick(2), `${tag} Time and language (dst-day): swipes on to the day of 23 h and a held drag of Night check tick their steps (${tzP3}, ${!!tzNight})`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1713,6 +1733,76 @@ check(/RRULE:FREQ=WEEKLY;BYDAY=TU,TH/.test(icLog1) && /EXDATE:/.test(icLog1) && 
   && ic2 && (icLog2.match(/RECURRENCE-ID/g) ?? []).length === 2 && icDl?.suggestedFilename() === 'crew-repeats.ics' && await tick(3),
   `Repeating (ics-repeats): the sample imports as a series (RRULE, EXDATE, RDATE, one moved), a dragged stand-up adds a RECURRENCE-ID, Download saves ${icDl?.suggestedFilename()}`);
 check(errors.length === 0, `the repeating demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
+
+errors = [];
+// ---- 0.7.0 part 3: time zones -----------------------------------------------------------------------------------
+const tickTexts = (sel = '.tl-tick:not(.major):not(.zone2)') => page.evaluate((sel) => [...document.querySelectorAll(`[data-demo-box] ${sel}`)].sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left)).map((t) => t.textContent), sel);
+// Display time zone (display-time-zone): New York relabels the header and the card, the bars stay put; a drag ticks.
+await open('display-time-zone');
+const dzNotes = await notesText();
+const dzLog = await repLog();
+const dzHead1 = (await tickTexts()).join(',');
+const dzBar1 = await firstBar('Release notes');
+await page.click('[data-control="show-in"] [data-option="New York"]').catch(() => {});
+await settle();
+const dz1 = await tick(1);
+const dzHead2 = (await tickTexts()).join(',');
+const dzBar2 = await firstBar('Release notes');
+const dzZone = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-viewport')?.dataset.zone);
+if (dzBar2) { await page.mouse.move(dzBar2.x, dzBar2.y); await page.waitForTimeout(400); }
+const dzCard = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-fx')?.innerText ?? '');
+const dz2 = await tick(2);
+const nyStart = dzLog.split('\n')[0].match(/= (\d\d:\d\d) New York/)?.[1];
+if (dzBar2) await dragBy(dzBar2, 60, 0);
+check(/TimeZoneInfo|Intl/.test(dzNotes) && dz1 && dzHead1 !== dzHead2 && !!dzBar1 && !!dzBar2 && Math.abs(dzBar1.left - dzBar2.left) < 1 && dzZone === 'America/New_York' && !!nyStart && dzCard.includes(nyStart) && dz2 && await tick(3),
+  `Time and language (display-time-zone): New York relabels the header (${dzHead1.slice(0, 20)} → ${dzHead2.slice(0, 20)}), the bars stay put, the card says ${nyStart}; zone data from ${dzNotes.includes('Intl') ? 'Intl (the runtime has none)' : 'TimeZoneInfo'}`);
+// Two zones in the header (two-zones): a third row; Tokyo relabels it; a drag; None takes it away.
+await open('two-zones');
+const tzRow1 = (await tickTexts('.tl-tick.zone2')).join(',');
+const tzHead1 = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-head-row').getBoundingClientRect().height);
+await page.click('[data-control="second-zone"] [data-option="Tokyo"]').catch(() => {});
+await settle();
+const tz1 = await tick(1);
+const tzRow2 = (await tickTexts('.tl-tick.zone2')).join(',');
+const tzBar = await firstBar('Release notes');
+if (tzBar) await dragBy(tzBar, 50, 0);
+const tz2 = await tick(2);
+await page.click('[data-control="second-zone"] [data-option="None"]').catch(() => {});
+await settle();
+const tzRow3 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-tick.zone2').length);
+const tzHead3 = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-head-row').getBoundingClientRect().height);
+check(tzRow1.length > 0 && tzHead1 === 74 && tz1 && tzRow2 !== tzRow1 && tz2 && tzRow3 === 0 && tzHead3 === 52 && await tick(3),
+  `Time and language (two-zones): a second zone's row (${tzRow1.slice(0, 18)}…, header ${tzHead1} px), Tokyo relabels it (${tzRow2.slice(0, 18)}…), None takes it away (${tzHead3} px)`);
+// Daylight saving day (dst-day): scrolled on, the day of 23 h is marked and narrower; Night check dragged into the night
+// of the change never starts in the missing hour; Sydney shows its day of 25 h.
+await open('dst-day');
+let dst = null;
+for (let i = 0; i < 12 && !dst; i++) {
+  await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 500; });
+  await page.waitForTimeout(200);
+  dst = await page.evaluate(() => {
+    const t = document.querySelector('[data-demo-box] .tl-tick.dst:not(.major)');
+    const r = t?.getBoundingClientRect();
+    return t && r.left > document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect().right + 20 && r.right < innerWidth - 40 ? { text: t.textContent, left: r.left, width: r.width, next: t.nextElementSibling?.getBoundingClientRect().width } : null;
+  });
+}
+await settle();
+const ds1 = await tick(1);
+const dayW = await page.evaluate(() => Math.max(...[...document.querySelectorAll('[data-demo-box] .tl-tick:not(.major):not(.dst)')].map((t) => t.getBoundingClientRect().width)));
+const nc = await firstBar('Night check');
+// Its start onto 02:30 of the day of the change (the clocks go from 02:00 to 03:00).
+if (dst && nc) await dragBy(nc, dst.left + (dst.width / 23) * 2.5 - (nc.left + 0), 0);
+const ds2 = await tick(2);
+const dsLog = await repLog();
+const ncLine = dsLog.split('\n').find((l) => l.startsWith('Night check')) ?? '';
+await page.click('[data-control="zone"] [data-option="Sydney"]').catch(() => {});
+await settle(); await page.waitForTimeout(600);
+const ds3 = await tick(3);
+const sydney = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick.dst')].map((t) => t.textContent).join(','));
+check(!!dst && /23 h/.test(dst.text) && Math.abs(dst.width - (dayW * 23) / 24) < 2 && ds1 && ds2 && !!ncLine && !/: \w+ \d+ \w+ 02:/.test(ncLine) && ds3 && /25 h/.test(sydney),
+  `Time and language (dst-day): ${dst?.text} drawn ${Math.round(dst?.width ?? 0)} px against ${Math.round(dayW)} for a day, Night check dragged into the change starts ${ncLine.split(': ')[1]?.split(' – ')[0]} (never 02:xx), Sydney shows ${sydney}`);
+check(errors.length === 0, `the time zone demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 errors = [];
 await open('create-delete');

@@ -45,8 +45,17 @@ public sealed partial class TimelineModel
         ZoneChanged();
     }
 
+    // In every bar's key after a zone change: the bars are built again, with their cards in the new zone.
+    private string _zoneKey = "";
+
     private void ZoneChanged()
     {
+        _zoneKey = "|z" + TimeText.Int(_zoneVersion.Peek() + 1);
+        foreach (var row in _rows.Values)
+        {
+            row.Bars.Clear();
+        }
+
         _scaleVersion++;
         _zoneVersion.Value = _zoneVersion.Peek() + 1;
         _axisVersion.Value = _axisVersion.Peek() + 1;

@@ -26,9 +26,9 @@ internal static class ZoneDemos
         new("dst-day", DemoCatalog.TimeAndLanguage, "Daylight saving day",
             "In a schedule kept in UTC a daylight saving day is drawn 23 or 25 hours long and marked in the header; nothing is placed in the hour the clocks skip.",
             DstDay,
-            new DemoStep("Find the day marked 23 h in the header: the night shift's hours are one short", (m, p) => p.Count("seen") > 0) { Touch = "Swipe to the day marked 23 h in the header: the night shift's hours are one short" },
+            new DemoStep("Scroll on to the day marked 23 h in the header: Boiler watch's 24 hours of work end at 01:00 the day after", (m, p) => p.Count("seen") > 0) { Touch = "Swipe on to the day marked 23 h in the header: Boiler watch's 24 hours of work end at 01:00 the day after" },
             new DemoStep("Drag Night check into the night of the change: it never starts between 02:00 and 03:00", (m, p) => p.Moved > 0) { Touch = "Hold Night check and drag it into the night of the change: it never starts between 02:00 and 03:00" },
-            new DemoStep("Set Zone to Sydney: its change is in another month, and the header shows that one", (m, p) => p.Count("sydney") > 0)),
+            new DemoStep("Set Zone to Sydney: its change is in April, a day of 25 hours, and the header shows that one", (m, p) => p.Count("sydney") > 0)),
     ];
 
     /// <summary>A zone from the runtime or the browser; a fixed offset if neither has it.</summary>
@@ -83,7 +83,7 @@ internal static class ZoneDemos
         // snippet-show: var timeline = new TimelineModel(schedule, new TimelineOptions { Now = () => DateTime.UtcNow });
         void ShowIn(string id, int hours) => timeline.SetDisplayTimeZone(Zone(id, hours));       // live: nothing moves
         // </snippet>
-        timeline.SetScale(10);                                                                    // snippet-hide
+        timeline.SetScale(14);                                                                    // snippet-hide
 
         return new DemoInstance(schedule, timeline)
         {
@@ -120,7 +120,7 @@ internal static class ZoneDemos
         // snippet-show: var timeline = new TimelineModel(schedule, new TimelineOptions { Now = () => DateTime.UtcNow });
         timeline.SetSecondaryTimeZone(Zone("America/New_York", -5));                              // a third header row
         // </snippet>
-        timeline.SetScale(16);                                                                    // snippet-hide
+        timeline.SetScale(14);                                                                    // snippet-hide
 
         (string Name, string Id, int Hours)[] options = [("New York", "America/New_York", -5), ("Tokyo", "Asia/Tokyo", 9), ("Sydney", "Australia/Sydney", 10), ("None", "", 0)];
         return new DemoInstance(schedule, timeline)
@@ -148,12 +148,12 @@ internal static class ZoneDemos
         };
     }
 
-    /// <summary>The next spring change of <paramref name="zone"/> on or after <paramref name="from"/> (its local date), within two years.</summary>
-    internal static DateTime NextShortDay(TimeZoneRules zone, DateTime from)
+    /// <summary>The next daylight saving day of <paramref name="zone"/> (23 or 25 hours) on or after <paramref name="from"/> (its local date), within two years.</summary>
+    internal static DateTime NextChange(TimeZoneRules zone, DateTime from)
     {
         for (var d = from.Date; d < from.Date.AddYears(2); d = d.AddDays(1))
         {
-            if (zone.DayLength(d) < TimeSpan.FromHours(24))
+            if (zone.DayLength(d) != TimeSpan.FromHours(24))
             {
                 return d;
             }
@@ -169,19 +169,20 @@ internal static class ZoneDemos
 
         // <snippet dst-day>
         var zone = Zone("Europe/Stockholm", 1);
-        var day = NextShortDay(zone, ctx.Now);                                                    // DayLength(d) is 23 h
+        var day = NextChange(zone, ctx.Now);                                                    // DayLength(d) is 23 h
         var nights = new WorkCalendar(TimeSpan.Zero, TimeSpan.FromDays(1), (DayOfWeek[])Enum.GetValues(typeof(DayOfWeek))) { TimeZone = zone };
         var days = WorkCalendar.Standard();
         days.TimeZone = zone;
-        var schedule = new Schedule(days, zone.ToUtc(day.AddDays(-2))) { TimeKind = TimeKind.Utc, DisplayTimeZone = zone };
+        var schedule = new Schedule(days, zone.ToUtc(day.AddDays(-9))) { TimeKind = TimeKind.Utc, DisplayTimeZone = zone };
         var night = schedule.AddResource("Night shift", nights);                                 // works round the clock
         var crew = schedule.AddResource("Day crew");
-        schedule.AddEvent("Night check", night.Id, TimeSpan.FromHours(2), zone.ToUtc(day.AddDays(-1).AddHours(23)));
+        schedule.AddEvent("Night check", night.Id, TimeSpan.FromHours(4), zone.ToUtc(day.AddDays(-1).AddHours(19)));
         schedule.AddEvent("Boiler watch", night.Id, TimeSpan.FromHours(24), zone.ToUtc(day));   // 24 h of work: to 01:00 the next day
-        schedule.AddEvent("Inspection", crew.Id, TimeSpan.FromHours(6), zone.ToUtc(day.AddDays(-1)));
+        schedule.AddEvent("Inspection", crew.Id, TimeSpan.FromHours(6), zone.ToUtc(day.AddDays(-2)));
         // snippet-show: var timeline = new TimelineModel(schedule, new TimelineOptions { Now = () => DateTime.UtcNow });
         // </snippet>
-        schedule.AddEvent("Handover", crew.Id, TimeSpan.FromHours(4), zone.ToUtc(day.AddDays(1)));
+        schedule.AddEvent("Plan the change", crew.Id, TimeSpan.FromHours(5), zone.ToUtc(day.AddDays(-9)));
+        schedule.AddEvent("Handover", crew.Id, TimeSpan.FromHours(4), zone.ToUtc(day.AddDays(3)));
         schedule.ScheduleAll();
         var timeline = ctx.Model(schedule, new TimelineOptions
         {
@@ -189,12 +190,11 @@ internal static class ZoneDemos
             OnVisibleRangeChanged = a =>
             {
                 var d = ShortDayUtc();
-                if (a.Start <= d.AddHours(12) && a.End >= d.AddHours(12)) probe.Mark("seen");
+                if (a.Start < d.AddHours(20) && a.End > d.AddHours(4)) probe.Mark("seen");
             },
         });
-        DateTime ShortDayUtc() => schedule.DisplayTimeZone!.ToUtc(NextShortDay(schedule.DisplayTimeZone!, ctx.Now));
-        timeline.SetScale(3);
-        timeline.GoTo(zone.ToUtc(day.AddHours(12)));
+        DateTime ShortDayUtc() => schedule.DisplayTimeZone!.ToUtc(NextChange(schedule.DisplayTimeZone!, ctx.Now));
+        timeline.SetScale(6);
 
         (string Name, string Id, int Hours)[] options = [("Stockholm", "Europe/Stockholm", 1), ("New York", "America/New_York", -5), ("Sydney", "Australia/Sydney", 10)];
         return new DemoInstance(schedule, timeline)
@@ -203,7 +203,7 @@ internal static class ZoneDemos
             {
                 _ = timeline.Revision.Value;
                 var z = schedule.DisplayTimeZone!;
-                var d = NextShortDay(z, ctx.Now);
+                var d = NextChange(z, ctx.Now);
                 return z.Id + ": " + TimeText.LongDay(d) + " " + TimeText.Int(d.Year) + " has " + TimeText.Num(z.DayLength(d).TotalHours, 0) + " hours.";
             },
             Log = () =>
@@ -221,7 +221,7 @@ internal static class ZoneDemos
                     var p = options.First(p => p.Name == v);
                     var z = Zone(p.Id, p.Hours);
                     timeline.SetDisplayTimeZone(z);
-                    timeline.GoTo(z.ToUtc(NextShortDay(z, ctx.Now).AddHours(12)));
+                    timeline.GoTo(z.ToUtc(NextChange(z, ctx.Now).AddHours(12)));
                     if (v == "Sydney") probe.Mark("sydney");                                      // snippet-hide
                 }),
                 .. Kit.UndoRedo(timeline),

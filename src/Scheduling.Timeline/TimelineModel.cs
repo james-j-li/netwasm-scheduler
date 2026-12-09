@@ -1177,7 +1177,7 @@ public sealed partial class TimelineModel
                     room == 0 ? "" : "|r" + TimeText.Int(room),
                     content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge, badge ? "\u0001b" : "") : "",
                     height == 0 ? "" : "|h" + TimeText.Int(height))
-                    + (marks is null ? "" : "|m" + marks) + (shape is null ? "" : "|s" + shape) + (assist ? "|@" + TimeText.Int(row.Index) : "");
+                    + (marks is null ? "" : "|m" + marks) + (shape is null ? "" : "|s" + shape) + (assist ? "|@" + TimeText.Int(row.Index) : "") + _zoneKey;
                 bar = new Bar(key, e.Id, x, y, width, classes)
                 {
                     Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge,

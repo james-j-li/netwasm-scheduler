@@ -459,6 +459,9 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Rules and exclusions](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=rules-and-exclusions) | `rules-and-exclusions` |
 |  | [Edit one or all](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=edit-one-or-all) | `edit-one-or-all` |
 |  | [A calendar file with repeats](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=ics-repeats) | `ics-repeats` |
+| Time and language | [Display time zone](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=display-time-zone) | `display-time-zone` |
+|  | [Two zones in the header](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=two-zones) | `two-zones` |
+|  | [Daylight saving day](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=dst-day) | `dst-day` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of
