@@ -536,4 +536,18 @@ public class CalendarTests
             Assert.Equal(minute, axis.AxisOf(col, t), 3);
         }
     }
+
+    [Fact]
+    public void The_status_never_shows_the_timelines_opening_hint_in_any_language()
+    {
+        var c = Calendar(Plan());
+        var t = c.Timeline;
+        Assert.Equal(t.Locale[TimelineText.MouseHint], t.LastAction.Peek());
+        Assert.NotEqual(t.LastAction.Peek(), c.Status.Peek());
+        t.SetLocale(TimelineLocales.German);
+        Assert.Equal(TimelineLocales.German[TimelineText.MouseHint], t.LastAction.Peek());
+        Assert.NotEqual(t.LastAction.Peek(), c.Status.Peek());
+        t.LastAction.Value = "Something happened";
+        Assert.Equal("Something happened", c.Status.Peek());
+    }
 }

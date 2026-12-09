@@ -80,10 +80,18 @@ export function rect(key, id) {
   return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}`;
 }
 
-export function scrollTo(key, y) {
-  const sc = rootOf(key)?.querySelector(".cal-scroll");
-  if (!sc || sc.classList.contains("cal-month-scroll")) return;
-  sc.scrollTop = Math.max(0, y);
+// The time grid scrolled to a wall-clock minute (ScrollToHour), 10 px above it so the hour's label is not cut by the
+// header; a frame later when the grid is not drawn yet (a switch from the month).
+export function scrollTo(key, minute) {
+  const go = () => {
+    const sc = rootOf(key)?.querySelector(".cal-scroll");
+    const grid = sc?.querySelector(".cal-grid");
+    if (!grid || sc.classList.contains("cal-month-scroll")) return false;
+    const m = minute - num(grid, "data-from", 0);
+    sc.scrollTop = m > 0 ? Math.max(0, (m * num(grid, "data-hour-px", 48)) / 60 - 10) : 0;
+    return true;
+  };
+  if (!go()) requestAnimationFrame(go);
 }
 
 export function reveal(key, id) {

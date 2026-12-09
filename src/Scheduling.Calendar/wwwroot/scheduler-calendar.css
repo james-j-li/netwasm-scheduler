@@ -158,6 +158,12 @@
 .cal-solid .cal-ev:not(.cal-item) .cal-ev-time { color: inherit; opacity: 0.85; }
 .cal-block .cal-ev-time { font-size: 0.66rem; order: 1; }
 .cal-block .cal-ev-name { order: 0; }
+/* Right to left: a name takes its own direction, so a Latin name is cut at its end, as in the timeline. */
+[dir="rtl"] .cal-ev-name { unicode-bidi: plaintext; }
+/* A narrow block: the time is cut before the name (a one-line block keeps at least a few letters of its name). */
+.cal-block .cal-ev-time { overflow: hidden; text-overflow: ellipsis; }
+.cal-block.short .cal-ev-name { flex: 0 1 auto; min-width: 3.5em; }
+.cal-block.short .cal-ev-time { flex: 0 100 auto; min-width: 0; }
 .cal-hatch {
   position: absolute; inset-inline: 0; pointer-events: none;
   background: repeating-linear-gradient(135deg, var(--tl-holiday-hatch) 0 1px, transparent 1px 5px);

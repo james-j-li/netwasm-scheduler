@@ -31,7 +31,7 @@ internal static partial class CalendarJs
 
     /// <summary>Scrolls the time grid so that <paramref name="y"/> (px from the grid's top) is near the top.</summary>
     [JSImport("scrollTo", Module)]
-    public static partial void ScrollTo(string calendar, int y);
+    public static partial void ScrollTo(string calendar, int minute);
 
     /// <summary>A text box over the event's block to rename it: Enter sends "rename:id:name".</summary>
     [JSImport("renameStart", Module)]

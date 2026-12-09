@@ -17,7 +17,7 @@ Working examples: the Calendar group of the feature demos (https://james-j-li.gi
 | Demo id | Shows |
 |---|---|
 | `calendar-week` | A working week: hours, overlaps, today, the now line, shading, the title and the arrows |
-| `calendar-day` | One day, wider blocks, its own title |
+| `calendar-day` | A week whose day numbers open that day (`SetView(Day)`, or `OnNavLink`): wider blocks, its own title, the 12-hour clock |
 | `calendar-all-day` | The all-day strip: milestones and whole working days in lanes, "+n more" past three, drags between strip and hours |
 | `calendar-overlap` | Six overlapping meetings in columns; the earlier and longer first |
 | `calendar-create-move` | Draw to add, drag to move, drag an end to resize, all one undo each |
@@ -25,7 +25,7 @@ Working examples: the Calendar group of the feature demos (https://james-j-li.gi
 | `calendar-more` | A busy month: lanes, "+n more", `OnMoreClick` |
 | `calendar-nav-links` | Week numbers (ISO) and day numbers as links, `OnNavLink` |
 | `calendar-per-resource` | One calendar per person (`Resources`), side by side on one model |
-| `calendar-and-timeline` | A week above a timeline of the same model; `OnVisibleRangeChanged` keeps the timeline on the week |
+| `calendar-and-timeline` | A day beside a timeline of the same model: select, move or undo in either and the other follows, one history |
 
 ## Setting it up
 

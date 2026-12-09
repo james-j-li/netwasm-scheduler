@@ -517,8 +517,8 @@ internal static class CalendarViewDemos
                     calendar.WeekNumbers.Value = v;
                     if (v == WeekNumbering.Locale) probe.Mark("locale");
                 }),
-                Kit.Choice("Language", [("English", "en"), ("Deutsch", "de")], () => { _ = timeline.LocaleRevision.Value; return timeline.Locale.Name; },
-                    v => timeline.SetLocale(v == "de" ? TimelineLocales.German : TimelineLocale.English)),
+                Kit.Choice("Language", [("English", "en"), ("Deutsch", "de"), ("日本語", "ja"), ("العربية", "ar")], () => { _ = timeline.LocaleRevision.Value; return timeline.Locale.Name; },
+                    v => timeline.SetLocale(v switch { "de" => TimelineLocales.German, "ja" => TimelineLocales.Japanese, "ar" => TimelineLocales.Arabic, _ => TimelineLocale.English })),
             ],
         };
     }
@@ -551,7 +551,8 @@ internal static class CalendarViewDemos
         {
             Calendars = calendars,
             CalendarTitles = [.. schedule.Resources.Select(r => r.Name)],
-            Notes = () => timeline.LastAction.Value,
+            // The calendars' line (the timeline's edits, said in each), not the timeline's opening hint about its bars.
+            Notes = () => calendars[0].Status.Value,
             Controls = [.. Kit.UndoRedo(timeline)],
         };
     }

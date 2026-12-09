@@ -349,16 +349,15 @@ public sealed partial class CalendarModel
         KeyStep(id, true, () => Resize(id, end, fromUi: true));
     }
 
-    // A new week or day opens at ScrollToHour (on the axis: the visible hours may start later).
+    // A new week or day opens at ScrollToHour. calendar.mjs places it on the grid as drawn (data-from: the visible hours
+    // may start later), a frame later when the grid is not drawn yet (a switch from the month).
     internal void ScrollToStart()
     {
-        var layout = PeekLayout();
-        if (!_mounted || layout.Axis is not { } axis)
+        if (!_mounted || View.Peek() == CalendarViewKind.Month)
         {
             return;
         }
 
-        var minute = Math.Max(0, Options.ScrollToHour * 60 - axis.From);
-        CalendarJs.ScrollTo(InstanceKey, minute * Math.Max(20, Options.HourHeight) / 60);
+        CalendarJs.ScrollTo(InstanceKey, Math.Max(0, Options.ScrollToHour * 60));
     }
 }

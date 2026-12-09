@@ -34,14 +34,13 @@ public sealed partial class CalendarModel
         FocusDay = new Signal<DateTime>(Date.Peek());
         FocusMinute = new Signal<int>(Math.Max(0, Options.ScrollToHour * 60));
         Layout = new Computed<CalendarLayoutResult>(() => _layout = BuildLayout());
-        // What the timeline says from now on (not its opening hint, which is about the timeline's bars).
-        var opening = Timeline.LastAction.Peek();
+        // What the timeline says (not its opening hint, which is about the timeline's bars, nor that hint again in another
+        // language after SetLocale or in a finger's words on a touch screen).
         _ = new Effect(() =>
         {
             var said = Timeline.LastAction.Value;
-            if (!ReferenceEquals(said, opening))
+            if (said != Timeline.T(TimelineText.MouseHint) && said != Timeline.T(TimelineText.TouchHint))
             {
-                opening = null;
                 Status.Value = said;
             }
         });
