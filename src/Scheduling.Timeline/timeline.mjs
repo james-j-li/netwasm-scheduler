@@ -1473,7 +1473,10 @@ export function fxClass(kind) {
   fxTimers[name] = setTimeout(() => vp.classList.remove(name), 520);
 }
 
-/** A ring pulses out of the event's bar; waits (up to a second) for it to be rendered after a scroll. */
+/**
+ * A ring pulses out of the event's bar; waits (up to three seconds: a long smooth scroll on a busy machine, with the
+ * window's 300 px margin since 0.7.0 part 3) for it to be rendered after a scroll.
+ */
 export function pulse(id) {
   const body = currentBody;
   if (!body || still()) return;
@@ -1481,7 +1484,7 @@ export function pulse(id) {
   const find = () => {
     const el = body.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
     if (!el) {
-      if (++tries < 60) requestAnimationFrame(find);
+      if (++tries < 180) requestAnimationFrame(find);
       return;
     }
     el.classList.remove("tl-pulse");
@@ -1514,7 +1517,7 @@ export function barRect(id) {
 
 /**
  * A text box over the bar, to rename it in place: Enter sends the new name to C#, Escape (or an
- * unchanged name) closes it, and leaving it keeps what was typed. Waits (up to a second) for the bar
+ * unchanged name) closes it, and leaving it keeps what was typed. Waits (up to three seconds) for the bar
  * to be rendered after a scroll.
  */
 export function renameStart(id, name) {
@@ -1525,7 +1528,7 @@ export function renameStart(id, name) {
   const open = () => {
     const bar = body.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
     if (!bar) {
-      if (++tries < 60) requestAnimationFrame(open);
+      if (++tries < 180) requestAnimationFrame(open);
       return;
     }
     const row = bar.parentElement;
