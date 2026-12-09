@@ -427,7 +427,10 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       e.preventDefault();
       return;
     }
-    const grip = t.closest?.(".bar-grip");
+    // 0.7.0 part 3: the browser's touch adjustment may give the grip a finger that landed beside it on a narrow bar;
+    // only a finger inside the grip's own box sets the progress, else the bar's long press stands.
+    const gr = t.closest?.(".bar-grip")?.getBoundingClientRect();
+    const grip = gr && e.clientX >= gr.left - 1 && e.clientX <= gr.right + 1 ? t.closest(".bar-grip") : null;
     if (grip && !readOnly() && body.contains(grip)) {
       startProgress(e, grip.closest(".bar"), grip);
       drag.touch = true;

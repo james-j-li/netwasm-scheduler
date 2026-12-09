@@ -1753,7 +1753,10 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // download), IcsFeedSource, file pickers and downloads in the gallery, and the two calendar file demos), plus 1%.
 // Step 4: 2,096 KB (80 demos: Scheduling.Export's CSV, chart drawing and print layout, the gallery's preview box, and the
 // three export demos; the picture's header reuses the timeline's own ticks rather than a second set), plus 1%.
-const GALLERY_BUDGET_KB = 2117;
+// 0.7.0 part 3, step 1: 2,368 KB (84 demos: Scheduling.Recurrence, its rules, series set and windowed expansion, the ics
+// RRULE/EXDATE/RDATE/RECURRENCE-ID reader and writer, series in Scheduling.Sources, the four Repeating demos and the
+// ?bench=repeats page), plus 1%.
+const GALLERY_BUDGET_KB = 2392;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);
