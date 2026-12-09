@@ -7,9 +7,9 @@ internal static partial class SourcesJs
 {
     private const string Module = "sources";
 
-    /// <summary>Calls <paramref name="callback"/> in the next animation frame.</summary>
+    /// <summary>Calls <paramref name="callback"/> in the next animation frame, with the milliseconds the frame has spent already.</summary>
     [JSImport("nextFrame", Module)]
-    public static partial void NextFrame(Action callback);
+    public static partial void NextFrame([JSMarshalAs<JSType.Function<JSType.Number>>] Action<double> callback);
 
     /// <summary>The shimmer bands over the header of timeline <paramref name="key"/>: "x0,x1;x0,x1" in body pixels ("" hides them).</summary>
     [JSImport("shimmer", Module)]

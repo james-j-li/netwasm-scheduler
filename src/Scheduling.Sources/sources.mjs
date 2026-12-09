@@ -1,8 +1,9 @@
 // 0.7.0 part 2: the browser side of Scheduling.Sources: a frame to apply results in, the browser's fetch for JsonFeedSource
 // and IcsFeedSource (abortable), and the quiet shimmer over the header where the time on screen is not loaded yet.
 
+// The callback gets how long the frame has run already (scroll handlers and the timeline's own work come first).
 export function nextFrame(callback) {
-  requestAnimationFrame(() => callback());
+  requestAnimationFrame((t) => callback(Math.max(0, performance.now() - t)));
 }
 
 const requests = new Map();

@@ -397,12 +397,18 @@ public sealed class Schedule
     /// </summary>
     public ScheduledEvent AddLoaded(string name, int resourceId, TimeSpan work, DateTime? notBefore = null)
     {
-        if (_free is not { Count: > 0 } free || work < TimeSpan.Zero)
+        CheckResource(resourceId);
+        if (work < TimeSpan.Zero)
         {
             return AddEvent(name, resourceId, work, notBefore);
         }
 
-        CheckResource(resourceId);
+        var free = _free ??= new List<int>();
+        if (free.Count == 0)
+        {
+            Reserve(Math.Max(64, _events.Count / 2), resourceId);
+        }
+
         // A slot that Unload gave up (never one an undo may bring back) takes the new event.
         var slot = free[free.Count - 1];
         free.RemoveAt(free.Count - 1);
@@ -416,7 +422,40 @@ public sealed class Schedule
         return reused;
     }
 
-    // 0.7.0 part 2: slots given up by Unload, taken again by AddLoaded.
+    // 0.7.0 part 2: empty slots for AddLoaded, made many at a time (the order of events grows once, not once an event).
+    private void Reserve(int count, int resourceId)
+    {
+        var first = _events.Count;
+        for (var k = 0; k < count; k++)
+        {
+            _events.Add(new ScheduledEvent(first + k, "", resourceId, TimeSpan.Zero, null) { IsRemoved = true });
+            _successors.Add(new List<Dependency>());
+            _predecessors.Add(new List<Dependency>());
+        }
+
+        _removedCount += count;
+        if (_topoOrder is { } order && _topoIndex is { } index)
+        {
+            // Empty slots have no dependencies: they go last in the order, and the order stays valid.
+            var at = order.Length;
+            Array.Resize(ref order, at + count);
+            Array.Resize(ref index, at + count);
+            for (var k = 0; k < count; k++)
+            {
+                order[at + k] = first + k;
+                index[first + k] = at + k;
+            }
+
+            (_topoOrder, _topoIndex) = (order, index);
+        }
+
+        for (var k = count - 1; k >= 0; k--)
+        {
+            _free!.Add(first + k);
+        }
+    }
+
+    // 0.7.0 part 2: slots given up by Unload or made by Reserve, taken again by AddLoaded.
     private List<int>? _free;
 
     /// <summary>
@@ -609,6 +648,50 @@ public sealed class Schedule
             TouchEvent(eventId);
             // Its own late start is new, and so may be its predecessors'.
             Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
+            return changed;
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
+    /// <summary>
+    /// 0.7.0 part 2: <see cref="Reschedule(int)"/> for many events at once (a loader's batch): each resource touched is sorted
+    /// and checked for conflicts once, not once an event.
+    /// </summary>
+    public IReadOnlyCollection<int> Reschedule(IReadOnlyList<int> eventIds)
+    {
+        var roots = new List<int>(eventIds.Count);
+        var changed = new HashSet<int>();
+        var resources = new HashSet<int>();
+        foreach (var id in eventIds)
+        {
+            CheckLive(id);
+            roots.Add(id);
+            changed.Add(id);
+            resources.Add(_events[id].ResourceId);
+        }
+
+        BeginChanges();
+        try
+        {
+            foreach (var id in roots)
+            {
+                TouchEvent(id);
+            }
+
+            Propagate(roots, changed, resources, new List<int>(roots));
+            if (_loadDepth > 0 && Direction == ScheduleDirection.Forward && _alapCount == 0)
+            {
+                foreach (var id in changed)
+                {
+                    var e = _events[id];
+                    ProjectEnd = e.EarlyEnd > ProjectEnd ? e.EarlyEnd : ProjectEnd;
+                    FirstStart = e.EarlyStart < FirstStart ? e.EarlyStart : FirstStart;
+                }
+            }
+
             return changed;
         }
         finally
@@ -2870,7 +2953,12 @@ public sealed class Schedule
         }
 
         var end = ProjectEnd;
-        RecomputeProjectEnd();
+        if (_loadDepth == 0 || backward || _alapCount > 0)
+        {
+            // 0.7.0 part 2: while a loader places events the end only grows, in Reschedule(list): no walk over every event.
+            RecomputeProjectEnd();
+        }
+
         if (!backward && _alapCount > 0)
         {
             // Late events that may move: those just placed again, those whose successors were, and (with a new

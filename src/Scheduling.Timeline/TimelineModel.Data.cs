@@ -19,7 +19,13 @@ public sealed partial class TimelineModel
     /// by code that called the engine directly): rows, lanes, the axis end, the conflict counts and the bars on screen are
     /// brought up to date, without an animation, a status line or an undo step. The selection loses events that are gone.
     /// </summary>
-    public void Refresh()
+    public void Refresh() => Refresh(null);
+
+    /// <summary>
+    /// 0.7.0 part 2: <see cref="Refresh()"/> when only the events of <paramref name="resources"/> changed (a loader's frame):
+    /// only those rows draw their bars again, unless the rows moved or the chart is drawn as an overview.
+    /// </summary>
+    public void Refresh(IReadOnlyCollection<int>? resources)
     {
         var horizon = AxisEnd(Schedule.ProjectEnd);
         if (horizon > Horizon.Peek())
@@ -27,7 +33,8 @@ public sealed partial class TimelineModel
             Horizon.Value = horizon;
         }
 
-        if (EnsureLayout())
+        var moved = EnsureLayout();
+        if (moved)
         {
             OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
             Layout.Value = Layout.Peek() + 1;
@@ -46,7 +53,19 @@ public sealed partial class TimelineModel
             ClearSelection();
         }
 
-        Revision.Value = Revision.Peek() + 1;
+        if (resources is null || moved || OverviewMode)
+        {
+            Revision.Value = Revision.Peek() + 1;
+            return;
+        }
+
+        foreach (var r in resources)
+        {
+            if (_rows.TryGetValue(r, out var row))
+            {
+                row.Refresh.Value = row.Refresh.Peek() + 1;
+            }
+        }
     }
 
     /// <summary>0.7.0 part 2: the time across the screen now (the chart's left and right edges), as last scrolled or zoomed.</summary>

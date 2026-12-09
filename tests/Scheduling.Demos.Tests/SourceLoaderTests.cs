@@ -323,6 +323,32 @@ public class SourceLoaderTests
     }
 
     [Fact]
+    public void AddLoaded_reserves_slots_and_a_batch_reschedule_places_them_once()
+    {
+        var s = new Schedule(WorkCalendar.Standard(), Start);
+        var r = s.AddResource("A");
+        s.ScheduleAll();
+        var sets = new List<ChangeSet>();
+        s.Changed += sets.Add;
+        s.BeginLoad();
+        var ids = new List<int>();
+        for (var i = 0; i < 3; i++)
+        {
+            ids.Add(s.AddLoaded("E" + i, r.Id, TimeSpan.FromHours(2), Start.AddDays(i)).Id);
+        }
+
+        s.Reschedule(ids);
+        s.EndLoad();
+        Assert.Equal(3, s.EventCount);
+        Assert.True(s.Events.Count >= 64);                                   // empty slots made at once, all removed
+        Assert.Equal(3, s.Events.Count(e => !e.IsRemoved));
+        Assert.Equal(Start.AddDays(2).AddHours(10), s.ProjectEnd);          // the end grew while loading (08:00 + 2 h)
+        var set = Assert.Single(sets);
+        Assert.True(set.IsLoad);
+        Assert.Equal(3, set.EventsAdded.Count);
+    }
+
+    [Fact]
     public void Unload_gives_slots_back_and_a_new_event_takes_one()
     {
         var s = new Schedule(WorkCalendar.Standard(), Start);

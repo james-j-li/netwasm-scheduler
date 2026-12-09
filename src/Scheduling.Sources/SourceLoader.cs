@@ -83,6 +83,10 @@ public sealed class SourceLoader : IEventKeys
 {
     private readonly Schedule _schedule;
     private readonly SourceLoaderOptions _options;
+    private readonly List<int> _placed = new();
+    private readonly HashSet<int> _rowsChanged = new();
+    private short[] _days = [];
+    private int _waited;
     private readonly List<SourceState> _sources = new();
     private readonly Dictionary<string, int> _byKey = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _resources = new(StringComparer.Ordinal);
@@ -117,7 +121,7 @@ public sealed class SourceLoader : IEventKeys
     /// <summary>Requests made so far (each is one call of a source's Fetch).</summary>
     public int Requests { get; private set; }
 
-    /// <summary>Events left out because their resource was not known (see <see cref="SourceLoaderOptions.ResourceOf"/>).</summary>
+    /// <summary>Events left out: their resource was not known (see <see cref="SourceLoaderOptions.ResourceOf"/>), or the screen alone held more than <see cref="SourceLoaderOptions.MaxEvents"/>.</summary>
     public int Skipped { get; private set; }
 
     /// <summary>The sources, in the order they were added.</summary>
@@ -487,22 +491,14 @@ public sealed class SourceLoader : IEventKeys
 
     private (DateTime From, DateTime To) Wanted(TimelineModel t, double margin)
     {
+        // The screen and a margin of screens each side, and at least what the timeline has rendered.
         var (start, end) = t.VisibleTime;
         var (rStart, rEnd) = t.RenderedTime;
-        if (rStart < start)
-        {
-            start = rStart;
-        }
-
-        if (rEnd > end)
-        {
-            end = rEnd;
-        }
-
-        var screen = end - start;
-        var pad = TimeSpan.FromTicks((long)(screen.Ticks * Math.Max(0, margin)));
+        var pad = TimeSpan.FromTicks((long)((end - start).Ticks * Math.Max(0, margin)));
         var from = start - pad;
         var to = end + pad;
+        from = rStart < from ? rStart : from;
+        to = rEnd > to ? rEnd : to;
         var min = _options.Start ?? _schedule.ProjectStart.Date;
         if (from < min)
         {
@@ -662,13 +658,32 @@ public sealed class SourceLoader : IEventKeys
 
     // ---- placing -----------------------------------------------------------------------------------
 
+    // The events placed since the last flush are scheduled at once: each resource sorted and checked once.
+    private void Flush()
+    {
+        if (_placed.Count > 0)
+        {
+            _schedule.Reschedule(_placed);
+            _placed.Clear();
+        }
+    }
+
     /// <summary>Places queued results until the frame's budget is spent; the rest waits for the next frame.</summary>
-    internal void Frame()
+    internal void Frame(double spent)
     {
         _frameAsked = false;
+        if (spent > 2 * _options.FrameBudget && _jobs.Count > 0 && ++_waited < 4)
+        {
+            // A busy frame (a scroll that rendered a new chunk): the results wait a frame or two, never longer.
+            AskFrame();
+            return;
+        }
+
+        _waited = 0;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var budget = (long)(_options.FrameBudget * System.Diagnostics.Stopwatch.Frequency / 1000);
+        var budget = (long)(Math.Max(1, _options.FrameBudget - spent / 2) * System.Diagnostics.Stopwatch.Frequency / 1000);
         var changed = false;
+        var evicted = false;
         _schedule.BeginLoad();
         try
         {
@@ -686,9 +701,14 @@ public sealed class SourceLoader : IEventKeys
                 if (job.Unload is { } unload)
                 {
                     // Unload a slice at a time.
-                    var n = Math.Min(unload.Count - job.At, 400);
+                    var n = Math.Min(unload.Count - job.At, 64);
                     var slice = unload.GetRange(job.At, n);
                     job.At += n;
+                    foreach (var id in slice)
+                    {
+                        _rowsChanged.Add(_schedule.Events[id].ResourceId);
+                    }
+
                     _schedule.Unload(slice);
                     changed = true;
                     if (job.At >= unload.Count)
@@ -711,17 +731,32 @@ public sealed class SourceLoader : IEventKeys
                 }
 
                 var events = job.Result!.Events;
-                var end = Math.Min(events.Count, job.At + 200);
+                var end = Math.Min(events.Count, job.At + 64);
                 for (; job.At < end; job.At++)
                 {
                     if (_held >= _options.MaxEvents)
                     {
-                        // At the cap: let go of the farthest time first (so the count never passes the cap while room can be made).
-                        Evict();
+                        // At the cap: let go of the farthest time first (once a frame), so the count never passes the cap.
+                        Flush();
+                        if (!evicted)
+                        {
+                            evicted = true;
+                            Evict();
+                        }
+
+                        if (_held >= _options.MaxEvents)
+                        {
+                            // The screen alone holds more than the cap: the rest of this load is left out.
+                            Skipped += events.Count - job.At;
+                            job.At = events.Count;
+                            break;
+                        }
                     }
 
                     Place(job.State, events[job.At]);
                 }
+
+                Flush();
 
                 changed = true;
                 if (job.At >= events.Count)
@@ -739,8 +774,12 @@ public sealed class SourceLoader : IEventKeys
         if (changed)
         {
             Held.Value = _held;
-            _timeline?.Refresh();
-            Evict();
+            _timeline?.Refresh(_rowsChanged);
+            _rowsChanged.Clear();
+            if (_held > _options.MaxEvents)
+            {
+                Evict();
+            }
         }
 
         if (_jobs.Count > 0)
@@ -783,7 +822,8 @@ public sealed class SourceLoader : IEventKeys
         }
 
         var placed = _schedule.AddLoaded(e.Name, resource, e.Work, e.Start);
-        _schedule.Reschedule(placed.Id);
+        _placed.Add(placed.Id);
+        _rowsChanged.Add(resource);
         if (e.PercentDone > 0)
         {
             _schedule.SetPercentDone(placed.Id, Math.Min(1, e.PercentDone));
@@ -900,24 +940,36 @@ public sealed class SourceLoader : IEventKeys
     /// <summary>Past the cap: drops the time farthest from the screen (both sides alike) down to 80% of the cap.</summary>
     private void Evict()
     {
-        if (_held <= _options.MaxEvents || _timeline is not { } t)
+        if (_held < _options.MaxEvents || _timeline is not { } t)
         {
             return;
         }
 
-        var (keepFrom, keepTo) = Wanted(t, _options.Margin + 1);
+        // Keep the screen and two screens each side; when they alone hold too much, the screen only.
+        if (!Evict(t, _options.Margin + 1))
+        {
+            Evict(t, 0);
+        }
+    }
+
+    private bool Evict(TimelineModel t, double margin)
+    {
+        var (keepFrom, keepTo) = Wanted(t, margin);
         var need = _held - (int)(_options.MaxEvents * 0.8);
         // How far (in days) each held event is from the kept time, counted by day; then the nearest distance that frees enough.
         var counts = new int[400];
         var events = _schedule.Events;
-        for (var id = 0; id < _keyOf.Length && id < events.Count; id++)
+        var n = Math.Min(_keyOf.Length, events.Count);
+        var days = _days.Length >= n ? _days : _days = new short[Math.Max(n, _days.Length * 2)];
+        for (var id = 0; id < n; id++)
         {
-            if (_keyOf[id] is null || events[id].IsRemoved || _touched.Contains(id))
+            // Touched events are counted too (they are few) and kept below.
+            var d = _keyOf[id] is null || events[id].IsRemoved ? (short)-1 : (short)Math.Min(counts.Length - 1, DaysAway(events[id], keepFrom, keepTo));
+            days[id] = d;
+            if (d >= 0)
             {
-                continue;
+                counts[d]++;
             }
-
-            counts[Math.Min(counts.Length - 1, DaysAway(events[id], keepFrom, keepTo))]++;
         }
 
         var freed = 0;
@@ -928,15 +980,15 @@ public sealed class SourceLoader : IEventKeys
             threshold = d;
         }
 
-        if (threshold >= counts.Length)
+        if (threshold >= counts.Length || freed == 0)
         {
-            return;
+            return false;
         }
 
         var unload = new List<int>(freed);
-        for (var id = 0; id < _keyOf.Length && id < events.Count; id++)
+        for (var id = 0; id < n; id++)
         {
-            if (_keyOf[id] is { } key && !events[id].IsRemoved && !_touched.Contains(id) && DaysAway(events[id], keepFrom, keepTo) >= threshold)
+            if (days[id] >= threshold && _keyOf[id] is { } key && !_touched.Contains(id))
             {
                 var s = _sourceOf[id]!;
                 _byKey.Remove(Key(s.Source.Id, key));
@@ -960,6 +1012,7 @@ public sealed class SourceLoader : IEventKeys
         _jobs.Enqueue(new Job(null!, null, null) { Unload = unload });
         AskFrame();
         Held.Value = _held;
+        return true;
     }
 
     private static int DaysAway(ScheduledEvent e, DateTime from, DateTime to)
@@ -1033,7 +1086,8 @@ public sealed class SourceLoader : IEventKeys
             }
 
             Held.Value = _held;
-            _timeline?.Refresh();
+            _timeline?.Refresh(_rowsChanged);
+            _rowsChanged.Clear();
         }
     }
 

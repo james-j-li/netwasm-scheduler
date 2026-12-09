@@ -2207,6 +2207,57 @@ if (hasGallery) {
   await hp.close();
 }
 
+// ---- 0.7.0 part 2: lazy loading (the gallery's ?bench=sources page: a FunctionSource of 100,000 events over a year) ------
+if (hasGallery) {
+  const sp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const sErrors = [];
+  sp.on('pageerror', (e) => sErrors.push(String(e)));
+  sp.on('console', (m) => { if (m.type() === 'error') sErrors.push(m.text()); });
+  await sp.goto(`${base}/demos/?bench=sources&resources=500&events=200`);
+  await sp.waitForSelector('.bar', { timeout: 120000 });
+  await sp.waitForTimeout(800);
+  const cap = 50000;
+  // Three steps out (about 90 px a day): a year is some 33,000 px, and every load brings a few thousand events.
+  const at = await sp.evaluate(() => { const v = document.querySelector('.tl-viewport').getBoundingClientRect(); return { x: v.left + v.width * 0.6, y: v.top + 300 }; });
+  await sp.mouse.move(at.x, at.y);
+  for (let i = 0; i < 3; i++) { await sp.keyboard.down('Control'); await sp.mouse.wheel(0, 120); await sp.keyboard.up('Control'); await sp.waitForTimeout(120); }
+  await sp.waitForTimeout(1500);
+  await sp.evaluate(() => { document.querySelector('.tl-viewport').scrollLeft = 0; });
+  await sp.waitForTimeout(800);
+  await sp.evaluate(() => window.__hooks.splice(0));
+  await sp.evaluate(() => {
+    window.__rec = { times: [], running: true, last: performance.now() };
+    const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+    requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
+  });
+  // Through the year (the axis as it opens; it grows on its own past the end): 1,440 px a second, drifting up and down.
+  const swept = await sp.evaluate(async () => {
+    const vp = document.querySelector('.tl-viewport');
+    const end = vp.scrollWidth - vp.clientWidth - 2;
+    let i = 0;
+    while (vp.scrollLeft < end && i < 6000) {
+      vp.scrollLeft += 24;
+      vp.scrollTop += Math.floor(i / 60) % 2 ? -10 : 10;
+      i++;
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    return { frames: i, left: vp.scrollLeft, width: end };
+  });
+  await sp.waitForTimeout(1000);
+  const sweep = stats(await sp.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); }));
+  results['sources: lazy loading through a year (100,000 events)'] = sweep;
+  const log = await sp.evaluate(() => window.__hooks.splice(0));
+  const fetches = log.filter((l) => l.startsWith('fetch '));
+  const overlaps = fetches.filter((l) => l.endsWith(' overlap'));
+  const held = log.filter((l) => l.startsWith('held ')).map((l) => Number(l.slice(5)));
+  const heldMax = Math.max(0, ...held);
+  check(sweep.over33 === 0, `sources: scrolling through a year of 100,000 events while they load paints every frame in time (${sweep.over33} of ${sweep.n} over 33 ms, max ${ms(sweep.max)}; ${swept.frames} steps to ${swept.left} of ${swept.width} px)`);
+  check(held.length > 0 && heldMax <= cap, `sources: the events held never pass the cap (${heldMax.toLocaleString('en')} at most of ${cap.toLocaleString('en')}, ${held.length} loads)`);
+  check(fetches.length > 2 && overlaps.length === 0, `sources: no request for time already held (${fetches.length} requests, ${overlaps.length} overlapping)`);
+  check(sErrors.length === 0, `sources: no page errors${sErrors.length ? ': ' + [...new Set(sErrors)].join(' | ') : ''}`);
+  await sp.close();
+}
+
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';
 const lines = [];

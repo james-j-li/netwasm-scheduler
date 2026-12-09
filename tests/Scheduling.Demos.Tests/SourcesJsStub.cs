@@ -12,7 +12,7 @@ internal static class SourcesJs
 
     public static string LastShimmer { get; private set; } = "";
 
-    public static void NextFrame(Action callback) => Frames.Enqueue(callback);
+    public static void NextFrame(Action<double> callback) => Frames.Enqueue(() => callback(0));
 
     /// <summary>Runs the frames asked for, and those they ask for, up to <paramref name="max"/>.</summary>
     public static int Pump(int max = 1000)

@@ -20,6 +20,7 @@
     <PackageReference Include="NwUi.Browser" />
     <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
     <ProjectReference Include="../Scheduling.Demos/Scheduling.Demos.csproj" />
+    <ProjectReference Include="../Scheduling.Sources/Scheduling.Sources.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="wwwroot/**" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
