@@ -88,6 +88,12 @@ public sealed partial class TimelineModel
     /// <summary>0.6.1: while <see cref="Compact"/>, every column of the grid shown over the timeline.</summary>
     public Signal<bool> GridExpanded { get; } = new(false);
 
+    /// <summary>
+    /// 0.7.0: how far, in pixels, the open compact grid's columns are scrolled sideways: with six columns or more they keep
+    /// their widths and a sideways swipe (or wheel) over the grid scrolls them under the first.
+    /// </summary>
+    public Signal<int> GridScroll { get; } = new(0);
+
     // "id:pin" or "id:whole": the next drag of that event pins it, or moves the whole split event (a data attribute
     // timeline.mjs reads when a drag starts); cleared by the next drop.
     internal Signal<string?> Armed { get; } = new(null);

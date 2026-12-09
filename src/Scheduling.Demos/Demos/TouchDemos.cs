@@ -26,7 +26,8 @@ internal static class TouchDemos
             "Below CompactBelow (640 px) the grid keeps only its first column, narrow, so the bars have the room; › at its edge opens it over the bars and ‹ folds it again.",
             CompactGrid,
             new DemoStep("Turn on Narrow (or open this on a phone): the grid folds to its names", (m, p) => m.Compact.Value),
-            new DemoStep("Open the grid with › at its edge", (m, p) => m.GridExpanded.Value)),
+            new DemoStep("Open the grid with › at its edge", (m, p) => m.GridExpanded.Value),
+            new DemoStep("Drag the open grid sideways (or Shift+wheel): its six columns scroll under the first", (m, p) => m.GridScroll.Value > 0) { Touch = "Swipe the open grid sideways: its six columns scroll under the first" }),
 
         new("multi-select-mode", DemoCatalog.Touch, "Multi-select mode",
             "Selection mode stands in for Ctrl+click: a long press on a bar turns it on, then each tap adds an event or takes it out; the host shows how many and a Done button.",
@@ -107,9 +108,19 @@ internal static class TouchDemos
         {
             ColourOf = e => e.ResourceId,
             CompactBelow = 640,   // 0: never compact
-            Columns = [TimelineColumn.Name("Depot", 170), new() { Id = "load", Header = "Load", Width = 96, Kind = ColumnKind.Load }],
+            // Six columns or more: opened on a narrow screen they keep their widths and scroll sideways.
+            Columns =
+            [
+                TimelineColumn.Name("Depot", 170),
+                new() { Id = "load", Header = "Load", Width = 96, Kind = ColumnKind.Load },
+                new() { Id = "shift", Header = "Shift", Width = 90, Value = r => r.Id % 2 == 0 ? "Early" : "Late" },
+                new() { Id = "crew", Header = "Crew", Width = 70, Kind = ColumnKind.Number, Value = r => TimeText.Int(4 + r.Id * 3) },
+                new() { Id = "status", Header = "Status", Width = 100, Kind = ColumnKind.Badge, Value = r => r.Id == 2 ? "Short" : "Ready", Tone = r => r.Id == 2 ? RangeTone.Warning : RangeTone.Neutral },
+                new() { Id = "lead", Header = "Lead", Width = 110, Value = r => r.Id switch { 0 => "A. Okafor", 1 => "M. Rossi", 2 => "J. Park", _ => "S. Lind" } },
+            ],
         });
         // timeline.Compact is true while it is narrow; timeline.SetGridExpanded(true) opens the grid as › does.
+        // timeline.GridScroll is how far its columns are scrolled sideways.
         // </snippet>
         var narrow = new Signal<bool>(false);
         return new DemoInstance(schedule, timeline)

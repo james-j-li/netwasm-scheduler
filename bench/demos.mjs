@@ -313,9 +313,18 @@ if (process.env.PHONE) {
     const toggle = await at('[data-demo-box] .tl-grid-toggle');
     if (toggle) await tap(toggle);
     await settle();
+    // 0.7.0: six columns keep their widths; a swipe over the grid brings Role clear of its edge first.
+    const roleOff = await page.evaluate(() => {
+      const corner = document.querySelector('[data-demo-box] .tl-corner').getBoundingClientRect();
+      const role = document.querySelector('[data-demo-box] .tl-col-head[data-col="role"]').getBoundingClientRect();
+      const cell = document.querySelector('[data-demo-box] .tl-labels .tl-row-label .tl-cell.c1').getBoundingClientRect();
+      return { over: Math.max(0, role.right - (corner.right - 34)), y: Math.round(cell.top + cell.height / 2), x: Math.round(corner.right - 60) };
+    });
+    if (roleOff.over > 0) await drag({ x: roleOff.x, y: roleOff.y }, { x: roleOff.x - Math.ceil(roleOff.over) - 10, y: roleOff.y });
+    await settle();
     const sort = await at('[data-demo-box] .tl-col-head[data-col="role"] .tl-sort');
     if (sort) await tap(sort);
-    check(!!toggle && !!sort && await tick(1), `${tag} Grid (columns): › opens the compact grid and tapping Role sorts`);
+    check(!!toggle && !!sort && await tick(1), `${tag} Grid (columns): › opens the compact grid, a swipe brings Role into view (${Math.round(roleOff.over)} px) and tapping it sorts`);
 
     // Navigation: a pinch apart over the bars.
     await open('zoom');
@@ -337,7 +346,15 @@ if (process.env.PHONE) {
     const open1 = await tick(1);
     const handleAt = await at('[data-demo-box] .tl-grid-toggle');
     if (handleAt) await tap(handleAt);
-    check(open1 && !!handleAt && await tick(2), `${tag} Touch (compact-grid): compact on a phone, and › opens the grid`);
+    // 0.7.0: six columns, so the open grid scrolls sideways under a finger.
+    const gridAt = await page.evaluate(() => {
+      const cell = document.querySelector('[data-demo-box] .tl-labels .tl-row-label .tl-cell.c2');
+      const r = cell?.getBoundingClientRect();
+      return r ? { x: Math.round(Math.min(r.left + r.width / 2, innerWidth - 40)), y: Math.round(r.top + r.height / 2) } : null;
+    });
+    if (gridAt) await drag(gridAt, { x: gridAt.x - 140, y: gridAt.y });
+    const gridX = await page.evaluate(() => parseFloat(document.querySelector('[data-demo-box] .tl-viewport').style.getPropertyValue('--tl-grid-x')) || 0);
+    check(open1 && !!handleAt && await tick(2) && gridX > 0 && await tick(3), `${tag} Touch (compact-grid): compact on a phone, › opens the grid, and a swipe scrolls its six columns (${gridX} px)`);
     await open('multi-select-mode');
     const three = await visible(3);
     if (three.length === 3) { await press(three[0]); }
@@ -1077,6 +1094,37 @@ await settle();
 const ct2 = await tick(2);
 await page.click('[data-control="lift-the-limit"]').catch(() => {});
 check(tinted && ct1 && ct2 && await tick(3), `Limits (constrain-to): the area is tinted while Fitting is dragged (${tinted}), a move inside lands, one onto Workshop is refused, Lift the limit`);
+// 0.7.0 polish: the compact grid's six columns scroll sideways (Shift+wheel); range names sit in the header with no groups;
+// an Escape the page has handled is not the timeline's.
+await open('compact-grid');
+await page.click('[data-control="narrow-360-px"]').catch(() => {});
+await settle();
+await page.click('[data-demo-box] .tl-grid-toggle').catch(() => {});
+await settle();
+const cgCell = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .tl-labels .tl-row-label .tl-cell.c1')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
+if (cgCell) { await page.mouse.move(cgCell.x, cgCell.y); await page.keyboard.down('Shift'); await page.mouse.wheel(0, 120); await page.keyboard.up('Shift'); }
+await page.waitForTimeout(300);
+const cgWide = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport'); return { wide: v.classList.contains('tl-grid-wide'), x: parseFloat(v.style.getPropertyValue('--tl-grid-x')) || 0 }; });
+check(cgWide.wide && cgWide.x > 0 && await tick(3), `Touch (compact-grid): open with six columns the grid scrolls sideways (Shift+wheel: ${cgWide.x} px) and ticks its step`);
+await open('time-ranges');
+const inHead = await page.evaluate(() => {
+  const head = document.querySelector('[data-demo-box] .tl-header').getBoundingClientRect();
+  const labels = [...document.querySelectorAll('[data-demo-box] .tl-range-label')];
+  return { n: labels.length, inside: labels.filter((l) => l.classList.contains('in-head') && l.querySelector('span').getBoundingClientRect().bottom <= head.bottom + 0.5).length };
+});
+check(inHead.n > 0 && inHead.inside === inHead.n, `time-ranges: with no groups every range name sits inside the header (${inHead.inside} of ${inHead.n}), not over the first row's bars`);
+cb = await bar('Batch 41');
+if (cb) await page.mouse.click(cb.x, cb.y);
+await settle();
+await page.evaluate(() => { window.__escTaken = (e) => { if (e.key === 'Escape') e.preventDefault(); }; document.addEventListener('keydown', window.__escTaken); });
+await page.keyboard.press('Escape');
+await settle();
+const keptSelection = await page.evaluate(() => !!document.querySelector('[data-demo-box] .bar.selected'));
+await page.evaluate(() => document.removeEventListener('keydown', window.__escTaken));
+await page.keyboard.press('Escape');
+await settle();
+const escCleared = await page.evaluate(() => !document.querySelector('[data-demo-box] .bar.selected'));
+check(!!cb && keptSelection && escCleared, `Escape that the page handled (defaultPrevented) leaves the selection; a plain Escape clears it (${keptSelection}, ${escCleared})`);
 // Limits (valid-range): scrolled far right it stops at the hatch; Today is refused; Open the end lets it scroll on.
 await open('valid-range');
 const vrBefore = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport'); return { left: v.scrollLeft, valid: v.querySelector('.tl-body').dataset.valid }; });

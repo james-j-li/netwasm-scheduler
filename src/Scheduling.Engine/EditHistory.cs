@@ -113,6 +113,12 @@ public sealed class EditHistory
         }
     }
 
+    /// <summary>
+    /// 0.7.0: raised once after the outermost <see cref="Batch(string)"/> ends (its edits are one undo step by then), so a
+    /// check made for each edit can wait for the end and run once.
+    /// </summary>
+    public event Action? BatchEnded;
+
     private void EndBatch()
     {
         if (--_batchDepth > 0)
@@ -133,6 +139,8 @@ public sealed class EditHistory
         {
             Schedule.EndChanges();
         }
+
+        BatchEnded?.Invoke();
     }
 
     private sealed class BatchScope(EditHistory history) : IDisposable

@@ -523,11 +523,16 @@
   color: var(--tl-r-text); background: var(--tl-surface); border: 1px solid var(--tl-r-hatch); border-top: 0; border-radius: 0 0 0.4rem 0.4rem;
 }
 .tl-range-label.deadline span { position: absolute; left: 0; border-radius: 0 0.4rem 0.4rem 0; border-left: 2px solid var(--tl-r-text); }
+/* 0.7.0: with no groups the first row has bars: the names sit in the header's top band instead of hanging over them. */
+.tl-range-label.in-head { top: 0; height: 26px; z-index: 1; }
+.tl-range-label.in-head span { position: absolute; left: 0; top: 50%; translate: 0 -50%; border-top: 1px solid var(--tl-r-hatch); border-radius: 0.4rem; }
+.tl-range-label.in-head.deadline span { border-radius: 0 0.4rem 0.4rem 0; }
 /* A pill that would cover the one before it is a dot on its time; its name is in the tooltip. */
 .tl-range-label.dot span {
   position: absolute; left: -4px; top: 3px; width: 9px; height: 9px; max-width: none; padding: 0; font-size: 0; line-height: 0;
   border: 1px solid var(--tl-surface); border-radius: 50%; background: var(--tl-r-text); pointer-events: auto; cursor: default;
 }
+.tl-range-label.in-head.dot span { top: 50%; }
 /* 0.6: a calendar's day off, hatched finely at 45 degrees (ranges are hatched at 135 degrees, wider): a small tile,
    not a repeating gradient over a tall band. Across every row for the schedule's calendar; inside a row for a
    resource on its own. A day worked out of the week covers the weekend's shading, with a line along its top. */
@@ -868,6 +873,12 @@
 .tl-narrow .tl-count, .tl-narrow:not(.tl-grid-open) .tl-lanes, .tl-narrow .tl-pane-resize, .tl-narrow:not(.tl-grid-open) .tl-col-resize { display: none; }
 .tl-narrow:not(.tl-grid-open) .tl-col-head.c0 { padding-right: 30px; }
 .tl-narrow .tl-foot-corner { padding: 0 0.4rem; overflow: hidden; white-space: nowrap; }
+/* 0.7.0: open with six columns or more: they keep their widths and scroll sideways under the first, which stays. */
+.tl-grid-wide .tl-corner { overflow: hidden; }
+.tl-grid-wide .tl-labels, .tl-grid-wide .tl-corner { touch-action: pan-y; }
+.tl-grid-wide .tl-row-label > :not(.c0), .tl-grid-wide .tl-corner > .tl-col-head:not(.c0) { translate: calc(-1 * var(--tl-grid-x, 0px)) 0; }
+.tl-grid-wide .tl-cell.last, .tl-grid-wide .tl-col-head.last { flex: none; }
+.tl-grid-wide .tl-cell.c0, .tl-grid-wide .tl-col-head.c0 { position: relative; z-index: 1; background: var(--tl-surface); box-shadow: 1px 0 0 var(--tl-grid); }
 
 /* ---- motion ------------------------------------------------------------------------------ */
 .bar { transition: box-shadow 0.15s ease-out; }

@@ -209,7 +209,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         classes += m.BarStyle.Value == BarStyle.Solid ? " tl-solid" : "";
         classes += m.Zebra.Value ? " tl-zebra" : "";
         classes += m.ReadOnly.Value ? " tl-readonly" : "";
-        classes += m.Compact.Value ? (m.GridExpanded.Value ? " tl-narrow tl-grid-open" : " tl-narrow") : "";
+        classes += m.Compact.Value ? (m.GridExpanded.Value ? (m.Columns.Count >= 6 ? " tl-narrow tl-grid-open tl-grid-wide" : " tl-narrow tl-grid-open") : " tl-narrow") : "";
         return classes + m.Density.Value switch
         {
             TimelineDensity.Compact => " tl-compact",
@@ -473,7 +473,8 @@ public sealed class TimelineView(TimelineModel model) : Component
         // to the pane, less the handle's 26 px, when they are wider than it.
         var narrow = m.Compact.Value && !m.GridExpanded.Value;
         var scale = 1.0;
-        if (m.Compact.Value && !narrow)
+        // 0.7.0: six columns or more keep their widths and scroll sideways instead (timeline.mjs, --tl-grid-x).
+        if (m.Compact.Value && !narrow && m.Columns.Count < 6)
         {
             var sum = 0;
             for (var i = 0; i < m.Columns.Count; i++)

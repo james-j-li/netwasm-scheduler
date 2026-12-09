@@ -782,6 +782,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   // copy, cut and paste, only while the timeline has focus, so they never take the page's keys.
   const editingKeys = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-", ",", ".", "[", "]", "l", "L", "Enter", "Escape", "F2", "Delete", "Backspace"]);
   const onKey = (e) => {
+    // 0.7.0: an Escape the page has already handled (a dialog of its own closing) is not the timeline's.
+    if (e.key === "Escape" && e.defaultPrevented) return;
     if (e.key === "Escape" && drag) {
       onCancel();
       return;
@@ -897,6 +899,13 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   };
   zoomByHook = zoomBy;
   const onWheel = (e) => {
+    if (!(e.ctrlKey || e.metaKey) && (e.deltaX || e.shiftKey) && gridWide(e.target)) {
+      // 0.7.0: sideways over the open compact grid scrolls its columns.
+      e.preventDefault();
+      setGridX(gridX() + (e.deltaX || e.deltaY));
+      sayGridX();
+      return;
+    }
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault(); // the page's own zoom
     hideCard();
@@ -935,7 +944,34 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   let rowPress = null;
   const rowPressEnd = () => { if (rowPress) { clearTimeout(rowPress.timer); rowPress = null; } };
   const rowPressMove = (e) => { if (rowPress && e.pointerId === rowPress.pointer && Math.hypot(e.clientX - rowPress.x, e.clientY - rowPress.y) > 8) rowPressEnd(); };
+  // 0.7.0: the open compact grid with six columns or more (tl-grid-wide): a sideways drag over it scrolls its columns
+  // under the first (--tl-grid-x); C# hears where it rests ("gridx").
+  const gridWide = (t) => viewport.classList.contains("tl-grid-wide") && !!t.closest?.(".tl-labels, .tl-corner") && !t.closest(".tl-col-resize, .tl-pane-resize, .tl-grid-toggle");
+  const gridX = () => parseFloat(viewport.style.getPropertyValue("--tl-grid-x")) || 0;
+  const gridMax = () => {
+    const corner = viewport.querySelector(".tl-corner");
+    if (!corner) return 0;
+    let total = 0;
+    for (const h of corner.querySelectorAll(".tl-col-head")) total += h.offsetWidth;
+    return Math.max(0, total - (corner.clientWidth - 26));
+  };
+  const setGridX = (x) => viewport.style.setProperty("--tl-grid-x", `${Math.round(Math.min(Math.max(x, 0), gridMax()))}px`);
+  let gridSayTimer = 0;
+  const sayGridX = () => { clearTimeout(gridSayTimer); gridSayTimer = setTimeout(() => onCommand(`gridx:${gridX()}`), 150); };
+  let gridPan = null;
+  const gridPanMove = (e) => {
+    if (!gridPan || e.pointerId !== gridPan.pointer) return;
+    const dx = e.clientX - gridPan.x;
+    if (!gridPan.on && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - gridPan.y)) { gridPan.on = true; rowPressEnd(); }
+    if (gridPan.on) setGridX(gridPan.from - dx);
+  };
+  const gridPanEnd = (e) => {
+    if (!gridPan || e.pointerId !== gridPan.pointer) return;
+    if (gridPan.on) sayGridX();
+    gridPan = null;
+  };
   const gridDown = (e) => {
+    if (gridWide(e.target)) gridPan = { x: e.clientX, y: e.clientY, from: gridX(), pointer: e.pointerId, on: false };
     if (e.pointerType !== "mouse") {
       touchUI = true;
       const row = viewport.dataset.rowMenu === "true" && e.target.closest?.(".tl-labels > [data-key]");
@@ -1101,6 +1137,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   viewport.addEventListener("pointerout", rowOut);
   viewport.addEventListener("pointerdown", gridDown);
   viewport.addEventListener("pointermove", rowPressMove);
+  viewport.addEventListener("pointermove", gridPanMove);
+  viewport.addEventListener("pointerup", gridPanEnd);
+  viewport.addEventListener("pointercancel", gridPanEnd);
   viewport.addEventListener("pointerup", rowPressEnd);
   viewport.addEventListener("pointercancel", rowPressEnd);
   body.addEventListener("touchmove", onTouchMove, { passive: false });
@@ -1130,6 +1169,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     viewport.removeEventListener("pointerout", rowOut);
     viewport.removeEventListener("pointerdown", gridDown);
     viewport.removeEventListener("pointermove", rowPressMove);
+    viewport.removeEventListener("pointermove", gridPanMove);
+    viewport.removeEventListener("pointerup", gridPanEnd);
+    viewport.removeEventListener("pointercancel", gridPanEnd);
     viewport.removeEventListener("pointerup", rowPressEnd);
     viewport.removeEventListener("pointercancel", rowPressEnd);
     body.removeEventListener("touchmove", onTouchMove);

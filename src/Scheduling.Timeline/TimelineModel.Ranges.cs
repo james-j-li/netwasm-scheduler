@@ -194,6 +194,8 @@ public sealed partial class TimelineModel
         var show = ShowRanges.Value;
         _ = _hiddenTones.Value;
         var (cache, next) = label ? (_labels, _nextLabels) : (_bands, _nextBands);
+        // 0.7.0: with no groups the first row has bars, so the names go into the header's top band, not under it.
+        var inHead = label && GroupBy.Value is null && ParentOf.Value is null ? " in-head" : "";
         _ = CalendarRevision.Value;
         var result = new List<RangeBand>();
         var count = 0;
@@ -254,6 +256,7 @@ public sealed partial class TimelineModel
                 var classes = kind != 0
                     ? (label ? "tl-range-label" + (dot ? " dot" : "") + (kind == 1 ? " holiday" : " worked") : kind == 1 ? "tl-holiday" : "tl-worked") + ToneClass(kind == 1 ? RangeTone.Neutral : RangeTone.Accent)
                     : (label ? (r.IsDeadline ? "tl-range-label deadline" : "tl-range-label") + (dot ? " dot" : "") : r.IsDeadline ? "tl-deadline" : "tl-range") + ToneClass(r.Tone);
+                classes += inHead;
                 var key = string.Concat(r.Id, "|", TimeText.Int(x), "|", TimeText.Int(width), "|", classes, "|", r.Name);
                 if (!cache.TryGetValue(key, out var band))
                 {

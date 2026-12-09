@@ -2454,6 +2454,10 @@ public sealed partial class TimelineModel
             case "fit":
                 ZoomToFit();
                 break;
+            case "gridx" when p.Length == 2:
+                // 0.7.0: the open compact grid's columns scrolled sideways (six or more).
+                GridScroll.Value = (int)Num(p[1]);
+                break;
             case "minimap":
                 SendMinimap(p.Length == 2 ? (int)Num(p[1]) : 0);
                 break;
