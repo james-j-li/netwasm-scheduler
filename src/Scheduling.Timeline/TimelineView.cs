@@ -43,6 +43,9 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("data-bar-top", () => Px(m, d => d.Padding)),
             Attr("data-readonly", () => m.ReadOnly.Value ? "true" : null),
             Attr("data-deps", () => m.DependencyMode.Value == DependencyMode.Focus && m.ShowDependencies.Value ? "focus" : null),
+            // 0.6.1: selection mode (a tap adds or takes out), and an event whose next drag pins it or moves it whole.
+            Attr("data-selecting", () => m.SelectionMode.Value ? "true" : null),
+            Attr("data-arm", () => m.Armed.Value),
             Style(() => $"width:{TimelineModel.Fmt(m.Width)}px;" + BodyStyle(m)),
             // First, so the rows' backgrounds are under them and every bar over them.
             Div(Class("tl-today"), Attr("aria-hidden", "true"), Style(() => m.TodayColumn is { } c ? $"transform:translateX({c.X}px);width:{c.Width}px" : "display:none")),
@@ -90,6 +93,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("aria-activedescendant", () => m.Selected.Value is int id ? BarId(id) : null),
             Attr("data-menu", m.Options.OnContextMenu is null ? "false" : "true"),
             Attr("data-row-menu", m.Options.OnRowContextMenu is null ? "false" : "true"),
+            // 0.6.1: the long presses of a finger, in ms: on a bar, on empty space.
+            Attr("data-press", TimeText.Int(m.Options.EventLongPressDelay ?? m.Options.LongPressDelay) + "," + TimeText.Int(m.Options.SelectLongPressDelay ?? m.Options.LongPressDelay)),
             Div(
                 Class("tl-canvas"),
                 Style(() => $"width:{TimelineModel.Fmt(m.GridWidth.Value + m.Width)}px"),
@@ -196,6 +201,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         classes += m.BarStyle.Value == BarStyle.Solid ? " tl-solid" : "";
         classes += m.Zebra.Value ? " tl-zebra" : "";
         classes += m.ReadOnly.Value ? " tl-readonly" : "";
+        classes += m.Compact.Value ? (m.GridExpanded.Value ? " tl-narrow tl-grid-open" : " tl-narrow") : "";
         return classes + m.Density.Value switch
         {
             TimelineDensity.Compact => " tl-compact",
@@ -455,9 +461,11 @@ public sealed class TimelineView(TimelineModel model) : Component
     private static string GridStyle(TimelineModel m)
     {
         var sb = new System.Text.StringBuilder(";--tl-grid-width:").Append(m.GridWidth.Value).Append("px");
+        // Compact and folded: the first column takes the narrow pane alone.
+        var narrow = m.Compact.Value && !m.GridExpanded.Value;
         for (var i = 0; i < m.Columns.Count; i++)
         {
-            sb.Append(";--tl-col-").Append(i).Append(':').Append(m.ColumnWidth(m.Columns[i].Id).Value).Append("px");
+            sb.Append(";--tl-col-").Append(i).Append(':').Append(narrow && i == 0 ? m.GridWidth.Value : m.ColumnWidth(m.Columns[i].Id).Value).Append("px");
         }
 
         return sb.ToString();
@@ -505,6 +513,13 @@ public sealed class TimelineView(TimelineModel model) : Component
         }
 
         cells.Add(Span(Class("tl-pane-resize"), Attr("aria-hidden", "true"), Attr("title", "Drag to resize the grid")));
+        // 0.6.1: on a narrow timeline (TimelineOptions.CompactBelow) the grid shows its first column; this opens the rest over the time.
+        cells.Add(Button(
+            Type("button"),
+            Class("tl-grid-toggle"),
+            Attr("aria-expanded", () => m.GridExpanded.Value ? "true" : "false"),
+            Attr("aria-label", () => m.GridExpanded.Value ? "Fold the grid to its first column" : "Show every column of the grid"),
+            OnClick(() => m.SetGridExpanded(!m.GridExpanded.Peek()))));
         return [.. cells];
     }
 

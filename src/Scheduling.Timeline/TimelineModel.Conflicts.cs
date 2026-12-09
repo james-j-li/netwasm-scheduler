@@ -185,13 +185,13 @@ public sealed partial class TimelineModel
         }
 
         /// <summary>The args with the client point below the event's bar.</summary>
-        private static ConflictArgs Placed(ConflictArgs args)
+        private ConflictArgs Placed(ConflictArgs args)
         {
             var p = TimelineJs.BarRect(args.EventId).Split(',');
             if (p.Length == 4)
             {
-                args.ClientX = Num(p[0]);
-                args.ClientY = Num(p[1]) + Num(p[3]) + 6;
+                args.ClientX = m.ClampX(Num(p[0]));
+                args.ClientY = m.ClampY(Num(p[1]) + Num(p[3]) + 6);
             }
 
             return args;

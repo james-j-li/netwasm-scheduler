@@ -270,6 +270,25 @@ public sealed record ContextMenuArgs(int? EventId, int ResourceId, DateTime Time
 {
     /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
     public override string ToString() => "ContextMenuArgs";
+
+    /// <summary>0.6.1: opened by a long press (a finger or a pen), not a right-click or a key: a host may show a bottom sheet instead of a menu at the point.</summary>
+    public bool Touch { get; init; }
+
+    /// <summary>
+    /// 0.6.1: what the timeline can do here without a keyboard or a modifier (select several, pin where it is dropped next,
+    /// move a split event whole, a milestone here, paste here...), for the host's menu: run one with
+    /// <see cref="TimelineModel.RunTouchAction"/>. Set on every call, not only on touch.
+    /// </summary>
+    public TouchActions Actions { get; init; }
+
+    /// <summary>0.6.1: the event's bar in client pixels (zero without an event, or when it is not on screen), to place a sheet or a popover by.</summary>
+    public double Left { get; init; }
+
+    public double Top { get; init; }
+
+    public double Width { get; init; }
+
+    public double Height { get; init; }
 }
 
 /// <summary>
@@ -436,6 +455,26 @@ public sealed class TimelineOptions
     /// screen: events running, or working hours booked (start value of <see cref="TimelineModel.SummaryMode"/>). Off by default.
     /// </summary>
     public SummaryMode Summary { get; init; }
+
+    /// <summary>
+    /// 0.6.1: how long a finger (or a pen) rests before a long press counts, in milliseconds (450 by default): on a bar it
+    /// picks the bar up to move it, on empty space it starts drawing a new event, and released without moving it opens
+    /// the menu (<see cref="OnContextMenu"/>). Moving first scrolls instead. A mouse is never affected.
+    /// </summary>
+    public int LongPressDelay { get; init; } = 450;
+
+    /// <summary>0.6.1: the long press on a bar (pick it up, select several, its menu); null takes <see cref="LongPressDelay"/>.</summary>
+    public int? EventLongPressDelay { get; init; }
+
+    /// <summary>0.6.1: the long press on empty space (draw a new event, the selection box in selection mode, the menu there); null takes <see cref="LongPressDelay"/>.</summary>
+    public int? SelectLongPressDelay { get; init; }
+
+    /// <summary>
+    /// 0.6.1: under this width of the timeline (pixels; 640 by default, 0 never) the grid shows only its first column, narrow,
+    /// with a handle in its header that expands every column over the timeline (<see cref="TimelineModel.Compact"/>,
+    /// <see cref="TimelineModel.SetGridExpanded"/>).
+    /// </summary>
+    public int CompactBelow { get; init; } = 640;
 }
 
 /// <summary>
@@ -668,12 +707,18 @@ public sealed partial class TimelineModel
     public void OnScrollMessage(string message)
     {
         var p = message.Split(',');
+        if (p.Length == 6)
+        {
+            _window = (Num(p[4]), Num(p[5]));
+        }
+
         OnScroll(Num(p[0]), Num(p[1]), Num(p[2]), Num(p[3]));
     }
 
     public void OnScroll(double left, double top, double width, double height)
     {
         _viewport = (left, top, width, height);
+        UpdateCompact(width);
         // Both edges come from the same chunk index, so they move together: one re-render per chunk
         // crossed, not one for each edge.
         // Rows have their own heights, so the last visible row is looked up rather than counted.
@@ -1658,6 +1703,11 @@ public sealed partial class TimelineModel
         var dx = Num(p[2]);
         var dy = Num(p[3]);
         var e = Schedule.Events[id];
+        if (Armed.Peek() is not null)
+        {
+            Armed.Value = null;
+        }
+
         var snap = Snap;
         var shift = TimeSpan.FromMinutes(Math.Round(dx / _pph * 60 / snap) * snap);
         var onRow = at < 0 ? e.ResourceId : TimeText.ParseInt(p[0].Substring(at + 1));
@@ -2197,6 +2247,19 @@ public sealed partial class TimelineModel
             case "menu" when p.Length == 6:
                 ContextMenu(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), Num(p[5]));
                 break;
+            case "press" when p.Length == 6:
+                // A long press released without moving (touch): select several, and the menu.
+                LongPress(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), Num(p[5]));
+                break;
+            case "tapsel" when p.Length == 2:
+                // A tap on the selected bar (touch): the host's editor, else rename in place (a double-click's equal).
+                var tapped = TimeText.ParseInt(p[1]);
+                if (!RequestEdit(tapped))
+                {
+                    StartRename(tapped);
+                }
+
+                break;
             case "rowmenu" when p.Length == 4:
                 RowContextMenu(TimeText.ParseInt(p[1]), Num(p[2]), Num(p[3]));
                 break;
@@ -2218,7 +2281,7 @@ public sealed partial class TimelineModel
 
                 break;
             case "click" when p.Length == 6:
-                ClickEmpty(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5] == "2");
+                ClickEmpty(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5][0] == '2', p[5].Length > 1);
                 break;
             case "band" when p.Length == 6:
                 SelectBand(Num(p[1]), Num(p[2]), Num(p[3]), Num(p[4]), p[5] == "a");
@@ -2275,7 +2338,7 @@ public sealed partial class TimelineModel
         CreateCore(resource, a, work, "New event", fromUi: true);
     }
 
-    private void ContextMenu(int id, double bodyX, double bodyY, double clientX, double clientY)
+    private void ContextMenu(int id, double bodyX, double bodyY, double clientX, double clientY, bool touch = false)
     {
         if (Options.OnContextMenu is not { } hook)
         {
@@ -2302,7 +2365,16 @@ public sealed partial class TimelineModel
             }
         }
 
-        hook(new ContextMenuArgs(eventId, resource, TimeAt(bodyX), clientX, clientY));
+        var rect = eventId is int ev ? TimelineJs.BarRect(ev).Split(',') : [];
+        hook(new ContextMenuArgs(eventId, resource, TimeAt(bodyX), ClampX(clientX), ClampY(clientY))
+        {
+            Touch = touch,
+            Actions = TouchActionsFor(eventId),
+            Left = rect.Length == 4 ? Num(rect[0]) : 0,
+            Top = rect.Length == 4 ? Num(rect[1]) : 0,
+            Width = rect.Length == 4 ? Num(rect[2]) : 0,
+            Height = rect.Length == 4 ? Num(rect[3]) : 0,
+        });
     }
 
     /// <summary>A right-click on a row's key (a resource id, or below zero a group header): the host's row menu.</summary>
@@ -2317,7 +2389,7 @@ public sealed partial class TimelineModel
         {
             if (key < Schedule.Resources.Count)
             {
-                hook(new RowContextMenuArgs(key, null, clientX, clientY));
+                hook(new RowContextMenuArgs(key, null, ClampX(clientX), ClampY(clientY)));
             }
 
             return;
@@ -2325,7 +2397,7 @@ public sealed partial class TimelineModel
 
         if (_groupNamesById.Count > -key - 1)
         {
-            hook(new RowContextMenuArgs(null, _groupNamesById[-key - 1], clientX, clientY));
+            hook(new RowContextMenuArgs(null, _groupNamesById[-key - 1], ClampX(clientX), ClampY(clientY)));
         }
     }
 
@@ -2689,7 +2761,20 @@ public sealed partial class TimelineModel
                 SelectRangeTo(value);
                 break;
             default:
-                SelectOnly(value);
+                // In selection mode (touch: a long press, then taps) a tap adds the event or takes it out.
+                if (SelectionMode.Peek())
+                {
+                    ToggleSelected(value);
+                    if (SelectionCount == 0)
+                    {
+                        SetSelectionMode(false);
+                    }
+                }
+                else
+                {
+                    SelectOnly(value);
+                }
+
                 break;
         }
     }
