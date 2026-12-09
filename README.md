@@ -850,7 +850,7 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
 8. **Size.** 986 KB after 0.7.0 part 3 (1,009,831 bytes against a 992 KB budget, 1,015,808 bytes: the three new
    assemblies are not in the performance demo, and putting every word in `TimelineLocale.Words`, with English as one
    string split at runtime and no interpolation, made it 13 KB smaller than with the words as properties). The
-   gallery is 2,722,190 bytes (2,658 KB) against 2,680 KB, with the ten part-3 demos, the ten languages and the
+   gallery is 2,722,090 bytes (2,658 KB) against 2,680 KB, with the ten part-3 demos, the ten languages and the
    recurrence and zone code. Before that: 997 KB in 0.7.0 (1,021,609 bytes after part 2, against a 998 KB budget: the data assemblies are not in
    the performance demo, and the timeline's own hooks for them cost it under 1 KB). The gallery, its own app, is
    2,098 KB against 2,117 KB (1,715 KB after part 1); of what part 2 added, the code of `Scheduling.Sources` is about

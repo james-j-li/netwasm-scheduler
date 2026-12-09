@@ -217,7 +217,7 @@ Plural forms by number in the languages; publishing packages (the owner's decisi
 deadline marks (the Weeks canvas draws only a dot, a start edge and an end edge for them); levelling a backward
 project; ranges drawn by the user and ranges
 the engine schedules around; group roll-ups (a summary bar and a histogram per group); the critical
-path and the selection on the minimap; size (986 KB after 0.7.0 part 3, 1,009,831 bytes against 992 KB; the gallery 2,722,190 bytes against 2,680 KB; 997 KB after 0.7.0 part 2 (1,021,609 bytes, budget 1,021,952: the data
+path and the selection on the minimap; size (986 KB after 0.7.0 part 3, 1,009,831 bytes against 992 KB; the gallery 2,722,090 bytes against 2,680 KB; 997 KB after 0.7.0 part 2 (1,021,609 bytes, budget 1,021,952: the data
 assemblies are separate and the timeline keeps only tiny hooks for them); the gallery is 2,098 KB after 0.7.0 part 2,
 budget 2,117 KB; 991 KB in 0.6.1, 978 KB in 0.6.0, 889 KB in 0.5.0; the feature demos are a
 separate app, `src/Scheduling.Gallery`, 1,715 KB, with its own budget in `bench/demos.mjs` (1,727 KB; raise a budget

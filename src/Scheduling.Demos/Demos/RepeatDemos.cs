@@ -300,7 +300,7 @@ internal static class RepeatDemos
             + "BEGIN:VEVENT\r\nUID:standup@example.works\r\nDTSTAMP:20270101T000000Z\r\nRECURRENCE-ID:" + Ymd(tue.AddDays(7)) + "T090000\r\n"
             + "DTSTART:" + Ymd(tue.AddDays(7)) + "T130000\r\nDTEND:" + Ymd(tue.AddDays(7)) + "T180000\r\nSUMMARY:Crew stand-up (moved)\r\nLOCATION:North crew\r\nEND:VEVENT\r\n"
             + "BEGIN:VEVENT\r\nUID:audit@example.works\r\nDTSTAMP:20270101T000000Z\r\n"
-            + "DTSTART:" + Ymd(monday.AddDays(2)) + "T110000\r\nDTEND:" + Ymd(monday.AddDays(2)) + "T150000\r\nSUMMARY:Safety audit\r\nLOCATION:South crew\r\nEND:VEVENT\r\n"
+            + "DTSTART:" + Ymd(monday.AddDays(2)) + "T090000\r\nDTEND:" + Ymd(monday.AddDays(2)) + "T160000\r\nSUMMARY:Safety audit\r\nLOCATION:South crew\r\nEND:VEVENT\r\n"
             + "END:VCALENDAR\r\n";
     }
 

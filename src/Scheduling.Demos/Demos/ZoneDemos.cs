@@ -176,7 +176,7 @@ internal static class ZoneDemos
         var schedule = new Schedule(days, zone.ToUtc(day.AddDays(-3))) { TimeKind = TimeKind.Utc, DisplayTimeZone = zone };
         var night = schedule.AddResource("Night shift", nights);                                 // works round the clock
         var crew = schedule.AddResource("Day crew");
-        schedule.AddEvent("Night check", night.Id, TimeSpan.FromHours(5), zone.ToUtc(day.AddDays(-1).AddHours(18)));
+        schedule.AddEvent("Night check", night.Id, TimeSpan.FromHours(6), zone.ToUtc(day.AddDays(-1).AddHours(17)));
         schedule.AddEvent("Boiler watch", night.Id, TimeSpan.FromHours(24), zone.ToUtc(day));   // 24 h of work: to 01:00 the next day
         schedule.AddEvent("Inspection", crew.Id, TimeSpan.FromHours(6), zone.ToUtc(day.AddDays(-2)));
         // snippet-show: var timeline = new TimelineModel(schedule, new TimelineOptions { Now = () => DateTime.UtcNow });
