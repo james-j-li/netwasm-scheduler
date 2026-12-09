@@ -549,6 +549,21 @@ public sealed class TimelineOptions
     public Action<DragArgs>? OnResizeEnd { get => _onResizeEnd; init { _onResizeEnd = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
 
     /// <summary>
+    /// 0.7.0 part 2: an event may be dragged out of this timeline into another one on the page that allows it too (and one
+    /// may come in). The move is two edits, each with its own undo: deleted here, created there. Off by default. The drag
+    /// itself is carried by Scheduling.Sources (<c>ExternalDrag.Connect</c>).
+    /// </summary>
+    public bool AllowEventTransfer { get => _allowTransfer; init { _allowTransfer = value; if (value) { Hooks = TimelineModel.NewHooks; } } }
+
+    private readonly bool _allowTransfer;
+
+    /// <summary>0.7.0 part 2: an event left this timeline for another one (<see cref="AllowEventTransfer"/>); it is deleted here (one undo).</summary>
+    public Action<EventTransferArgs>? OnEventLeave { get; init; }
+
+    /// <summary>0.7.0 part 2: an event came in from another timeline (<see cref="AllowEventTransfer"/>); it is created here (one undo).</summary>
+    public Action<EventTransferArgs>? OnEventReceive { get; init; }
+
+    /// <summary>
     /// 0.7.0: what is selected changed: the events, the primary one, the selected dependency line, the touch selection mode.
     /// Called once for each change, by mouse, finger, keyboard or code.
     /// </summary>

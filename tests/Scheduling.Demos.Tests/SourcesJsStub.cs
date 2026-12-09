@@ -46,3 +46,28 @@ internal static class SourcesJs
 
     public static void Abort(int request) { }
 }
+
+/// <summary>external.mjs, recorded: what C# showed and said.</summary>
+internal static class ExternalJs
+{
+    public static readonly List<string> Calls = new();
+
+    public static void Install(Action<string> onCommand) => Calls.Add("install");
+
+    public static void Source(int id, string selector, int press) => Calls.Add("source " + selector);
+
+    public static void RemoveSource(int id) => Calls.Add("remove " + id);
+
+    public static void SetTargets(string keys) => Calls.Add("targets " + keys);
+
+    public static void Show(int key, int top, int height, int x, int width, bool refused, string label) =>
+        Calls.Add("show " + key + " " + top + " " + height + " " + x + " " + width + (refused ? " refused" : "") + " " + label);
+
+    public static void Clear() => Calls.Add("clear");
+
+    public static void Reveal(int key, int x, int y) => Calls.Add("reveal");
+
+    public static void Say(string text) => Calls.Add("say " + text);
+
+    public static void Stop() => Calls.Add("stop");
+}

@@ -282,6 +282,40 @@ public sealed class DragArgs
     }
 }
 
+/// <summary>
+/// 0.7.0 part 2: an event moved from one timeline to another (<see cref="TimelineOptions.OnEventLeave"/> on the one it left,
+/// <see cref="TimelineOptions.OnEventReceive"/> on the one it came to).
+/// </summary>
+public sealed class EventTransferArgs(TimelineModel from, TimelineModel to, int oldEventId, int newEventId, string name, int resourceId, DateTime start, TimeSpan work, bool touch)
+{
+    /// <summary>The timeline it left.</summary>
+    public TimelineModel From { get; } = from;
+
+    /// <summary>The timeline it came to.</summary>
+    public TimelineModel To { get; } = to;
+
+    /// <summary>Its id in <see cref="From"/> (deleted there; an undo there brings it back).</summary>
+    public int OldEventId { get; } = oldEventId;
+
+    /// <summary>Its id in <see cref="To"/>.</summary>
+    public int NewEventId { get; } = newEventId;
+
+    /// <summary>Its name.</summary>
+    public string Name { get; } = name;
+
+    /// <summary>The resource in <see cref="To"/> it was dropped on.</summary>
+    public int ResourceId { get; } = resourceId;
+
+    /// <summary>Where it starts in <see cref="To"/> (snapped).</summary>
+    public DateTime Start { get; } = start;
+
+    /// <summary>Its work.</summary>
+    public TimeSpan Work { get; } = work;
+
+    /// <summary>Whether a finger moved it.</summary>
+    public bool Touch { get; } = touch;
+}
+
 /// <summary>What is selected changed: <see cref="TimelineOptions.OnSelectionChanged"/>.</summary>
 public sealed class SelectionChangedArgs
 {

@@ -100,7 +100,7 @@ public sealed partial class TimelineModel
                     + (o.OnDateClick is null ? "" : "t") + (o.SelectMode == SelectMode.Report ? "r" : "") + (o.CanSelect is null ? "" : "v")
                     + ((o.OnDragStart ?? o.OnDragMove ?? o.OnDragEnd ?? o.OnResizeStart ?? o.OnResizeMove ?? o.OnResizeEnd) is null ? "" : "g")
                     + ((o.OnDragMove ?? o.OnResizeMove) is null ? "" : "m") + (o.OnVisibleRangeChanged is null ? "" : "w")
-                    + (o.OnSelectionChanged is null ? "" : "s");
+                    + (o.OnSelectionChanged is null ? "" : "s") + (o.AllowEventTransfer ? "x" : "");
             }
         }
 

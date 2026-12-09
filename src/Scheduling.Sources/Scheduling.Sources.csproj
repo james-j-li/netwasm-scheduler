@@ -2,7 +2,8 @@
   <!--
     0.7.0 part 2: event sources for the timeline. IEventSource (FunctionSource, JsonFeedSource, IcsFeedSource) and
     SourceLoader, which asks each source for the time on screen plus a margin, merges, cancels and drops ranges so that
-    memory stays bounded, and maps the sources' own ids to the engine's. A separate assembly: an app that loads its
+    memory stays bounded, and maps the sources' own ids to the engine's; and ExternalDrag, items dragged in from a list or
+    from another timeline. A separate assembly: an app that loads its
     schedule itself carries none of it.
   -->
   <PropertyGroup>
@@ -21,5 +22,6 @@
   </ItemGroup>
   <ItemGroup>
     <NwUiAsset Include="sources.mjs" Module="sources" />
+    <NwUiAsset Include="external.mjs" Module="external" />
   </ItemGroup>
 </Project>

@@ -68,6 +68,16 @@ public sealed partial class TimelineModel
         }
     }
 
+    /// <summary>0.7.0 part 2: the time at body x, snapped as a drag snaps it (to the zoom's step, or the folded axis's).</summary>
+    public DateTime SnappedTimeAt(double x) => SnapTime(x);
+
+    /// <summary>0.7.0 part 2: a resource's row in body pixels (its top and height), or (-1, 0) when it has no row.</summary>
+    public (int Top, int Height) RowBounds(int resourceId)
+    {
+        var v = RowOf(resourceId);
+        return v < 0 ? (-1, 0) : (_rowTop[v], _rowTop[v + 1] - _rowTop[v]);
+    }
+
     /// <summary>0.7.0 part 2: the time across the screen now (the chart's left and right edges), as last scrolled or zoomed.</summary>
     public (DateTime Start, DateTime End) VisibleTime
     {

@@ -58,8 +58,42 @@ export function report(json) {
   Object.assign(perf, JSON.parse(json));
 }
 
+// 0.7.0 part 2: several timelines on one page. One is attached at a time (its listeners on, the module's state its own); the
+// others keep what attach was given and their own card, overview, minimap and strips, and the one a pointer, a finger or the
+// focus comes to is attached again (before its own handlers run: the switch listens on the document, in capture).
+const timelines = new Map(); // viewport -> { args, fx, overview, mini, aux }
+let switching = false;
+
 export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
-  detach();
+  keepState();
+  timelines.set(viewport, { args: [viewport, body, onScroll, onDrop, onSelect, onCommand], fx: null, overview: null, mini: null, aux: null });
+  attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand);
+  if (timelines.size > 1 && !switching) {
+    switching = true;
+    for (const type of ["pointerdown", "pointerover", "touchstart", "focusin", "wheel"]) {
+      document.addEventListener(type, (e) => {
+        if (type === "pointerover" && e.buttons) return; // never in the middle of a drag
+        activate(e.target?.closest?.(".tl-viewport"));
+      }, { capture: true, passive: true });
+    }
+  }
+}
+
+function keepState() {
+  const t = current && timelines.get(current);
+  if (t) Object.assign(t, { fx, overview, mini, aux });
+}
+
+function activate(viewport) {
+  const t = viewport && viewport !== current && timelines.get(viewport);
+  if (!t || !viewport.isConnected) return;
+  keepState();
+  attachCore(...t.args);
+  ({ fx, overview, mini, aux } = t);
+}
+
+function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
+  detachCore();
   current = viewport;
   currentBody = body;
   command = onCommand;
@@ -601,6 +635,20 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       ghost(drag);
       hideHandle();
       hideCard();
+    }
+    // 0.7.0 part 2: dragged out of a timeline that allows transfer (data-hooks "x"): Scheduling.Sources carries it on to
+    // another one (external.mjs), and here the bar goes back.
+    if (drag.mode === "move" && has("x") && !drag.others?.length && globalThis.__tlTransfer) {
+      const v = viewport.getBoundingClientRect();
+      if (e.clientX < v.left - 12 || e.clientX > v.right + 12 || e.clientY < v.top - 12 || e.clientY > v.bottom + 12) {
+        const d = drag;
+        const r = d.bar.getBoundingClientRect();
+        drag = null;
+        reset(d);
+        refreshHandle();
+        globalThis.__tlTransfer({ key: viewport.dataset.tl, id: d.id, name: d.bar.getAttribute("aria-label") ?? "", width: r.width, height: r.height, clientX: e.clientX, clientY: e.clientY, touch: !!d.touch });
+        return;
+      }
     }
     drag.dx = drag.fixedX && (drag.mode === "move" || drag.mode === "seg") ? 0 : snap(rawX);
     if (drag.touch && drag.mode === "move" && !drag.fixedX) { dropTarget(drag, e.clientY); drag.dx = magnet(drag, drag.dx); }
@@ -1220,6 +1268,11 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 }
 
 export function detach() {
+  if (current) timelines.delete(current);
+  detachCore();
+}
+
+function detachCore() {
   for (const d of detachers) d();
   detachers = [];
   current = null;
