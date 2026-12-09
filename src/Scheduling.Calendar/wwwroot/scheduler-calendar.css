@@ -24,7 +24,9 @@
   position: relative; display: flex; flex-direction: column; min-height: 0; height: 100%; box-sizing: border-box;
   background: var(--tl-surface); color: var(--tl-text); font-size: 0.8rem; overflow: hidden;
   border: 1px solid var(--tl-border); border-radius: 8px; -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
+.cal-rename { user-select: text; -webkit-user-select: text; }
 .dark .cal-viewport, [data-theme="dark"] .cal-viewport, .cal-viewport.tl-dark {
   --cal-strip: rgba(200, 196, 255, 0.04);
   --cal-quiet: rgba(0, 0, 0, 0.18);
@@ -175,6 +177,7 @@
 .cal-bar.milestone::before {
   content: ""; flex: none; width: 9px; height: 9px; transform: rotate(45deg); background: var(--cal-edge); border-radius: 1px;
 }
+.cal-month .cal-bar, .cal-month .cal-item, .cal-month .cal-more { height: 18px; }
 .cal-item { background: transparent !important; }
 .cal-item:hover { background: var(--tl-hover) !important; }
 .cal-item .cal-ev-name { font-weight: 500; }

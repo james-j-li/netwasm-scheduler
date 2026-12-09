@@ -65,9 +65,9 @@ internal static class CalendarViewDemos
         new("calendar-more", DemoCatalog.Calendars, "More events in a day",
             "A day with more events than fit says “+3 more”: a click lists that day's events (a panel at the bottom on a phone), or OnMoreClick hands the list to the host to show its own way.",
             More,
-            new DemoStep("Click “+n more” on a busy day", (m, p) => p.Count("more") > 0) { Touch = "Tap “+n more” on a busy day" },
+            new DemoStep("Click “+n more” on a busy day", (m, p) => p.Count("more") > 0) { Touch = "Tap a busy day: its events are listed in a panel" },
             new DemoStep("Pick an event in the list", (m, p) => p.Count("more") > 0 && m.Selected.Value is not null) { Touch = "Tap an event in the list" },
-            new DemoStep("Set List to Host's and click “+n more” again", (m, p) => p.Count("host") > 0) { Touch = "Set List to Host's and tap “+n more” again" })
+            new DemoStep("Set List to Host's and click “+n more” again", (m, p) => p.Count("host") > 0) { Touch = "Set List to Host's and tap a busy day again" })
         { Height = 600 },
 
         new("calendar-nav-links", DemoCatalog.Calendars, "Day links and week numbers",
@@ -136,16 +136,16 @@ internal static class CalendarViewDemos
     ];
 
     // A week of meetings for three people, every week from the one before this to a few after (a few skipped, so the weeks differ).
-    private static Schedule Office(DemoContext ctx, string[] people, int weeks = 2)
+    private static Schedule Office(DemoContext ctx, string[] people, int weeks = 2, int firstWeek = -1)
     {
         var monday = ThisMonday(ctx);
-        var schedule = new Schedule(Office(), monday.AddDays(-7));
+        var schedule = new Schedule(Office(), monday.AddDays(7 * firstWeek));
         foreach (var p in people)
         {
             schedule.AddResource(p);
         }
 
-        for (var w = -1; w < weeks; w++)
+        for (var w = firstWeek; w < weeks; w++)
         {
             for (var i = 0; i < Meetings.Length; i++)
             {
@@ -200,18 +200,16 @@ internal static class CalendarViewDemos
         schedule.ScheduleAll();
 
         // <snippet calendar-week>
-        var timeline = ctx.Model(schedule, new TimelineOptions());
-        var calendar = new CalendarModel(timeline, new CalendarOptions                           // snippet-hide
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
+        var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
         {                                                                                         // snippet-hide
             View = CalendarViewKind.Week, Date = ctx.Today, ScrollToHour = 8,                     // snippet-hide
-        });                                                                                       // snippet-hide
+        }));                                                                                      // snippet-hide
         // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { View = CalendarViewKind.Week, ScrollToHour = 8 });
         // The host draws the title and the arrows: calendar.Title, Previous(), Today(), Next(), SetView(...)
         // snippet-show: Div(H2(Text(() => calendar.Title)), new CalendarView(calendar).Render());
         // </snippet>
         Keep(calendar);
-        var probe = ctx.Probe;
-        calendar.RangeChanged += r => { if (r.Start > ThisMonday(ctx)) probe.Mark("next"); };
 
         return new DemoInstance(schedule, timeline)
         {
@@ -237,7 +235,7 @@ internal static class CalendarViewDemos
         var probe = ctx.Probe;
 
         // <snippet calendar-day>
-        var timeline = ctx.Model(schedule, new TimelineOptions());
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
         var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
         {                                                                                         // snippet-hide
             View = CalendarViewKind.Week, Date = ctx.Today, ScrollToHour = 8,                     // snippet-hide
@@ -270,15 +268,16 @@ internal static class CalendarViewDemos
     {
         var monday = ThisMonday(ctx);
         var schedule = Office(ctx, ["Ana", "Ben", "Chen"]);
-        // A whole working day, two of them, a milestone, and a timed visit to lift into the strip.
-        schedule.AddEvent("Offsite", 1, TimeSpan.FromHours(10), monday.AddDays(1).AddHours(8));
-        schedule.AddEvent("Conference", 2, TimeSpan.FromHours(20), monday.AddDays(2).AddHours(8));
-        schedule.AddEvent("Release", 0, TimeSpan.Zero, monday.AddDays(4).AddHours(17));
-        schedule.AddEvent("Site visit", 0, TimeSpan.FromHours(3), monday.AddDays(3).AddHours(13));
+        // A whole working day, two of them, a milestone, and a timed visit to lift into the strip (the team's own row).
+        var team = schedule.AddResource("Team").Id;
+        schedule.AddEvent("Offsite", team, TimeSpan.FromHours(10), monday.AddDays(1).AddHours(8));
+        schedule.AddEvent("Conference", team, TimeSpan.FromHours(20), monday.AddDays(2).AddHours(8));
+        schedule.AddEvent("Release", team, TimeSpan.Zero, monday.AddDays(4).AddHours(17));
+        schedule.AddEvent("Site visit", team, TimeSpan.FromHours(3), monday.AddDays(4).AddHours(13));
         schedule.ScheduleAll();
 
         // <snippet calendar-all-day>
-        var timeline = ctx.Model(schedule, new TimelineOptions());
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
         var calendar = new CalendarModel(timeline, new CalendarOptions
         {
             Date = ctx.Today,                                                                     // snippet-hide
@@ -325,7 +324,7 @@ internal static class CalendarViewDemos
         var probe = ctx.Probe;
 
         // <snippet calendar-overlap>
-        var timeline = ctx.Model(schedule, new TimelineOptions());
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
         var calendar = new CalendarModel(timeline, new CalendarOptions { Date = ctx.Today, ScrollToHour = 8 }); // snippet-hide
         // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { ScrollToHour = 8 });
         // Which resources' events show (null: all of them), while it runs:
@@ -387,12 +386,13 @@ internal static class CalendarViewDemos
     {
         var monday = ThisMonday(ctx);
         var schedule = Office(ctx, ["Ana", "Ben", "Chen"], weeks: 4);
-        schedule.AddEvent("Offsite", 1, TimeSpan.FromHours(20), monday.AddDays(8).AddHours(8));
-        schedule.AddEvent("Conference", 2, TimeSpan.FromHours(30), monday.AddDays(15).AddHours(8));
-        schedule.AddEvent("Release", 0, TimeSpan.Zero, monday.AddDays(18).AddHours(17));
+        var team = schedule.AddResource("Team").Id;
+        schedule.AddEvent("Offsite", team, TimeSpan.FromHours(20), monday.AddDays(8).AddHours(8));
+        schedule.AddEvent("Conference", team, TimeSpan.FromHours(30), monday.AddDays(15).AddHours(8));
+        schedule.AddEvent("Release", team, TimeSpan.Zero, monday.AddDays(18).AddHours(17));
         for (var i = 0; i < extra; i++)
         {
-            schedule.AddEvent("Visit " + (i + 1), i % 3, TimeSpan.FromMinutes(30), monday.AddDays(2).AddHours(8 + i * 0.75));
+            schedule.AddEvent("Visit " + (i + 1), team, TimeSpan.FromMinutes(30), monday.AddDays(2).AddHours(8 + i * 0.75));
         }
 
         return schedule;
@@ -404,7 +404,7 @@ internal static class CalendarViewDemos
         schedule.ScheduleAll();
 
         // <snippet calendar-month>
-        var timeline = ctx.Model(schedule, new TimelineOptions());
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
         var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
         {                                                                                         // snippet-hide
             View = CalendarViewKind.Month, Date = ctx.Today,                                      // snippet-hide
@@ -434,7 +434,7 @@ internal static class CalendarViewDemos
         CalendarModel? self = null;
 
         // <snippet calendar-more>
-        var timeline = ctx.Model(schedule, new TimelineOptions());
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
         var calendar = new CalendarModel(timeline, new CalendarOptions
         {
             View = CalendarViewKind.Month,
@@ -479,7 +479,7 @@ internal static class CalendarViewDemos
         CalendarModel? self = null;
 
         // <snippet calendar-nav-links>
-        var timeline = ctx.Model(schedule, new TimelineOptions());
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
         var calendar = new CalendarModel(timeline, new CalendarOptions
         {
             View = CalendarViewKind.Month,
@@ -522,7 +522,7 @@ internal static class CalendarViewDemos
         schedule.ScheduleAll();
 
         // <snippet calendar-per-resource>
-        var timeline = ctx.Model(schedule, new TimelineOptions());
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
         var calendars = new List<CalendarModel>();
         foreach (var r in schedule.Resources)
         {
@@ -551,21 +551,29 @@ internal static class CalendarViewDemos
 
     private static DemoInstance Together(DemoContext ctx)
     {
-        var schedule = Office(ctx, ["Ana", "Ben", "Chen"]);
+        var schedule = Office(ctx, ["Ana", "Ben", "Chen"], firstWeek: 0);
         schedule.ScheduleAll();
 
         // <snippet calendar-and-timeline>
-        var timeline = ctx.Model(schedule, new TimelineOptions());
+        var day = ctx.Today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? ThisMonday(ctx).AddDays(7) : ctx.Today; // snippet-hide
+        var placed = false;                                                                       // snippet-hide
+        TimelineModel? self = null;                                                               // snippet-hide
+        var timeline = ctx.Model(schedule, new TimelineOptions
+        {
+            ColourOf = e => e.ResourceId,
+            // Once the timeline has its size, it shows the calendar's day.                      // snippet-hide
+            OnVisibleRangeChanged = _ => { if (!placed && self is not null) { placed = true; self.GoTo(day.AddHours(9)); } }, // snippet-hide
+        });
+        self = timeline;                                                                          // snippet-hide
         var calendar = new CalendarModel(timeline, new CalendarOptions
         {
             View = CalendarViewKind.Day,
-            Date = ctx.Today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? ThisMonday(ctx).AddDays(7) : ctx.Today, // snippet-hide
+            Date = day,                                                                           // snippet-hide
             ScrollToHour = 8,
         });
         // Both on the page: new TimelineView(timeline).Render() and new CalendarView(calendar).Render().
         // </snippet>
-        timeline.SetScale(6);
-        timeline.GoTo(calendar.Date.Peek().AddHours(7));
+        timeline.SetScale(24);
         Keep(calendar);
 
         return new DemoInstance(schedule, timeline)

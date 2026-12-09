@@ -34,11 +34,16 @@ public sealed partial class CalendarModel
         FocusDay = new Signal<DateTime>(Date.Peek());
         FocusMinute = new Signal<int>(Math.Max(0, Options.ScrollToHour * 60));
         Layout = new Computed<CalendarLayoutResult>(() => _layout = BuildLayout());
-        Status.Value = Timeline.LastAction.Peek();
+        // What the timeline says from now on (not its opening hint, which is about the timeline's bars).
+        var opening = Timeline.LastAction.Peek();
         _ = new Effect(() =>
         {
             var said = Timeline.LastAction.Value;
-            Status.Value = said;
+            if (!ReferenceEquals(said, opening))
+            {
+                opening = null;
+                Status.Value = said;
+            }
         });
         _ = new Effect(ReportRange);
     }

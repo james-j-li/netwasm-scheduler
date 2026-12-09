@@ -14,8 +14,10 @@ export function say(what) { answer = what; }
 const buzz = () => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); } catch { /* none */ } };
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function attach(root, command) {
+export function attach(root, send) {
   const key = root.getAttribute("data-cal");
+  // A test may watch what is sent (window.__calLog = []).
+  const command = (c) => { globalThis.__calLog?.push(c); send(c); };
   const st = { root, command, drag: null, press: 0, hoverTimer: 0, swipe: null, offs: [] };
   cals.set(key, st);
   const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); st.offs.push(() => target.removeEventListener(type, fn, opts)); };
@@ -41,6 +43,7 @@ export function attach(root, command) {
     if (ev) command(`dbl:${ev.dataset.id}:${e.clientX | 0}:${e.clientY | 0}:0`);
   });
   on(root, "contextmenu", (e) => menu(st, e));
+  on(root, "dragstart", (e) => e.preventDefault());
   on(root, "keydown", (e) => keydown(st, e));
   on(root, "click", (e) => click(st, e));
   on(root, "pointerover", (e) => hoverIn(st, e));
@@ -213,6 +216,8 @@ function down(st, e) {
   const inStrip = !!e.target.closest?.(".cal-strip");
   const inMonth = !!e.target.closest?.(".cal-month");
   if (!ev && !inGrid && !inStrip && !inMonth) return;
+  // No text selection (a selection dragged would cancel the gesture); the grid takes the focus itself.
+  if (!touch) e.preventDefault();
   const d = {
     id: ev ? +ev.dataset.id : -1, el: ev, mode: "press", touch, x: e.clientX, y: e.clientY, pid: e.pointerId,
     lifted: false, moved: false, edge: edge?.dataset.edge ?? null, strip: !!ev?.closest(".cal-strip"), bar: !!ev?.closest(".cal-strip, .cal-bars"),
@@ -429,7 +434,10 @@ function up(st, e, cancelled) {
       if (at) st.command(`click:${at.col}:${Math.floor(at.min / at.sn) * at.sn}:${e.clientX | 0}:${e.clientY | 0}:${d.keys}:${t}`);
     } else {
       const day = dayAt(st, e.clientX, e.clientY);
-      if (d.month && st.root.classList.contains("cal-narrow")) st.command(`phoneday:${day}`);
+      if (d.month && st.root.classList.contains("cal-narrow")) {
+        const cell = st.root.querySelector(`.cal-cell[data-day="${day}"]`)?.getBoundingClientRect();
+        st.command(cell ? `phoneday:${day}:${cell.left | 0}:${cell.top | 0}:${cell.width | 0}:${cell.height | 0}` : `phoneday:${day}`);
+      }
       else st.command(`clickday:${day}:${e.clientX | 0}:${e.clientY | 0}:${d.keys}:${t}`);
     }
     focusGrid(st);

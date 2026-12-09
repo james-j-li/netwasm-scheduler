@@ -199,7 +199,7 @@ public sealed partial class CalendarModel
     /// A command from calendar.mjs, ':'-separated. "size:w:h"; "sel:id:keys:x:y:t" (a click or tap on an event);
     /// "dbl:id:x:y:t"; "click:col:min:x:y:keys:t" and "clickday:day:x:y:keys:t" (empty space); "menu:id:day:min:x:y:t";
     /// "drop:id:move|start|end|allday|timed|days:col:min:grabcol"; "mdrop:id:move|start|end:day"; "create:c0:m0:c1:m1:t";
-    /// "createday:d0:d1:t"; "more:yyyy-mm-dd:l:t:w:h:t"; "nav:yyyy-mm-dd"; "navweek:yyyy-mm-dd"; "shift:n"; "phoneday:day";
+    /// "createday:d0:d1:t"; "more:yyyy-mm-dd:l:t:w:h:t"; "nav:yyyy-mm-dd"; "navweek:yyyy-mm-dd"; "shift:n"; "phoneday:day[:l:t:w:h]";
     /// "key:key:mods"; "rename:id:name"; "hover:id:x:y:t"; "ds:id:mode:t", "dm:id:col:min", "de" (drags, for the
     /// lifecycle callbacks); "sq:c0:m0:c1:m1" (may a range be drawn); "tick". Days and columns count from the view's first.
     /// </summary>
@@ -272,6 +272,14 @@ public sealed partial class CalendarModel
                 break;
             case "phoneday" when p.Length >= 2:
                 var day = DayAt(layout, Int(p[1]));
+                // A host that shows a day's list itself (OnMoreClick) gets the tap; else the list is under the month.
+                if (Options.OnMoreClick is not null && day is DateTime md)
+                {
+                    More(md, p.Length >= 6 ? Num(p[2]) : 0, p.Length >= 6 ? Num(p[3]) : 0, p.Length >= 6 ? Num(p[4]) : 0, p.Length >= 6 ? Num(p[5]) : 0, true);
+                    FocusDay.Value = md;
+                    break;
+                }
+
                 PhoneDay.Value = PhoneDay.Peek() == day ? null : day;
                 if (day is DateTime pd)
                 {

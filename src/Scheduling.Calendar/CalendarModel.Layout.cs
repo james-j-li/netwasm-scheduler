@@ -81,7 +81,7 @@ public sealed class CalendarLayoutResult
 public sealed partial class CalendarModel
 {
     /// <summary>Pixels: the gutter, the day header, a lane of the all-day strip, a line in a month cell, a block's least height.</summary>
-    internal const int GutterWidth = 56, NarrowGutter = 44, HeaderHeight = 52, LaneHeight = 24, MonthLine = 22, MonthHead = 28, DayNumberHeight = 26, MinBlock = 22;
+    internal const int GutterWidth = 56, NarrowGutter = 44, HeaderHeight = 52, LaneHeight = 24, MonthLine = 20, MonthHead = 28, DayNumberHeight = 24, MinBlock = 22;
 
     /// <summary>The layout of the date range shown, worked out once per change of the schedule, the selection, the view or the size.</summary>
     public Computed<CalendarLayoutResult> Layout { get; }

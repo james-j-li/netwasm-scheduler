@@ -12,7 +12,7 @@ public sealed partial class CalendarModel
         var weekCol = WeekNumbers.Value != WeekNumbering.None ? (narrow ? 26 : 34) : 0;
         var cellW = Math.Max(20, (size.W - weekCol) / cols);
         var rowH = Math.Max(narrow ? 46 : 72, (size.H - MonthHead) / 6);
-        var capacity = narrow ? 0 : Math.Max(1, Options.MaxEventsPerDay ?? (rowH - DayNumberHeight - 4) / MonthLine);
+        var capacity = narrow ? 0 : Math.Max(1, Options.MaxEventsPerDay ?? (rowH - DayNumberHeight - 2) / MonthLine);
         var today = TodayDate;
         var l = Locale;
         var first = Back(days[0]);
