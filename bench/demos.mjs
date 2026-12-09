@@ -128,6 +128,14 @@ if (process.env.PHONE) {
     const bar = async (name, lead) => {
       await page.evaluate(() => document.querySelector('[data-demo-box]')?.scrollIntoView({ block: 'center' }));
       await wait(100);
+      // 0.7.0 part 3: only the time near the screen is drawn (columns of 300 px and one each side): a bar further on is
+      // looked for a screen at a time, as a finger would swipe there.
+      for (let i = 0; i < 12; i++) {
+        const found = await page.evaluate((name) => !![...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name), name);
+        if (found) break;
+        await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport'); v.scrollLeft += Math.round(v.clientWidth * 0.8); });
+        await wait(120);
+      }
       await page.evaluate(([name, lead]) => {
         const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name);
         if (!b) return;
@@ -661,6 +669,34 @@ if (process.env.PHONE) {
     await button('print-or-save-as-pdf');
     const printWide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     check(xpr1 && xpr2 && printWide && await tick(3), `${tag} Import and export (print-pdf): Pages wide 2, Portrait, Print tick all three, the page preview fits the screen (${xpr1}, ${xpr2})`);
+    // 0.7.0 part 3, repeating: swipes a week ahead and a tap on a walk; Last Friday; a held drag of a stand-up asks and
+    // This one is tapped in the chooser; Import the sample and a held drag of a stand-up.
+    await open('weekly-pattern');
+    const repSwipe = await empty();
+    if (repSwipe) for (let i = 0; i < 8; i++) await drag({ x: width - 20, y: repSwipe.y }, { x: 40, y: repSwipe.y });
+    await wait(400);
+    const repRp1 = await tick(1);
+    const repWalk = await bar('Site walk');
+    if (repWalk) await tap(repWalk);
+    check(repRp1 && !!repWalk && await tick(3), `${tag} Repeating (weekly-pattern): swipes a week ahead and a tap on a walk tick their steps (${repRp1}, ${!!repWalk})`);
+    await open('rules-and-exclusions');
+    await button('rule', 'Last Friday');
+    check(await tick(1), `${tag} Repeating (rules-and-exclusions): Last Friday ticks its step`);
+    await open('edit-one-or-all');
+    const repStand = await bar('Stand-up');
+    if (repStand) await press(repStand, [[repStand.x + 40, repStand.y]]);
+    await page.waitForSelector('.g-popup .menu-item', { timeout: 3000 }).catch(() => {});
+    const repItems = await page.evaluate(() => [...document.querySelectorAll('.g-popup .menu-item')].map((e) => e.textContent.trim()));
+    const repOne = await at('.g-popup .menu-item');
+    if (repOne) await tap(repOne);
+    check(!!repStand && repItems[0] === 'This one' && repItems.includes('All') && await tick(1), `${tag} Repeating (edit-one-or-all): a held drag of a stand-up opens the chooser (${repItems.join(', ')}), This one tapped ticks its step`);
+    await open('ics-repeats');
+    await button('import-the-sample');
+    await settle();
+    const repIp1 = await tick(1);
+    const repCrew = await bar('Crew stand-up');
+    if (repCrew) await press(repCrew, [[repCrew.x + 40, repCrew.y]]);
+    check(repIp1 && !!repCrew && await tick(2), `${tag} Repeating (ics-repeats): Import the sample and a held drag of a stand-up tick their steps (${repIp1}, ${!!repCrew})`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1597,6 +1633,87 @@ check(printOne === 1 && printTwo.length === 2 && printTwo[1] === 'Page 2 of 2' &
   `Import and export (print-pdf): 1 page, then 2 wide (${printTwo.join(', ')}), Portrait (“${printLog.split(';')[0]}”), Print lays ${printed.pages} pages out and opens the dialog`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
+// ---- 0.7.0 part 3: repeating ------------------------------------------------------------------------------------
+const repLog = () => page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+const notesText = () => page.evaluate(() => document.querySelector('#g-notes')?.innerText ?? '');
+const repeatBars = () => page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar.repeat').length);
+const chooseIn = async (label) => {
+  await page.waitForSelector('.g-popup .menu-item', { timeout: 3000 }).catch(() => {});
+  for (const item of await page.$$('.g-popup .menu-item')) {
+    if ((await item.textContent()).trim() === label) { await item.click(); await settle(); return true; }
+  }
+  return false;
+};
+// Weekly pattern (weekly-pattern): scrolled weeks ahead the walks go on and few are held; Tue and Thu moves them; a hover names the series.
+await open('weekly-pattern');
+const heldStart = await notesText();
+const wpBars = await repeatBars();
+for (let i = 0; i < 6; i++) { await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 1200; }); await page.waitForTimeout(150); }
+await settle(); await page.waitForTimeout(300);
+const wp1 = await tick(1);
+const wpFar = await repeatBars();
+const heldFar = await notesText();
+await page.click('[data-control="days"] [data-option="Tue and Thu"]').catch(() => {});
+await settle();
+const wp2 = await tick(2);
+const walkDays = await page.evaluate(() => [...new Set([...document.querySelectorAll('[data-demo-box] .bar.repeat')].filter((b) => b.getAttribute('aria-label') === 'Site walk').map((b) => b.dataset.tip?.split('\n')[2]?.slice(0, 3)))]);
+const walk = await firstBar('Site walk');
+if (walk) { await page.mouse.move(walk.x, walk.y); await page.waitForTimeout(400); }
+const card = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-fx')?.innerText ?? '');
+check(wpBars > 0 && wp1 && wpFar > 0 && wp2 && walkDays.length > 0 && walkDays.every((d) => d === 'Tue' || d === 'Thu') && /Repeats: Site walk/.test(card) && await tick(3),
+  `Repeating (weekly-pattern): ${wpBars} repeating bars at first and ${wpFar} weeks ahead (${heldStart.match(/\d+/)} → ${heldFar.match(/\d+/)} held), Tue and Thu moves every walk (${walkDays.join(', ')}), a hover card says “Repeats: Site walk”`);
+// Rules and exclusions (rules-and-exclusions): Last Friday; a rule with a mistake still runs and warns; skip one, add one.
+await open('rules-and-exclusions');
+await page.click('[data-control="rule"] [data-option="Last Friday"]').catch(() => {});
+await settle();
+const reLog1 = await repLog();
+const re1 = await tick(1);
+await page.fill('[data-control="rrule"] input', 'FREQ=WEEKLY;BYDAY=MO,XX').catch(() => {});
+await settle();
+const reLog2 = await repLog();
+const re2 = await tick(2);
+await page.click('[data-control="skip-the-next-one"]').catch(() => {});
+await page.click('[data-control="add-an-extra-day"]').catch(() => {});
+await settle();
+const reLog3 = await repLog();
+check(/BYDAY=-1FR/.test(reLog1) && /Next: Fri/.test(reLog1) && re1 && /^FREQ=WEEKLY;BYDAY=MO\n! /.test(reLog2) && /XX/.test(reLog2) && re2 && /Skipped: Mon/.test(reLog3) && /Extra: /.test(reLog3) && await tick(3),
+  `Repeating (rules-and-exclusions): Last Friday lists Fridays, BYDAY=MO,XX runs as Mondays and warns (“${reLog2.split('\n')[1]}”), a skipped and an extra day`);
+// Edit one or all (edit-one-or-all): a drag asks; This one; a later one, This and following; Undo takes the choice back in one step.
+await open('edit-one-or-all');
+const su = await firstBar('Stand-up');
+if (su) await dragBy(su, 60, 0);
+const asked = !!(await page.$('.g-popup'));
+const eo1c = await chooseIn('This one');
+const eo1 = await tick(1);
+const eoLog1 = await repLog();
+const standups = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].filter((b) => b.getAttribute('aria-label') === 'Stand-up').map((b) => { const r = b.getBoundingClientRect(); return { left: r.left, right: r.right, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }).sort((a, b) => a.left - b.left));
+const later = standups.find((b) => b.left > (su?.right ?? 0) + 40 && b.right < 1200);
+if (later) await dragBy(later, -40, 0);
+const eo2c = await chooseIn('This and following');
+const eo2 = await tick(2);
+const eoLog2 = await repLog();
+await page.click('[data-control="undo"]').catch(() => {});
+await settle();
+const eoLog3 = await repLog();
+check(asked && eo1c && eo1 && /1 changed/.test(eoLog1) && !!later && eo2c && eo2 && /stand-up-\d{8}/.test(eoLog2) && eoLog3 === eoLog1 && await tick(3),
+  `Repeating (edit-one-or-all): a dragged stand-up asks, This one keeps one change, This and following splits the series (${eoLog2.split('\n').length} series), Undo takes the split back in one step`);
+// A calendar file with repeats (ics-repeats): the sample; a stand-up dragged gets a RECURRENCE-ID; Download.
+await open('ics-repeats');
+await page.click('[data-control="import-the-sample"]').catch(() => {});
+await settle();
+const icLog1 = await repLog();
+const ic1 = await tick(1);
+const icBars = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar.repeat')].map((b) => b.getAttribute('aria-label')));
+const st = await firstBar('Crew stand-up');
+if (st) await dragBy(st, 50, 0);
+const ic2 = await tick(2);
+const icLog2 = await repLog();
+const [icDl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('[data-control="download-ics"]').catch(() => {})]);
+check(/RRULE:FREQ=WEEKLY;BYDAY=TU,TH/.test(icLog1) && /EXDATE:/.test(icLog1) && /RDATE:/.test(icLog1) && (icLog1.match(/RECURRENCE-ID/g) ?? []).length === 1 && ic1 && icBars.includes('Crew stand-up')
+  && ic2 && (icLog2.match(/RECURRENCE-ID/g) ?? []).length === 2 && icDl?.suggestedFilename() === 'crew-repeats.ics' && await tick(3),
+  `Repeating (ics-repeats): the sample imports as a series (RRULE, EXDATE, RDATE, one moved), a dragged stand-up adds a RECURRENCE-ID, Download saves ${icDl?.suggestedFilename()}`);
+check(errors.length === 0, `the repeating demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
 errors = [];
 await open('create-delete');
 await page.evaluate(() => { window.__sameDocument = true; });

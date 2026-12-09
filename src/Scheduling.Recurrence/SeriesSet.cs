@@ -111,6 +111,18 @@ public sealed class SeriesSet : IEventKeys
     private readonly Dictionary<int, Expected> _expected = new();
     private readonly HashSet<int> _kept = new();
     private readonly HashSet<int> _named = new();
+    // What ShowRange holds of each series ([From, To): every occurrence there is held or accounted for), its pieces still to
+    // expand, and each series' held dates in order (rebuilt after an edit).
+    private readonly Dictionary<string, (DateTime From, DateTime To)> _cover = new(StringComparer.Ordinal);
+    private readonly Queue<(string Series, DateTime From, DateTime To)> _jobs = new();
+    private readonly List<(string, DateTime, DateTime)> _back = new();
+    private readonly Dictionary<string, List<DateTime>> _dates = new(StringComparer.Ordinal);
+    private bool _datesDirty = true;
+    private bool _dropPending;
+    private int _dropAt;
+    private readonly List<string> _dropOrder = new();
+    private bool _haveWindow;
+    private DateTime _w1From, _w1To;
     private readonly Dictionary<string, RecurringSeries> _saved = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _removedAt = new(StringComparer.Ordinal);
     // Occurrences the user deleted: an undo may bring the event back, so the date is not loaded again meanwhile.
@@ -333,17 +345,240 @@ public sealed class SeriesSet : IEventKeys
     /// (<see cref="SeriesSetOptions.Margin"/>), and lets go of those farther than twice the margin (unless they were edited or
     /// are linked). A timeline calls it as it scrolls (Scheduling.Sources' <c>SeriesTimeline</c>).
     /// </summary>
-    public void ShowRange(DateTime from, DateTime to)
+    public void ShowRange(DateTime from, DateTime to) => ShowRange(from, to, 0);
+
+    /// <summary>
+    /// <see cref="ShowRange(DateTime, DateTime)"/> a piece at a time: at most about <paramref name="budgetMs"/> milliseconds of
+    /// work now (0: all of it), the rest with <see cref="ContinueShowing"/>; true when it is all done. Only the time newly in
+    /// the margin is expanded, and nothing at all while the screen stays well inside what is held.
+    /// </summary>
+    public bool ShowRange(DateTime from, DateTime to, double budgetMs)
     {
         if (to <= from)
         {
-            return;
+            return _jobs.Count == 0;
         }
 
         _from = from;
         _to = to;
         _haveRange = true;
-        Sync(null, null);
+
+        // Still well inside what is held (half a margin to spare each side), and that not more than twice what this range would
+        // hold: nothing new to expand.
+        var pad = TimeSpan.FromTicks((long)((to - from).Ticks * Math.Max(0, _options.Margin) / 2));
+        if (_haveWindow && Sub(from, pad) >= _w1From && Add(to, pad) <= _w1To && (_w1To - _w1From).Ticks <= (to - from).Ticks * (1 + 2 * Math.Max(0, _options.Margin)) * 2)
+        {
+            return ContinueShowing(budgetMs);
+        }
+
+        var (lf, lt) = Window(1);
+        _w1From = lf;
+        _w1To = lt;
+        _haveWindow = true;
+        _jobs.Clear();
+        var mid = from + TimeSpan.FromTicks((to - from).Ticks / 2);
+        foreach (var x in _series)
+        {
+            if (!_cover.TryGetValue(x.Id, out var c) || c.To <= lf || c.From >= lt || c.From >= c.To)
+            {
+                // Nothing of it held here: from the middle of the screen out.
+                _cover[x.Id] = (mid, mid);
+                _jobs.Enqueue((x.Id, mid, lt));
+                _back.Add((x.Id, lf, mid));
+                continue;
+            }
+
+            if (c.To < lt)
+            {
+                _jobs.Enqueue((x.Id, c.To, lt));
+            }
+
+            if (c.From > lf)
+            {
+                _back.Add((x.Id, lf, c.From));
+            }
+        }
+
+        // Forward pieces first (the way a scroll usually goes), then the ones behind.
+        foreach (var b in _back)
+        {
+            _jobs.Enqueue(b);
+        }
+
+        _back.Clear();
+
+        // A pass that has begun goes on (each series is measured against the window of the moment).
+        if (!_dropPending)
+        {
+            _dropPending = true;
+            _dropAt = 0;
+        }
+        return ContinueShowing(budgetMs);
+    }
+
+    /// <summary>Whether <see cref="ShowRange(DateTime, DateTime, double)"/> has work left for <see cref="ContinueShowing"/>.</summary>
+    public bool IsShowing => _jobs.Count > 0 || _dropPending;
+
+    /// <summary>Goes on with the work <see cref="ShowRange(DateTime, DateTime, double)"/> left: true when it is all done.</summary>
+    public bool ContinueShowing(double budgetMs)
+    {
+        if (_jobs.Count == 0 && !_dropPending)
+        {
+            return true;
+        }
+
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var budget = budgetMs <= 0 ? long.MaxValue : (long)(budgetMs * System.Diagnostics.Stopwatch.Frequency / 1000);
+        var changed = new HashSet<int>();
+        var placed = new List<int>();
+        var wasBusy = _busy;
+        _busy = true;
+        _schedule.BeginLoad();
+        try
+        {
+            Reclaim();
+            if (_dropPending)
+            {
+                // A series at a time, within half the budget (the other half expands), so that neither waits on the other.
+                _dropPending = !DropFar(changed, started, budget == long.MaxValue ? budget : budget / 2);
+            }
+
+            while (_jobs.Count > 0 && System.Diagnostics.Stopwatch.GetTimestamp() - started < budget)
+            {
+                var (id, from, to) = _jobs.Dequeue();
+                if (Find(id) is not { } x || !_cover.TryGetValue(id, out var c))
+                {
+                    continue;
+                }
+
+                foreach (var o in x.OccurrencesIn(from, to))
+                {
+                    Load(x, o, placed, changed);
+                }
+
+                // The piece joins what is held of the series (it was planned next to it).
+                _cover[id] = (from < c.From ? from : c.From, to > c.To ? to : c.To);
+            }
+
+            if (placed.Count > 0)
+            {
+                changed.UnionWith(_schedule.Reschedule(placed));
+            }
+        }
+        finally
+        {
+            _schedule.EndLoad();
+            _busy = wasBusy;
+        }
+
+        if (_rows.Count > 0)
+        {
+            var rows = new List<int>(_rows);
+            _rows.Clear();
+            RowsChanged?.Invoke(rows);
+        }
+
+        return _jobs.Count == 0 && !_dropPending;
+    }
+
+    // Lets go of what is farther than twice the margin (never what is kept), from each series' ends; a series at a time
+    // until the budget is spent (true when every series was seen).
+    private bool DropFar(HashSet<int> changed, long started, long budget)
+    {
+        var (kf, kt) = Window(2);
+        if (_datesDirty)
+        {
+            _dates.Clear();
+            foreach (var k in _loaded.Keys)
+            {
+                AddDate(k.Item1, k.Item2);
+            }
+
+            _datesDirty = false;
+            _dropAt = 0;
+        }
+
+        if (_dropAt == 0)
+        {
+            _dropOrder.Clear();
+            _dropOrder.AddRange(_dates.Keys);
+        }
+
+        var unload = new List<int>();
+        for (; _dropAt < _dropOrder.Count; _dropAt++)
+        {
+            if (unload.Count > 0 && System.Diagnostics.Stopwatch.GetTimestamp() - started >= budget)
+            {
+                break;
+            }
+
+            if (!_dates.TryGetValue(_dropOrder[_dropAt], out var list))
+            {
+                continue;
+            }
+
+            var p = new KeyValuePair<string, List<DateTime>>(_dropOrder[_dropAt], list);
+            var keep = 0;
+            for (var i = 0; i < list.Count; i++)
+            {
+                var d = list[i];
+                if ((d < kf || d >= kt) && _loaded.TryGetValue((p.Key, d), out var id) && !Kept(id))
+                {
+                    var e = _schedule.Events[id];
+                    _loaded.Remove((p.Key, d));
+                    _expected.Remove(id);
+                    if (!e.IsRemoved)
+                    {
+                        _rows.Add(e.ResourceId);
+                        unload.Add(id);
+                    }
+
+                    continue;
+                }
+
+                list[keep++] = d;
+            }
+
+            list.RemoveRange(keep, list.Count - keep);
+            if (_cover.TryGetValue(p.Key, out var c))
+            {
+                _cover[p.Key] = (c.From < kf ? kf : c.From, c.To > kt ? kt : c.To);
+            }
+        }
+
+        if (unload.Count > 0)
+        {
+            changed.UnionWith(_schedule.Unload(unload));
+        }
+
+        if (_dropAt < _dropOrder.Count)
+        {
+            return false;
+        }
+
+        _dropAt = 0;
+        return true;
+    }
+
+    private void AddDate(string series, DateTime date)
+    {
+        if (!_dates.TryGetValue(series, out var list))
+        {
+            _dates[series] = list = new List<DateTime>();
+        }
+
+        // Mostly at an end: a scroll adds after the last or before the first.
+        if (list.Count == 0 || date > list[list.Count - 1])
+        {
+            list.Add(date);
+            return;
+        }
+
+        var at = list.BinarySearch(date);
+        if (at < 0)
+        {
+            list.Insert(~at, date);
+        }
     }
 
     private (DateTime, DateTime) Window(double margins)
@@ -366,6 +601,7 @@ public sealed class SeriesSet : IEventKeys
         var changed = new HashSet<int>();
         var wasBusy = _busy;
         _busy = true;
+        _datesDirty = true;
         try
         {
             Reclaim();
@@ -499,38 +735,10 @@ public sealed class SeriesSet : IEventKeys
 
                         foreach (var o in s.OccurrencesIn(from, to))
                         {
-                            if (_gone.TryGetValue((s.Id, o.Date), out var gone) && !gone.ByUser && _schedule.Events[gone.Id].IsRemoved && !_expected.ContainsKey(gone.Id))
-                            {
-                                // Let go of by this set while an undo step names it: the same event comes back.
-                                _gone.Remove((s.Id, o.Date));
-                                changed.UnionWith(_schedule.RestoreEvent(gone.Id, gone.Links ?? Array.Empty<Dependency>()));
-                                _loaded[(s.Id, o.Date)] = gone.Id;
-                                _expected[gone.Id] = gone.Was;
-                                Place(gone.Id, o, changed);
-                                _rows.Add(o.ResourceId);
-                                continue;
-                            }
-
-                            if (_loaded.ContainsKey((s.Id, o.Date)) || _gone.ContainsKey((s.Id, o.Date)) || (uint)o.ResourceId >= (uint)_schedule.Resources.Count || _schedule.Resources[o.ResourceId].IsRemoved)
-                            {
-                                continue;
-                            }
-
-                            if (s.SkipNonWorking && !o.IsChanged && Off(o))
-                            {
-                                continue;
-                            }
-
-                            var e = _schedule.AddLoaded(o.Name, o.ResourceId, o.Work, o.Start);
-                            e.SeriesId = s.Id;
-                            e.SeriesName = s.Name;
-                            e.OccurrenceDate = o.Date;
-                            _loaded[(s.Id, o.Date)] = e.Id;
-                            _expected[e.Id] = new Expected(s.Id, o.Date, o.Start, o.Work, o.Name, o.ResourceId, 0);
-                            placed.Add(e.Id);
-                            changed.Add(e.Id);
-                            _rows.Add(o.ResourceId);
+                            Load(s, o, placed, changed);
                         }
+
+                        _cover[s.Id] = (from, to);
                     }
 
                     if (placed.Count > 0)
@@ -563,6 +771,50 @@ public sealed class SeriesSet : IEventKeys
     {
         var cal = _schedule.Resources[o.ResourceId].Calendar ?? _schedule.Calendar;
         return cal.NextWorkingInstant(o.Start) != o.Start;
+    }
+
+    // Holds one occurrence (inside BeginLoad): an event let go of while an undo step names it comes back; else a new one is
+    // added (to `placed`, for one Reschedule). False when it was there already, or is not to be held.
+    private bool Load(RecurringSeries s, Occurrence o, List<int> placed, HashSet<int> changed)
+    {
+        if (_gone.TryGetValue((s.Id, o.Date), out var gone) && !gone.ByUser && _schedule.Events[gone.Id].IsRemoved && !_expected.ContainsKey(gone.Id))
+        {
+            // Let go of by this set while an undo step names it: the same event comes back.
+            _gone.Remove((s.Id, o.Date));
+            changed.UnionWith(_schedule.RestoreEvent(gone.Id, gone.Links ?? Array.Empty<Dependency>()));
+            _loaded[(s.Id, o.Date)] = gone.Id;
+            _expected[gone.Id] = gone.Was;
+            Place(gone.Id, o, changed);
+            _rows.Add(o.ResourceId);
+            _datesDirty = true;
+            return true;
+        }
+
+        if (_loaded.ContainsKey((s.Id, o.Date)) || _gone.ContainsKey((s.Id, o.Date)) || (uint)o.ResourceId >= (uint)_schedule.Resources.Count || _schedule.Resources[o.ResourceId].IsRemoved)
+        {
+            return false;
+        }
+
+        if (s.SkipNonWorking && !o.IsChanged && Off(o))
+        {
+            return false;
+        }
+
+        var e = _schedule.AddLoaded(o.Name, o.ResourceId, o.Work, o.Start);
+        e.SeriesId = s.Id;
+        e.SeriesName = s.Name;
+        e.OccurrenceDate = o.Date;
+        _loaded[(s.Id, o.Date)] = e.Id;
+        _expected[e.Id] = new Expected(s.Id, o.Date, o.Start, o.Work, o.Name, o.ResourceId, 0);
+        placed.Add(e.Id);
+        changed.Add(e.Id);
+        _rows.Add(o.ResourceId);
+        if (!_datesDirty)
+        {
+            AddDate(s.Id, o.Date);
+        }
+
+        return true;
     }
 
     // Edited by the user, linked, or held by an undo step: never let go of.
@@ -643,7 +895,6 @@ public sealed class SeriesSet : IEventKeys
         {
             var from = undoing ? after : before;
             var to = undoing ? before : after;
-            SeriesChanged?.Invoke(from, to);
             if (from is not null)
             {
                 _byId.Remove(from.Id);
@@ -652,6 +903,7 @@ public sealed class SeriesSet : IEventKeys
                 {
                     _series[at] = to;
                     _byId[to.Id] = to;
+                    SeriesChanged?.Invoke(from, to);
                     continue;
                 }
 
@@ -676,6 +928,8 @@ public sealed class SeriesSet : IEventKeys
 
                 _byId[to.Id] = to;
             }
+
+            SeriesChanged?.Invoke(from, to);
         }
     }
 

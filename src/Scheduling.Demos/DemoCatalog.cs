@@ -29,11 +29,12 @@ public static class DemoCatalog
     public const string Sources = "Sources";
     public const string ExternalDrag = "Drag in";
     public const string ImportExport = "Import and export";
+    public const string Repeating = "Repeating";
 
     private static FeatureDemo[]? s_all;
 
     /// <summary>The groups, in order.</summary>
-    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation, Touch, Callbacks, Limits, Sources, ExternalDrag, ImportExport];
+    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation, Touch, Callbacks, Limits, Sources, ExternalDrag, ImportExport, Repeating];
 
     /// <summary>Every demo, in order: by group, then as the group lists them.</summary>
     public static IReadOnlyList<FeatureDemo> All => s_all ??=
@@ -54,6 +55,7 @@ public static class DemoCatalog
         .. ExternalDemos.All(),
         .. IcsDemos.All(),
         .. ExportDemos.All(),
+        .. RepeatDemos.All(),
     ];
 
     /// <summary>The demo with this id, or null.</summary>
@@ -88,6 +90,7 @@ public static class DemoCatalog
         Sources => "Events loaded from event sources for the time on screen only: functions, JSON feeds, slow and failing servers, several sources, and saving by the sources' own ids.",
         ExternalDrag => "Things dragged onto the timeline from outside it: a list of jobs, a drop the host accepts or refuses, and events moved between two timelines.",
         ImportExport => "Data out and in: iCalendar files, CSV, a picture of the chart, and a print layout that the browser saves as PDF.",
+        Repeating => "Events that repeat: weekly patterns that never end, rules with exclusions, an edit of one, the following or all, and calendar files with repeats.",
         _ => "",
     };
 

@@ -2353,6 +2353,91 @@ if (hasGallery) {
   await phone.close();
 }
 
+// ---- 0.7.0 part 3: repeating (the gallery's ?bench=repeats page: a daily series that never ends on each of 200 rows) ------
+if (hasGallery) {
+  const rp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const rErrors = [];
+  rp.on('pageerror', (e) => rErrors.push(String(e)));
+  rp.on('console', (m) => { if (m.type() === 'error') rErrors.push(m.text()); });
+  await rp.goto(`${base}/demos/?bench=repeats&resources=200`);
+  await rp.waitForSelector('.bar.repeat', { timeout: 120000 });
+  await rp.waitForTimeout(800);
+  // Three steps out (about 90 px a day, bars drawn one by one): five years are some 160,000 px.
+  const at = await rp.evaluate(() => { const v = document.querySelector('.tl-viewport').getBoundingClientRect(); return { x: v.left + v.width * 0.6, y: v.top + 300 }; });
+  await rp.mouse.move(at.x, at.y);
+  for (let i = 0; i < 3; i++) { await rp.keyboard.down('Control'); await rp.mouse.wheel(0, 120); await rp.keyboard.up('Control'); await rp.waitForTimeout(120); }
+  await rp.waitForTimeout(1500);
+  await rp.evaluate(() => { document.querySelector('.tl-viewport').scrollLeft = 0; });
+  await rp.waitForTimeout(800);
+  await rp.evaluate(() => window.__hooks.splice(0));
+  await rp.evaluate(() => {
+    window.__rec = { times: [], running: true, last: performance.now() };
+    const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+    requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
+  });
+  const days = await rp.evaluate(async () => {
+    const vp = document.querySelector('.tl-viewport');
+    const end = vp.scrollWidth - vp.clientWidth - 2;
+    let i = 0;
+    while (vp.scrollLeft < end && i < 5000) {
+      vp.scrollLeft += 48;
+      vp.scrollTop += Math.floor(i / 60) % 2 ? -10 : 10;
+      i++;
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    const ticks = [...document.querySelectorAll('.tl-header .tl-tick')].map((t) => t.textContent).slice(-1)[0];
+    return { frames: i, left: vp.scrollLeft, width: end, last: ticks, daysOnScreen: vp.clientWidth / (vp.scrollWidth / 1826) };
+  });
+  await rp.waitForTimeout(1000);
+  const rs = stats(await rp.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); }));
+  results['repeats: five years of 200 never-ending daily series'] = rs;
+  const rlog = await rp.evaluate(() => window.__hooks.splice(0));
+  const heldR = rlog.filter((l) => l.startsWith('held ')).map((l) => Number(l.slice(5)));
+  const heldRMax = Math.max(0, ...heldR);
+  const shown = heldR[heldR.length - 1] ?? 0;
+  check(rs.over33 === 0, `repeats: scrolling five years of a daily series on each of 200 rows paints every frame in time (${rs.over33} of ${rs.n} over 33 ms, max ${ms(rs.max)}; ${days.frames} steps to ${days.left} of ${days.width} px, last tick ${days.last})`);
+  // Held: the screen and a screen each side, and at most two each side before the far ones go (five screens), of 200 rows;
+  // never the 260,000 of five years of working days.
+  const heldBound = Math.round(200 * days.daysOnScreen * 5 * 1.1);
+  check(heldR.length > 5 && heldRMax <= heldBound && shown > 0, `repeats: the occurrences held stay bounded (${heldRMax.toLocaleString('en')} at most of ${heldBound.toLocaleString('en')} for ${days.daysOnScreen.toFixed(0)} days on screen, ${heldR.length} changes; ${shown} held at the end)`);
+  check(rErrors.length === 0, `repeats: no page errors${rErrors.length ? ': ' + [...new Set(rErrors)].join(' | ') : ''}`);
+  await rp.close();
+
+  // By touch on a Pixel 7: a long press and a drag on an occurrence asks (OnRecurringEdit); This one is tapped.
+  const { devices } = require('playwright');
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  const tp = await phone.newPage();
+  const tErrors = [];
+  tp.on('pageerror', (e) => tErrors.push(String(e)));
+  await tp.goto(`${base}/demos/?bench=repeats&resources=200`);
+  await tp.waitForSelector('.bar.repeat', { timeout: 120000 });
+  await tp.waitForTimeout(800);
+  const tc = await phone.newCDPSession(tp);
+  const wait = (n) => tp.waitForTimeout(n);
+  const t = (type, pts) => tc.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  await tp.evaluate(() => window.__hooks.splice(0));
+  const rb = await tp.evaluate(() => {
+    const v = document.querySelector('.tl-viewport');
+    const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+    const b = [...document.querySelectorAll('.tl-body .bar.repeat')].map((e) => ({ id: e.dataset.id, r: e.getBoundingClientRect() }))
+      .find((b) => b.r.width > 12 && b.r.left > grid + 10 && b.r.right < innerWidth - 60 && b.r.top > v.getBoundingClientRect().top + 70 && b.r.bottom < innerHeight - 120);
+    return b ? { id: b.id, x: Math.round(b.r.left + b.r.width / 2), y: Math.round(b.r.top + b.r.height / 2) } : null;
+  });
+  if (rb) {
+    await t('touchStart', [{ x: rb.x, y: rb.y, id: 1 }]); await wait(650);
+    for (let i = 1; i <= 12; i++) { await t('touchMove', [{ x: rb.x + (40 * i) / 12, y: rb.y, id: 1 }]); await wait(16); }
+    await t('touchEnd', []); await wait(400);
+  }
+  const ask = (await tp.evaluate(() => window.__hooks.splice(0))).filter((l) => l.startsWith('ask '));
+  const choice = await tp.evaluate(() => { const b = document.querySelector('.bench-choice[data-choice="ThisOne"]'); if (!b || !b.offsetWidth) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  if (choice) { await t('touchStart', [{ x: choice.x, y: choice.y, id: 1 }]); await wait(40); await t('touchEnd', []); await wait(300); }
+  const answer = (await tp.evaluate(() => window.__hooks.splice(0))).filter((l) => l.startsWith('answer '));
+  const moved = await tp.evaluate(() => document.querySelector('#bench-status')?.textContent ?? '');
+  check(!!rb && ask.length === 1 && /^ask (Move|Resize) /.test(ask[0]) && !!choice && answer.join() === 'answer ThisOne' && tErrors.length === 0,
+    `repeats, touch (Pixel 7): a long press and a drag on an occurrence asks (${ask.join(' | ')}), This one tapped answers it (${answer.join(' | ')}; ${moved})${tErrors.length ? ': ' + [...new Set(tErrors)].join(' | ') : ''}`);
+  await phone.close();
+}
+
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';
 const lines = [];

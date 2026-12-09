@@ -455,6 +455,10 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Export to CSV](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=export-csv) | `export-csv` |
 |  | [Export to an image](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=export-png) | `export-png` |
 |  | [Print and PDF](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=print-pdf) | `print-pdf` |
+| Repeating | [Weekly pattern](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=weekly-pattern) | `weekly-pattern` |
+|  | [Rules and exclusions](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=rules-and-exclusions) | `rules-and-exclusions` |
+|  | [Edit one or all](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=edit-one-or-all) | `edit-one-or-all` |
+|  | [A calendar file with repeats](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=ics-repeats) | `ics-repeats` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of

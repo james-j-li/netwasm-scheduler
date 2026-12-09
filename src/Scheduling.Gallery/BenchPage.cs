@@ -1,4 +1,6 @@
 using NetWasm.UI;
+using NetWasm.UI.Reactive;
+using Scheduling.Recurrence;
 using Scheduling.Sources;
 using Scheduling.Timeline;
 using static NetWasm.UI.Html;
@@ -27,6 +29,11 @@ internal static class BenchPage
         if (name == "drag")
         {
             return Drag(search);
+        }
+
+        if (name == "repeats")
+        {
+            return Repeats(search);
         }
 
         var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
@@ -152,6 +159,66 @@ internal static class BenchPage
     }
 
     private static ExternalDrag? _drag;
+
+    // 0.7.0 part 3: ?bench=repeats: a series that never ends on each of 200 rows (every working day, at its own hour), in a SeriesSet on the
+    // timeline, the axis five years long. Logs "held <n>" whenever the rows change, "ask <kind> <choices>" when an edit of an
+    // occurrence asks, and "answer <choice>"; the chooser is a row of buttons (.bench-choice).
+    private static Node Repeats(string search)
+    {
+        var rows = Math.Clamp(Number(search, "resources", 200), 1, 2000);
+        var today = TimelineModel.LocalNow().Date;
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var schedule = new Schedule(WorkCalendar.Standard(), monday.AddHours(8));
+        for (var r = 0; r < rows; r++)
+        {
+            schedule.AddResource("Row " + TimeText.Int(r + 1));
+        }
+
+        schedule.ScheduleAll();
+        var asking = new Signal<RecurringEditArgs?>(null);
+        var model = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.ResourceId % 4, Now = TimelineModel.LocalNow });
+        var set = new SeriesSet(schedule, model.History, new SeriesSetOptions
+        {
+            OnRecurringEdit = a =>
+            {
+                Log("ask " + a.Kind + " " + string.Join(",", a.Choices));
+                asking.Value = a;
+            },
+        });
+        model.Horizon.Value = monday.AddYears(5);
+        SeriesTimeline.Attach(set, model);
+        for (var r = 0; r < rows; r++)
+        {
+            set.AddSeries(new RecurringSeries("s" + TimeText.Int(r), "Daily " + TimeText.Int(r + 1), r, monday.AddHours(8 + r % 6), TimeSpan.FromHours(1 + r % 2),
+                RecurrenceRule.EveryNDays(1)).WithSkipNonWorking(true));
+        }
+
+        model.History.Clear();
+        var held = new Signal<int>(set.Held);
+        set.RowsChanged += _ =>
+        {
+            held.Value = set.Held;
+            Log("held " + TimeText.Int(set.Held));
+        };
+        void Answer(RecurringEditChoice? c)
+        {
+            var a = asking.Peek();
+            asking.Value = null;
+            Log("answer " + (c?.ToString() ?? "Cancel"));
+            if (c is { } choice) a?.Apply(choice); else a?.Cancel();
+        }
+
+        GalleryJs.SetTitle("Bench: repeats");
+        return Div(
+            Class("gallery"),
+            Div(Class("g-box"), Style("height:calc(100vh - 5rem);max-height:none"), new TimelineView(model).Render()),
+            Div(Class("bench-chooser"), Style(() => asking.Value is null ? "display:none" : "display:flex;gap:0.5rem;height:2rem"),
+                Button(Class("bench-choice"), Attr("data-choice", "ThisOne"), OnClick(_ => Answer(RecurringEditChoice.ThisOne)), "This one"),
+                Button(Class("bench-choice"), Attr("data-choice", "ThisAndFollowing"), OnClick(_ => Answer(RecurringEditChoice.ThisAndFollowing)), "This and following"),
+                Button(Class("bench-choice"), Attr("data-choice", "All"), OnClick(_ => Answer(RecurringEditChoice.All)), "All"),
+                Button(Class("bench-choice"), Attr("data-choice", "Cancel"), OnClick(_ => Answer(null)), "Cancel")),
+            P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => TimeText.Int(held.Value) + " held")));
+    }
 
     // The page's options with the weekend hidden, 07-19 shown and the axis kept to weeks 2 to 9.
     private static TimelineOptions Folded(TimelineOptions o, DateTime start) => new()

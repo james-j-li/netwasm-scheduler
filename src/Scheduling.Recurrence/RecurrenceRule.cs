@@ -441,6 +441,26 @@ public sealed class RecurrenceRule
     }
 
     /// <summary>Whether <paramref name="at"/> is an occurrence start of a series that starts at <paramref name="start"/>.</summary>
+    /// <summary>
+    /// The first time on or after <paramref name="start"/>, at its time of day, that the rule's parts give (a good DTSTART for a
+    /// new series: RFC 5545 counts DTSTART as an occurrence even when the rule would not give it); null if none within ten years.
+    /// </summary>
+    public DateTime? FirstOnOrAfter(DateTime start)
+    {
+        var buffer = new List<DateTime>();
+        Candidates(start, PeriodStart(start, 0), buffer);
+        foreach (var d in buffer)
+        {
+            if (d.Date == start.Date)
+            {
+                return start;
+            }
+        }
+
+        var next = WithEnd(null, Until).Expand(start, start.AddTicks(1), start.AddYears(10), 1);
+        return next.Count > 0 ? next[0] : null;
+    }
+
     public bool Occurs(DateTime start, DateTime at)
     {
         var list = Expand(start, at, at.AddTicks(1));

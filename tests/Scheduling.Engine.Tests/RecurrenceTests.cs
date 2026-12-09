@@ -333,4 +333,41 @@ public class RecurrenceTests
         Assert.Equal("d-20270111", Assert.Single(set.Changes().Removed));
         Assert.Single(set.Series);
     }
+
+    [Fact]
+    public void Showing_a_piece_at_a_time_holds_the_same_as_all_at_once()
+    {
+        var rng = new Random(11);
+        var (s, h) = NewSchedule();
+        var set = new SeriesSet(s, h);
+        set.AddSeries(new RecurringSeries("d", "Daily", 0, D(2027, 1, 4, 9), TimeSpan.FromHours(1), RecurrenceRule.EveryNDays(1)));
+        set.AddSeries(new RecurringSeries("w", "Weekly", 1, D(2027, 1, 5, 13), TimeSpan.FromHours(2), RecurrenceRule.Parse("FREQ=WEEKLY;BYDAY=TU,FR")));
+        var at = D(2027, 2, 1);
+        for (var step = 0; step < 200; step++)
+        {
+            at = at.AddDays(rng.Next(-20, 40));
+            var span = TimeSpan.FromDays(rng.Next(3, 30));
+            var done = set.ShowRange(at, at + span, 0.01);
+            for (var guard = 0; !done && guard < 10_000; guard++)
+            {
+                done = set.ContinueShowing(0.01);
+            }
+
+            Assert.True(done);
+            var pad = span; // Margin 1: at least half of it is held each side (more is not expanded while the screen is inside it)
+            foreach (var x in set.Series)
+            {
+                foreach (var o in x.OccurrencesIn(at - pad / 2, at + span + pad / 2))
+                {
+                    Assert.True(set.EventOf(x.Id, o.Date) >= 0, $"step {step}: {x.Id} {o.Date:s} not held for {at:s} + {span.TotalDays} days");
+                }
+            }
+
+            foreach (var e in s.Events.Where(e => !e.IsRemoved && e.SeriesId is not null))
+            {
+                Assert.InRange(e.OccurrenceDate!.Value, at - 11 * pad, at + span + 11 * pad); // bounded: a few screens (what a recent range of at most twice the size held)
+                Assert.Equal(e.Id, set.EventOf(e.SeriesId!, e.OccurrenceDate!.Value));
+            }
+        }
+    }
 }

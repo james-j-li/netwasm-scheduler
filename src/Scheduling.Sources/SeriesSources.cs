@@ -17,13 +17,14 @@ public sealed class SourceSeries(RecurringSeries series, string resource)
 }
 
 /// <summary>
-/// 0.7.0 part 3: a <see cref="SeriesSet"/> on a timeline: the set holds the occurrences of the time the timeline renders and a
-/// margin of screens each side (as a <see cref="SourceLoader"/> does), and the rows it changes are redrawn.
+/// 0.7.0 part 3: a <see cref="SeriesSet"/> on a timeline: the set holds the occurrences of the time the timeline renders and
+/// its margin each side (<see cref="SeriesSetOptions.Margin"/>, a screen by default), a few milliseconds a frame, and the rows
+/// it changes are redrawn.
 /// </summary>
 public static class SeriesTimeline
 {
     /// <summary>Starts it: now, and whenever the timeline scrolls or zooms.</summary>
-    public static void Attach(SeriesSet series, TimelineModel timeline, double margin = 1)
+    public static void Attach(SeriesSet series, TimelineModel timeline)
     {
         if (series is null)
         {
@@ -35,7 +36,22 @@ public static class SeriesTimeline
             throw new ArgumentNullException(nameof(timeline));
         }
 
-        series.RowsChanged += rows => timeline.Refresh(rows);
+        // The timeline's refresh after a piece counts in the next frame's budget (as the loader's does).
+        var refreshMs = 0.0;
+        series.RowsChanged += rows =>
+        {
+            var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            timeline.Refresh(rows);
+            refreshMs = Math.Min(FrameBudget / 2, (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        };
+        void More() => SourcesJs.NextFrame(spent =>
+        {
+            if (!series.ContinueShowing(Math.Max(1, FrameBudget - spent / 2 - refreshMs)))
+            {
+                More();
+            }
+        });
+
         _ = new Effect(() =>
         {
             _ = timeline.Rendered.Value;
@@ -45,16 +61,23 @@ public static class SeriesTimeline
                 return;
             }
 
+            // The screen (and what the timeline renders around it); the set adds its own margin (SeriesSetOptions.Margin).
             var (start, end) = timeline.VisibleTime;
             var (rStart, rEnd) = timeline.RenderedTime;
-            var pad = TimeSpan.FromTicks((long)((end - start).Ticks * Math.Max(0, margin)));
-            var from = start - pad < rStart ? start - pad : rStart;
-            var to = end + pad > rEnd ? end + pad : rEnd;
+            var from = start < rStart ? start : rStart;
+            var to = end > rEnd ? end : rEnd;
 
-            // Whole days: a scroll of a few pixels changes nothing.
-            series.ShowRange(from.Date, to.Date.AddDays(1));
+            // Whole days, a few milliseconds a frame (the rest in the next frames): a long scroll never waits for a big expansion.
+            if (!series.ShowRange(from.Date, to.Date.AddDays(1), Math.Max(1, FrameBudget - refreshMs)))
+            {
+                More();
+            }
         });
     }
+
+    /// <summary>The time a frame may spend holding occurrences, in milliseconds (4 by default).</summary>
+    public static double FrameBudget { get; set; } = 4;
+
 }
 
 /// <summary>
