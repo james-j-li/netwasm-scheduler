@@ -81,10 +81,11 @@ public sealed partial class TimelineModel
         get
         {
             _ = RowList.Value;
+            _ = _localeVersion.Value;
             var all = Schedule.ResourceCount;
             return _passCount == all
-                ? TimeText.Thousands(all) + " rows"
-                : TimeText.Thousands(_passCount) + " of " + TimeText.Thousands(all) + " rows";
+                ? TimelineLocale.Fill(Locale.Rows, TimeText.Thousands(all))
+                : TimelineLocale.Fill(Locale.RowsOf, TimeText.Thousands(_passCount), TimeText.Thousands(all));
         }
     }
 

@@ -466,18 +466,19 @@ public sealed partial class TimelineModel
     }
 
     /// <summary>A tick's label: "09:15", "09", "Mon 14" (a major: "Monday 14 December"), "14 Dec" or "W51" (a major: "Week of 14 Dec"), "Dec 2026" or "Dec" (a major: "December 2026"), "Q4 2026", "2026".</summary>
-    internal static string TickLabel(DateTime t, TickUnit unit, bool major, double width) => unit switch
+    // 0.7.0 part 3: in the timeline's locale (names, clock, patterns).
+    internal string TickLabel(DateTime t, TickUnit unit, bool major, double width) => unit switch
     {
-        TickUnit.FiveMinutes or TickUnit.QuarterHour => TimeText.Two(t.Hour) + ":" + TimeText.Two(t.Minute),
-        TickUnit.Hour or TickUnit.ThreeHours or TickUnit.SixHours => TimeText.Two(t.Hour),
-        TickUnit.Day => major ? TimeText.LongDay(t) : TimeText.Day3(t) + " " + TimeText.Int(t.Day),
-        TickUnit.Week => major ? "Week of " + TimeText.DayMonth(t) : width >= 64 ? TimeText.DayMonth(t) : "W" + TimeText.Int(TimeText.IsoWeek(t)),
-        TickUnit.Month => major ? TimeText.LongMonth(t) + " " + TimeText.Int(t.Year) : width >= 72 ? TimeText.Month3(t) + " " + TimeText.Int(t.Year) : TimeText.Month3(t),
-        TickUnit.Quarter => "Q" + TimeText.Int((t.Month + 2) / 3) + (major || width >= 64 ? " " + TimeText.Int(t.Year) : ""),
+        TickUnit.FiveMinutes or TickUnit.QuarterHour => Locale.Clock(t),
+        TickUnit.Hour or TickUnit.ThreeHours or TickUnit.SixHours => Locale.Hour(t),
+        TickUnit.Day => major ? Locale.LongDay(t) : Locale.DayTick(t),
+        TickUnit.Week => major ? TimelineLocale.Fill(Locale.WeekOf, Locale.DayMonth(t)) : width >= 64 ? Locale.DayMonth(t) : Locale.WeekShort + TimeText.Int(TimeText.IsoWeek(t)),
+        TickUnit.Month => major ? Locale.MonthYear(t, true) : width >= 72 ? Locale.MonthYear(t, false) : Locale.ShortMonths[t.Month - 1],
+        TickUnit.Quarter => Locale.QuarterShort + TimeText.Int((t.Month + 2) / 3) + (major || width >= 64 ? " " + TimeText.Int(t.Year) : ""),
         _ => TimeText.Int(t.Year),
     };
 
-    private static DateTime Floor(DateTime t, TickUnit unit) => unit switch
+    private DateTime Floor(DateTime t, TickUnit unit) => unit switch
     {
         TickUnit.FiveMinutes => new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute / 5 * 5, 0),
         TickUnit.QuarterHour => new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute / 15 * 15, 0),
@@ -485,7 +486,7 @@ public sealed partial class TimelineModel
         TickUnit.ThreeHours => new DateTime(t.Year, t.Month, t.Day, t.Hour / 3 * 3, 0, 0),
         TickUnit.SixHours => new DateTime(t.Year, t.Month, t.Day, t.Hour / 6 * 6, 0, 0),
         TickUnit.Day => t.Date,
-        TickUnit.Week => t.Date.AddDays(-(((int)t.DayOfWeek + 6) % 7)),
+        TickUnit.Week => t.Date.AddDays(-Locale.DayIndex(t.DayOfWeek)),
         TickUnit.Month => new DateTime(t.Year, t.Month, 1),
         TickUnit.Quarter => new DateTime(t.Year, (t.Month - 1) / 3 * 3 + 1, 1),
         _ => new DateTime(t.Year, 1, 1),

@@ -58,6 +58,7 @@ public static class DemoCatalog
         .. ExportDemos.All(),
         .. RepeatDemos.All(),
         .. ZoneDemos.All(),
+        .. LanguageDemos.All(),
     ];
 
     /// <summary>The demo with this id, or null.</summary>

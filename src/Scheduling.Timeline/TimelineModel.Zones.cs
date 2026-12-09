@@ -24,7 +24,7 @@ public sealed partial class TimelineModel
     public DateTime Shown(DateTime t) => Schedule.ToDisplay(t);
 
     /// <summary>A time of the schedule as "Mon 14 Dec 09:00" in the display zone.</summary>
-    public string When(DateTime t) => TimeText.DateAndTime(Schedule.ToDisplay(t));
+    public string When(DateTime t) => Locale.DateAndTime(Schedule.ToDisplay(t));
 
     /// <summary>
     /// Shows a <see cref="TimeKind.Utc"/> schedule in another zone (null: UTC) while the timeline runs. Nothing moves: the
@@ -129,7 +129,7 @@ public sealed partial class TimelineModel
                 tick = new Tick(key, x, tw, TickLabel(lt, unit, major, width), major, isToday, unit == TickUnit.Day && !Schedule.Calendar.IsWorkingDayOfWeek(lt.DayOfWeek))
                 {
                     // A daylight saving day: its true length, marked.
-                    Mark = unit == TickUnit.Day && hours != 24 ? TimeText.Int(hours) + " h" : null,
+                    Mark = unit == TickUnit.Day && hours != 24 ? TimelineLocale.Fill(Locale.Hours, TimeText.Int(hours)) : null,
                 };
             }
 
@@ -162,8 +162,8 @@ public sealed partial class TimelineModel
         {
             var lt = second.ToLocal(Origin.AddHours(t.X / _pph));
             var label = hourly
-                ? (lt.Minute == 0 ? TimeText.Two(lt.Hour) : TimeText.Clock(lt))
-                : TimeText.Day3(lt) + " " + TimeText.Clock(lt);
+                ? (lt.Minute == 0 ? Locale.Hour(lt) : Locale.Clock(lt))
+                : Locale.ShortDay(lt) + " " + Locale.Clock(lt);
             list.Add(new Tick("z" + TimeText.Int((long)t.X) + "|" + TimeText.Int(_scaleVersion), t.X, t.Width, label, false));
         }
 

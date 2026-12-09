@@ -61,6 +61,85 @@ export function report(json) {
 // 0.7.0 part 2: several timelines on one page. One is attached at a time (its listeners on, the module's state its own); the
 // others keep what attach was given and their own card, overview, minimap and strips, and the one a pointer, a finger or the
 // focus comes to is attached again (before its own handlers run: the switch listens on the document, in capture).
+// ---- 0.7.0 part 3: right to left --------------------------------------------------------------------------------
+// A right-to-left timeline (TimelineLocale.Direction = Rtl) is the same timeline drawn mirrored: its viewport has
+// data-dir="rtl" and CSS turns it with scaleX(-1) (its text turned back). The scroll box, the rows and the bars keep their
+// left-to-right places, so C# and this file work as they always have: while this file's own handlers, frames and timers
+// run, a pointer's clientX inside a mirrored viewport and the boxes of what is inside it are mirrored back (about the
+// viewport's middle). Code outside (a host, a test) still sees the page as drawn. Without a mirrored viewport nothing is
+// wrapped and nothing is allocated.
+const nativeRect = Element.prototype.getBoundingClientRect;
+let rtlCount = 0; // mirrored viewports on the page
+let mirrorDepth = 0; // > 0 while this file's code runs
+const RTL = '.tl-viewport[data-dir="rtl"]';
+function rtlOf(el) {
+  return rtlCount && el?.closest ? el.closest(RTL) : null;
+}
+function mirrorEvent(e) {
+  if (!e || e.__tlMirrored || e.clientX === undefined) return;
+  const v = rtlOf(e.target);
+  if (!v) return;
+  const r = nativeRect.call(v);
+  const x = e.clientX;
+  Object.defineProperty(e, "clientX", { value: r.left + r.right - x, configurable: true });
+  Object.defineProperty(e, "visualX", { value: x, configurable: true });
+  Object.defineProperty(e, "__tlMirrored", { value: true });
+}
+const wrappedFns = new WeakMap();
+function W(fn) {
+  let w = wrappedFns.get(fn);
+  if (!w) {
+    w = function (e) {
+      if (!rtlCount) return fn.call(this, e);
+      mirrorDepth++;
+      try {
+        mirrorEvent(e);
+        return fn.call(this, e);
+      } finally {
+        mirrorDepth--;
+      }
+    };
+    wrappedFns.set(fn, w);
+  }
+  return w;
+}
+function mirroredCall(fn) {
+  return (...a) => {
+    mirrorDepth++;
+    try { return fn(...a); } finally { mirrorDepth--; }
+  };
+}
+// This file's frames and timers run mirrored too (shadowing the page's own, in this module only).
+const requestAnimationFrame = (fn) => globalThis.requestAnimationFrame(rtlCount ? mirroredCall(fn) : fn);
+const setTimeout = (fn, ms) => globalThis.setTimeout(rtlCount ? mirroredCall(fn) : fn, ms);
+let rtlPatched = false;
+function rtlWatch(viewport) {
+  const on = viewport.dataset.dir === "rtl";
+  if (on === !!viewport.__tlRtl) return;
+  viewport.__tlRtl = on;
+  rtlCount += on ? 1 : -1;
+  if (on && !rtlPatched) {
+    rtlPatched = true;
+    Element.prototype.getBoundingClientRect = function () {
+      const r = nativeRect.call(this);
+      if (!mirrorDepth || !rtlCount) return r;
+      const v = this.closest?.(RTL);
+      if (!v || v === this) return r;
+      const vr = nativeRect.call(v);
+      return new DOMRect(vr.left + vr.right - r.right, r.top, r.width, r.height);
+    };
+  }
+}
+/** A fixed card or pill inside a viewport: its left at visual x (inside a mirrored viewport, it is placed so it shows there). */
+function placeLeft(el, x) {
+  if (!rtlOf(el)) { el.style.left = `${Math.round(x)}px`; return; }
+  el.style.left = "0px";
+  const v0 = nativeRect.call(el).left;
+  el.style.left = `${Math.round(v0 - x)}px`;
+}
+/** The visual (as drawn) box of an element, inside a mirrored viewport or not. */
+const visualRect = (el) => nativeRect.call(el);
+
 const timelines = new Map(); // viewport -> { args, fx, overview, mini, aux }
 let switching = false;
 
@@ -102,6 +181,12 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   current = viewport;
   currentBody = body;
   command = onCommand;
+  // 0.7.0 part 3: right to left, now and whenever SetLocale changes it.
+  rtlWatch(viewport);
+  if (!viewport.__tlDirWatch) {
+    viewport.__tlDirWatch = new MutationObserver(() => rtlWatch(viewport));
+    viewport.__tlDirWatch.observe(viewport, { attributes: true, attributeFilter: ["data-dir"] });
+  }
   hookFlags = viewport.dataset.hooks ?? "";
   const has = (f) => hookFlags.includes(f);
   // A bar's place for the callbacks: "id[@row]:body x:body y:client x:client y".
@@ -144,13 +229,13 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   const inputDown = (e) => inputIs(e.pointerType !== "mouse");
   const inputKey = () => inputIs(false);
   if (has("s") || has("w")) {
-    viewport.addEventListener("pointerdown", inputDown, true);
-    viewport.addEventListener("wheel", inputKey, { capture: true, passive: true });
-    viewport.addEventListener("keydown", inputKey, true);
+    viewport.addEventListener("pointerdown", W(inputDown), true);
+    viewport.addEventListener("wheel", W(inputKey), { capture: true, passive: true });
+    viewport.addEventListener("keydown", W(inputKey), true);
     detachers.push(() => {
-      viewport.removeEventListener("pointerdown", inputDown, true);
-      viewport.removeEventListener("wheel", inputKey, { capture: true, passive: true });
-      viewport.removeEventListener("keydown", inputKey, true);
+      viewport.removeEventListener("pointerdown", W(inputDown), true);
+      viewport.removeEventListener("wheel", W(inputKey), { capture: true, passive: true });
+      viewport.removeEventListener("keydown", W(inputKey), true);
     });
   }
   // OnVisibleRangeChanged: once the scroll or zoom has rested 120 ms (and once after the first frame).
@@ -1094,16 +1179,16 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     };
     const up = () => {
       cancelAnimationFrame(g.frame);
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", up);
-      grip.removeEventListener("pointercancel", up);
+      grip.removeEventListener("pointermove", W(move));
+      grip.removeEventListener("pointerup", W(up));
+      grip.removeEventListener("pointercancel", W(up));
       viewport.classList.remove("tl-resizing");
       if (head && g.w) onCommand(`colwidth:${head.dataset.col}:${g.w}`);
       else if (!head && g.gw) onCommand(`gridwidth:${g.gw}`);
     };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", up);
-    grip.addEventListener("pointercancel", up);
+    grip.addEventListener("pointermove", W(move));
+    grip.addEventListener("pointerup", W(up));
+    grip.addEventListener("pointercancel", W(up));
   };
   // The grid's keyboard: one tab stop (the pane), then a roving focus on its rows.
   const rowsOf = () => [...viewport.querySelectorAll(".tl-labels > [role=row]")];
@@ -1202,73 +1287,73 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   const scheme = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
   scheme?.addEventListener?.("change", themeSoon);
 
-  viewport.addEventListener("focusin", gridFocus);
-  viewport.addEventListener("focusout", gridBlur);
-  viewport.addEventListener("keydown", gridKey);
-  viewport.addEventListener("click", gridClick);
-  viewport.addEventListener("pointerover", rowOver);
-  viewport.addEventListener("pointerout", rowOut);
-  viewport.addEventListener("pointerdown", gridDown);
-  viewport.addEventListener("pointermove", rowPressMove);
-  viewport.addEventListener("pointermove", gridPanMove);
-  viewport.addEventListener("pointerup", gridPanEnd);
-  viewport.addEventListener("pointercancel", gridPanEnd);
-  viewport.addEventListener("pointerup", rowPressEnd);
-  viewport.addEventListener("pointercancel", rowPressEnd);
-  body.addEventListener("touchmove", onTouchMove, { passive: false });
-  body.addEventListener("pointerdown", onDown);
-  body.addEventListener("pointermove", onMove);
-  body.addEventListener("pointerup", onUp);
-  body.addEventListener("pointercancel", onCancel);
-  body.addEventListener("pointerleave", leave);
-  body.addEventListener("contextmenu", onContext);
-  viewport.addEventListener("contextmenu", onRowContext);
-  body.addEventListener("mousedown", onMouseDown);
-  viewport.addEventListener("wheel", onWheel, { passive: false });
-  viewport.addEventListener("blur", onBlur);
-  window.addEventListener("keydown", onKey);
-  window.addEventListener("keyup", onKeyUp);
+  viewport.addEventListener("focusin", W(gridFocus));
+  viewport.addEventListener("focusout", W(gridBlur));
+  viewport.addEventListener("keydown", W(gridKey));
+  viewport.addEventListener("click", W(gridClick));
+  viewport.addEventListener("pointerover", W(rowOver));
+  viewport.addEventListener("pointerout", W(rowOut));
+  viewport.addEventListener("pointerdown", W(gridDown));
+  viewport.addEventListener("pointermove", W(rowPressMove));
+  viewport.addEventListener("pointermove", W(gridPanMove));
+  viewport.addEventListener("pointerup", W(gridPanEnd));
+  viewport.addEventListener("pointercancel", W(gridPanEnd));
+  viewport.addEventListener("pointerup", W(rowPressEnd));
+  viewport.addEventListener("pointercancel", W(rowPressEnd));
+  body.addEventListener("touchmove", W(onTouchMove), { passive: false });
+  body.addEventListener("pointerdown", W(onDown));
+  body.addEventListener("pointermove", W(onMove));
+  body.addEventListener("pointerup", W(onUp));
+  body.addEventListener("pointercancel", W(onCancel));
+  body.addEventListener("pointerleave", W(leave));
+  body.addEventListener("contextmenu", W(onContext));
+  viewport.addEventListener("contextmenu", W(onRowContext));
+  body.addEventListener("mousedown", W(onMouseDown));
+  viewport.addEventListener("wheel", W(onWheel), { passive: false });
+  viewport.addEventListener("blur", W(onBlur));
+  window.addEventListener("keydown", W(onKey));
+  window.addEventListener("keyup", W(onKeyUp));
 
   detachers.push(() => {
     viewport.removeEventListener("scroll", send);
-    viewport.removeEventListener("pointerover", rowOver);
+    viewport.removeEventListener("pointerover", W(rowOver));
     themeWatch.disconnect();
     scheme?.removeEventListener?.("change", themeSoon);
     cancelAnimationFrame(themeFrame);
-    viewport.removeEventListener("focusin", gridFocus);
-    viewport.removeEventListener("focusout", gridBlur);
-    viewport.removeEventListener("keydown", gridKey);
-    viewport.removeEventListener("click", gridClick);
-    viewport.removeEventListener("pointerout", rowOut);
-    viewport.removeEventListener("pointerdown", gridDown);
-    viewport.removeEventListener("pointermove", rowPressMove);
-    viewport.removeEventListener("pointermove", gridPanMove);
-    viewport.removeEventListener("pointerup", gridPanEnd);
-    viewport.removeEventListener("pointercancel", gridPanEnd);
-    viewport.removeEventListener("pointerup", rowPressEnd);
-    viewport.removeEventListener("pointercancel", rowPressEnd);
-    body.removeEventListener("touchmove", onTouchMove);
+    viewport.removeEventListener("focusin", W(gridFocus));
+    viewport.removeEventListener("focusout", W(gridBlur));
+    viewport.removeEventListener("keydown", W(gridKey));
+    viewport.removeEventListener("click", W(gridClick));
+    viewport.removeEventListener("pointerout", W(rowOut));
+    viewport.removeEventListener("pointerdown", W(gridDown));
+    viewport.removeEventListener("pointermove", W(rowPressMove));
+    viewport.removeEventListener("pointermove", W(gridPanMove));
+    viewport.removeEventListener("pointerup", W(gridPanEnd));
+    viewport.removeEventListener("pointercancel", W(gridPanEnd));
+    viewport.removeEventListener("pointerup", W(rowPressEnd));
+    viewport.removeEventListener("pointercancel", W(rowPressEnd));
+    body.removeEventListener("touchmove", W(onTouchMove));
     window.removeEventListener("resize", resized);
     rowPressEnd();
     cancelAnimationFrame(edgeFrame);
     clearTimeout(reshowTimer);
     resize.disconnect();
     lines.disconnect();
-    body.removeEventListener("pointerdown", onDown);
-    body.removeEventListener("pointermove", onMove);
-    body.removeEventListener("pointerup", onUp);
-    body.removeEventListener("pointercancel", onCancel);
-    body.removeEventListener("pointerleave", leave);
-    body.removeEventListener("contextmenu", onContext);
-    viewport.removeEventListener("contextmenu", onRowContext);
-    body.removeEventListener("mousedown", onMouseDown);
-    viewport.removeEventListener("wheel", onWheel);
+    body.removeEventListener("pointerdown", W(onDown));
+    body.removeEventListener("pointermove", W(onMove));
+    body.removeEventListener("pointerup", W(onUp));
+    body.removeEventListener("pointercancel", W(onCancel));
+    body.removeEventListener("pointerleave", W(leave));
+    body.removeEventListener("contextmenu", W(onContext));
+    viewport.removeEventListener("contextmenu", W(onRowContext));
+    body.removeEventListener("mousedown", W(onMouseDown));
+    viewport.removeEventListener("wheel", W(onWheel));
     cancelAnimationFrame(zoomFrame);
     clearTimeout(zoomQuiet);
     cancelAnimationFrame(glideFrame);
-    viewport.removeEventListener("blur", onBlur);
-    window.removeEventListener("keydown", onKey);
-    window.removeEventListener("keyup", onKeyUp);
+    viewport.removeEventListener("blur", W(onBlur));
+    window.removeEventListener("keydown", W(onKey));
+    window.removeEventListener("keyup", W(onKeyUp));
     clearTimeout(cardTimer);
     clearTimeout(longPress);
     clearTimeout(hoverTimer);
@@ -1697,18 +1782,21 @@ function showCard(bar) {
   card.replaceChildren(...parts);
   // Below the bar, or above it if there is no room; kept inside the chart (clear of the names column, which is drawn
   // over it: 0.7.0 part 2, a phone's narrow chart cut the card there) and inside the window.
-  const r = bar.getBoundingClientRect();
-  const vp = current?.getBoundingClientRect();
-  const pane = current?.querySelector(".tl-labels")?.getBoundingClientRect();
-  const minX = Math.max(8, pane ? pane.right + 6 : (vp?.left ?? 0) + 6);
-  const maxX = Math.min(innerWidth - 8, vp ? vp.right - 6 : innerWidth - 8);
+  // 0.7.0 part 3: as drawn (a mirrored viewport has its names column on the right).
+  const r = visualRect(bar);
+  const vp = current && visualRect(current);
+  const paneEl = current?.querySelector(".tl-labels");
+  const pane = paneEl && visualRect(paneEl);
+  const rtl = !!rtlOf(bar);
+  const minX = Math.max(8, rtl ? (vp?.left ?? 0) + 6 : pane ? pane.right + 6 : (vp?.left ?? 0) + 6);
+  const maxX = Math.min(innerWidth - 8, rtl && pane ? pane.left - 6 : vp ? vp.right - 6 : innerWidth - 8);
   card.style.maxWidth = maxX - minX < 320 ? `${Math.max(160, Math.round(maxX - minX))}px` : "";
   card.style.minWidth = maxX - minX < 200 ? "0" : "";
   const w = card.offsetWidth, h = card.offsetHeight;
   // A finger: clear of the link dots when they sit under the bar, and of the selected bar's handles.
   const gap = touchUI ? (card.dataset.room === "below" ? 44 : 14) : 8;
   const below = r.bottom + gap + h <= innerHeight;
-  card.style.left = `${Math.round(Math.max(minX, Math.min(Math.max(r.left, minX), maxX - w)))}px`;
+  placeLeft(card, Math.max(minX, Math.min(Math.max(rtl ? r.right - w : r.left, minX), maxX - w)));
   card.style.top = `${Math.round(below ? r.bottom + gap : Math.max(8, r.top - h - (touchUI ? 44 : 8)))}px`;
   card.dataset.side = below ? "below" : "above";
   card.classList.add("open");
@@ -1753,8 +1841,8 @@ function newBar(d, x1, e) {
   d.ghost.style.width = `${Math.max(2, width)}px`;
   const pph = Number(currentBody.dataset.pxPerHour);
   const at = (x) => whenText(msAt(x, pph), currentBody);
-  fx.pill.textContent = `New event · ${at(left)} – ${at(left + width).replace(/^\w+ \d+ \w+ /, "")}`;
-  fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
+  fx.pill.textContent = dragWord(currentBody, 5, `${at(left)} – ${at(left + width).replace(/^\w+ \d+ \w+ /, "")}`);
+  placeLeft(fx.pill, Math.min((e.visualX ?? e.clientX) + 14, innerWidth - fx.pill.offsetWidth - 8));
   fx.pill.style.top = `${Math.round(e.clientY + 18)}px`;
   fx.pill.classList.add("open");
 }
@@ -1837,14 +1925,31 @@ function msAt(x, pph) {
 const timeFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 // 0.7.0 part 3: a schedule of UTC instants shown in a zone (the viewport's data-zone): the same text in that zone.
 const zoneFormats = new Map();
+// 0.7.0 part 3: and in the timeline's language and clock (data-words: "de|24|..."), by the browser's Intl.
 function whenText(ms, el) {
-  const zone = el?.closest(".tl-viewport")?.dataset.zone;
+  const vp = el?.closest(".tl-viewport");
+  const zone = vp?.dataset.zone;
+  const [lang, clock] = (vp?.dataset.words ?? "").split("|");
   let f = timeFormat;
-  if (zone) {
-    f = zoneFormats.get(zone);
-    if (!f) zoneFormats.set(zone, (f = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: zone })));
+  if (zone || (lang && lang !== "en") || clock === "12") {
+    const key = `${zone}|${lang}|${clock}`;
+    f = zoneFormats.get(key);
+    if (!f) {
+      try {
+        f = new Intl.DateTimeFormat(lang && lang !== "en" ? lang : "en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: clock === "12", timeZone: zone || "UTC" });
+      } catch {
+        f = timeFormat;
+      }
+      zoneFormats.set(key, f);
+    }
   }
   return f.format(new Date(ms)).replace(",", "");
+}
+// The drag pill's words (TimelineLocale.Drag), {0} and {1} filled in.
+function dragWord(el, i, a, b = "") {
+  const w = el?.closest(".tl-viewport")?.dataset.words?.split("|");
+  const english = ["Not before {0}", "Pin at {0}", "Starts {0}, same end", "Ends {0}", "Part {0} starts {1}", "New event · {0}"];
+  return (w?.[i + 2] ?? english[i]).replace("{0}", a).replace("{1}", b);
 }
 
 /** Beside the pointer: when the bar would start (or end, resizing), and where. */
@@ -1854,8 +1959,8 @@ function dragTime(d, e) {
   const x = d.mode === "resize" ? d.left + Math.max(4, d.width + d.dx) : d.mode === "seg" ? d.left + d.seg.offsetLeft + d.dx : d.left + d.dx;
   const when = whenText(msAt(x, pph), currentBody);
   const where = d.mode === "move" ? d.target?.querySelector(".tl-row-name")?.textContent : null;
-  fx.pill.textContent = d.mode === "seg" ? `Part ${Number(d.seg.dataset.seg) + 1} starts ${when}` : d.mode === "move" ? `${d.alt ? "Pin at" : "Not before"} ${when}${where ? " · " + where : ""}` : d.mode === "start" ? `Starts ${when}, same end` : `Ends ${when}`;
-  fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
+  fx.pill.textContent = d.mode === "seg" ? dragWord(currentBody, 4, String(Number(d.seg.dataset.seg) + 1), when) : d.mode === "move" ? dragWord(currentBody, d.alt ? 1 : 0, when) + (where ? " · " + where : "") : d.mode === "start" ? dragWord(currentBody, 2, when) : dragWord(currentBody, 3, when);
+  placeLeft(fx.pill, Math.min((e.visualX ?? e.clientX) + 14, innerWidth - fx.pill.offsetWidth - 8));
   fx.pill.style.top = `${Math.round(e.clientY + 18)}px`;
   fx.pill.classList.add("open");
 }
@@ -2068,7 +2173,7 @@ function linkMove(d, e, p) {
     pill.classList.add("open");
     pill.classList.remove("warn");
   }
-  pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - pill.offsetWidth - 8))}px`;
+  placeLeft(pill, Math.min((e.visualX ?? e.clientX) + 14, innerWidth - pill.offsetWidth - 8));
   pill.style.top = `${Math.round(e.clientY + 18)}px`;
 }
 
@@ -2082,7 +2187,7 @@ function progressMove(d, e) {
   d.bar.style.setProperty("--tl-drag-done", pct);
   if (d.grip?.isConnected) d.grip.style.left = pct;
   fx.pill.textContent = `${pct} done`;
-  fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
+  placeLeft(fx.pill, Math.min((e.visualX ?? e.clientX) + 14, innerWidth - fx.pill.offsetWidth - 8));
   fx.pill.style.top = `${Math.round(e.clientY + 18)}px`;
   fx.pill.classList.add("open");
 }
@@ -2465,19 +2570,19 @@ export function minimapAttach(host) {
       e.stopPropagation();
     }
   };
-  host.addEventListener("pointerdown", onDown);
-  host.addEventListener("pointermove", onMove);
-  host.addEventListener("pointerup", onUp);
-  host.addEventListener("pointercancel", onUp);
-  host.addEventListener("wheel", onWheel, { passive: false });
-  frame.addEventListener("keydown", onKey);
+  host.addEventListener("pointerdown", W(onDown));
+  host.addEventListener("pointermove", W(onMove));
+  host.addEventListener("pointerup", W(onUp));
+  host.addEventListener("pointercancel", W(onUp));
+  host.addEventListener("wheel", W(onWheel), { passive: false });
+  frame.addEventListener("keydown", W(onKey));
   detachers.push(() => {
-    host.removeEventListener("pointerdown", onDown);
-    host.removeEventListener("pointermove", onMove);
-    host.removeEventListener("pointerup", onUp);
-    host.removeEventListener("pointercancel", onUp);
-    host.removeEventListener("wheel", onWheel);
-    frame.removeEventListener("keydown", onKey);
+    host.removeEventListener("pointerdown", W(onDown));
+    host.removeEventListener("pointermove", W(onMove));
+    host.removeEventListener("pointerup", W(onUp));
+    host.removeEventListener("pointercancel", W(onUp));
+    host.removeEventListener("wheel", W(onWheel));
+    frame.removeEventListener("keydown", W(onKey));
   });
   minimapPlace();
 }

@@ -107,6 +107,9 @@ public sealed class TimelineView(TimelineModel model) : Component
             // 0.7.0 part 3: the display zone of a schedule of UTC instants (the drag pill's times), and the header's height.
             Attr("data-zone", () => m.DisplayZone is { } z && (z.Id == "UTC" || z.Id.IndexOf('/') > 0) && m.ZoneRevision.Value >= 0 ? z.Id : ""),
             Attr("data-head", () => TimeText.Int(m.HeadHeight)),
+            // 0.7.0 part 3: the locale's drag words (timeline.mjs) and the direction (a mirrored viewport, its text turned back).
+            Attr("data-words", () => m.DragWords),
+            Attr("data-dir", () => m.IsRtl ? "rtl" : "ltr"),
             Div(
                 Class("tl-canvas"),
                 Style(() => $"width:{TimelineModel.Fmt(m.GridWidth.Value + m.Width)}px"),
@@ -125,7 +128,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                         Each(m.SecondaryTicks, t => t.Key, RenderZoneTick),
                         Each(m.RangeLabels, b => b.Key, RenderRangeLabel),
                         Span(Class("tl-flag end"), Style(() => $"transform:translateX({m.ProjectEndX}px)"), Text(() => m.ProjectEndLabel)),
-                        Span(Class("tl-flag now"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none"), "Now"))),
+                        Span(Class("tl-flag now"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none"), Text(() => m.LocaleRevision.Value >= 0 ? m.Locale.Now : "")))),
                 Div(
                     Class("tl-body-row"),
                     Style(() => $"height:{TimelineModel.Fmt(m.Height)}px"),
@@ -303,7 +306,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         if (bar.Classes.Contains(" primary", StringComparison.Ordinal))
         {
             // The progress grip, on the selected bar only (hidden while read-only).
-            parts.Add(Span(Class("bar-grip"), Attr("title", "Drag to set how much is done"), Style($"left:{bar.Done}%")));
+            parts.Add(Span(Class("bar-grip"), Attr("title", model.Locale.DragDone), Style($"left:{bar.Done}%")));
         }
 
         parts.Add(content is { Detail: { Length: > 0 } detail }
@@ -381,6 +384,8 @@ public sealed class TimelineView(TimelineModel model) : Component
     /// The hover card's lines (timeline.mjs lays them out): the name, the resource, the times, the
     /// work; then flags, "!" for a warning and "*" for the critical path.
     /// </summary>
+    private TimelineLocale L => model.Locale;
+
     private string Tip(ScheduledEvent e)
     {
         var s = model.Schedule;
@@ -389,10 +394,10 @@ public sealed class TimelineView(TimelineModel model) : Component
             .Append(s.Resources[e.ResourceId].Name).Append('\n')
             .Append(model.When(e.Start)).Append(" – ")
             .Append((model.Shown(e.End).Date == model.Shown(e.Start).Date ? TimeText.Clock(model.Shown(e.End)) : model.When(e.End))).Append('\n')
-            .Append(e.IsMilestone ? "Milestone" : TimeText.Num(e.Work.TotalHours) + " h of work");
+            .Append(e.IsMilestone ? L.Milestone : TimelineLocale.Fill(L.HoursOfWork, TimeText.Num(e.Work.TotalHours)));
         if (e.PercentDone > 0 && !e.IsMilestone)
         {
-            tip.Append(" · ").Append(TimeText.Num((e.PercentDone * 100), 0)).Append("% done");
+            tip.Append(" · ").Append(TimelineLocale.Fill(L.Done, TimeText.Num(e.PercentDone * 100, 0)));
         }
 
         var waitsFor = s.PredecessorsOf(e.Id).Count;
@@ -414,16 +419,16 @@ public sealed class TimelineView(TimelineModel model) : Component
 
             if (e.ConstraintViolated)
             {
-                tip.Append(": not met");
+                tip.Append(": ").Append(L.NotMet);
             }
         }
 
         if (e.Deadline is DateTime deadline)
         {
-            tip.Append(e.MissesDeadline ? "\n!Deadline " : "\nDeadline ").Append(model.When(deadline));
+            tip.Append(e.MissesDeadline ? "\n!" : "\n").Append(L.Deadline).Append(' ').Append(model.When(deadline));
             if (e.MissesDeadline)
             {
-                tip.Append(": missed by ").Append(Slack(s.CalendarOf(e).WorkBetween(deadline, e.End)));
+                tip.Append(": ").Append(L.MissedBy).Append(" ").Append(Slack(s.CalendarOf(e).WorkBetween(deadline, e.End)));
             }
         }
 
@@ -432,18 +437,18 @@ public sealed class TimelineView(TimelineModel model) : Component
         more += e.EffortDriven ? (more.Length > 0 ? ", effort-driven" : "\nEffort-driven") : "";
         more += e.SegmentCount > 1 ? (more.Length > 0 ? ", " : "\n") + "in " + TimeText.Int(e.SegmentCount) + " parts" : "";
         more += e.BufferStart != e.Start || e.BufferEnd != e.End ? (more.Length > 0 ? ", " : "\n") + "buffers" : "";
-        more += e.Priority != 500 ? (more.Length > 0 ? ", " : "\n") + "priority " + TimeText.Int(e.Priority) : "";
+        more += e.Priority != 500 ? (more.Length > 0 ? ", " : "\n") + TimelineLocale.Fill(L.Priority, TimeText.Int(e.Priority)) : "";
         tip.Append(more);
 
         // 0.7.0 part 3: an occurrence of a repeating series (Scheduling.Recurrence) names it.
         if (e.SeriesName is { } series)
         {
-            tip.Append("\nRepeats: ").Append(series);
+            tip.Append('\n').Append(TimelineLocale.Fill(L.Repeats, series));
         }
 
         if (e.Calendar is { } own)
         {
-            tip.Append("\nIts own calendar: ").Append(TimeText.Clock(own.DayStart)).Append('–').Append(TimeText.Clock(own.DayEnd));
+            tip.Append('\n').Append(TimelineLocale.Fill(L.OwnCalendar, TimeText.Clock(own.DayStart) + "–" + TimeText.Clock(own.DayEnd)));
         }
 
         if (e.IsPinned)
@@ -510,6 +515,10 @@ public sealed class TimelineView(TimelineModel model) : Component
     }
 
     /// <summary>The header row of the grid: each column's name (a sort button when it sorts), its resize grip, the row count in the first.</summary>
+    // 0.7.0 part 3: the default name column's title in the locale's word.
+    private static string HeaderText(TimelineModel m, string header) =>
+        m.LocaleRevision.Value >= 0 && header == "Resource" ? m.Locale.Resource : header;
+
     private Content[] HeaderCells(TimelineModel m)
     {
         var cells = new List<Content>(m.Columns.Count + 1);
@@ -533,12 +542,12 @@ public sealed class TimelineView(TimelineModel model) : Component
                     Class("tl-sort"),
                     Attr("title", "Sort by " + column.Header),
                     OnClick(() => m.CycleSort(id)),
-                    Span(Class("tl-col-title"), column.Header),
+                    Span(Class("tl-col-title"), Text(() => HeaderText(m, column.Header))),
                     Span(Class("tl-sort-arrow"), Attr("aria-hidden", "true"), Text(() => m.SortColumn.Value != id ? "" : m.SortDirection.Value == SortDirection.Descending ? "↓" : "↑"))));
             }
             else
             {
-                parts.Add(Span(Class("tl-col-title"), column.Header));
+                parts.Add(Span(Class("tl-col-title"), Text(() => HeaderText(m, column.Header))));
             }
 
             if (i == 0)
@@ -812,7 +821,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         : Div(
             Class((t.Major ? "tl-tick major dst" : "tl-tick dst") + (t.Today ? " today" : "") + (t.Weekend ? " weekend" : "")),
             Style($"left:{TimelineModel.Fmt(t.X)}px;width:{TimelineModel.Fmt(t.Width)}px"),
-            Attr("title", "Daylight saving: this day has " + t.Mark),
+            Attr("title", t.Mark),
             Span(t.Label),
             Span(Class("tl-dst"), t.Mark));
 

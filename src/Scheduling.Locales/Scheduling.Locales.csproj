@@ -1,0 +1,19 @@
+<Project Sdk="NetWasm.Sdk">
+  <!--
+    0.7.0 part 3: the timeline's languages beyond English (TimelineLocale): German, French, Spanish, Italian, Portuguese,
+    Dutch, Swedish, Simplified Chinese, Japanese and Arabic (right to left). Plain data, no .NET culture data (ICU). A separate
+    assembly: an app in English carries none of it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Scheduling.Locales</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageId>NetWasmScheduler.Locales</PackageId>
+    <Description>Languages for the NetWasmScheduler timeline: day and month names, first day of the week, clock and every word it draws, in ten languages and Arabic (right to left).</Description>
+    <PackageTags>netwasm;scheduler;timeline;localization;rtl</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
+  </ItemGroup>
+</Project>

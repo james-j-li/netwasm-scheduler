@@ -335,6 +335,9 @@ public sealed class TimelineOptions
     /// </summary>
     public Func<DateTime>? Now { get; init; }
 
+    /// <summary>0.7.0 part 3: the language, week, clock and direction (null: English, Monday, 24 hours, left to right). TimelineModel.SetLocale changes it live.</summary>
+    public TimelineLocale? Locale { get; init; }
+
     /// <summary>
     /// Whether the timeline moves: bars glide to where an edit put them, Level ripples across the
     /// screen, a zoom eases in. On by default; a reader who asks the system for reduced motion gets
@@ -1420,8 +1423,8 @@ public sealed partial class TimelineModel
             _ = Revision.Value;
             _ = _ends.Value;
             return Schedule.Direction == ScheduleDirection.Backward
-                ? "Starts " + When(Schedule.FirstStart)
-                : "Ends " + When(Schedule.ProjectEnd);
+                ? TimelineLocale.Fill(Locale.Starts, When(Schedule.FirstStart))
+                : TimelineLocale.Fill(Locale.Ends, When(Schedule.ProjectEnd));
         }
     }
 
