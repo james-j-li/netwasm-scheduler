@@ -93,7 +93,7 @@ html, body { margin: 0; height: 100%; }
 .gallery a { color: var(--g-accent); }
 .gallery .btn { background: var(--g-surface); color: var(--g-text); border-color: var(--g-border); text-decoration: none; display: inline-flex; align-items: center; }
 .gallery .btn:hover:not(:disabled) { background: var(--g-soft); }
-.gallery .btn.active { background: var(--g-accent); color: var(--g-accent-text); border-color: var(--g-accent); }
+.gallery .btn.active, .gallery .btn.active:hover:not(:disabled) { background: var(--g-accent); color: var(--g-accent-text); border-color: var(--g-accent); }
 .gallery .btn:disabled { background: var(--g-surface); }
 .gallery .segmented { border-color: var(--g-border); }
 .gallery .segmented .btn + .btn { border-left-color: var(--g-border); }
@@ -259,6 +259,7 @@ html, body { margin: 0; height: 100%; }
   .g-step { font-size: 0.86rem; }
   .g-controls { gap: 0.5rem; }
   .g-field { flex-wrap: wrap; }
+  .g-field .segmented { flex-wrap: wrap; max-width: 100%; }
   .g-box { max-height: max(240px, 72vh); }
   .g-code pre { font-size: 0.72rem; }
   .g-pager a { flex: 1 1 100%; }

@@ -188,6 +188,18 @@ time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>`
     the same dates in every locale), a PNG of the chart drawn from the model (1x or 2x, in the theme's colours,
     tiled past a size), and a print layout (paper, orientation, N pages wide, the header and names on every page,
     title, date and page numbers) for the print dialog and so for a PDF. `OnExport` hears of every file first.
+- **Repeating events** (0.7.0 part 3, `Scheduling.Recurrence`): series by RRULE (daily, weekly, monthly, yearly,
+  ordinals, month days, counts and ends; `RecurrenceRule.Parse` never throws), exceptions and extra dates, series that
+  never end, held only near the screen (`SeriesSet`); an edit of one occurrence asks `OnRecurringEdit` (this one, this
+  and following, or all), each answer one undo; .ics files with RRULE, EXDATE, RDATE and RECURRENCE-ID in and out. See
+  [Repeating, time zones and languages](#repeating-time-zones-and-languages).
+- **Time zones** (0.7.0 part 3, `TimeKind.Utc` in the engine, zones from `Scheduling.TimeZones`): a schedule kept in
+  UTC instants and shown in any IANA zone, live (`SetDisplayTimeZone`); a second zone's row in the header; a daylight
+  saving day drawn 23 or 25 hours wide and marked; calendars that work their own zone's hours (`WorkCalendar.TimeZone`),
+  counting real hours; nothing placed in the hour the clocks skip.
+- **Languages** (0.7.0 part 3, `TimelineLocale`, ten languages in `Scheduling.Locales`): every word the timeline draws,
+  names of days and months, the first day of the week and a 12 or 24 hour clock; any word overridden by the host;
+  right to left (Arabic) everywhere, by mouse, finger and keyboard; `SetLocale` while it runs.
 
 ## Phones and touch
 
@@ -260,6 +272,7 @@ and the pointer ones carry `ClientX`/`ClientY` (moved where a 320 × 300 px popu
 | `OnVisibleRangeChanged` | `VisibleRangeArgs` | Once a scroll or zoom has rested 120 ms, and once after the first render: `Start`, `End`, `Scale`, `Preset`. | `Touch`: a swipe or pinch. |
 | `OnResourceAdded`, `OnResourceChanged`, `OnResourceRemoved` | `ResourceArgs` | `AddResource`, `RenameResource` (`OldName`), `RemoveResource`, and their undo. | From code, not a gesture. |
 | `OnEventLeave`, `OnEventReceive` (0.7.0 part 2, with `AllowEventTransfer` on both timelines) | `EventTransferArgs` | A bar was dragged from one timeline onto another: deleted on the one it left, made on the one it came to (each one undo); `From`, `To`, `OldEventId`, `NewEventId`, `Name`, `ResourceId`, `Start`, `Work`. | A long press and drag, `Touch`. |
+| `SeriesSetOptions.OnRecurringEdit` (0.7.0 part 3, `Scheduling.Recurrence`) | `RecurringEditArgs` | An occurrence of a series was moved, resized, renamed or deleted (`Kind`); the edit shows already. `Series`, `OccurrenceDate`, `EventId`, `Choices`; answer `Apply(ThisOne \| ThisAndFollowing \| All)` now or later (a dialog), or `Cancel()` to put it back. Each answer is one undo step with the edit. Not set: this one. | A long press and drag on an occurrence. |
 | `OnExport` (0.7.0 part 2) | `ExportArgs` | Before a file from `TimelineExport` (or a host's `.ics` through `TimelineExport.Save`) is saved: `Kind` (`Csv`, `Png`, `Print`, `Ics`), `FileName`, `MediaType`, `Text` or `DataUrl`. `Handled = true` keeps the browser from downloading it (to upload it instead). For a print, before the dialog. | From a button. |
 
 The order, for a mouse drag: `OnDragStart` on the first movement, `OnDragMove` up to once a frame, the drop (one undo),
@@ -365,9 +378,73 @@ New tokens (both themes; a host may set them):
 The picture and the print read the theme's own `--tl-*` colours (`--tl-surface`, `--tl-text`, `--tl-grid`, the
 `--tl-step-*` bar colours and so on) when they are drawn; a print always uses the light ones.
 
+## Repeating, time zones and languages
+
+0.7.0 part 3 adds three optional assemblies beside the timeline. A timeline that uses none of them carries none of
+their code: the performance demo references none, and with no locale, zone or direction set nothing changes.
+
+| Assembly | Public API |
+|---|---|
+| `Scheduling.Recurrence` (netstandard2.1, needs only the engine) | `RecurrenceRule` (`Frequency`, `Interval`, `ByDay` of `WeekdayRule(day, ordinal)`, `ByMonthDay`, `ByMonth`, `Count`, `Until`, `WeekStart`, `Ends`; `Weekly(days)`, `EveryNDays(n)`, `MonthlyOn(day)`, `EndingBefore`, `WithEnd`, `Parse(text, warnings)`, `TryParse`, `Expand(start, from, to)`, `FirstOnOrAfter`, `Occurs`, and `ToString()` as RRULE text). `RecurringSeries(id, name, resourceId, start, work, rule)`, immutable, with `WithName`, `WithResource`, `WithStart`, `WithWork`, `WithRule`, `WithException(s)`, `WithExtraDates`, `WithOverride(date, OccurrenceOverride)`, `WithSkipNonWorking`, `WithTag`, `OccurrencesIn`, `Exists`, `OccurrenceAt`. `SeriesSet(schedule, history, SeriesSetOptions { Margin, OnRecurringEdit })`: `AddSeries`, `UpdateSeries`, `RemoveSeries`, `Detach(eventId)`, `Find`, `SeriesOf`, `OccurrenceOf`, `EventOf`, `ShowRange`, `Held`, `LoadSeries`, `Changes()`, `MarkSaved()`, `SeriesChanged`; `RecurringEditArgs`, `RecurringEditChoice`, `RecurringEditKind`, `Occurrence`. |
+| `Scheduling.Sources` (part 2) | `SeriesTimeline.Attach(series, timeline)`: holds the occurrences near the screen as the user scrolls, a piece a frame, and marks them on the bars and the card. |
+| `Scheduling.Ics` (part 2) | `Ics.AddTo(schedule, result, resourceOf, series)` reads RRULE, EXDATE and RDATE into a series and RECURRENCE-ID into a changed occurrence; `Ics.Export(schedule, series, range, options)` writes them back. |
+| `Scheduling.TimeZones` | `TimeZones.Find(id)` (the runtime's `TimeZoneInfo` where it has zone data, else the browser's `Intl`, kept once found), `SourceOf(zone)`, `RuntimeHasZoneData`, `Common`, `LocalId()`, `Register(zone)`, `OffsetOfLocal(id)` (for `Ics`). |
+| `Scheduling.Engine` | `TimeKind` (`Local`, the default, or `Utc`), `Schedule.TimeKind`, `Schedule.DisplayTimeZone`, `ToDisplay`, `FromDisplay`; `TimeZoneRules` (`Id`, `OffsetAt`, `ToLocal`, `ToUtc`, `IsSkipped`, `DayLength`, `Fixed(offset)`, `Utc`); `WorkCalendar.TimeZone`. |
+| `Scheduling.Timeline` | `TimelineOptions.Locale`; `SetLocale`, `Locale`, `LocaleRevision`, `IsRtl`; `SetDisplayTimeZone`, `SetSecondaryTimeZone`, `DisplayZone`, `SecondaryTimeZone`, `ZoneNames`, `Shown(t)`, `When(t)`. `TimelineLocale` (`Name`, `NativeName`, `Days`, `ShortDays`, `Months`, `ShortMonths`, `FirstDayOfWeek`, `Clock24`, `AmPm`, `Direction`, the three date patterns, `Words` and `this[TimelineText]`, `With(text, word)`, `Copy(firstDay, clock24, direction)`, `English`, `Register`, `Find`, `All`), `TimelineText` (260 words), `TimelineDirection`. |
+| `Scheduling.Locales` | `TimelineLocales.German`, `French`, `Spanish`, `Italian`, `Portuguese`, `Dutch`, `Swedish`, `ChineseSimplified`, `Japanese`, `Arabic` (right to left), `All`, `RegisterAll()`. Each language is its own class, so an app that names one carries only that one. |
+
+Repeating events are normal events: a series holds the occurrences near the screen (the screen and a margin each
+side) as events with a dotted foot, so a series that never ends costs only what is shown, and every rule, link and
+drag works on them. An edit of one asks `OnRecurringEdit`; with no handler it applies to that one. Each answer is one
+undo step with the edit, and Cancel takes the edit back.
+
+A schedule with `TimeKind = TimeKind.Utc` keeps UTC instants: the timeline draws real elapsed time and shows it in
+`DisplayTimeZone` (the header, the cards, the drag pill, the exports). A calendar with a `TimeZone` works that zone's
+wall-clock hours (08:00 in Stockholm all year round) and counts the work in them in real time, so a round-the-clock
+day of 23 hours holds 23 hours of work. A time the clocks skip is read as after the change. The browser download has
+no zone data in `TimeZoneInfo`, so `TimeZones.Find` asks `Intl.DateTimeFormat` there (one year of offsets at a time,
+kept); on a server it uses `TimeZoneInfo`.
+
+Every word the timeline draws is a `TimelineText` entry: the header, the status line, the hover card, tooltips and
+aria labels, conflict messages and their fixes, refusals, link types and constraint names, touch action names, the
+drag pill, link handles, the rename box, the minimap, CSV headers, the print title and page footer, and the picture's
+text. A host changes one with `locale.With(TimelineText.Now, "Right now")`. In right to left the whole timeline is
+mirrored: time runs right to left, the names stand on the right, a drag to the left is later, ← and → swap, and the
+text reads the right way round. `SetLocale` changes all of it while the timeline runs, keeping the time in the
+middle of the screen.
+
+```csharp
+var series = new SeriesSet(schedule, timeline.History, new SeriesSetOptions { OnRecurringEdit = a => asking.Value = a });
+SeriesTimeline.Attach(series, timeline);
+series.AddSeries(new RecurringSeries("walk", "Site walk", crew, start, TimeSpan.FromHours(2),
+    RecurrenceRule.Parse("FREQ=WEEKLY;BYDAY=MO,WE,FR")));
+
+var stockholm = TimeZones.Find("Europe/Stockholm")!;
+var calendar = WorkCalendar.Standard();
+calendar.TimeZone = stockholm;
+var schedule = new Schedule(calendar, stockholm.ToUtc(monday)) { TimeKind = TimeKind.Utc, DisplayTimeZone = stockholm };
+timeline.SetDisplayTimeZone(TimeZones.Find("America/New_York"));     // live: nothing moves
+timeline.SetSecondaryTimeZone(TimeZones.Find("Asia/Tokyo"));         // a third header row
+
+var timeline = new TimelineModel(schedule, new TimelineOptions { Locale = TimelineLocales.German });
+timeline.SetLocale(TimelineLocales.Arabic);                          // right to left, live
+timeline.SetLocale(TimelineLocale.English.Copy(firstDay: DayOfWeek.Sunday, clock24: false).With(TimelineText.Now, "Right now"));
+```
+
+What a host brings: the chooser for `OnRecurringEdit` (the gallery shows three buttons and Cancel), a zone and a
+language picker, and its own page direction (`dir="rtl"` around the timeline is not needed: the locale mirrors it).
+
+New tokens (both themes; a host may set them):
+
+| Token | Light | Dark | For |
+|---|---|---|---|
+| `--tl-repeat` | `rgba(50, 40, 100, 0.55)` | `rgba(225, 220, 255, 0.6)` | The dotted foot of an occurrence of a repeating series. |
+| `--tl-dst` | `#fde7c2` | `#5a3d0c` | The tag on a daylight saving day in the header. |
+| `--tl-dst-text` | `#7a4a00` | `#ffd89a` | Its text. |
+
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 80 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 90 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them (worded for a finger on a touch screen), the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -455,6 +532,16 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Export to CSV](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=export-csv) | `export-csv` |
 |  | [Export to an image](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=export-png) | `export-png` |
 |  | [Print and PDF](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=print-pdf) | `print-pdf` |
+| Repeating | [Weekly pattern](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=weekly-pattern) | `weekly-pattern` |
+|  | [Rules and exclusions](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=rules-and-exclusions) | `rules-and-exclusions` |
+|  | [Edit one or all](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=edit-one-or-all) | `edit-one-or-all` |
+|  | [A calendar file with repeats](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=ics-repeats) | `ics-repeats` |
+| Time and language | [Display time zone](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=display-time-zone) | `display-time-zone` |
+|  | [Two zones in the header](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=two-zones) | `two-zones` |
+|  | [Daylight saving day](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=dst-day) | `dst-day` |
+|  | [Languages](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=languages) | `languages` |
+|  | [First day and clock](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=first-day-and-clock) | `first-day-and-clock` |
+|  | [Right to left](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=right-to-left) | `right-to-left` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of
@@ -467,14 +554,17 @@ them in Chromium on each CI run, on a desktop and on two phones by touch (see [R
 | `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays); the four dependency types with lag or lead; date constraints, deadlines and pinned events; and forward or backward scheduling. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
 | `src/Scheduling.Sources` | 0.7.0 part 2: `SourceLoader` and the sources (`FunctionSource`, `JsonFeedSource`, `IcsFeedSource`), with `sources.mjs`; `ExternalDrag`, with `external.mjs`. |
-| `src/Scheduling.Ics` | 0.7.0 part 2: iCalendar import and export (`Ics`), netstandard2.1 with no dependencies, its own VTIMEZONE rules (no `TimeZoneInfo` in a browser download). |
+| `src/Scheduling.Ics` | 0.7.0 part 2: iCalendar import and export (`Ics`), netstandard2.1 needing only the engine (and, since part 3, `Scheduling.Recurrence` for repeats), its own VTIMEZONE rules (no `TimeZoneInfo` in a browser download). |
 | `src/Scheduling.Export` | 0.7.0 part 2: `TimelineExport` (CSV, PNG, print), with `export.mjs`. |
-| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 80 small demos in fifteen groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Recurrence` | 0.7.0 part 3: repeating events (`RecurrenceRule`, `RecurringSeries`, `SeriesSet`, `OnRecurringEdit`), netstandard2.1 with no dependencies but the engine. |
+| `src/Scheduling.TimeZones` | 0.7.0 part 3: `TimeZones.Find`, IANA zones from `TimeZoneInfo` or, in a browser with no zone data, from `Intl` (`zones.mjs`). |
+| `src/Scheduling.Locales` | 0.7.0 part 3: `TimelineLocales`, ten languages for the timeline (de, fr, es, it, pt, nl, sv, zh-Hans, ja, ar). |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 90 small demos in seventeen groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
 | `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
 | `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask; since 0.7.0 part 2 it also serves an event feed of 100,000 events by range and takes the edits back. |
-| `tests/` | 111 engine tests, 14 server tests and 151 demo catalog tests (see [Tests](#tests)). |
-| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 139 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down; and since 0.6: the four link types by the half of the target, an Alt-drag pin and its undo, bars on second resources, split events in parts and buffers, dragging a part and a second resource's bar, and a drop at 100,000 events with every rule in play (assignments, effort, splits and buffers included) under 16 ms; and since 0.6.1, on a Pixel 7 by touch: the page fits, a swipe on a bar scrolls and changes nothing, a long press moves a bar, the end handle resizes, a dot links, a pinch zooms, a long press held still opens the menu in selection mode, and swiping at 20,000 events keeps every frame under 33 ms; and since 0.7.0, on the gallery's bench page (`?bench=callbacks`, every callback set and logged): each callback's order and arguments for a mouse drag, a resize, Escape, `Revert()`, a click, an arrow key and a scroll, no frame over 33 ms while `OnDragMove` runs, and by touch on a Pixel 7 the tap, empty-space tap, long-press range, long-press drag and swipe, each with `Touch`; and on a folded axis (`?bench=timeline&hidden=1`: no weekends, 7–19, a valid range): no weekend or night ticks, flings, Ctrl+wheel zooms and drags under 33 ms, drops that land on shown time, a bar dragged one day from a Friday that starts on the Monday at the same time of day, and the scroll stopping at the valid range; and since 0.7.0 part 2, on `?bench=sources` and `?bench=drag`: scrolling through a year of 100,000 lazily loaded events with every frame under 33 ms, the events held never past the cap and no request for time already held, five list items carried over 20,000 events under 33 ms, and on a Pixel 7 a swipe on the list that scrolls it and a long press that drops an item on a row. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
+| `tests/` | 128 engine tests, 15 server tests and 196 demo catalog tests (see [Tests](#tests)). |
+| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 150 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down; and since 0.6: the four link types by the half of the target, an Alt-drag pin and its undo, bars on second resources, split events in parts and buffers, dragging a part and a second resource's bar, and a drop at 100,000 events with every rule in play (assignments, effort, splits and buffers included) under 16 ms; and since 0.6.1, on a Pixel 7 by touch: the page fits, a swipe on a bar scrolls and changes nothing, a long press moves a bar, the end handle resizes, a dot links, a pinch zooms, a long press held still opens the menu in selection mode, and swiping at 20,000 events keeps every frame under 33 ms; and since 0.7.0, on the gallery's bench page (`?bench=callbacks`, every callback set and logged): each callback's order and arguments for a mouse drag, a resize, Escape, `Revert()`, a click, an arrow key and a scroll, no frame over 33 ms while `OnDragMove` runs, and by touch on a Pixel 7 the tap, empty-space tap, long-press range, long-press drag and swipe, each with `Touch`; and on a folded axis (`?bench=timeline&hidden=1`: no weekends, 7–19, a valid range): no weekend or night ticks, flings, Ctrl+wheel zooms and drags under 33 ms, drops that land on shown time, a bar dragged one day from a Friday that starts on the Monday at the same time of day, and the scroll stopping at the valid range; and since 0.7.0 part 2, on `?bench=sources` and `?bench=drag`: scrolling through a year of 100,000 lazily loaded events with every frame under 33 ms, the events held never past the cap and no request for time already held, five list items carried over 20,000 events under 33 ms, and on a Pixel 7 a swipe on the list that scrolls it and a long press that drops an item on a row; and since 0.7.0 part 3, on `?bench=repeats`, `?bench=timeline&zone=Europe/Stockholm` and `?bench=timeline&locale=ar`: five years of a never-ending daily series on each of 200 rows scrolled with every frame under 33 ms and the occurrences held bounded, the recurring chooser by touch on a Pixel 7, a scroll across Stockholm's 23-hour day (drawn 23/24 as wide and marked) and drags aimed at 02:30 of it that land after the change, and in Arabic the names on the right, a scroll, drags to the left that move bars later, and on a Pixel 7 a long-press drag to the left and a swipe. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
 
 ### How the timeline divides the work
 
@@ -508,6 +598,7 @@ one machine.
 | The minimap's density (C#, one column a pixel); the summary row and 50 histograms (C#) | 0.5 ms; 3.1 ms | 2.0 ms; 5.0 ms |
 | Dragging: frames over 33 ms | 0 (0.4.0) | 0 to 1 |
 | With 200 time ranges, a 500-event selection and `BarContent`: scroll and drag, frames over 33 ms | 0 (0.4.0) | - |
+| 0.7.0 part 3 (`*-0.7.0-part3.txt`): five years of 200 never-ending daily series; a scroll and drags across a 23-hour day in a UTC schedule; right to left, scroll and drags (and by touch on a Pixel 7): frames over 33 ms | 0 of 3,346; 0 of 170 and 0 of 478; 0 of 599, 0 of 239 (0 of 189) | - |
 | Dragging the whole 500-event selection: frames over 33 ms; the drop (one undo) | 0 of 156; 11 ms | 0 of 160; 14 ms |
 | Grouped, filtered, four columns: scroll, frames over 33 ms | 0 to 1 of 239 | 0 of 239 |
 | Sorting every row (C#) | 1.9 ms | 3.3 ms |
@@ -744,10 +835,8 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
 
 ## Next
 
-1. **Time zones.** Times are wall-clock times of the place the work happens. A resource in another
-   zone, and a viewer in a third, need conversion at the edges: the engine stays in local time, and
-   the view converts. (iCalendar files already convert at the edge: `Ics.Import` and `Ics.Export` take an offset
-   function.)
+1. **Plural forms.** A word with a number takes it as a placeholder ("{0} h of work") in one form; languages with
+   more plural forms (Arabic's dual and few, for one) could choose by the number.
 2. **A stable release.** The packages are published as prereleases (Actions > Publish > Run
    workflow, see [Releasing](#releasing)).
 3. **More rules:** editing a constraint or a deadline by dragging its mark. (The Weeks canvas marks a pin
@@ -758,7 +847,11 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
    from code now), and ranges the engine schedules around.
 6. **Roll-ups:** a group's bars summarised into one bar on its header row, and a histogram per group.
 7. **The minimap's detail:** the critical path and the selection marked on it.
-8. **Size.** 997 KB in 0.7.0 (1,021,609 bytes after part 2, against a 998 KB budget: the data assemblies are not in
+8. **Size.** 986 KB after 0.7.0 part 3 (1,009,831 bytes against a 992 KB budget, 1,015,808 bytes: the three new
+   assemblies are not in the performance demo, and putting every word in `TimelineLocale.Words`, with English as one
+   string split at runtime and no interpolation, made it 13 KB smaller than with the words as properties). The
+   gallery is 2,722,090 bytes (2,658 KB) against 2,680 KB, with the ten part-3 demos, the ten languages and the
+   recurrence and zone code. Before that: 997 KB in 0.7.0 (1,021,609 bytes after part 2, against a 998 KB budget: the data assemblies are not in
    the performance demo, and the timeline's own hooks for them cost it under 1 KB). The gallery, its own app, is
    2,098 KB against 2,117 KB (1,715 KB after part 1); of what part 2 added, the code of `Scheduling.Sources` is about
    78 KB, `Scheduling.Ics` about 44 KB (its own VTIMEZONE rules: `TimeZoneInfo` would have cost about 30 KB more),
@@ -879,6 +972,19 @@ write them (zones from their VTIMEZONE rules, all-day events, recurrence kept, e
 with its warnings by line, `AddTo` and an export read back; CSV quoting, the formula guard, separators, the byte order
 mark and the rows as shown; the picture's drawing in whole pixels and its tiles; the print's pages across and down; and
 `OnExport` before every file, `Handled` stopping the download. The server tests cover the feed's ranges and saving.
+
+Since 0.7.0 part 3: recurrence rules (ordinals, month ends and leap years, counts, ends and the week start, RRULE text
+round trips and warnings for bad parts, a windowed expansion against a full one), a `SeriesSet` holding only the range
+shown and a piece at a time the same as all at once, an edit of one occurrence for each choice (this one, this and
+following, all, none) and deleting one, each with its undo, Cancel and Detach, random edits of series undone back to
+the exact original, and loaded series counting as saved; .ics series with exclusions, extra dates and changed
+instances round-tripped; daylight saving days at their true length in Stockholm, New York and Sydney, skipped and
+repeated times, calendars in a zone across the change (a round-the-clock day of 23 or 25 hours holding that much
+work), nothing starting in the missing hour, random moves, resizes and links across each change in the three zones
+with every event on its calendar after each edit, the header's 23- and 25-hour days, another display zone keeping the
+middle and a second zone's row, and a local schedule untouched; and every shipped language complete with its
+placeholders, no English left in another language, a host's word used in the messages, the header and texts in the
+language, the first day and the 12-hour clock, and `SetLocale` keeping the middle.
 
 ## Releasing
 

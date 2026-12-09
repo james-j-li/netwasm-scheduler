@@ -1,0 +1,232 @@
+Timeline benchmark: 20,050 events, 15,050 dependencies, 1,000 resources
+Machine: Intel(R) Xeon(R) Processor @ 2.30GHz, 4 cores; headless Chromium 158.0.8127.88
+
+Download   .wasm 986 KB (uncompressed)
+Load       runtime started 58.9 ms · project generated + scheduled in C# 71.3 ms · timeline mounted 205.7 ms · first bars 257.1 ms after navigation
+Critical   path computed in 19.9 ms (Critical path: 4 events, computed in 19.9 ms, then kept current on every drop)
+Minimap    density of 1220 columns over 20,050 events in 1.50 ms (C#), drawn in 0.90 ms
+Summary    the summary row and 50 histograms in 0.90 ms (C#), drawn in 0.00 ms
+Grid       sort of 1,000 rows 0.9 ms in C# (longest of three) · fold of a 125-row group: rows rebuilt in 0.3 ms, handler 6.5 ms
+
+Frame times (ms) while ...
+scroll down, Days (60 px/frame)    avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 33 (8.2 ms in C# in total) · bars added 176 · long tasks 0
+scroll right, Days (80 px/frame)   avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 64 (8.3 ms in C# in total) · bars added 447 · long tasks 0
+scroll diagonal, Days              avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 57 (15.0 ms in C# in total) · bars added 684 · long tasks 0
+scroll right, Hours (120 px/frame) avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 96 (10.1 ms in C# in total) · bars added 249 · long tasks 0
+scroll down, Weeks (60 px/frame)   avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 33 (5.2 ms in C# in total) · bars added 176 · long tasks 0
+drag sideways (move in time)       avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/290
+                                   drop: engine 1.0 ms + re-render 1.3 ms (avg 5.4 events changed) · whole handler 3.0 ms · to next frame 13.9 ms (max 15.6)
+drag down 3 rows (other resource)  avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/289
+                                   drop: engine 0.9 ms + re-render 1.0 ms (avg 3.6 events changed) · whole handler 2.3 ms · to next frame 14.5 ms (max 15.3)
+resize (drag right edge)           avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/288
+                                   drop: engine 0.7 ms + re-render 1.0 ms (avg 4.1 events changed) · whole handler 2.2 ms · to next frame 14.3 ms (max 15.1)
+drag with critical path shown      avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/144
+                                   drop: engine 1.0 ms + re-render 1.8 ms (avg 5.0 events changed) · whole handler 3.2 ms · to next frame 14.0 ms (max 14.4)
+zoom sweep: Hours → Quarters → Hours (wheel every frame) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/179
+                                   C# re-renders 180 (7.3 ms in C# in total) · bars added 343 · long tasks 0
+minimap: scroll diagonal, Days     avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 54 (17.7 ms in C# in total) · bars added 671 · long tasks 0
+minimap + summary + 50 histograms: scroll diagonal, Days avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 56 (14.4 ms in C# in total) · bars added 646 · long tasks 0
+rich: scroll down, Days            avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+                                   C# re-renders 39 (8.9 ms in C# in total) · bars added 176 · long tasks 0
+rich: scroll right, Days           avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 64 (9.2 ms in C# in total) · bars added 500 · long tasks 0
+rich: scroll diagonal, Days        avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 59 (16.0 ms in C# in total) · bars added 761 · long tasks 0
+rich: drag sideways                avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/219
+                                   drop: engine 0.8 ms + re-render 1.4 ms (avg 4.0 events changed) · whole handler 2.8 ms · to next frame 14.3 ms (max 15.1)
+rich: drag down 3 rows             avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/218
+                                   drop: engine 0.8 ms + re-render 1.5 ms (avg 3.3 events changed) · whole handler 2.9 ms · to next frame 14.5 ms (max 14.9)
+rich: drag a 500-bar selection     avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/157
+                                   drop: 500 events moved as one edit · whole handler 10.3 ms (max 10.9)
+grid: fold a group                 avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/27
+grid: drag a row down (grouped, sorted, filtered) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/48
+grid: scroll down (grouped, filtered, 4 columns) avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 35 (7.4 ms in C# in total) · bars added 183 · long tasks 0
+grid: scroll diagonal (grouped, filtered) avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/239
+                                   C# re-renders 57 (13.4 ms in C# in total) · bars added 744 · long tasks 0
+drag a part of a split event       avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/81
+drag an event by its bar on a second resource avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/78
+drop at 100,050 events, every rule in play avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/217
+                                   drop: engine 3.7 ms + re-render 1.3 ms (avg 4.3 events changed) · whole handler 5.5 ms · to next frame 14.5 ms (max 15.1)
+swiping by touch (Pixel 7, 20,050 events) avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/356
+drag with OnDragMove (20,050 events) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/229
+hidden: fling sideways and down    avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/118
+hidden: Ctrl+wheel in and out      avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/189
+hidden: drag across the fold       avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/206
+sources: lazy loading through a year (100,000 events) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/1329
+external drag: five carries onto 20,000 events avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/703
+repeats: five years of 200 never-ending daily series avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/3346
+zone: scroll across a 23-hour day  avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/170
+zone: drags onto the day of the change avg    8.3  p50   16.6  p95   16.7  max   16.8  >33ms   0/478
+right to left: scroll              avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/599
+right to left: drag to the left (later) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/239
+right to left, touch (Pixel 7): drag and swipe avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/189
+
+Weeks zoom: 81 bars drawn on the canvas (last draw 0.00 ms), 0 bar elements
+
+ok   resource names stay pinned on the left after scrolling right
+ok   the canvases are drawn again when the page's theme class changes (0 → 1 → 2 repaints)
+ok   a right-click on a bar 262 ms after navigation (as soon as the first bars appear) opens the host's menu and selects the bar
+ok   Weeks zoom draws its bars on a canvas (81 drawn, 0 elements)
+ok   the Weeks canvas draws milestones as diamonds and progress as a darker part (51 diamonds and 2409 progress fills drawn while scrolling)
+ok   the WebAssembly download is within its budget (986 KB of 992 KB)
+ok   dependency lines: none by default with nothing selected or hovered (0), every line on screen in All mode at Days zoom (416 path segments)
+ok   a drop lands at the time it was dropped (moved 144 px; expected 144)
+ok   a drop lands in the row it was dropped on (bar 503-527, row 497-589)
+ok   the drop is reported with what it changed
+ok   an edit animates: bars glide from where they were
+ok   Ctrl+Z puts the bar back (at 798, 503; was 798, 503)
+ok   Ctrl+Shift+Z moves it again
+ok   a selected bar scrolled under the names column stays under it (names on top)
+ok   Level leaves nothing overlapping (was 10,283; engine 72 ms, click to done 158 ms)
+ok   one Ctrl+Z takes the levelling back
+ok   arrow keys move the selected event (→ 6 px, Shift+→ 144 px)
+ok   two Ctrl+Z take both key moves back
+ok   Escape lets go of the selection
+ok   find reveals the event: scrolled to, selected, pulsing
+ok   hovering a bar opens its card (“Job 2582 · InspectElectrical 105Wed 13 Jan 11:00 – Thu 14 Ja…”)
+ok   Ctrl+wheel zooms smoothly about the pointer: one notch x1.18 (6 → 7.10 px/h, between presets), the time under it stays within a pixel (902.33 h → 902.39 h)
+ok   the project end is marked (“Ends Tue 23 Feb 15:00”)
+ok   reduced motion: an edit animates nothing (0 running)
+ok   Focus lines: the selected event's chain (3 links) and the hovered event's (3)
+ok   a drag across empty space creates an event there, selected (New event on Electrical 003; 20,050 → 20,051 events)
+ok   F2 renames in place: Enter keeps the new name
+ok   Delete removes the event; Ctrl+Z brings it back (same id), two more take the rename and the create back
+ok   dragging the left edge moves the start and keeps the end (start +120 px, end 0.0 px)
+ok   read-only: dragging, Delete and F2 change nothing; selecting still works
+ok   the CanEdit veto refuses an edit: the bar stays and shakes (“Not allowed: moving “Job 1405 · Build” to QA 001.…”)
+ok   right-click calls OnContextMenu for the bar and the browser's menu stays shut (“Job 4268 · Finish”; its Rename opens the text box)
+ok   Shift+Enter calls OnEditRequest (the demo's editor opens for “Job 4268 · Finish”)
+ok   density: Compact, Default and Comfortable rows (first heights 51 / 64 / 79 px)
+ok   two events made for the link checks (20051, 20052 on Machining 004 and Packing 004)
+ok   dragging the link handle onto another event links them (guide shown, target outlined, 15,050 → 15,051 dependencies: “Linked finish to finish: “New event” waits for “Ne…”)
+ok   a link that would loop is refused while dragging (“Would loop”, outlined as refused)
+ok   a click on a line selects it (drawn thicker, lag chip shown); Delete unlinks (15,051 → 15,050), Ctrl+Z links again
+ok   the progress grip sets percent done in 5% steps (60%), “.” adds 5% (65%), two Ctrl+Z take both back
+ok   a milestone's link dot clears its ringed diamond and its label starts after the dot (diamond to 999, dot 1002-1014, label from 1017)
+ok   Alt+click makes a milestone (a 14px diamond, selected); dragging moves it (144 px) without resizing it
+ok   Shift+drag draws a band and selects the bars in it (4 selected of 4 it touches: “4 events selected. Drag one or use the a…”)
+ok   dragging one of 4 selected bars moves them all (144 px: “Moved 4 events: 6 events changed. Engine…”); one Ctrl+Z puts every one back
+ok   Ctrl+click selects two linked events; Ctrl+C, Ctrl+V pastes 2 events with their 1 link, selected; one Ctrl+Z takes the paste back
+ok   Edit changes name, work and progress at once (14 → 678 px, 40% done); one Ctrl+Z takes all three back
+ok   undo takes the link and both events back (20,050 events, 15,050 dependencies)
+ok   time ranges drawn: a band across every row, a deadline line, a range on one resource's row, header labels (Maintenance, Ship by); the Ranges button hides them
+ok   a pinch with two fingers zooms in (6 → 17.999999969 px per hour)
+ok   the header's unit follows the scale by rule (480.000: 5 min/5 min, 119.753: hour/hour, 29.877: 3 h/3 h, 39.943: 3 h/3 h, 8.015: 6 h/6 h, 3.008: day/day, 0.900: week/week, 0.300: week/week, 0.120: month/month, 0.056: quarter/quarter)
+ok   the five presets land on their scales (Hours: hour, Days: day, Weeks: week, Months: month, Quarters: quarter)
+ok   Fit glides to the whole project: 0.624 px/h, start 5 and end 1178 inside 0-1220
+ok   drag snap follows the scale (150 px/h: 5 min, 40: 15, 7: 15)
+ok   a drag at 9.27 px/h (between presets) lands a day later (222.4 px; expected 222.4)
+ok   a continuous zoom sweep from Hours to Quarters and back paints every frame in time (0 of 179 frames over 33 ms; 40 → 40.00 px/h)
+ok   the minimap shows the whole axis (1220 columns, density in 1.50 ms) and its frame is the visible window (140+114 px for 140+114; “Thu 17 Dec 10:00 – Fri 25 Dec 21:20”)
+ok   dragging the minimap's frame 120 px pans the timeline (1500 → 2789; expected 2789)
+ok   dragging the frame's right edge zooms out to match (6 → 3.520 px/h; 347 h visible, expected 347; left edge kept)
+ok   a click on the minimap centres the view there (1528.8 h for 1528.8 h)
+ok   the frame is a slider: → pans 122 px, Shift+← 610 px (a tenth and half of 1220 px)
+ok   the minimap's density takes under 5 ms (1.50 ms for 20,050 events)
+ok   the summary row counts the events in each day cell (6 cells on screen, 13 events, 0 differ from a count of the 24 bars in 9 rows; “EVENTS”)
+ok   a row's histogram toggle (no room taken while off) adds a strip under it (64 → 96 px, 1 strip drawn)
+ok   H on the focused row takes its histogram away again (96 → 64 px)
+ok   with 50 histograms, booked time over capacity shows in the conflict colour (1 buckets on screen; 6 strips drawn)
+ok   the summary row and 50 histograms are worked out in 0.9 ms (C#, after the frame; under 16) and drawn in 0.00 ms
+ok   scrolling with the minimap, the summary row and 50 histograms paints every frame in time (0 over 33 ms)
+ok   the Load column sorts by load (0%, 0%, 0%, 0% … / 100%, 100%, 100%, 92% …)
+ok   the pane's edge runs down the grid (82284 px) and resizes it from half way down (510 → 560 px)
+ok   the rich run starts with 500 events selected (SelectMany)
+ok   the BarContent hook draws every bar's content (66 of 66 bars, 18 with a badge)
+ok   dragging one bar of the selection moves all 500 (each drop one undo step)
+ok   200 extra time ranges on the page while scrolling (5 drawn on screen)
+ok   a header click sorts ascending, descending, then off, with the arrow and aria-sort (Apprentice, Apprentice, Apprentice … / Technician, Technician, Technician …)
+ok   sorting 1,000 rows takes 0.9 ms in C# (under 16)
+ok   dragging a header's edge resizes its column and its cells (104 → 144 px; the pane 510 → 550 px)
+ok   dragging the pane's edge resizes it between 120 px and 60% of the viewport (120 and 864 px; the time header follows)
+ok   the row filter leaves the QA crews and the corner says "125 of 1,000 rows"
+ok   Dim draws 18 finished events at 25%, and the rubber band picks 1 others but none of them
+ok   Hide draws no finished event at all
+ok   Pack and Overlap keep rows one row high (36 and 36 px; 53 packed bars, 53 too thin for a label, 14 layered); Stack grows them again
+ok   Load cells show booked over available time on screen (0%, 13%, 32%, 0% …)
+ok   grouping puts a header over each department (Assembly 125); folding it leaves the next header under it
+ok   folding a group of 125 rows paints in one frame (handler 6.5 ms, rows 0.3 ms, longest frame 16.8 ms)
+ok   the grid is a tree grid with one tab stop: Right unfolds, Down moves, Left folds, Enter toggles (["1:false","1:true","2:null","1:false","1:true"])
+ok   OnRowContextMenu: a right-click on a group header (Assembly) and on a resource's row in the grid (Assembly 001) reports that row to the host
+ok   dragging a bar one row down while grouped, sorted and filtered moves it to the resource shown there (264 → 304, not 265)
+ok   a tree indents children (levels 1, 2, 2 …) and a chevron folds them (then 1, 1, 2 …)
+ok   a link dragged from a bar's start or end dot to the left or right half of another makes SS, FS, FF and SF, the pill naming each (SS ok, FS ok, FF ok, SF ok)
+ok   an Alt-drag pins the bar where it lands (Pinned “Job 465 · Build” at Mon 14 Dec 08:00 (Ctrl+Z unpins it): 6 events changed. Engine 0.7 ms, re-render 1.7 ms.) and one Ctrl+Z takes the move and the pin back
+ok   the rules project draws bars on second resources (12), split events in parts (2) and buffers (12)
+ok   a part of a split event drags on its own (Moved part 2 of “Job 4926 · Build”: 4 events cha…) and a second resource's bar moves the event (Moved “Job 3087 · Inspect” on Electrical 012: 2 …), no frame over 33 ms
+ok   drop at 100,050 events, every rule in play: drop to the next frame in 14.5 ms on average (max 15.1), under 16 ms, with no frame over 33 ms
+ok   touch (Pixel 7): the performance demo fits 412 px (412 px; timeline 704 px high, compact grid true; toolbar scrolls)
+ok   touch: a swipe that starts on a bar scrolls (900 → 1100 px) and moves or creates nothing (status unchanged)
+ok   touch: a long press lifts a bar and a drag moves it (“Moved “Job 4925 · Finish” to Electrical 001: 2 events change…”)
+ok   touch: a tap shows the bar's handles (44×45 px to aim at) and the end handle resizes it (186 → 193 px; “Resized “Job 114 · Build” to 18 h of work: 1 event…”)
+ok   touch: dragging a bar's dot onto another bar links them (“Linked finish to finish: “Job 4925 · Finish” waits for “Job …”)
+ok   touch: a pinch apart zooms in (6 → 22.00 px per hour)
+ok   touch: a long press held still opens the host's menu (84-361 px of 412) with Select several, and selection mode shows “N selected · Done” (true)
+ok   touch: swiping with a finger at 20,050 events scrolls (1101 → 2604 px) and paints every frame in time (0 of 356 over 33 ms, max 16.8)
+ok   touch: no page errors on the phone
+ok   callbacks: OnVisibleRangeChanged once at the first render (range Mon 7 Dec 00:00 Tue 15 Dec 11:00 Days)
+ok   callbacks: dragging with OnDragMove set at 20,050 events drops no frame (0 of 229 over 33 ms, max 16.8)
+ok   callbacks: each drag is OnDragStart, then OnDragMove only, then OnDragEnd for the same bar (6 drags)
+ok   callbacks: at most one OnDragMove an animation frame
+ok   callbacks: every drop is committed (6 of 6) and lands where the last OnDragMove said, or later where a link holds it
+ok   callbacks: Revert() puts the bar back exactly (1236px → 1356px → 1236px), once (revert yes, revert no); the end said old Tue 15 Dec 14:00 12h r89
+ok   callbacks: Escape during a drag ends it not committed and the bar stays (start 13710 None old Thu 17 Dec 13:00 13h r102 now Thu 17 Dec 13:00 13h r102 m14180460 | end 13710 None old Thu 17 Dec 13:00 13h r102 now Thu 17 Dec 13:00 13h r)
+ok   callbacks: a resize is OnResizeStart, OnResizeMove, OnResizeEnd with the End edge (14 calls)
+ok   callbacks: a click calls OnEventClick and OnSelectionChanged (selection 1 p4741 | click 4741)
+ok   callbacks: an arrow key is OnDragStart and OnDragEnd around the step, no move (start 4741 None keys old Tue 22 Dec 11:00 13h r123 now Tue 22 Dec 11:00 13h r123 m14187540 | end 4741 None keys old Tue 22 Dec 11:00 13h r123 now Tue 22 Dec 12:)
+ok   callbacks: a 30-frame scroll calls OnVisibleRangeChanged once, after it settles (1)
+ok   callbacks: no page errors
+ok   callbacks, touch: a tap on a bar calls OnEventClick, OnEventHover and OnSelectionChanged with Touch (selection 1 p3816 touch | click 3816 touch | hover 3816 touch)
+ok   callbacks, touch: a tap on empty space calls OnDateClick with Touch (date r1 Mon 7 Dec 03:15 off touch)
+ok   callbacks, touch: a long press and a drag on empty space calls OnSelect with Touch (select r1 Mon 7 Dec 03:15 Mon 7 Dec 21:45 touch)
+ok   callbacks, touch: a long press and a drag on a bar is OnDragStart, OnDragMove, OnDragEnd with Touch, committed (14 calls)
+ok   callbacks, touch: a swipe calls OnVisibleRangeChanged with Touch (range Mon 7 Dec 22:30 Wed 9 Dec 19:40 Days touch)
+ok   callbacks, touch: no page errors
+ok   hidden: the folded axis and the valid range reach timeline.mjs (fold 1,65,7,19, valid 696,6504)
+ok   hidden: at Days no tick for Saturday or Sunday and none thinner than a pixel (19 ticks)
+ok   hidden: scrolling the folded axis paints every frame in time (0 of 118 over 33 ms, max 16.8)
+ok   hidden: zooming the folded axis paints every frame in time (0 of 189 over 33 ms, max 16.8)
+ok   hidden: zoomed in, no tick for a folded hour (23 ticks, 0 at night)
+ok   hidden: dragging on the folded axis paints every frame in time (5 drags, 0 of 206 over 33 ms, max 16.8)
+ok   hidden: every drop lands on a day and an hour that show (5 of 5)
+ok   hidden: a bar dragged a day from a Friday starts on the Monday at the same time of day (4 of 4: Fri 1 +84 px → Mon 4 +84 px; Fri 1 +36 px → Mon 4 +36 px; Fri 1 +84 px → Mon 4 +84 px)
+ok   hidden: the scroll stops at the valid range's ends (696 from 696, 5286 up to 5286, body 9360 px) with the hatch drawn
+ok   hidden: no page errors
+ok   sources: scrolling through a year of 100,000 events while they load paints every frame in time (0 of 1329 over 33 ms, max 16.8; 1270 steps to 30480 of 30472 px)
+ok   sources: the events held never pass the cap (49,768 at most of 50,000, 117 loads)
+ok   sources: no request for time already held (117 requests, 0 overlapping)
+ok   sources: no page errors
+ok   external drag: carrying list items over a timeline of 20,000 events paints every frame in time (0 of 703 over 33 ms, max 16.8)
+ok   external drag: five drops make five events (drop job-1 4 | drop job-2 5 | drop job-3 6 | drop job-4 7 | drop job-5 1; added Job 1, added Job 2, added Job 3, added Job 4, added Job 5)
+ok   external drag: no page errors
+ok   external drag, touch: a swipe on the list scrolls it (51 px) and picks nothing up
+ok   external drag, touch: a long press on a list item and a drag drops it on a row (drop job-5 2; added Job 5)
+ok   external drag, touch: no page errors
+ok   repeats: scrolling five years of a daily series on each of 200 rows paints every frame in time (0 of 3346 over 33 ms, max 16.8; 3287 steps to 157776 of 157763 px, last tick Wed 10)
+ok   repeats: the occurrences held stay bounded (15,000 at most of 17,859 for 16 days on screen, 516 changes; 14400 held at the end)
+ok   repeats: no page errors
+ok   repeats, touch (Pixel 7): a long press and a drag on an occurrence asks (ask Resize ThisOne,All), This one tapped answers it (answer ThisOne; 1600 held)
+ok   zone (Europe/Stockholm): a scroll across the change paints every frame in time (0 of 170 over 33 ms, max 16.8); the day reads “Sunday 28 March23 h” and is 270 px against 282 for a day
+ok   zone (Europe/Stockholm): 6 drags onto 02:30 of the change paint every frame in time (0 of 478 over 33 ms, max 16.8); 6 start on 28 March, none in the hour the clocks skip (Sun 28 Mar 03:15 – 17:15 | Sun 28 Mar 03:15 – 19:15 | Sun 28 Mar 03:15 – 07:15)
+ok   zone: no page errors
+ok   right to left (ar): the names stand on the right (rtl) and a scroll paints every frame in time (0 of 599 over 33 ms, max 16.8)
+ok   right to left (ar): 6 drags to the left move their bars left, which is later (-180, -419, -180, -425, -277, -180 px), every frame in time (0 of 239 over 33 ms, max 16.8)
+ok   right to left: no page errors
+ok   right to left, touch (Pixel 7): a long press and a drag to the left moves the bar later (-131 px), a swipe to the right scrolls on (300 → 501), every frame in time (0 of 189 over 33 ms)
+
+---- Notes (phase 5c, same machine) ----
+Four full runs of this build (web 1,009,831 bytes, gallery 2,722,190 bytes): 150 checks each.
+  run 1: 150 ok, one frame of 100 ms in "scroll right, Hours" (no long task, 14 ms of C# in the section; not seen again)
+  runs 2, 3 and 4 (this file is run 4): 150 ok, 0 frames over 33 ms in every section.
+New in part 3: repeats (200 never-ending daily series scrolled through five years; the recurring chooser by touch on a
+Pixel 7), zone (Europe/Stockholm, 20,000 events kept in UTC: a scroll across the 23-hour day and six drags aimed at
+02:30 of it, all landing at 03:15) and right to left (Arabic: a scroll, six drags to the left, a touch drag and a swipe
+on a Pixel 7).

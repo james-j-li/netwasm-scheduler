@@ -71,7 +71,7 @@ internal static class IcsDemos
             schedule.AddResource(bay);
         }
 
-        schedule.AddEvent("Booked repair", 0, TimeSpan.FromHours(6), ctx.Now.AddDays(2));
+        schedule.AddEvent("Booked repair", 0, TimeSpan.FromHours(6), ctx.Now);
         schedule.ScheduleAll();
         var imported = new HashSet<int>();
         schedule.Changed += set =>                                                                // snippet-hide

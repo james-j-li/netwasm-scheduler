@@ -1,6 +1,6 @@
 ---
 name: scheduler-data
-description: Get data into and out of the NetWasm Scheduler timeline (0.7.0 part 2) - lazy loading by the time on screen with SourceLoader and event sources (FunctionSource, JsonFeedSource, IcsFeedSource), retries, several sources, saving edits back (Changes, MarkSaved), dragging items from an HTML list onto a timeline (ExternalDrag, AcceptDrop, OnExternalDrop) and bars between timelines (AllowEventTransfer, OnEventLeave, OnEventReceive), iCalendar import and export (Ics.Import, Ics.AddTo, Ics.Export, VTIMEZONE), and exporting CSV, a PNG of the chart and a print or PDF layout (TimelineExport, OnExport). Use when a schedule comes from a server or a calendar, or must be saved, downloaded or printed.
+description: Get data into and out of the NetWasm Scheduler timeline (0.7.0 part 2) - lazy loading by the time on screen with SourceLoader and event sources (FunctionSource, JsonFeedSource, IcsFeedSource), retries, several sources, saving edits back (Changes, MarkSaved), dragging items from an HTML list onto a timeline (ExternalDrag, AcceptDrop, OnExternalDrop) and bars between timelines (AllowEventTransfer, OnEventLeave, OnEventReceive), iCalendar import and export (Ics.Import, Ics.AddTo, Ics.Export, VTIMEZONE; 0.7.0 part 3: RRULE, EXDATE, RDATE and RECURRENCE-ID into a SeriesSet and back), and exporting CSV, a PNG of the chart and a print or PDF layout (TimelineExport, OnExport). Use when a schedule comes from a server or a calendar, or must be saved, downloaded or printed.
 ---
 
 # Data in and out
@@ -85,6 +85,12 @@ TimelineExport.Save(timeline, ExportKind.Ics, "plan.ics", Ics.MediaType, file); 
 - Export: CRLF, lines folded at 75 octets, times in UTC, UIDs from `UidOf`, else `schedule.EventKeys`, else
   `nws-{id}@{UidDomain}`; the resource as LOCATION or `X-NWS-RESOURCE` (`Ics.ResourceProperty`).
 - The host draws: the file picker, a paste box, the download button.
+- 0.7.0 part 3, repeats: `Ics.AddTo(schedule, r, resourceOf, series)` (a `SeriesSet` from `Scheduling.Recurrence`)
+  makes each RRULE/RDATE event a series (EXDATE as its exceptions) and each RECURRENCE-ID a changed occurrence;
+  without a series only the first time is placed (and a warning says so). `Ics.Export(schedule, series, range, options)`
+  writes the series back with their RRULE, EXDATE and RDATE, and a moved occurrence as a RECURRENCE-ID. Demo:
+  `ics-repeats`. Series also come from a feed: `SeriesTimeline.Attach(series, timeline)` (in `Scheduling.Sources`)
+  holds the occurrences near the screen as the user scrolls.
 
 ## Export: CSV, a picture, print
 

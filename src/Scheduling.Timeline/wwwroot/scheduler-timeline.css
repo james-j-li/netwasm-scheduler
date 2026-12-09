@@ -147,6 +147,11 @@
   --tl-loading: rgba(110, 100, 170, 0.18);
   --tl-drop: rgba(124, 58, 237, 0.10);
   --tl-drop-refused: rgba(220, 38, 38, 0.10);
+  /* 0.7.0 part 3: the dotted foot of an occurrence of a repeating series. */
+  --tl-repeat: rgba(50, 40, 100, 0.55);
+  /* 0.7.0 part 3: the tag on a daylight saving day in the header. */
+  --tl-dst: #fde7c2;
+  --tl-dst-text: #7a4a00;
 }
 
 /* Dark: the same tokens, for a dark page. Two copies of one block, because CSS cannot share it between a
@@ -231,6 +236,9 @@
   --tl-loading: rgba(255, 255, 255, 0.12);
   --tl-drop: rgba(167, 139, 250, 0.16);
   --tl-drop-refused: rgba(248, 113, 113, 0.16);
+  --tl-repeat: rgba(225, 220, 255, 0.6);
+  --tl-dst: #5a3d0c;
+  --tl-dst-text: #ffd89a;
 }
 @media (prefers-color-scheme: dark) {
   .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
@@ -313,6 +321,9 @@
   --tl-loading: rgba(255, 255, 255, 0.12);
   --tl-drop: rgba(167, 139, 250, 0.16);
   --tl-drop-refused: rgba(248, 113, 113, 0.16);
+  --tl-repeat: rgba(225, 220, 255, 0.6);
+  --tl-dst: #5a3d0c;
+  --tl-dst-text: #ffd89a;
 }
 }
 
@@ -368,6 +379,16 @@
 }
 /* A period's label stays readable while the period scrolls past, beside the names column. */
 .tl-tick.major span { position: sticky; left: calc(var(--tl-grid-width, 220px) + 0.4rem); }
+/* 0.7.0 part 3: time zones. A daylight saving day (23 or 25 hours in the display zone): its length in a small tag. */
+.tl-dst {
+  margin-left: 0.35rem; padding: 0 0.3rem; border-radius: 999px; font-size: 0.62rem; font-weight: 600;
+  color: var(--tl-dst-text); background: var(--tl-dst);
+}
+.tl-tick.major .tl-dst { position: static; }
+/* The second zone's row, under the minor ticks, and the zones' names in the corner over the names column. */
+.tl-tick.zone2 { top: 52px; height: 22px; padding-top: 0.15rem; color: var(--tl-muted); border-top: 1px solid var(--tl-grid); font-size: 0.66rem; }
+.tl-zone-names { position: absolute; left: 0.75rem; bottom: 0.3rem; font-size: 0.66rem; font-weight: 600; color: var(--tl-muted); text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.tl-zone-names:empty { display: none; }
 
 .tl-body-row { display: flex; }
 .tl-labels {
@@ -636,7 +657,10 @@
 .tl-solid .bar.step-7 { background-color: var(--tl-step-7); --tl-fill: var(--tl-step-7); }
 .tl-compact .bar { font-size: 0.68rem; }
 /* The handles: the left edge moves the start, the right edge the end. */
-.bar::before, .bar::after { content: ""; position: absolute; top: 0; height: 100%; cursor: ew-resize; }
+/* 0.7.0 part 3: made only under the pointer (two boxes fewer per bar for style, layout and hit testing while
+   scrolling); timeline.mjs finds the edges from the pointer's place, these only give the cursor. */
+.bar::before, .bar::after { position: absolute; top: 0; height: 100%; cursor: ew-resize; }
+.bar:hover::before, .bar:hover::after { content: ""; }
 .bar::before { left: 0; width: 4px; } /* with the 3px edge beside it: the 6px timeline.mjs takes for the left edge */
 .bar::after { right: 0; width: 8px; }
 .tl-readonly .bar { cursor: default; }
@@ -645,7 +669,7 @@
 .bar.lock-s::before, .bar.lock-e::after { display: none; }
 .bar.lock-x.lock-y { cursor: not-allowed; }
 .bar.lock-x.lock-y:hover::after, .bar.lock-x.lock-y.selected::after {
-  display: block; right: 4px; top: 50%; width: 8px; height: 9px; margin-top: -5px; cursor: not-allowed; background: var(--tl-lock);
+  content: ""; display: block; right: 4px; top: 50%; width: 8px; height: 9px; margin-top: -5px; cursor: not-allowed; background: var(--tl-lock);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 9'%3E%3Cpath d='M1 4V2.5a3 3 0 0 1 6 0V4h1v5H0V4zm1.5 0h3V2.5a1.5 1.5 0 0 0-3 0z'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 9'%3E%3Cpath d='M1 4V2.5a3 3 0 0 1 6 0V4h1v5H0V4zm1.5 0h3V2.5a1.5 1.5 0 0 0-3 0z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
@@ -681,6 +705,12 @@
 /* Overlapping another event on its resource: a small notch at the top-right corner (the row's chip
    counts them). Overlapping the selected event: a full outline. */
 .bar.conflict { background-image: linear-gradient(225deg, var(--tl-conflict) 0 5px, transparent 5px); }
+/* 0.7.0 part 3. An occurrence of a repeating series: a dotted foot (with the conflict notch when it has one). */
+.bar.repeat { background-image: radial-gradient(circle, var(--tl-repeat) 1px, transparent 1.5px); background-size: 5px 4px; background-position: 1px 100%; background-repeat: repeat-x; }
+.bar.repeat.conflict {
+  background-image: linear-gradient(225deg, var(--tl-conflict) 0 5px, transparent 5px), radial-gradient(circle, var(--tl-repeat) 1px, transparent 1.5px);
+  background-size: auto, 5px 4px; background-position: 0 0, 1px 100%; background-repeat: no-repeat, repeat-x;
+}
 .bar.overlap { outline: 2px solid var(--tl-conflict); outline-offset: 1px; }
 .bar.noncritical { opacity: 0.3; }
 .bar.critical { outline: 2px solid var(--tl-critical); outline-offset: 1px; }
@@ -1004,3 +1034,21 @@
 
 /* The pane's edge also runs the whole height of the grid. */
 .tl-labels > .tl-pane-resize { right: 0; z-index: 3; }
+/* 0.7.0 part 3: with a second zone's row (TimelineModel.LocAttr gives the header's height), a taller header, and the
+   column titles stand over the zones' names. */
+.tl-viewport[data-loc*="|74|"] .tl-head-row { height: 74px; }
+.tl-corner:has(.tl-zone-names:not(:empty)) .tl-col-head { padding-bottom: 1.7rem; }
+
+/* ---- right to left (0.7.0 part 3) ------------------------------------------------------------------------------ */
+/* TimelineLocale.Direction = Rtl: the whole viewport mirrored (time runs right to left, the names column on the right),
+   and every piece of text turned back so it reads; a label at the start of its box (the left) now sits at its right. The
+   scroll box keeps its left-to-right places (timeline.mjs mirrors pointers and boxes back while its own code runs). */
+.tl-viewport[data-loc*="|rtl|"] { transform: scaleX(-1); }
+.tl-viewport[data-loc*="|rtl|"] :is(.tl-tick > span, .tl-row-name, .tl-group-name, .tl-col-title, .tl-count, .tl-group-count, .tl-cal, .tl-chip, .tl-avatar-text, .tl-avatar-detail, .tl-row-range-label, .tl-range-label > span, .tl-zone-names, .tl-flag, .tl-conflicts, .tl-lanes, .tl-load-pct, .tl-foot-corner, .tl-dep-chip) {
+  display: inline-block; scale: -1 1;
+}
+.tl-viewport[data-loc*="|rtl|"] :is(.bar-label, .bar-text, .bar-badge, .tl-card, .tl-pill, .tl-cell:not(:has(*))) { scale: -1 1; }
+.tl-viewport[data-loc*="|rtl|"] .bar-label { text-align: left; }
+.tl-viewport[data-loc*="|rtl|"] :is(.tl-card, .tl-pill, .tl-row-name, .bar-label) { direction: rtl; }
+/* A name in a left-to-right script keeps its own direction, so a cut one shows its start. */
+.tl-viewport[data-loc*="|rtl|"] :is(.tl-row-name, .bar-label, .tl-group-name) { unicode-bidi: plaintext; }

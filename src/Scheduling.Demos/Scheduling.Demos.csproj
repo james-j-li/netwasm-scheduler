@@ -20,6 +20,9 @@
     <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
     <!-- 0.7.0 part 2: the data demos (event sources, iCalendar, export). The performance demo references none of them. -->
     <ProjectReference Include="../Scheduling.Sources/Scheduling.Sources.csproj" />
+    <ProjectReference Include="../Scheduling.TimeZones/Scheduling.TimeZones.csproj" />
+    <ProjectReference Include="../Scheduling.Locales/Scheduling.Locales.csproj" />
+    <ProjectReference Include="../Scheduling.Recurrence/Scheduling.Recurrence.csproj" />
     <ProjectReference Include="../Scheduling.Export/Scheduling.Export.csproj" />
   </ItemGroup>
   <ItemGroup>

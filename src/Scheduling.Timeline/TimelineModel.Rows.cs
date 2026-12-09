@@ -81,10 +81,11 @@ public sealed partial class TimelineModel
         get
         {
             _ = RowList.Value;
+            _ = _localeVersion.Value;
             var all = Schedule.ResourceCount;
             return _passCount == all
-                ? TimeText.Thousands(all) + " rows"
-                : TimeText.Thousands(_passCount) + " of " + TimeText.Thousands(all) + " rows";
+                ? F(TimelineText.Rows, TimeText.Thousands(all))
+                : F(TimelineText.RowsOf, TimeText.Thousands(_passCount), TimeText.Thousands(all));
         }
     }
 
@@ -161,8 +162,8 @@ public sealed partial class TimelineModel
         Sort(columnId, next);
         var column = ColumnById(columnId);
         LastAction.Value = next == Timeline.SortDirection.None
-            ? "Rows in their own order."
-            : $"Rows sorted by {column?.Header ?? columnId}, {(next == Timeline.SortDirection.Ascending ? "ascending" : "descending")}.";
+            ? T(TimelineText.RowsOwnOrder)
+            : F(next == Timeline.SortDirection.Ascending ? TimelineText.SortedAscending : TimelineText.SortedDescending, column?.Header == "Resource" ? T(TimelineText.Resource) : column?.Header ?? columnId);
     }
 
     /// <summary>Groups the rows under headers by <paramref name="groupBy"/>; null takes the groups away.</summary>
@@ -247,12 +248,12 @@ public sealed partial class TimelineModel
         {
             var folding = !_collapsedGroups.Contains(row.GroupId);
             Fold(g, folding);
-            LastAction.Value = (folding ? "Folded " : "Unfolded ") + g + ": " + TimeText.Thousands(row.Count.Peek()) + " rows. Last fold " + Fmt(LastFoldMs) + " ms.";
+            LastAction.Value = F(folding ? TimelineText.FoldedGroup : TimelineText.UnfoldedGroup, g, TimeText.Thousands(row.Count.Peek()), Fmt(LastFoldMs));
         }
         else if (row.HasChildren)
         {
             FoldNode(row.Index, !_collapsedNodes.Contains(row.Index));
-            LastAction.Value = (_collapsedNodes.Contains(row.Index) ? "Folded " : "Unfolded ") + Schedule.Resources[row.Index].Name + ". Last fold " + Fmt(LastFoldMs) + " ms.";
+            LastAction.Value = F(_collapsedNodes.Contains(row.Index) ? TimelineText.FoldedRow : TimelineText.UnfoldedRow, Schedule.Resources[row.Index].Name, Fmt(LastFoldMs));
         }
     }
 
@@ -610,7 +611,7 @@ public sealed partial class TimelineModel
         var resources = Schedule.Resources;
         if (column.Compare is { } compare)
         {
-            Array.Sort(order, (a, b) =>
+            Sorting.By(order, order.Length, (a, b) =>
             {
                 var c = compare(resources[a], resources[b]);
                 return c != 0 ? sign * c : a.CompareTo(b);
@@ -639,7 +640,7 @@ public sealed partial class TimelineModel
                 keys[i] = load.Available.Ticks > 0 ? load.Ratio : load.Booked.Ticks > 0 ? double.MaxValue : -1;
             }
 
-            Array.Sort(order, (a, b) =>
+            Sorting.By(order, order.Length, (a, b) =>
             {
                 var c = keys[a].CompareTo(keys[b]);
                 return c != 0 ? sign * c : a.CompareTo(b);
@@ -653,7 +654,7 @@ public sealed partial class TimelineModel
                 keys[i] = TimeText.TryNum(CellText(column, resources[i]), out var v) ? v : double.NegativeInfinity;
             }
 
-            Array.Sort(order, (a, b) =>
+            Sorting.By(order, order.Length, (a, b) =>
             {
                 var c = keys[a].CompareTo(keys[b]);
                 return c != 0 ? sign * c : a.CompareTo(b);
@@ -667,7 +668,7 @@ public sealed partial class TimelineModel
                 keys[i] = CellText(column, resources[i]);
             }
 
-            Array.Sort(order, (a, b) =>
+            Sorting.By(order, order.Length, (a, b) =>
             {
                 var c = string.Compare(keys[a], keys[b], StringComparison.OrdinalIgnoreCase);
                 return c != 0 ? sign * c : a.CompareTo(b);

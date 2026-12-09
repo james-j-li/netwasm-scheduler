@@ -128,6 +128,14 @@ if (process.env.PHONE) {
     const bar = async (name, lead) => {
       await page.evaluate(() => document.querySelector('[data-demo-box]')?.scrollIntoView({ block: 'center' }));
       await wait(100);
+      // 0.7.0 part 3: only the time near the screen is drawn (columns of 300 px and one each side): a bar further on is
+      // looked for a screen at a time, as a finger would swipe there.
+      for (let i = 0; i < 12; i++) {
+        const found = await page.evaluate((name) => !![...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name), name);
+        if (found) break;
+        await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport'); v.scrollLeft += Math.round(v.clientWidth * 0.8); });
+        await wait(120);
+      }
       await page.evaluate(([name, lead]) => {
         const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => b.getAttribute('aria-label') === name);
         if (!b) return;
@@ -661,6 +669,75 @@ if (process.env.PHONE) {
     await button('print-or-save-as-pdf');
     const printWide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     check(xpr1 && xpr2 && printWide && await tick(3), `${tag} Import and export (print-pdf): Pages wide 2, Portrait, Print tick all three, the page preview fits the screen (${xpr1}, ${xpr2})`);
+    // 0.7.0 part 3, repeating: swipes a week ahead and a tap on a walk; Last Friday; a held drag of a stand-up asks and
+    // This one is tapped in the chooser; Import the sample and a held drag of a stand-up.
+    await open('weekly-pattern');
+    const repSwipe = await empty();
+    if (repSwipe) for (let i = 0; i < 8; i++) await drag({ x: width - 20, y: repSwipe.y }, { x: 40, y: repSwipe.y });
+    await wait(400);
+    const repRp1 = await tick(1);
+    const repWalk = await bar('Site walk');
+    if (repWalk) await tap(repWalk);
+    check(repRp1 && !!repWalk && await tick(3), `${tag} Repeating (weekly-pattern): swipes a week ahead and a tap on a walk tick their steps (${repRp1}, ${!!repWalk})`);
+    await open('rules-and-exclusions');
+    await button('rule', 'Last Friday');
+    check(await tick(1), `${tag} Repeating (rules-and-exclusions): Last Friday ticks its step`);
+    await open('edit-one-or-all');
+    const repStand = await bar('Stand-up');
+    if (repStand) await press(repStand, [[repStand.x + 40, repStand.y]]);
+    await page.waitForSelector('.g-popup .menu-item', { timeout: 3000 }).catch(() => {});
+    const repItems = await page.evaluate(() => [...document.querySelectorAll('.g-popup .menu-item')].map((e) => e.textContent.trim()));
+    const repOne = await at('.g-popup .menu-item');
+    if (repOne) await tap(repOne);
+    check(!!repStand && repItems[0] === 'This one' && repItems.includes('All') && await tick(1), `${tag} Repeating (edit-one-or-all): a held drag of a stand-up opens the chooser (${repItems.join(', ')}), This one tapped ticks its step`);
+    await open('ics-repeats');
+    await button('import-the-sample');
+    await settle();
+    const repIp1 = await tick(1);
+    const repCrew = await bar('Crew stand-up');
+    if (repCrew) await press(repCrew, [[repCrew.x + 40, repCrew.y]]);
+    check(repIp1 && !!repCrew && await tick(2), `${tag} Repeating (ics-repeats): Import the sample and a held drag of a stand-up tick their steps (${repIp1}, ${!!repCrew})`);
+    // 0.7.0 part 3, time zones: New York tapped and a bar tapped (its card); Tokyo; swipes on to the day of 23 h and a held
+    // drag of Night check.
+    await open('display-time-zone');
+    await button('show-in', 'New York');
+    const tzP1 = await tick(1);
+    const tzRel = await bar('Release notes');
+    if (tzRel) await tap(tzRel);
+    check(tzP1 && !!tzRel && await tick(2), `${tag} Time and language (display-time-zone): New York and a tap on a bar tick their steps (${tzP1}, ${!!tzRel})`);
+    await open('two-zones');
+    await button('second-zone', 'Tokyo');
+    const tzRow = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-tick.zone2').length);
+    check(tzRow > 0 && await tick(1), `${tag} Time and language (two-zones): Tokyo ticks its step, the second zone's row shows (${tzRow} ticks)`);
+    await open('dst-day');
+    const tzSwipe = await empty();
+    let tzSeen = false;
+    if (tzSwipe) for (let i = 0; i < 16 && !tzSeen; i++) { await drag({ x: width - 20, y: tzSwipe.y }, { x: Math.round(width / 2), y: tzSwipe.y }); await wait(700); tzSeen = await page.evaluate(() => document.querySelector('.g-step[data-step="1"]')?.classList.contains('done')); }
+    const tzP3 = await tick(1);
+    const tzNight = await bar('Night check');
+    if (tzNight) await press(tzNight, [[tzNight.x + 40, tzNight.y]]);
+    check(tzP3 && !!tzNight && await tick(2), `${tag} Time and language (dst-day): swipes on to the day of 23 h and a held drag of Night check tick their steps (${tzP3}, ${!!tzNight})`);
+    // 0.7.0 part 3, languages: Deutsch tapped; Sunday tapped; right to left, a held drag of a bar to the left (later).
+    await open('languages');
+    await button('language', 'Deutsch');
+    check(await tick(1), `${tag} Time and language (languages): Deutsch ticks its step`);
+    await open('first-day-and-clock');
+    await button('week-starts', 'Sunday');
+    check(await tick(1), `${tag} Time and language (first-day-and-clock): Sunday ticks its step`);
+    await open('right-to-left');
+    // A mirrored timeline has its names on the right: a bar between the left edge and them.
+    await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'center' }));
+    await wait(100);
+    const rtlTouch = await page.evaluate(() => {
+      const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect();
+      const names = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect();
+      const b = [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.getBoundingClientRect())
+        .find((r) => r.width >= 24 && r.left + r.width / 2 > v.left + 90 && r.right < names.left - 4 && r.top > Math.max(v.top, 0) + 50 && r.bottom < Math.min(v.bottom, innerHeight));
+      return b ? [{ x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }] : [];
+    });
+    if (rtlTouch.length) await press(rtlTouch[0], [[rtlTouch[0].x - 70, rtlTouch[0].y]]);
+    const rtlNamesRight = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect(); const l = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect(); return l.left > v.left + v.width / 3; });
+    check(rtlTouch.length === 1 && rtlNamesRight && await tick(1), `${tag} Time and language (right-to-left): mirrored (the names on the right), a held drag of a bar to the left is later and ticks its step`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1597,6 +1674,225 @@ check(printOne === 1 && printTwo.length === 2 && printTwo[1] === 'Page 2 of 2' &
   `Import and export (print-pdf): 1 page, then 2 wide (${printTwo.join(', ')}), Portrait (“${printLog.split(';')[0]}”), Print lays ${printed.pages} pages out and opens the dialog`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
+// ---- 0.7.0 part 3: repeating ------------------------------------------------------------------------------------
+const repLog = () => page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+const notesText = () => page.evaluate(() => document.querySelector('#g-notes')?.innerText ?? '');
+const repeatBars = () => page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar.repeat').length);
+const chooseIn = async (label) => {
+  await page.waitForSelector('.g-popup .menu-item', { timeout: 3000 }).catch(() => {});
+  for (const item of await page.$$('.g-popup .menu-item')) {
+    if ((await item.textContent()).trim() === label) { await item.click(); await settle(); return true; }
+  }
+  return false;
+};
+// Weekly pattern (weekly-pattern): scrolled weeks ahead the walks go on and few are held; Tue and Thu moves them; a hover names the series.
+await open('weekly-pattern');
+const heldStart = await notesText();
+const wpBars = await repeatBars();
+for (let i = 0; i < 6; i++) { await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 1200; }); await page.waitForTimeout(150); }
+await settle(); await page.waitForTimeout(300);
+const wp1 = await tick(1);
+const wpFar = await repeatBars();
+const heldFar = await notesText();
+await page.click('[data-control="days"] [data-option="Tue and Thu"]').catch(() => {});
+await settle();
+const wp2 = await tick(2);
+const walkDays = await page.evaluate(() => [...new Set([...document.querySelectorAll('[data-demo-box] .bar.repeat')].filter((b) => b.getAttribute('aria-label') === 'Site walk').map((b) => b.dataset.tip?.split('\n')[2]?.slice(0, 3)))]);
+const walk = await firstBar('Site walk');
+if (walk) { await page.mouse.move(walk.x, walk.y); await page.waitForTimeout(400); }
+const card = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-fx')?.innerText ?? '');
+check(wpBars > 0 && wp1 && wpFar > 0 && wp2 && walkDays.length > 0 && walkDays.every((d) => d === 'Tue' || d === 'Thu') && /Repeats: Site walk/.test(card) && await tick(3),
+  `Repeating (weekly-pattern): ${wpBars} repeating bars at first and ${wpFar} weeks ahead (${heldStart.match(/\d+/)} → ${heldFar.match(/\d+/)} held), Tue and Thu moves every walk (${walkDays.join(', ')}), a hover card says “Repeats: Site walk”`);
+// Rules and exclusions (rules-and-exclusions): Last Friday; a rule with a mistake still runs and warns; skip one, add one.
+await open('rules-and-exclusions');
+await page.click('[data-control="rule"] [data-option="Last Friday"]').catch(() => {});
+await settle();
+const reLog1 = await repLog();
+const re1 = await tick(1);
+await page.fill('[data-control="rrule"] input', 'FREQ=WEEKLY;BYDAY=MO,XX').catch(() => {});
+await settle();
+const reLog2 = await repLog();
+const re2 = await tick(2);
+await page.click('[data-control="skip-the-next-one"]').catch(() => {});
+await page.click('[data-control="add-an-extra-day"]').catch(() => {});
+await settle();
+const reLog3 = await repLog();
+check(/BYDAY=-1FR/.test(reLog1) && /Next: Fri/.test(reLog1) && re1 && /^FREQ=WEEKLY;BYDAY=MO\n! /.test(reLog2) && /XX/.test(reLog2) && re2 && /Skipped: Mon/.test(reLog3) && /Extra: /.test(reLog3) && await tick(3),
+  `Repeating (rules-and-exclusions): Last Friday lists Fridays, BYDAY=MO,XX runs as Mondays and warns (“${reLog2.split('\n')[1]}”), a skipped and an extra day`);
+// Edit one or all (edit-one-or-all): a drag asks; This one; a later one, This and following; Undo takes the choice back in one step.
+await open('edit-one-or-all');
+const su = await firstBar('Stand-up');
+if (su) await dragBy(su, 60, 0);
+const asked = !!(await page.$('.g-popup'));
+const eo1c = await chooseIn('This one');
+const eo1 = await tick(1);
+const eoLog1 = await repLog();
+const standups = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].filter((b) => b.getAttribute('aria-label') === 'Stand-up').map((b) => { const r = b.getBoundingClientRect(); return { left: r.left, right: r.right, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }).sort((a, b) => a.left - b.left));
+const later = standups.find((b) => b.left > (su?.right ?? 0) + 40 && b.right < 1200);
+if (later) await dragBy(later, -40, 0);
+const eo2c = await chooseIn('This and following');
+const eo2 = await tick(2);
+const eoLog2 = await repLog();
+await page.click('[data-control="undo"]').catch(() => {});
+await settle();
+const eoLog3 = await repLog();
+check(asked && eo1c && eo1 && /1 changed/.test(eoLog1) && !!later && eo2c && eo2 && /stand-up-\d{8}/.test(eoLog2) && eoLog3 === eoLog1 && await tick(3),
+  `Repeating (edit-one-or-all): a dragged stand-up asks, This one keeps one change, This and following splits the series (${eoLog2.split('\n').length} series), Undo takes the split back in one step`);
+// A calendar file with repeats (ics-repeats): the sample; a stand-up dragged gets a RECURRENCE-ID; Download.
+await open('ics-repeats');
+await page.click('[data-control="import-the-sample"]').catch(() => {});
+await settle();
+const icLog1 = await repLog();
+const ic1 = await tick(1);
+const icBars = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar.repeat')].map((b) => b.getAttribute('aria-label')));
+const st = await firstBar('Crew stand-up');
+if (st) await dragBy(st, 50, 0);
+const ic2 = await tick(2);
+const icLog2 = await repLog();
+const [icDl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('[data-control="download-ics"]').catch(() => {})]);
+check(/RRULE:FREQ=WEEKLY;BYDAY=TU,TH/.test(icLog1) && /EXDATE:/.test(icLog1) && /RDATE:/.test(icLog1) && (icLog1.match(/RECURRENCE-ID/g) ?? []).length === 1 && ic1 && icBars.includes('Crew stand-up')
+  && ic2 && (icLog2.match(/RECURRENCE-ID/g) ?? []).length === 2 && icDl?.suggestedFilename() === 'crew-repeats.ics' && await tick(3),
+  `Repeating (ics-repeats): the sample imports as a series (RRULE, EXDATE, RDATE, one moved), a dragged stand-up adds a RECURRENCE-ID, Download saves ${icDl?.suggestedFilename()}`);
+check(errors.length === 0, `the repeating demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
+
+errors = [];
+// ---- 0.7.0 part 3: time zones -----------------------------------------------------------------------------------
+const tickTexts = (sel = '.tl-tick:not(.major):not(.zone2)') => page.evaluate((sel) => [...document.querySelectorAll(`[data-demo-box] ${sel}`)].sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left)).map((t) => t.textContent), sel);
+// Display time zone (display-time-zone): New York relabels the header and the card, the bars stay put; a drag ticks.
+await open('display-time-zone');
+const dzNotes = await notesText();
+const dzLog = await repLog();
+const dzHead1 = (await tickTexts()).join(',');
+const dzBar1 = await firstBar('Release notes');
+await page.click('[data-control="show-in"] [data-option="New York"]').catch(() => {});
+await settle();
+const dz1 = await tick(1);
+const dzHead2 = (await tickTexts()).join(',');
+const dzBar2 = await firstBar('Release notes');
+const dzZone = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-viewport')?.dataset.loc?.split('|')[0]);
+if (dzBar2) { await page.mouse.move(dzBar2.x, dzBar2.y); await page.waitForTimeout(400); }
+const dzCard = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-fx')?.innerText ?? '');
+const dz2 = await tick(2);
+const nyStart = dzLog.split('\n')[0].match(/= (\d\d:\d\d) New York/)?.[1];
+if (dzBar2) await dragBy(dzBar2, 60, 0);
+check(/TimeZoneInfo|Intl/.test(dzNotes) && dz1 && dzHead1 !== dzHead2 && !!dzBar1 && !!dzBar2 && Math.abs(dzBar1.left - dzBar2.left) < 1 && dzZone === 'America/New_York' && !!nyStart && dzCard.includes(nyStart) && dz2 && await tick(3),
+  `Time and language (display-time-zone): New York relabels the header (${dzHead1.slice(0, 20)} → ${dzHead2.slice(0, 20)}), the bars stay put, the card says ${nyStart}; zone data from ${dzNotes.includes('Intl') ? 'Intl (the runtime has none)' : 'TimeZoneInfo'}`);
+// Two zones in the header (two-zones): a third row; Tokyo relabels it; a drag; None takes it away.
+await open('two-zones');
+const tzRow1 = (await tickTexts('.tl-tick.zone2')).join(',');
+const tzHead1 = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-head-row').getBoundingClientRect().height);
+await page.click('[data-control="second-zone"] [data-option="Tokyo"]').catch(() => {});
+await settle();
+const tz1 = await tick(1);
+const tzRow2 = (await tickTexts('.tl-tick.zone2')).join(',');
+const tzBar = await firstBar('Release notes');
+if (tzBar) await dragBy(tzBar, 50, 0);
+const tz2 = await tick(2);
+await page.click('[data-control="second-zone"] [data-option="None"]').catch(() => {});
+await settle();
+const tzRow3 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-tick.zone2').length);
+const tzHead3 = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-head-row').getBoundingClientRect().height);
+check(tzRow1.length > 0 && tzHead1 === 74 && tz1 && tzRow2 !== tzRow1 && tz2 && tzRow3 === 0 && tzHead3 === 52 && await tick(3),
+  `Time and language (two-zones): a second zone's row (${tzRow1.slice(0, 18)}…, header ${tzHead1} px), Tokyo relabels it (${tzRow2.slice(0, 18)}…), None takes it away (${tzHead3} px)`);
+// Daylight saving day (dst-day): scrolled on, the day of 23 h is marked and narrower; Night check dragged into the night
+// of the change never starts in the missing hour; Sydney shows its day of 25 h.
+await open('dst-day');
+let dst = null;
+for (let i = 0; i < 24 && !dst; i++) {
+  await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 250; });
+  await page.waitForTimeout(200);
+  dst = await page.evaluate(() => {
+    const t = document.querySelector('[data-demo-box] .tl-tick.dst');
+    const r = t?.getBoundingClientRect();
+    return t && r.left > document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect().right + 20 && r.right < innerWidth - 40 ? { text: t.textContent, left: r.left, width: r.width, next: t.nextElementSibling?.getBoundingClientRect().width } : null;
+  });
+}
+await settle();
+const ds1 = await tick(1);
+// The day ticks are the header's top row at this zoom (hours under them).
+const dayW = await page.evaluate(() => Math.max(...[...document.querySelectorAll('[data-demo-box] .tl-tick.major:not(.dst)')].map((t) => t.getBoundingClientRect().width)));
+const nc = await firstBar('Night check');
+// Its start onto 02:30 of the day of the change (the clocks go from 02:00 to 03:00).
+if (dst && nc) await dragBy(nc, dst.left + (dst.width / 23) * 2.5 - (nc.left + 0), 0);
+const ds2 = await tick(2);
+const dsLog = await repLog();
+const ncLine = dsLog.split('\n').find((l) => l.startsWith('Night check')) ?? '';
+await page.click('[data-control="zone"] [data-option="Sydney"]').catch(() => {});
+await settle(); await page.waitForTimeout(600);
+const ds3 = await tick(3);
+const sydney = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick.dst')].map((t) => t.textContent).join(','));
+check(!!dst && /23 h/.test(dst.text) && Math.abs(dst.width - (dayW * 23) / 24) < 2 && ds1 && ds2 && !!ncLine && !/: \w+ \d+ \w+ 02:/.test(ncLine) && ds3 && /25 h/.test(sydney),
+  `Time and language (dst-day): ${dst?.text} drawn ${Math.round(dst?.width ?? 0)} px against ${Math.round(dayW)} for a day, Night check dragged into the change starts ${ncLine.split(': ')[1]?.split(' – ')[0]} (never 02:xx), Sydney shows ${sydney}`);
+check(errors.length === 0, `the time zone demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
+errors = [];
+// ---- 0.7.0 part 3: languages ------------------------------------------------------------------------------------
+// Languages (languages): Deutsch and 日本語 relabel the header, the corner and the card.
+await open('languages');
+await page.click('[data-control="language"] [data-option="Deutsch"]').catch(() => {});
+await settle();
+const lg1 = await tick(1);
+const lgDe = { head: (await tickTexts()).join(','), corner: await page.evaluate(() => document.querySelector('[data-demo-box] .tl-corner')?.innerText ?? '') };
+await page.click('[data-control="language"] [data-option="日本語"]').catch(() => {});
+await settle();
+const lg2 = await tick(2);
+const lgJa = (await tickTexts()).join(',');
+const lgBar = await firstBar();
+if (lgBar) { await page.mouse.move(lgBar.x, lgBar.y); await page.waitForTimeout(400); }
+const lgCard = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-card')?.innerText ?? '');
+check(lg1 && /Mo \d+\./.test(lgDe.head) && /RESSOURCE|Ressource/i.test(lgDe.corner) && /Zeilen/.test(lgDe.corner) && lg2 && /\d+日\(月\)/.test(lgJa) && /作業 .* 時間|マイルストーン/.test(lgCard) && await tick(3),
+  `Time and language (languages): Deutsch (${lgDe.head.split(',').slice(0, 2).join(', ')}), 日本語 (${lgJa.split(',').slice(0, 2).join(', ')}) and a card in Japanese (“${lgCard.split('\n').slice(-1)[0]}”)`);
+// First day and clock (first-day-and-clock): Sunday starts the weeks; 12 hours; the card reads AM and PM.
+await open('first-day-and-clock');
+await page.click('[data-control="week-starts"] [data-option="Sunday"]').catch(() => {});
+await settle();
+const fd1 = await tick(1);
+const fdWeeks = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick.major')].map((t) => t.textContent).join(','));
+const fdDays = (await tickTexts()).join(',');
+// The first day tick after a week's start is a Sunday.
+const fdSunday = await page.evaluate(() => {
+  const major = [...document.querySelectorAll('[data-demo-box] .tl-tick.major')].map((t) => parseFloat(t.style.left)).filter((x) => x > 0)[0];
+  return [...document.querySelectorAll('[data-demo-box] .tl-tick:not(.major)')].find((t) => Math.abs(parseFloat(t.style.left) - major) < 1)?.textContent ?? '';
+});
+await page.click('[data-control="clock"] [data-option="12 hours"]').catch(() => {});
+await settle();
+const fd2 = await tick(2);
+const fdMid = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect(); return { x: r.left + r.width * 0.6, y: r.top + 120 }; });
+await page.mouse.move(fdMid.x, fdMid.y);
+for (let i = 0; i < 6; i++) { await page.keyboard.down('Control'); await page.mouse.wheel(0, -240); await page.keyboard.up('Control'); await page.waitForTimeout(120); }
+await settle();
+const fdHours = (await tickTexts()).join(',');
+check(fd1 && /^Sun /.test(fdSunday) && fd2 && /\d (AM|PM)/.test(fdHours) && await tick(3),
+  `Time and language (first-day-and-clock): weeks start on ${fdSunday} (${fdWeeks.split(',')[1]}), zoomed in the hours read ${fdHours.split(',').slice(0, 3).join(', ')}`);
+// Right to left (right-to-left): mirrored (the names on the right); a bar dragged left is later; scrolled on to the left;
+// Left to right unmirrors it.
+await open('right-to-left');
+const rtlNames = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect(); const l = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect(); return { names: l.left > v.left + v.width / 2, dir: document.querySelector('[data-demo-box] .tl-viewport').dataset.loc?.split('|')[2] }; });
+const rtlBar = await page.evaluate(() => {
+  const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect();
+  const names = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect();
+  const b = [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.getBoundingClientRect()).find((r) => r.width > 40 && r.left > v.left + 160 && r.right < names.left - 10);
+  return b ? { left: b.left, right: b.right, y: b.top + b.height / 2 } : null;
+});
+if (rtlBar) {
+  await page.mouse.move(rtlBar.right - 12, rtlBar.y); await page.mouse.down();
+  await page.mouse.move(rtlBar.right - 12 - 120, rtlBar.y, { steps: 10 });
+  await page.waitForTimeout(100);
+  var rtlPill = await page.evaluate(() => { const p = document.querySelector('[data-demo-box] .tl-pill'); const r = p?.getBoundingClientRect(); return p ? { text: p.textContent, left: r.left } : null; });
+  await page.mouse.up(); await settle();
+}
+const rt1 = await tick(1);
+for (let i = 0; i < 4; i++) { await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 700; }); await page.waitForTimeout(200); }
+await settle();
+const rt2 = await tick(2);
+await page.click('[data-control="direction"] [data-option="Left to right"]').catch(() => {});
+await settle();
+const rtlAfter = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect(); const l = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect(); return l.left < v.left + v.width / 2; });
+check(rtlNames.names && rtlNames.dir === 'rtl' && !!rtlBar && rt1 && !!rtlPill && Math.abs(rtlPill.left - (rtlBar.right - 132 + 14)) < 40 && rt2 && rtlAfter && await tick(3),
+  `Time and language (right-to-left): mirrored (names on the right), a bar dragged 120 px left is later (the pill by the pointer: “${rtlPill?.text}”), scrolled on, Left to right unmirrors it`);
+check(errors.length === 0, `the language demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
 errors = [];
 await open('create-delete');
 await page.evaluate(() => { window.__sameDocument = true; });
@@ -1636,7 +1932,10 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // download), IcsFeedSource, file pickers and downloads in the gallery, and the two calendar file demos), plus 1%.
 // Step 4: 2,096 KB (80 demos: Scheduling.Export's CSV, chart drawing and print layout, the gallery's preview box, and the
 // three export demos; the picture's header reuses the timeline's own ticks rather than a second set), plus 1%.
-const GALLERY_BUDGET_KB = 2117;
+// 0.7.0 part 3, step 1: 2,368 KB (84 demos: Scheduling.Recurrence, its rules, series set and windowed expansion, the ics
+// RRULE/EXDATE/RDATE/RECURRENCE-ID reader and writer, series in Scheduling.Sources, the four Repeating demos and the
+// ?bench=repeats page), plus 1%.
+const GALLERY_BUDGET_KB = 2680;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

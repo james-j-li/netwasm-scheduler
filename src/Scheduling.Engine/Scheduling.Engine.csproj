@@ -16,5 +16,7 @@
     <!-- 0.7.0: the timeline (and the demo tests, which compile its sources) watches for events with edit rules (IRulesWatcher), to build its checks only then. -->
     <InternalsVisibleTo Include="Scheduling.Timeline" />
     <InternalsVisibleTo Include="Scheduling.Demos.Tests" />
+    <!-- 0.7.0 part 3: a series marks its occurrences (SeriesId, OccurrenceDate). -->
+    <InternalsVisibleTo Include="Scheduling.Recurrence" />
   </ItemGroup>
 </Project>

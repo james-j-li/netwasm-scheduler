@@ -13,14 +13,14 @@ public sealed partial class TimelineModel
     {
         if (ReadOnly.Peek())
         {
-            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            LastAction.Value = T(TimelineText.ReadOnly);
             return null;
         }
 
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var r = History.AddResource(name, calendar);
-        AfterEdit(Array.Empty<int>(), "Added " + name, sw);
+        AfterEdit(Array.Empty<int>(), F(TimelineText.AddedResource, name), sw);
         return r.Id;
     }
 
@@ -36,7 +36,7 @@ public sealed partial class TimelineModel
         var sw = Stopwatch.StartNew();
         var before = Schedule.Resources[resourceId].Name;
         History.RenameResource(resourceId, name);
-        AfterEdit(Array.Empty<int>(), "Renamed " + before + " to " + name, sw);
+        AfterEdit(Array.Empty<int>(), F(TimelineText.RenamedResource, before, name), sw);
         return true;
     }
 
@@ -55,7 +55,7 @@ public sealed partial class TimelineModel
         var count = Schedule.EventsOn(resourceId).Count;
         if (count > 0 && (moveEventsTo is not int to || !LiveResource(to) || to == resourceId))
         {
-            LastAction.Value = r.Name + " has " + TimeText.Thousands(count) + (count == 1 ? " event" : " events") + ": move them first, or say where they go.";
+            LastAction.Value = F(count == 1 ? TimelineText.ResourceHasOne : TimelineText.ResourceHasMany, r.Name, TimeText.Thousands(count));
             return false;
         }
 
@@ -68,7 +68,7 @@ public sealed partial class TimelineModel
         }
 
         History.RemoveResource(resourceId, moveEventsTo);
-        AfterEdit(moved, "Removed " + r.Name, sw);
+        AfterEdit(moved, F(TimelineText.RemovedResource, r.Name), sw);
         return true;
     }
 

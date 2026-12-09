@@ -38,6 +38,12 @@ public sealed class SourceLoaderOptions
 
     /// <summary>The resource for a source's key that is neither mapped (<see cref="SourceLoader.MapResource"/>) nor given by a source; null leaves the event out.</summary>
     public Func<string, int?>? ResourceOf { get; init; }
+
+    /// <summary>
+    /// 0.7.0 part 3: where the series that sources give go (<see cref="SourceResult.Series"/>, by <see cref="SeriesSet.LoadSeries"/>);
+    /// attach the set to the timeline with <see cref="SeriesTimeline.Attach"/>. Without it, series are left out.
+    /// </summary>
+    public Scheduling.Recurrence.SeriesSet? Series { get; init; }
 }
 
 /// <summary>0.7.0 part 2: <see cref="SourceLoaderOptions.OnSourceLoaded"/>.</summary>
@@ -87,6 +93,7 @@ public sealed class SourceLoader : IEventKeys
     private readonly HashSet<int> _rowsChanged = new();
     private short[] _days = [];
     private int _waited;
+    private double _refreshMs;
     private readonly List<SourceState> _sources = new();
     private readonly Dictionary<string, int> _byKey = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _resources = new(StringComparer.Ordinal);
@@ -296,7 +303,7 @@ public sealed class SourceLoader : IEventKeys
         var removed = new List<SourceChange>();
         foreach (var id in _created)
         {
-            if (Live(id))
+            if (Live(id) && _schedule.Events[id].SeriesId is null)
             {
                 added.Add(Describe(id, null, null));
             }
@@ -672,7 +679,7 @@ public sealed class SourceLoader : IEventKeys
     internal void Frame(double spent)
     {
         _frameAsked = false;
-        if (spent > 2 * _options.FrameBudget && _jobs.Count > 0 && ++_waited < 4)
+        if (spent > _options.FrameBudget / 2 && _jobs.Count > 0 && ++_waited < 4)
         {
             // A busy frame (a scroll that rendered a new chunk): the results wait a frame or two, never longer.
             AskFrame();
@@ -681,7 +688,8 @@ public sealed class SourceLoader : IEventKeys
 
         _waited = 0;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var budget = (long)(Math.Max(1, _options.FrameBudget - spent / 2) * System.Diagnostics.Stopwatch.Frequency / 1000);
+        // 0.7.0 part 3: the budget covers the timeline's refresh that the placing causes too (the last one's time stands for it).
+        var budget = (long)(Math.Max(1, _options.FrameBudget - spent - _refreshMs) * System.Diagnostics.Stopwatch.Frequency / 1000);
         var changed = false;
         var evicted = false;
         _schedule.BeginLoad();
@@ -730,6 +738,22 @@ public sealed class SourceLoader : IEventKeys
                     AddResources(given);
                 }
 
+                if (job.At == 0 && job.Result!.Series is { Count: > 0 } series && _options.Series is { } set)
+                {
+                    foreach (var x in series)
+                    {
+                        var resource = ResourceFor(x.Resource);
+                        if (resource >= 0)
+                        {
+                            set.LoadSeries(x.Series.WithResource(resource));
+                        }
+                        else
+                        {
+                            Skipped++;
+                        }
+                    }
+                }
+
                 var events = job.Result!.Events;
                 var end = Math.Min(events.Count, job.At + 64);
                 for (; job.At < end; job.At++)
@@ -774,7 +798,9 @@ public sealed class SourceLoader : IEventKeys
         if (changed)
         {
             Held.Value = _held;
+            var refreshStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _timeline?.Refresh(_rowsChanged);
+            _refreshMs = Math.Min(_options.FrameBudget / 2, (System.Diagnostics.Stopwatch.GetTimestamp() - refreshStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
             _rowsChanged.Clear();
             if (_held > _options.MaxEvents)
             {

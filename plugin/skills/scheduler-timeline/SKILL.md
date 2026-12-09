@@ -1,6 +1,6 @@
 ---
 name: scheduler-timeline
-description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, date rules and pins, several resources per event, split events, buffers, levelling options, conflict prompts (OnConflict), phones and touch (long press, touch handles, selection mode, TouchActions, the compact grid), host callbacks (OnEventClick, OnDateClick, OnSelect with SelectMode.Report, OnDragStart/Move/End, OnResize*, OnSelectionChanged, OnVisibleRangeChanged, OnResource*), per-event edit flags, no-overlap, ConstrainTo areas, a valid range, hidden days and visible hours, 0.7.0 part 2's hooks for data in and out (OnEventLeave/OnEventReceive with AllowEventTransfer, OnExport, the --tl-loading and --tl-drop tokens; the data assemblies themselves are the scheduler-data skill), density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
+description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, date rules and pins, several resources per event, split events, buffers, levelling options, conflict prompts (OnConflict), phones and touch (long press, touch handles, selection mode, TouchActions, the compact grid), host callbacks (OnEventClick, OnDateClick, OnSelect with SelectMode.Report, OnDragStart/Move/End, OnResize*, OnSelectionChanged, OnVisibleRangeChanged, OnResource*), per-event edit flags, no-overlap, ConstrainTo areas, a valid range, hidden days and visible hours, 0.7.0 part 2's hooks for data in and out (OnEventLeave/OnEventReceive with AllowEventTransfer, OnExport, the --tl-loading and --tl-drop tokens; the data assemblies themselves are the scheduler-data skill), 0.7.0 part 3's repeating events on the timeline (SeriesTimeline, OnRecurringEdit, --tl-repeat), time zones (TimeKind.Utc, SetDisplayTimeZone, SetSecondaryTimeZone, daylight saving days, --tl-dst) and languages (TimelineLocale, TimelineText, Scheduling.Locales, SetLocale, first day, 12/24 h clock, right to left), density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
 ---
 
 # The timeline component
@@ -47,6 +47,8 @@ snippet on the page, or the `// <snippet id>` block in `src/Scheduling.Demos/Dem
 | Sources (0.7.0 part 2) | `function-source`, `lazy-loading`, `load-retry`, `several-sources`, `load-edit-save` |
 | Drag in (0.7.0 part 2) | `drag-from-list`, `accept-drop`, `two-timelines` |
 | Import and export (0.7.0 part 2) | `import-ics`, `export-ics`, `export-csv`, `export-png`, `print-pdf` |
+| Repeating (0.7.0 part 3) | `weekly-pattern`, `rules-and-exclusions`, `edit-one-or-all`, `ics-repeats` |
+| Time and language (0.7.0 part 3) | `display-time-zone`, `two-zones`, `dst-day`, `languages`, `first-day-and-clock`, `right-to-left` |
 
 The last three groups use `Scheduling.Sources`, `Scheduling.Ics` and `Scheduling.Export`: see the `scheduler-data`
 skill. A demo may also have `run.Preview` (`Action<string>`: call it, inside an effect, with the selector of a box you
@@ -283,6 +285,32 @@ only while it is the latest edit). See the demos `drag-lifecycle` and `range-sel
 - All three are read back from `m.ValidRange`, `m.HiddenDays`, `m.VisibleHours`; changing them keeps the time at the
   centre. The plain axis does not carry any of this code until one is set.
 
+## Repeating events, time zones and languages (0.7.0 part 3)
+
+Three optional assemblies; a timeline that uses none of them carries none of their code, and with no locale, zone or
+direction set nothing changes.
+
+- Repeating (`Scheduling.Recurrence`, see the `scheduler-engine` skill for the API): `var series = new SeriesSet(schedule,
+  m.History, new SeriesSetOptions { OnRecurringEdit = a => asking.Value = a }); SeriesTimeline.Attach(series, m);`
+  (`SeriesTimeline` is in `Scheduling.Sources`). Occurrences are normal bars with `.bar.repeat` and a dotted foot
+  (`--tl-repeat`), and the card says "Repeats: <name>". The host draws the chooser for `OnRecurringEdit` (This one,
+  This and following, All, Cancel); not set, an edit applies to that one.
+- Time zones: `schedule.TimeKind = TimeKind.Utc`, `schedule.DisplayTimeZone = TimeZones.Find("Europe/Stockholm")`
+  (`Scheduling.TimeZones`); calendars with `TimeZone`. `m.SetDisplayTimeZone(zone)` changes the zone live (the bars
+  stay, the header, cards, pill and exports relabel, the time in the middle stays); `m.SetSecondaryTimeZone(zone)`
+  adds a header row (`.tl-tick.zone2`, `m.HeadHeight` 74 instead of 52; null removes it); `m.ZoneNames`,
+  `m.DisplayZone`, `m.Shown(t)`, `m.When(t)`. A daylight saving day is drawn 23 or 25 hours wide and its day tick
+  gets `.dst` with a "23 h" tag (`--tl-dst`, `--tl-dst-text`). Use `Now = () => DateTime.UtcNow` with a UTC schedule.
+- Languages: `TimelineOptions.Locale = TimelineLocales.German` (`Scheduling.Locales`: German, French, Spanish, Italian,
+  Portuguese, Dutch, Swedish, ChineseSimplified, Japanese, Arabic; `All`, `RegisterAll()`), or `m.SetLocale(locale)`
+  live. `TimelineLocale.English.Copy(firstDay: DayOfWeek.Sunday, clock24: false, direction: TimelineDirection.Rtl)`;
+  one word: `locale.With(TimelineText.Now, "Right now")` (every word the timeline draws is a `TimelineText`: status
+  lines, the card, tooltips, aria labels, conflicts and fixes, refusals, link and constraint names, touch actions, the
+  drag pill, link handles, rename, minimap, CSV headers, print title and footer). Placeholders `{0}`..`{3}`.
+- Right to left (`Direction = Rtl`, Arabic): the viewport is mirrored (time runs right to left, the names on the
+  right), text is turned back to read normally, a drag or swipe to the left is later, ← and → swap; nothing to do in
+  the host (no `dir="rtl"` needed around it). `m.IsRtl`.
+
 ## Options
 
 `TimelineOptions`: `ColourOf` (above); `Now` (a `Func<DateTime>` for the now line and the today
@@ -341,6 +369,8 @@ has them:
 | `--tl-allowed`, `--tl-disallowed` | while a `ConstrainTo` bar is dragged: where it may go, the rest; light `rgba(16,185,129,.1)` / `rgba(60,55,90,.09)`, dark `rgba(52,211,153,.12)` / `rgba(0,0,0,.3)` (0.7.0) |
 | `--tl-out-of-range` | the hatch outside `ValidRange`; light `rgba(90,85,140,.14)`, dark `rgba(255,255,255,.09)` (0.7.0) |
 | `--tl-loading` | the shimmer over time a `SourceLoader` is still loading; light `rgba(110,100,170,.18)`, dark `rgba(255,255,255,.12)` (0.7.0 part 2) |
+| `--tl-repeat` | the dotted foot of an occurrence of a repeating series; light `rgba(50,40,100,.55)`, dark `rgba(225,220,255,.6)` (0.7.0 part 3) |
+| `--tl-dst`, `--tl-dst-text` | the tag on a daylight saving day in the header; light `#fde7c2` / `#7a4a00`, dark `#5a3d0c` / `#ffd89a` (0.7.0 part 3) |
 | `--tl-drop`, `--tl-drop-refused` | the row an item dragged in from outside would land on, and the same when `AcceptDrop` refuses it; light `rgba(124,58,237,.10)` / `rgba(220,38,38,.10)`, dark `rgba(167,139,250,.16)` / `rgba(248,113,113,.16)` (0.7.0 part 2) |
 | `--tl-step-0..7` | `--chart-1`, `--chart-4`, `--chart-5`, `--chart-3`, `--chart-2`, then plain colours |
 | `--tl-step-0-soft` .. `--tl-step-7-soft` | the Soft bars' tinted fills, plain colours (set them if your `--chart-*` differ) |

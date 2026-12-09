@@ -311,6 +311,7 @@ public static class DemoOptions
             OnRowContextMenu = onRowContextMenu,
             ColourOf = o.ColourOf,
             Now = o.Now,
+            Locale = o.Locale,
             Animate = o.Animate,
             ReadOnly = o.ReadOnly,
             CanEdit = canEdit,

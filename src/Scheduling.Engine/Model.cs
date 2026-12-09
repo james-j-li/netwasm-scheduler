@@ -418,6 +418,15 @@ public sealed class ScheduledEvent
     internal DateTime EarlyStart;
     internal DateTime EarlyEnd;
 
+    /// <summary>0.7.0 part 3: the repeating series this event is an occurrence of (Scheduling.Recurrence), or null.</summary>
+    public string? SeriesId { get; internal set; }
+
+    /// <summary>0.7.0 part 3: the series' name, for the hover card.</summary>
+    public string? SeriesName { get; internal set; }
+
+    /// <summary>0.7.0 part 3: which occurrence of its series this is (the start the rule gives it, before any change).</summary>
+    public DateTime? OccurrenceDate { get; internal set; }
+
     public override string ToString() => "#" + Id.ToString() + " " + Name + " r" + ResourceId.ToString() + " " + Invariant.Date(Start, true) + "-" + Invariant.Date(End, true);
 }
 

@@ -19,11 +19,14 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Scheduling.Engine/Scheduling.Engine.csproj" />
     <ProjectReference Include="../../src/Scheduling.Ics/Scheduling.Ics.csproj" />
+    <ProjectReference Include="../../src/Scheduling.Recurrence/Scheduling.Recurrence.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/Scheduling.Timeline/*.cs" Exclude="../../src/Scheduling.Timeline/TimelineView.cs;../../src/Scheduling.Timeline/TimelineJs.cs" Link="Timeline/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Sources/*.cs" Exclude="../../src/Scheduling.Sources/SourcesJs.cs;../../src/Scheduling.Sources/ExternalJs.cs" Link="Sources/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Export/*.cs" Exclude="../../src/Scheduling.Export/ExportJs.cs" Link="Export/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Scheduling.TimeZones/*.cs" Exclude="../../src/Scheduling.TimeZones/ZonesJs.cs" Link="TimeZones/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Scheduling.Locales/*.cs" Link="Locales/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Demos/*.cs" Link="Demos/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Demos/Demos/*.cs" Link="Demos/Demos/%(Filename)%(Extension)" />
     <Compile Include="../../samples/Scheduling.Server/Contracts.cs" Link="Server/Contracts.cs" />

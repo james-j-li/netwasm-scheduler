@@ -78,4 +78,36 @@ public sealed class FeedEndpointTests
         Assert.Equal(("Extra visit", "r12"), (made.Name, made.Resource));
         Assert.Equal(100_000, after.Total);
     }
+
+    [Fact]
+    public async Task A_range_gives_its_repeating_series_and_a_series_save_changes_them()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        var client = factory.CreateClient();
+        var week = await Range(client, "start=2031-06-02T00:00:00&end=2031-06-09T00:00:00");
+        Assert.Equal(30, week.Series!.Count); // they never end
+        var few = await Range(client, "start=2031-06-02T00:00:00&end=2031-06-09T00:00:00&resources=r0,r25,r40");
+        Assert.Equal(["r0", "r25"], few.Series!.Select(s => s.Resource).Order());
+
+        // The body as SeriesJson.ToJson(SeriesSet.Changes()) writes it: one occurrence moved (an override), the series split.
+        var body = "{\"added\":[{\"id\":\"weekly-check-0-20310602\",\"name\":\"Weekly safety check\",\"resource\":\"r0\",\"start\":\"2031-06-02T09:00:00\",\"workHours\":1,\"rule\":\"FREQ=WEEKLY;BYDAY=MO\",\"exdates\":[],\"rdates\":[],\"overrides\":[]}],"
+            + "\"updated\":[{\"id\":\"weekly-check-0\",\"name\":\"Weekly safety check\",\"resource\":\"r0\",\"start\":\"2027-01-04T07:00:00\",\"workHours\":1,\"rule\":\"FREQ=WEEKLY;BYDAY=MO;UNTIL=20310602T065959\",\"exdates\":[\"2031-05-12T07:00:00\"],\"rdates\":[],\"overrides\":[{\"date\":\"2031-05-19T07:00:00\",\"start\":\"2031-05-19T10:00:00\"}]}],"
+            + "\"removed\":[\"stand-up-21\",\"nope\"]}";
+        var response = await client.PostAsync("/series/save", new StringContent(body, Encoding.UTF8, "application/json"));
+        response.EnsureSuccessStatusCode();
+        var saved = (await response.Content.ReadFromJsonAsync<SeriesSaveResponse>(Json))!;
+        Assert.Equal((1, 1, 1), (saved.Added, saved.Updated, saved.Removed));
+        Assert.Equal(["nope"], saved.Unknown);
+
+        var after = await Range(client, "start=2031-06-02T00:00:00&end=2031-06-09T00:00:00");
+        Assert.DoesNotContain(after.Series!, s => s.Id == "stand-up-21" || s.Id == "weekly-check-0");
+        Assert.Contains(after.Series!, s => s.Id == "weekly-check-0-20310602");
+        var may = await Range(client, "start=2031-05-12T00:00:00&end=2031-05-26T00:00:00");
+        var old = Assert.Single(may.Series!, s => s.Id == "weekly-check-0");
+        Assert.Equal(new DateTime(2031, 5, 19, 10, 0, 0), Assert.Single(old.Overrides!).Start);
+
+        // A bad rule is refused.
+        var bad = await client.PostAsync("/series/save", new StringContent("{\"added\":[{\"id\":\"x\",\"name\":\"X\",\"resource\":\"r1\",\"start\":\"2031-06-02T09:00:00\",\"workHours\":1,\"rule\":\"INTERVAL=2\"}]}", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
 }

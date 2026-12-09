@@ -50,7 +50,7 @@ public static class DemoProject
             {
                 var work = TimeSpan.FromHours(2 + rng.Next(15)); // 2-16 working hours
                 var e = schedule.AddEvent(
-                    $"Job {j + 1} · {Steps[k]}",
+                    "Job " + (j + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + " · " + Steps[k],
                     rng.Next(resources),
                     work,
                     k == 0 ? firstStart : null);

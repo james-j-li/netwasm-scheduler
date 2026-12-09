@@ -179,7 +179,7 @@ public sealed partial class TimelineModel
             (args.Edge == DragEdge.None ? m.Options.OnDragStart : m.Options.OnResizeStart)?.Invoke(args);
             if (args.Cancel)
             {
-                m.LastAction.Value = "The host stopped that " + (args.Edge == DragEdge.None ? "move." : "resize.");
+                m.LastAction.Value = m.T(args.Edge == DragEdge.None ? TimelineText.HostStoppedMove : TimelineText.HostStoppedResize);
                 return false;
             }
 
@@ -353,7 +353,7 @@ public sealed partial class TimelineModel
                     list[n++] = id;
                 }
 
-                Array.Sort(list);
+                Sorting.Ints(list);
                 if (!first && primary == lastPrimary && link == lastLink && mode == lastMode && list.AsSpan().SequenceEqual(lastIds))
                 {
                     return;
@@ -473,7 +473,7 @@ public sealed partial class TimelineModel
             args.Width = Num(p[7]);
             args.Height = Num(p[8]);
             _range = args;
-            m.LastAction.Value = "Selected " + TimeText.DateAndTime(args.Start) + " – " + TimeText.DateAndTime(args.End) + " on " + m.Schedule.Resources[args.ResourceId].Name + ".";
+            m.LastAction.Value = m.F(TimelineText.SelectedRange, m.When(args.Start), m.When(args.End), m.Schedule.Resources[args.ResourceId].Name);
             m.Options.OnSelect?.Invoke(args);
         }
 

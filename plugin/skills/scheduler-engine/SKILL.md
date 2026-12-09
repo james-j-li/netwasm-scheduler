@@ -72,8 +72,17 @@ the number of live events (`Events.Count` counts every slot). Resources cannot b
 - Arithmetic: `AddWork(start, work)`, `SubtractWork(end, work)`, `WorkBetween(from, to)`,
   `NextWorkingInstant(t)`, `PreviousWorkingInstant(t)`, `IsWorkingDay(date)`.
 - An event's work is counted in its resource's calendar, else the schedule's: `schedule.CalendarOf(e)`.
-- Times are wall-clock times of the place the work happens. `DateTimeKind` is ignored and there is
-  **no time-zone conversion**. Convert at the edges (UI, API), never inside the engine.
+- By default (`TimeKind.Local`) times are wall-clock times of the place the work happens, `DateTimeKind` is ignored
+  and nothing is converted: that is the fast path, unchanged.
+- 0.7.0 part 3, time zones: `schedule.TimeKind = TimeKind.Utc` keeps UTC instants; `schedule.DisplayTimeZone`
+  (a `TimeZoneRules`) is the zone they are shown in, `ToDisplay(t)` / `FromDisplay(t)` convert. Give the calendars a
+  zone, `calendar.TimeZone = zone`: their hours are that zone's wall clock (08:00 in Stockholm all year), the
+  arithmetic takes and gives UTC and counts work in real time (a round-the-clock day of 23 hours holds 23 hours of
+  work; 24 hours from Sunday 00:00 on the spring day end at Monday 01:00). `TimeZoneRules`: `Id`, `OffsetAt(utc)`,
+  `ToLocal`, `ToUtc` (a skipped time lands after the change, a repeated one on its first instant), `IsSkipped`,
+  `DayLength(date)`, `Fixed(offset, id)`, `Utc`. Real zones come from `Scheduling.TimeZones`: `TimeZones.Find("Europe/Stockholm")`
+  (`TimeZoneInfo` where the runtime has zone data, as on a server; in the browser download it has none, so `Intl`).
+  Nothing is ever placed in the hour the clocks skip.
 
 ## Editing
 
@@ -133,6 +142,19 @@ if (history.CanUndo) history.Undo();        // NextUndo / NextRedo give the labe
 It records inputs, not results, so undo costs the same as the edit. Undo of an add removes the
 event; redo brings the same id back. Ids never change. `TimelineModel.History` is one
 of these; use it when a timeline shows the schedule.
+
+## Repeating events (0.7.0 part 3, `Scheduling.Recurrence`)
+
+`RecurrenceRule` (RRULE: `Parse(text, warnings)` never throws, `Weekly(days)`, `EveryNDays(n)`, `MonthlyOn(day)`,
+`Expand(start, from, to)`, `FirstOnOrAfter`, `Occurs`, `ToString()` writes RRULE). `RecurringSeries(id, name,
+resourceId, start, work, rule)` is immutable: `WithRule`, `WithStart`, `WithException(date)`, `WithExtraDates`,
+`WithOverride(date, new OccurrenceOverride { Start, Work, Name, ResourceId })`, `OccurrencesIn(from, to)`.
+`SeriesSet(schedule, history, options)` holds the occurrences in a range as normal events (`ShowRange(from, to)`;
+`Held`), so a series that never ends costs only what is shown: `AddSeries`, `UpdateSeries`, `RemoveSeries`,
+`Detach(eventId)`, `SeriesOf(eventId)`, `OccurrenceOf(eventId)`, `EventOf(seriesId, date)`, `Changes()`/`MarkSaved()`,
+`SeriesChanged`. An edit of an occurrence asks `SeriesSetOptions.OnRecurringEdit` (`RecurringEditArgs`: `Series`,
+`OccurrenceDate`, `EventId`, `Kind`, `Choices`; `Apply(ThisOne | ThisAndFollowing | All)` or `Cancel()`); each answer
+is one undo step with the edit. On a server, `SeriesSet` works the same with no timeline.
 
 ## Resources and edit rules (0.7.0)
 
@@ -260,7 +282,7 @@ removed: [ids] }` (what `SourceLoader.Changes().ToJson()` writes) and answers `{
 
 ## Not supported yet (say so rather than work around it silently)
 
-Time zones in the engine (it works in wall-clock time; iCalendar files are converted at the edge); levelling a backward project; levelling that splits an event with buffers or splits of its own; thread safety (one schedule per request or per UI).
+Levelling a backward project; levelling that splits an event with buffers or splits of its own; thread safety (one schedule per request or per UI).
 
 ## Performance notes
 

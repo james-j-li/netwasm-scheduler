@@ -9,7 +9,7 @@ builder.Services.AddSingleton<FeedStore>();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 var app = builder.Build();
 
-app.MapGet("/", () => "POST a project to /schedule; GET /events?start=&end= for a range of the event feed, POST /events/save to save. See README.md, 'On a server'.");
+app.MapGet("/", () => "POST a project to /schedule; GET /events?start=&end= for a range of the event feed, POST /events/save to save, POST /series/save for repeating series. See README.md, 'On a server'.");
 
 // 0.7.0 part 2: a timeline's JsonFeedSource asks for the time on screen: the events that overlap [start, end), optionally on
 // some resources only ("r1,r2"). The times are wall-clock times, as the engine's.
@@ -26,7 +26,7 @@ app.MapGet("/events", (DateTime? start, DateTime? end, string? resources, FeedSt
     }
 
     var only = string.IsNullOrWhiteSpace(resources) ? null : new HashSet<string>(resources.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), StringComparer.Ordinal);
-    return Results.Ok(new FeedResponse(store.Range(from, to, only), store.Count));
+    return Results.Ok(new FeedResponse(store.Range(from, to, only), store.Count, store.SeriesIn(from, to, only)));
 });
 
 app.MapGet("/resources", (FeedStore store) => Results.Ok(store.AllResources()));
@@ -38,6 +38,20 @@ app.MapPost("/events/save", (SaveRequest request, FeedStore store) =>
     try
     {
         return Results.Ok(store.Save(request));
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new Problem(ex.Message));
+    }
+});
+
+// 0.7.0 part 3: series made or changed in the timeline (SeriesJson.ToJson(SeriesSet.Changes())): an edit of one occurrence is
+// an override in its series, "this and following" ends the series and adds a new one, "all" changes the series.
+app.MapPost("/series/save", (SeriesSaveRequest request, FeedStore store) =>
+{
+    try
+    {
+        return Results.Ok(store.SaveSeries(request));
     }
     catch (ArgumentException ex)
     {

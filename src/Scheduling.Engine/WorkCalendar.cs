@@ -320,9 +320,197 @@ public sealed class WorkCalendar
         return _workingDays[(int)day.DayOfWeek] ? _hours : None;
     }
 
+    /// <summary>
+    /// 0.7.0 part 3: the zone this calendar's hours and dates are in, for a schedule of UTC instants
+    /// (<see cref="TimeKind.Utc"/>): NextWorkingInstant, PreviousWorkingInstant, AddWork, SubtractWork and WorkBetween
+    /// then take and give UTC: the working hours are this zone's wall clock (08:00 in Stockholm all year round) and the
+    /// work in them is real time, so a round-the-clock day of 23 hours (the spring change) holds 23 hours of work and
+    /// one of 25 holds 25. Null (the default): no conversion, times are the calendar's own.
+    /// </summary>
+    public TimeZoneRules? TimeZone
+    {
+        get => _zone;
+        set
+        {
+            _zone = value;
+            Version++;
+        }
+    }
+
+    private TimeZoneRules? _zone;
+
+    // A calendar in a zone: its working stretches are the zone's wall clock, and work is counted in real (UTC) time, so
+    // a round-the-clock day of 23 hours holds 23 hours of work. The zone is set aside for the call, so the code below
+    // is the same as without one and nothing changes where no zone is set.
+    private DateTime Zoned(DateTime t, TimeSpan work, int op)
+    {
+        var z = _zone!;
+        _zone = null;
+        try
+        {
+            return op switch
+            {
+                0 => z.ToUtc(NextWorkingInstant(z.ToLocal(t))),
+                1 => z.ToUtc(PreviousWorkingInstant(z.ToLocal(t))),
+                2 => ZonedAdd(z, t, work.Ticks),
+                _ => ZonedSubtract(z, t, work.Ticks),
+            };
+        }
+        finally
+        {
+            _zone = z;
+        }
+    }
+
+    // A wall-clock time read as the instant at or after (after: true) or at or before `near`: the autumn day shows an
+    // hour twice, and the one wanted is the one on the right side of where the count is.
+    private static DateTime UtcNear(TimeZoneRules z, DateTime local, DateTime near, bool after)
+    {
+        // The two readings: the zone's own (the earlier one) and the one with the offset at `near`; the closest to
+        // `near` on the right side wins.
+        var u = z.ToUtc(local);
+        var other = new DateTime(local.Ticks - z.OffsetAt(near).Ticks);
+        var uOk = after ? u >= near : u <= near;
+        var otherOk = other != u && z.ToLocal(other) == local && (after ? other >= near : other <= near);
+        if (uOk && otherOk)
+        {
+            return after ? (u < other ? u : other) : (u > other ? u : other);
+        }
+
+        return uOk ? u : otherOk ? other : near;
+    }
+
+    private DateTime ZonedAdd(TimeZoneRules z, DateTime start, long remaining)
+    {
+        if (remaining < 0)
+        {
+            return ZonedSubtract(z, start, -remaining);
+        }
+
+        var t = UtcNear(z, NextWorkingInstant(z.ToLocal(start)), start, true);
+        for (var guard = 0; guard < 100_000; guard++)
+        {
+            var local = z.ToLocal(t);
+            var day = local.Date;
+            var tod = (local - day).Ticks;
+            var hours = HoursOn(day);
+            var i = 0;
+            while (i < hours.Length && hours[i + 1] <= tod)
+            {
+                i += 2;
+            }
+
+            if (i >= hours.Length || hours[i] > tod)
+            {
+                // Not in a working stretch (the stretch just ended): on to the next one.
+                t = UtcNear(z, NextWorkingInstant(local), t, true);
+                continue;
+            }
+
+            var end = UtcNear(z, day.AddTicks(hours[i + 1]), t, true);
+            var available = (end - t).Ticks;
+            if (remaining <= available)
+            {
+                return t.AddTicks(remaining);
+            }
+
+            remaining -= available;
+            var next = UtcNear(z, NextWorkingInstant(day.AddTicks(hours[i + 1])), end, true);
+            t = next > end ? next : end;
+        }
+
+        return t;
+    }
+
+    private DateTime ZonedSubtract(TimeZoneRules z, DateTime end, long remaining)
+    {
+        if (remaining < 0)
+        {
+            return ZonedAdd(z, end, -remaining);
+        }
+
+        var t = UtcNear(z, PreviousWorkingInstant(z.ToLocal(end)), end, false);
+        for (var guard = 0; guard < 100_000; guard++)
+        {
+            var local = z.ToLocal(t);
+            var day = local.Date;
+            var tod = (local - day).Ticks;
+            var hours = HoursOn(day);
+            if (tod == 0)
+            {
+                // Midnight: 24:00 of the day before.
+                day = day.AddDays(-1);
+                hours = HoursOn(day);
+                tod = TimeSpan.TicksPerDay;
+            }
+
+            var i = hours.Length - 2;
+            while (i >= 0 && hours[i] >= tod)
+            {
+                i -= 2;
+            }
+
+            if (i < 0 || hours[i + 1] < tod)
+            {
+                t = UtcNear(z, PreviousWorkingInstant(day.AddTicks(tod)), t, false);
+                continue;
+            }
+
+            var begin = UtcNear(z, day.AddTicks(hours[i]), t, false);
+            var available = (t - begin).Ticks;
+            if (remaining <= available)
+            {
+                return t.AddTicks(-remaining);
+            }
+
+            remaining -= available;
+            var prev = UtcNear(z, PreviousWorkingInstant(day.AddTicks(hours[i])), begin, false);
+            t = prev < begin ? prev : begin;
+        }
+
+        return t;
+    }
+
+    // The real time worked between two instants (from <= to), stretch by stretch in the zone's wall clock.
+    private long ZonedBetween(TimeZoneRules z, DateTime from, DateTime to)
+    {
+        var total = 0L;
+        var last = z.ToLocal(to).Date;
+        for (var day = z.ToLocal(from).Date.AddDays(-1); day <= last; day = day.AddDays(1))
+        {
+            var hours = HoursOn(day);
+            for (var i = 0; i < hours.Length; i += 2)
+            {
+                var a = z.ToUtc(day.AddTicks(hours[i]));
+                var b = z.ToUtc(day.AddTicks(hours[i + 1]));
+                if (a < from)
+                {
+                    a = from;
+                }
+
+                if (b > to)
+                {
+                    b = to;
+                }
+
+                if (b > a)
+                {
+                    total += (b - a).Ticks;
+                }
+            }
+        }
+
+        return total;
+    }
+
     /// <summary>The first instant at or after <paramref name="t"/> when work can start.</summary>
     public DateTime NextWorkingInstant(DateTime t)
     {
+        if (_zone is not null)
+        {
+            return Zoned(t, default, 0);
+        }
+
         var day = t.Date;
         var tod = (t - day).Ticks;
         var hours = HoursOn(day);
@@ -341,6 +529,11 @@ public sealed class WorkCalendar
     /// <summary>The last instant at or before <paramref name="t"/> when work can finish.</summary>
     public DateTime PreviousWorkingInstant(DateTime t)
     {
+        if (_zone is not null)
+        {
+            return Zoned(t, default, 1);
+        }
+
         var day = t.Date;
         var tod = (t - day).Ticks;
         var hours = HoursOn(day);
@@ -359,6 +552,11 @@ public sealed class WorkCalendar
     /// <summary>When <paramref name="work"/> of working time, started at <paramref name="start"/>, is done.</summary>
     public DateTime AddWork(DateTime start, TimeSpan work)
     {
+        if (_zone is not null)
+        {
+            return Zoned(start, work, 2);
+        }
+
         if (work < TimeSpan.Zero)
         {
             return SubtractWork(start, -work);
@@ -399,6 +597,11 @@ public sealed class WorkCalendar
     /// <summary>When work of <paramref name="work"/> must start to be done by <paramref name="end"/>.</summary>
     public DateTime SubtractWork(DateTime end, TimeSpan work)
     {
+        if (_zone is not null)
+        {
+            return Zoned(end, work, 3);
+        }
+
         if (work < TimeSpan.Zero)
         {
             return AddWork(end, -work);
@@ -447,6 +650,19 @@ public sealed class WorkCalendar
     /// <summary>The working time between two instants; negative when <paramref name="to"/> is earlier.</summary>
     public TimeSpan WorkBetween(DateTime from, DateTime to)
     {
+        if (_zone is { } z)
+        {
+            _zone = null;
+            try
+            {
+                return to < from ? -TimeSpan.FromTicks(ZonedBetween(z, to, from)) : TimeSpan.FromTicks(ZonedBetween(z, from, to));
+            }
+            finally
+            {
+                _zone = z;
+            }
+        }
+
         if (to < from)
         {
             return -WorkBetween(to, from);

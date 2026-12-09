@@ -62,7 +62,7 @@ public sealed partial class TimelineModel
                 }
             }
 
-            ids.Sort();
+            Sorting.Ints(ids);
         }
 
         if (Live(primary))
@@ -150,11 +150,11 @@ public sealed partial class TimelineModel
         var count = SelectionCount;
         if (count > 1)
         {
-            LastAction.Value = string.Create(CultureInfo.InvariantCulture, $"{TimeText.Thousands(count)} events selected. Drag one or use the arrow keys to move them all; Delete deletes them; Ctrl+C copies them.");
+            LastAction.Value = F(TimelineText.EventsSelected, TimeText.Thousands(count));
         }
         else if (Selected.Peek() is int id)
         {
-            LastAction.Value = $"Selected “{Schedule.Events[id].Name}”.";
+            LastAction.Value = F(TimelineText.SelectedOne, Schedule.Events[id].Name);
         }
     }
 
@@ -178,7 +178,7 @@ public sealed partial class TimelineModel
         SetSelection(set, primary);
         if (set.Count == 0)
         {
-            LastAction.Value = "Nothing selected.";
+            LastAction.Value = T(TimelineText.NothingSelected);
         }
     }
 
@@ -220,7 +220,7 @@ public sealed partial class TimelineModel
     {
         if (Selected.Peek() is not int primary || !Live(primary))
         {
-            LastAction.Value = "Select an event first: Ctrl+A selects every event on its resource.";
+            LastAction.Value = T(TimelineText.SelectFirst);
             return;
         }
 
@@ -282,7 +282,7 @@ public sealed partial class TimelineModel
         SetSelection(set, last);
         if (set.Count == 0)
         {
-            LastAction.Value = "The box touched no event.";
+            LastAction.Value = T(TimelineText.BoxEmpty);
         }
     }
 
@@ -376,7 +376,7 @@ public sealed partial class TimelineModel
         var sw = Stopwatch.StartNew();
         // One propagation for the whole group, and one undo step.
         var changed = History.MoveMany(moves);
-        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"Moved {moves.Count} events"), sw, kind, focus);
+        AfterEdit(changed, F(TimelineText.MovedEvents, TimeText.Int(moves.Count)), sw, kind, focus);
         return true;
     }
 
@@ -417,7 +417,7 @@ public sealed partial class TimelineModel
         }
 
         ForgetRemoved();
-        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"Deleted {ids.Count} events (Ctrl+Z brings them back)"), sw, "edit");
+        AfterEdit(changed, F(TimelineText.DeletedEvents, TimeText.Int(ids.Count)), sw, "edit");
         return ids.Count;
     }
 
@@ -470,7 +470,7 @@ public sealed partial class TimelineModel
         var ids = SelectedIds();
         if (ids.Count == 0)
         {
-            LastAction.Value = "Select events to copy first.";
+            LastAction.Value = T(TimelineText.CopyFirst);
             return 0;
         }
 
@@ -502,8 +502,8 @@ public sealed partial class TimelineModel
 
         _clipboard = new Clip(events, links, primary.ResourceId, earliest, primary.Id);
         LastAction.Value = ids.Count == 1
-            ? $"Copied “{primary.Name}”: Ctrl+V pastes it under the pointer."
-            : string.Create(CultureInfo.InvariantCulture, $"Copied {ids.Count} events and {links.Count} links among them: Ctrl+V pastes them under the pointer.");
+            ? F(TimelineText.CopiedOne, primary.Name)
+            : F(TimelineText.CopiedMany, TimeText.Int(ids.Count), TimeText.Int(links.Count));
         return ids.Count;
     }
 
@@ -521,7 +521,7 @@ public sealed partial class TimelineModel
         var deleted = DeleteSelectionCore(fromUi);
         if (deleted > 0)
         {
-            LastAction.Value = string.Create(CultureInfo.InvariantCulture, $"Cut {deleted} event{(deleted == 1 ? "" : "s")}: Ctrl+V pastes {(deleted == 1 ? "it" : "them")} under the pointer.");
+            LastAction.Value = F(deleted == 1 ? TimelineText.CutOne : TimelineText.CutMany, TimeText.Int(deleted));
         }
 
         return deleted;
@@ -539,7 +539,7 @@ public sealed partial class TimelineModel
     {
         if (_clipboard is not { } clip)
         {
-            LastAction.Value = "Nothing to paste: Ctrl+C copies the selected events.";
+            LastAction.Value = T(TimelineText.NothingToPaste);
             return;
         }
 
@@ -635,8 +635,8 @@ public sealed partial class TimelineModel
         }
 
         SetSelection(new HashSet<int>(ids), map[clip.Primary]);
-        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture,
-            $"Pasted {ids.Count} event{(ids.Count == 1 ? "" : "s")}{(clip.Links.Count > 0 ? $" and {clip.Links.Count} link{(clip.Links.Count == 1 ? "" : "s")}" : "")} on {Schedule.Resources[Math.Min(Math.Max(resourceId, 0), last)].Name} (one Ctrl+Z takes {(ids.Count == 1 ? "it" : "them")} away)"), sw, "edit", map[clip.Primary]);
+        var links = clip.Links.Count == 0 ? "" : F(clip.Links.Count == 1 ? TimelineText.AndOneLink : TimelineText.AndLinks, TimeText.Int(clip.Links.Count));
+        AfterEdit(changed, F(ids.Count == 1 ? TimelineText.PastedOne : TimelineText.PastedMany, links, Schedule.Resources[Math.Min(Math.Max(resourceId, 0), last)].Name, TimeText.Int(ids.Count)), sw, "edit", map[clip.Primary]);
         return ids;
     }
 
@@ -666,7 +666,7 @@ public sealed partial class TimelineModel
 
         var sw = Stopwatch.StartNew();
         History.SetPercentDone(eventId, value);
-        AfterEdit(new[] { eventId }, string.Create(CultureInfo.InvariantCulture, $"“{e.Name}” is {TimeText.Num(value * 100, 0)}% done"), sw, "edit");
+        AfterEdit(new[] { eventId }, F(TimelineText.IsDone, e.Name, TimeText.Num(value * 100, 0)), sw, "edit");
         return true;
     }
 
@@ -700,7 +700,7 @@ public sealed partial class TimelineModel
 
         if (ReadOnly.Peek())
         {
-            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            LastAction.Value = T(TimelineText.ReadOnly);
             return false;
         }
 
@@ -740,7 +740,7 @@ public sealed partial class TimelineModel
             }
         }
 
-        AfterEdit(changed, $"Edited “{newName}”", sw, "edit", eventId);
+        AfterEdit(changed, F(TimelineText.Edited, newName), sw, "edit", eventId);
         return true;
     }
 }

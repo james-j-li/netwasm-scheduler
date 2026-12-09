@@ -371,14 +371,23 @@ public sealed partial class TimelineModel
         var (minor, major) = UnitsAt(pph);
         var from = TimeAt(w.X0);
         var to = TimeAt(w.X1);
-        var today = Now().Date;
+        var today = Shown(Now()).Date;
         var ticks = new List<Tick>();
+        _ = _zoneVersion.Value;
+        var zone = _fold is null ? DisplayZone : null;
         if (major != minor)
         {
-            AddTicks(ticks, major, true, from, to, pph, today);
+            AddTicks(ticks, major, true, from, to, pph, today, zone);
         }
 
-        AddTicks(ticks, minor, false, from, to, pph, today);
+        AddTicks(ticks, minor, false, from, to, pph, today, zone);
+
+        // 0.7.0 part 3: the second zone's row, after them (RenderTick knows its ticks by their keys).
+        if (_secondZone is not null)
+        {
+            AddSecondZone(ticks, minor, from, to);
+        }
+
         (_ticks, _nextTicks) = (_nextTicks, _ticks);
         _nextTicks.Clear();
         return ticks;
@@ -396,6 +405,19 @@ public sealed partial class TimelineModel
         var ticks = new List<Tick>();
         foreach (var (unit, isMajor) in major != minor ? [(major, true), (minor, false)] : new[] { (minor, false) })
         {
+            if (DisplayZone is { } zone && _fold is null)
+            {
+                // 0.7.0 part 3: in the display zone (exports).
+                var at = ticks.Count;
+                AddTicks(ticks, unit, isMajor, from, to, pph, default, zone, false);
+                for (var i = at; i < ticks.Count; i++)
+                {
+                    ticks[i] = ticks[i] with { X = ticks[i].X / scale, Width = ticks[i].Width / scale };
+                }
+
+                continue;
+            }
+
             for (var t = Floor(from, unit); t < to; t = Next(t, unit))
             {
                 var x = X(t);
@@ -410,47 +432,65 @@ public sealed partial class TimelineModel
         return ticks;
     }
 
-    private void AddTicks(List<Tick> ticks, TickUnit unit, bool major, DateTime from, DateTime to, double pph, DateTime today)
+    // 0.7.0 part 3: with a zone (a schedule of UTC instants), t runs through the zone's own times (a day there may be 23 or 25
+    // hours long, and is marked) and each tick stands at its UTC instant; without one t is the axis time itself.
+    private void AddTicks(List<Tick> ticks, TickUnit unit, bool major, DateTime from, DateTime to, double pph, DateTime today, TimeZoneRules? zone = null, bool keep = true)
     {
         var width = HoursOf(unit) * pph;
-        for (var t = Floor(from, unit); t < to; t = Next(t, unit))
+        for (var t = Floor(zone is null ? from : zone.ToLocal(from), unit); ; t = Next(t, unit))
         {
+            var u = zone is null ? t : zone.ToUtc(t);
+            if (u >= to)
+            {
+                break;
+            }
+
             var next = Next(t, unit);
-            var x = _fold is null ? (t - Origin).TotalHours * pph : X(t);
+            var nu = zone is null ? next : zone.ToUtc(next);
+            var x = _fold is null ? (u - Origin).TotalHours * pph : X(u);
             var isToday = unit == TickUnit.Day && t == today;
             var weekend = unit == TickUnit.Day && !Schedule.Calendar.IsWorkingDayOfWeek(t.DayOfWeek);
-            var key = string.Concat(major ? "M" : "m", TimeText.Int(t.Ticks), "|", TimeText.Int(_scaleVersion), isToday ? "|today" : "");
-            if (!_ticks.TryGetValue(key, out var tick))
+            var key = keep ? string.Concat(major ? "M" : "m", TimeText.Int(u.Ticks), "|", TimeText.Int(_scaleVersion), isToday ? "|today" : "") : "";
+            if (!keep || !_ticks.TryGetValue(key, out var tick))
             {
-                var tw = _fold is null ? (next - t).TotalHours * pph : X(next) - x;
+                var tw = _fold is null ? (nu - u).TotalHours * pph : X(nu) - x;
                 if (tw < 0.5)
                 {
-                    // 0.7.0: a hidden day or hour has no tick.
+                    // 0.7.0: a hidden day or hour has no tick (nor an hour the clocks skip).
                     continue;
                 }
 
                 // A tick whose start is folded away is labelled with the first time that shows (07 rather than 06).
-                tick = new Tick(key, x, tw, TickLabel(_fold is null ? t : TimeAt(x), unit, major, width), major, isToday, weekend);
+                var hours = (nu - u).Ticks / TimeSpan.TicksPerHour;
+                tick = new Tick(key, x, tw, TickLabel(_fold is null ? t : TimeAt(x), unit, major, width), major, isToday, weekend)
+                {
+                    Mark = zone is not null && unit == TickUnit.Day && hours != 24 ? F(TimelineText.Hours, TimeText.Int(hours)) : null,
+                };
             }
 
-            _nextTicks[key] = tick;
+            if (keep)
+            {
+                _nextTicks[key] = tick;
+            }
+
             ticks.Add(tick);
         }
     }
 
     /// <summary>A tick's label: "09:15", "09", "Mon 14" (a major: "Monday 14 December"), "14 Dec" or "W51" (a major: "Week of 14 Dec"), "Dec 2026" or "Dec" (a major: "December 2026"), "Q4 2026", "2026".</summary>
-    internal static string TickLabel(DateTime t, TickUnit unit, bool major, double width) => unit switch
+    // 0.7.0 part 3: in the timeline's locale (names, clock, patterns).
+    internal string TickLabel(DateTime t, TickUnit unit, bool major, double width) => unit switch
     {
-        TickUnit.FiveMinutes or TickUnit.QuarterHour => TimeText.Two(t.Hour) + ":" + TimeText.Two(t.Minute),
-        TickUnit.Hour or TickUnit.ThreeHours or TickUnit.SixHours => TimeText.Two(t.Hour),
-        TickUnit.Day => major ? TimeText.LongDay(t) : TimeText.Day3(t) + " " + TimeText.Int(t.Day),
-        TickUnit.Week => major ? "Week of " + TimeText.DayMonth(t) : width >= 64 ? TimeText.DayMonth(t) : "W" + TimeText.Int(TimeText.IsoWeek(t)),
-        TickUnit.Month => major ? TimeText.LongMonth(t) + " " + TimeText.Int(t.Year) : width >= 72 ? TimeText.Month3(t) + " " + TimeText.Int(t.Year) : TimeText.Month3(t),
-        TickUnit.Quarter => "Q" + TimeText.Int((t.Month + 2) / 3) + (major || width >= 64 ? " " + TimeText.Int(t.Year) : ""),
+        TickUnit.FiveMinutes or TickUnit.QuarterHour => Locale.Clock(t),
+        TickUnit.Hour or TickUnit.ThreeHours or TickUnit.SixHours => Locale.Hour(t),
+        TickUnit.Day => major ? Locale.LongDay(t) : Locale.DayTick(t),
+        TickUnit.Week => major ? F(TimelineText.WeekOf, Locale.DayMonth(t)) : width >= 64 ? Locale.DayMonth(t) : T(TimelineText.WeekShort) + TimeText.Int(TimeText.IsoWeek(t)),
+        TickUnit.Month => major ? Locale.MonthYear(t, true) : width >= 72 ? Locale.MonthYear(t, false) : Locale.ShortMonths[t.Month - 1],
+        TickUnit.Quarter => T(TimelineText.QuarterShort) + TimeText.Int((t.Month + 2) / 3) + (major || width >= 64 ? " " + TimeText.Int(t.Year) : ""),
         _ => TimeText.Int(t.Year),
     };
 
-    private static DateTime Floor(DateTime t, TickUnit unit) => unit switch
+    private DateTime Floor(DateTime t, TickUnit unit) => unit switch
     {
         TickUnit.FiveMinutes => new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute / 5 * 5, 0),
         TickUnit.QuarterHour => new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute / 15 * 15, 0),
@@ -458,7 +498,7 @@ public sealed partial class TimelineModel
         TickUnit.ThreeHours => new DateTime(t.Year, t.Month, t.Day, t.Hour / 3 * 3, 0, 0),
         TickUnit.SixHours => new DateTime(t.Year, t.Month, t.Day, t.Hour / 6 * 6, 0, 0),
         TickUnit.Day => t.Date,
-        TickUnit.Week => t.Date.AddDays(-(((int)t.DayOfWeek + 6) % 7)),
+        TickUnit.Week => t.Date.AddDays(-Locale.DayIndex(t.DayOfWeek)),
         TickUnit.Month => new DateTime(t.Year, t.Month, 1),
         TickUnit.Quarter => new DateTime(t.Year, (t.Month - 1) / 3 * 3 + 1, 1),
         _ => new DateTime(t.Year, 1, 1),

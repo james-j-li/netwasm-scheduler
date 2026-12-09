@@ -75,7 +75,7 @@ public sealed partial class TimelineModel
             return;
         }
 
-        HistogramsChanged(show ? $"Histogram of {Schedule.Resources[resourceId].Name} shown (H on its row hides it)." : $"Histogram of {Schedule.Resources[resourceId].Name} hidden.");
+        HistogramsChanged(F(show ? TimelineText.HistogramShown : TimelineText.HistogramHidden, Schedule.Resources[resourceId].Name));
     }
 
     /// <summary>Shows (or hides) the histogram of every resource.</summary>
@@ -93,7 +93,7 @@ public sealed partial class TimelineModel
             _histograms.Clear();
         }
 
-        HistogramsChanged(show ? "Every histogram shown." : "Every histogram hidden.");
+        HistogramsChanged(T(show ? TimelineText.AllHistogramsShown : TimelineText.AllHistogramsHidden));
     }
 
     private void HistogramsChanged(string what)

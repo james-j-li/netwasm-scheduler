@@ -104,6 +104,9 @@ public sealed class SourceResult(IReadOnlyList<SourceEvent> events, IReadOnlyLis
 
     public IReadOnlyList<SourceResource>? Resources { get; } = resources;
 
+    /// <summary>0.7.0 part 3: repeating series (for <see cref="SourceLoaderOptions.Series"/>): a source may give them with every range.</summary>
+    public IReadOnlyList<SourceSeries>? Series { get; init; }
+
     public static SourceResult Empty { get; } = new(Array.Empty<SourceEvent>());
 }
 

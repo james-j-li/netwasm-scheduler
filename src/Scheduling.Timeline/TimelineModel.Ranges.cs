@@ -377,6 +377,6 @@ public sealed partial class TimelineModel
             }
         }
 
-        AfterEdit(all, "Calendars changed, rescheduled", sw, "level");
+        AfterEdit(all, T(TimelineText.CalendarsChanged), sw, "level");
     }
 }

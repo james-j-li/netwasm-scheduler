@@ -216,7 +216,7 @@ public sealed class EditHistory
             var e = Schedule.Events[id];
             if (!seen.Add(id))
             {
-                throw new ArgumentException($"Event {id} is moved twice.", nameof(moves));
+                throw new ArgumentException("Event " + id.ToString(System.Globalization.CultureInfo.InvariantCulture) + " is moved twice.", nameof(moves));
             }
 
             changes.Add((id, Inputs.Of(e), Schedule.Moved(e, notBefore, resourceId, e.Work)));
@@ -227,7 +227,7 @@ public sealed class EditHistory
             return Array.Empty<int>();
         }
 
-        var edit = new Many(label ?? $"Move {changes.Count} events", changes);
+        var edit = new Many(label ?? "Move " + changes.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " events", changes);
         var changed = ApplyMany(edit, undoing: false);
         Push(edit);
         return changed;
@@ -649,6 +649,62 @@ public sealed class EditHistory
         }
 
         _redo.Clear();
+        StepRecorded?.Invoke();
+    }
+
+    /// <summary>
+    /// 0.7.0 part 3: raised after a step is put on the undo list (an edit, or a batch when it ends), with the edit already
+    /// applied; for something that keeps its own state in step with the schedule's (Scheduling.Recurrence's series).
+    /// </summary>
+    public event Action? StepRecorded;
+
+    // The events the newest step names (its undo touches them), for Scheduling.Recurrence to hold on to.
+    internal void NamedByLast(HashSet<int> into)
+    {
+        if (_undo.Count > 0)
+        {
+            Named(_undo[_undo.Count - 1], into);
+        }
+    }
+
+    private static void Named(Edit edit, HashSet<int> into)
+    {
+        switch (edit)
+        {
+            case Single x: into.Add(x.EventId); break;
+            case Bulk x: foreach (var c in x.Changes) { into.Add(c.EventId); } break;
+            case Many x: foreach (var c in x.Changes) { into.Add(c.EventId); } break;
+            case Group x: foreach (var g in x.Edits) { Named(g, into); } break;
+            case Added x: into.Add(x.EventId); break;
+            case Removed x: into.Add(x.EventId); break;
+            case Renamed x: into.Add(x.EventId); break;
+            case Progressed x: into.Add(x.EventId); break;
+            case RulesChanged x: into.Add(x.EventId); break;
+            case Linked x: into.Add(x.Dependency.From); into.Add(x.Dependency.To); break;
+            case Unlinked x: foreach (var d in x.Dependencies) { into.Add(d.From); into.Add(d.To); } break;
+            case LagChanged x: into.Add(x.Before.From); into.Add(x.Before.To); break;
+        }
+    }
+
+    /// <summary>
+    /// 0.7.0 part 3: puts a step on the undo list that the caller has already applied and that undoes and redoes itself:
+    /// <paramref name="apply"/> is called with true to undo it and false to redo it, and returns the ids of the events it
+    /// changed. For state outside the schedule that goes with an edit (a repeating series' rule); join it to the edit with
+    /// <see cref="JoinLast"/>.
+    /// </summary>
+    public void Record(string label, Func<bool, IReadOnlyCollection<int>> apply)
+    {
+        if (label is null || apply is null)
+        {
+            throw new ArgumentNullException(label is null ? nameof(label) : nameof(apply));
+        }
+
+        Push(new Custom(label, apply));
+    }
+
+    private sealed class Custom(string label, Func<bool, IReadOnlyCollection<int>> apply) : Edit(label)
+    {
+        public override IReadOnlyCollection<int>? ApplyTo(Schedule schedule, bool undoing) => apply(undoing);
     }
 
     private List<Dependency> DependenciesOf(int eventId)

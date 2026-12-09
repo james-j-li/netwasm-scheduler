@@ -8,6 +8,10 @@
 // 0.7.0's checks of the callbacks (?bench=callbacks) and the folded time (?bench=timeline&hidden=1) run on the gallery's bench
 // pages (src/Scheduling.Gallery/BenchPage.cs), served at /demos/: the performance demo sets no callback, so its
 // download carries none of their code.
+// 0.7.0 part 3 adds, on the gallery's pages: ?bench=repeats (a never-ending daily series on each of 200 rows scrolled
+// through five years; the recurring chooser by touch on a Pixel 7), ?bench=timeline&zone=Europe/Stockholm (20,000 events
+// kept in UTC: a scroll and drags across the 23-hour day) and ?bench=timeline&locale=ar (right to left: a scroll, drags to
+// the left, and a drag and a swipe by touch on a Pixel 7).
 //
 // Needs the playwright package (NODE_PATH=$(npm root -g) if it is installed globally).
 // Frame times come from requestAnimationFrame in headless Chromium: compare runs on one machine;
@@ -265,8 +269,10 @@ check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws mile
 // sorts, arrays for splits, bar styles made in the model; the conflict prompts are left out unless OnConflict is set),
 // plus 1%. 0.6.1: 991 KB with the touch model (long press, handles and dots, edge scrolling, selection mode, touch
 // actions, the compact grid; cut from 999 KB: the demo's menu calls the plain API, not RunTouchAction, and its
-// selection bar is one button), plus about 0.7% to stay under 1,000 KB.
-const WASM_BUDGET_KB = 998;
+// selection bar is one button), plus about 0.7% to stay under 1,000 KB. 0.7.0 part 3: 982.5 KB after the headroom cuts
+// (hand-written sorts instead of List.Sort/Array.Sort: 11.4 KB; no enum ToString, ToLowerInvariant or format strings: 4.5 KB),
+// plus 1%.
+const WASM_BUDGET_KB = 992;
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);
@@ -2348,6 +2354,276 @@ if (hasGallery) {
   const touchAdded = tlog.filter((l) => l.startsWith('added '));
   check(touchDrops.length === 1 && touchDrops[0].startsWith(`drop ${item.key} `) && touchAdded.length === 1, `external drag, touch: a long press on a list item and a drag drops it on a row (${touchDrops.join(' | ')}; ${touchAdded.join(', ')})`);
   check(tErrors.length === 0, `external drag, touch: no page errors${tErrors.length ? ': ' + [...new Set(tErrors)].join(' | ') : ''}`);
+  await phone.close();
+}
+
+// ---- 0.7.0 part 3: repeating (the gallery's ?bench=repeats page: a daily series that never ends on each of 200 rows) ------
+if (hasGallery) {
+  const rp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const rErrors = [];
+  rp.on('pageerror', (e) => rErrors.push(String(e)));
+  rp.on('console', (m) => { if (m.type() === 'error') rErrors.push(m.text()); });
+  await rp.goto(`${base}/demos/?bench=repeats&resources=200`);
+  await rp.waitForSelector('.bar.repeat', { timeout: 120000 });
+  await rp.waitForTimeout(800);
+  // Three steps out (about 90 px a day, bars drawn one by one): five years are some 160,000 px.
+  const at = await rp.evaluate(() => { const v = document.querySelector('.tl-viewport').getBoundingClientRect(); return { x: v.left + v.width * 0.6, y: v.top + 300 }; });
+  await rp.mouse.move(at.x, at.y);
+  for (let i = 0; i < 3; i++) { await rp.keyboard.down('Control'); await rp.mouse.wheel(0, 120); await rp.keyboard.up('Control'); await rp.waitForTimeout(120); }
+  await rp.waitForTimeout(1500);
+  await rp.evaluate(() => { document.querySelector('.tl-viewport').scrollLeft = 0; });
+  await rp.waitForTimeout(800);
+  await rp.evaluate(() => window.__hooks.splice(0));
+  await rp.evaluate(() => {
+    window.__rec = { times: [], running: true, last: performance.now() };
+    const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+    requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
+  });
+  const days = await rp.evaluate(async () => {
+    const vp = document.querySelector('.tl-viewport');
+    const end = vp.scrollWidth - vp.clientWidth - 2;
+    let i = 0;
+    while (vp.scrollLeft < end && i < 5000) {
+      vp.scrollLeft += 48;
+      vp.scrollTop += Math.floor(i / 60) % 2 ? -10 : 10;
+      i++;
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    const ticks = [...document.querySelectorAll('.tl-header .tl-tick')].map((t) => t.textContent).slice(-1)[0];
+    return { frames: i, left: vp.scrollLeft, width: end, last: ticks, daysOnScreen: vp.clientWidth / (vp.scrollWidth / 1826) };
+  });
+  await rp.waitForTimeout(1000);
+  const rs = stats(await rp.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); }));
+  results['repeats: five years of 200 never-ending daily series'] = rs;
+  const rlog = await rp.evaluate(() => window.__hooks.splice(0));
+  const heldR = rlog.filter((l) => l.startsWith('held ')).map((l) => Number(l.slice(5)));
+  const heldRMax = Math.max(0, ...heldR);
+  const shown = heldR[heldR.length - 1] ?? 0;
+  check(rs.over33 === 0, `repeats: scrolling five years of a daily series on each of 200 rows paints every frame in time (${rs.over33} of ${rs.n} over 33 ms, max ${ms(rs.max)}; ${days.frames} steps to ${days.left} of ${days.width} px, last tick ${days.last})`);
+  // Held: the screen and a screen each side, and at most two each side before the far ones go (five screens), of 200 rows;
+  // never the 260,000 of five years of working days.
+  const heldBound = Math.round(200 * days.daysOnScreen * 5 * 1.1);
+  check(heldR.length > 5 && heldRMax <= heldBound && shown > 0, `repeats: the occurrences held stay bounded (${heldRMax.toLocaleString('en')} at most of ${heldBound.toLocaleString('en')} for ${days.daysOnScreen.toFixed(0)} days on screen, ${heldR.length} changes; ${shown} held at the end)`);
+  check(rErrors.length === 0, `repeats: no page errors${rErrors.length ? ': ' + [...new Set(rErrors)].join(' | ') : ''}`);
+  await rp.close();
+
+  // By touch on a Pixel 7: a long press and a drag on an occurrence asks (OnRecurringEdit); This one is tapped.
+  const { devices } = require('playwright');
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  const tp = await phone.newPage();
+  const tErrors = [];
+  tp.on('pageerror', (e) => tErrors.push(String(e)));
+  await tp.goto(`${base}/demos/?bench=repeats&resources=200`);
+  await tp.waitForSelector('.bar.repeat', { timeout: 120000 });
+  await tp.waitForTimeout(800);
+  const tc = await phone.newCDPSession(tp);
+  const wait = (n) => tp.waitForTimeout(n);
+  const t = (type, pts) => tc.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  await tp.evaluate(() => window.__hooks.splice(0));
+  const rb = await tp.evaluate(() => {
+    const v = document.querySelector('.tl-viewport');
+    const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+    const b = [...document.querySelectorAll('.tl-body .bar.repeat')].map((e) => ({ id: e.dataset.id, r: e.getBoundingClientRect() }))
+      .find((b) => b.r.width > 12 && b.r.left > grid + 10 && b.r.right < innerWidth - 60 && b.r.top > v.getBoundingClientRect().top + 70 && b.r.bottom < innerHeight - 120);
+    return b ? { id: b.id, x: Math.round(b.r.left + b.r.width / 2), y: Math.round(b.r.top + b.r.height / 2) } : null;
+  });
+  if (rb) {
+    await t('touchStart', [{ x: rb.x, y: rb.y, id: 1 }]); await wait(650);
+    for (let i = 1; i <= 12; i++) { await t('touchMove', [{ x: rb.x + (40 * i) / 12, y: rb.y, id: 1 }]); await wait(16); }
+    await t('touchEnd', []); await wait(400);
+  }
+  const ask = (await tp.evaluate(() => window.__hooks.splice(0))).filter((l) => l.startsWith('ask '));
+  const choice = await tp.evaluate(() => { const b = document.querySelector('.bench-choice[data-choice="ThisOne"]'); if (!b || !b.offsetWidth) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  if (choice) { await t('touchStart', [{ x: choice.x, y: choice.y, id: 1 }]); await wait(40); await t('touchEnd', []); await wait(300); }
+  const answer = (await tp.evaluate(() => window.__hooks.splice(0))).filter((l) => l.startsWith('answer '));
+  const moved = await tp.evaluate(() => document.querySelector('#bench-status')?.textContent ?? '');
+  check(!!rb && ask.length === 1 && /^ask (Move|Resize) /.test(ask[0]) && !!choice && answer.join() === 'answer ThisOne' && tErrors.length === 0,
+    `repeats, touch (Pixel 7): a long press and a drag on an occurrence asks (${ask.join(' | ')}), This one tapped answers it (${answer.join(' | ')}; ${moved})${tErrors.length ? ': ' + [...new Set(tErrors)].join(' | ') : ''}`);
+  await phone.close();
+}
+
+// ---- 0.7.0 part 3: time zones (the gallery's ?bench=timeline&zone=Europe/Stockholm page: 20,000 events kept in UTC) ----
+// Shown in Stockholm from the Monday before the clocks go forward (Sunday 28 March 2027, a day of 23 hours): a scroll
+// across the change, the day drawn 23/24 as wide and marked, and drags onto it (never into the hour the clocks skip).
+const recStart = (p) => p.evaluate(() => {
+  window.__rec = { times: [], running: true, last: performance.now() };
+  const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+  requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
+});
+const recStop = (p) => p.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); });
+if (hasGallery) {
+  const zp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const zErrors = [];
+  zp.on('pageerror', (e) => zErrors.push(String(e)));
+  zp.on('console', (m) => { if (m.type() === 'error') zErrors.push(m.text()); });
+  await zp.goto(`${base}/demos/?bench=timeline&zone=Europe/Stockholm&resources=${resources}&events=${perResource}`);
+  await zp.waitForSelector('.bar', { timeout: 120000 });
+  await zp.waitForTimeout(800);
+  // Hours on screen (about 24 px an hour), so the day of the change is some 550 px wide and its hours can be aimed at.
+  await zp.evaluate(() => { document.querySelector('.tl-viewport').scrollLeft = 0; });
+  const zAt = await zp.evaluate(() => { const v = document.querySelector('.tl-viewport').getBoundingClientRect(); return { x: v.left + v.width * 0.6, y: v.top + 300 }; });
+  await zp.mouse.move(zAt.x, zAt.y);
+  for (let i = 0; i < 4; i++) { await zp.keyboard.down('Control'); await zp.mouse.wheel(0, -120); await zp.keyboard.up('Control'); await zp.waitForTimeout(150); }
+  await zp.waitForTimeout(1200);
+  await zp.evaluate(() => { document.querySelector('.tl-viewport').scrollLeft = 0; });
+  await zp.waitForTimeout(600);
+  await recStart(zp);
+  const zScroll = await zp.evaluate(async () => {
+    const vp = document.querySelector('.tl-viewport');
+    let dst = null;
+    for (let i = 0; i < 1500 && !dst; i++) {
+      vp.scrollLeft += 24;
+      vp.scrollTop += Math.floor(i / 40) % 2 ? -12 : 12;
+      await new Promise((r) => requestAnimationFrame(r));
+      const t = document.querySelector('.tl-header .tl-tick.dst');
+      const r = t?.getBoundingClientRect();
+      const pane = document.querySelector('.tl-labels').getBoundingClientRect().right;
+      if (t && r.left > pane + 40 && r.right < vp.getBoundingClientRect().right - 40) dst = { text: t.textContent, left: r.left, width: r.width, steps: i };
+    }
+    // On past the change by as much again.
+    for (let i = 0; i < 120; i++) { vp.scrollLeft += 24; await new Promise((r) => requestAnimationFrame(r)); }
+    vp.scrollLeft -= 120 * 24;
+    await new Promise((r) => setTimeout(r, 300));
+    const days = [...document.querySelectorAll('.tl-header .tl-tick.major:not(.dst)')].map((t) => t.getBoundingClientRect().width);
+    return { dst, day: Math.max(0, ...days) };
+  });
+  const zs = stats(await recStop(zp));
+  results['zone: scroll across a 23-hour day'] = zs;
+  check(zs.over33 === 0 && !!zScroll.dst && /23/.test(zScroll.dst.text) && Math.abs(zScroll.dst.width - (zScroll.day * 23) / 24) < 2,
+    `zone (Europe/Stockholm): a scroll across the change paints every frame in time (${zs.over33} of ${zs.n} over 33 ms, max ${ms(zs.max)}); the day reads “${zScroll.dst?.text}” and is ${Math.round(zScroll.dst?.width ?? 0)} px against ${Math.round(zScroll.day)} for a day`);
+  // Drags: bars on the rows shown, each dragged so that its start lands at 02:30 on the day of the change.
+  const dst = await zp.evaluate(() => { const r = document.querySelector('.tl-header .tl-tick.dst').getBoundingClientRect(); return { left: r.left, width: r.width }; });
+  const target = dst.left + (dst.width / 23) * 2.5;
+  const zDrags = [];
+  await recStart(zp);
+  for (let k = 0; k < 6; k++) {
+    const b = await zp.evaluate(([k, target]) => {
+      const v = document.querySelector('.tl-viewport').getBoundingClientRect();
+      const pane = document.querySelector('.tl-labels').getBoundingClientRect().right;
+      const bars = [...document.querySelectorAll('.tl-body .bar:not(.milestone)')].map((e) => ({ id: e.dataset.id, r: e.getBoundingClientRect() }))
+        .filter((b) => b.r.width > 30 && b.r.left > pane + 20 && b.r.left < v.right - 200 && Math.abs(b.r.left - target) > 60 && b.r.top > v.top + 80 && b.r.bottom < v.bottom - 40);
+      const b = bars[(k * 5) % Math.max(1, bars.length)];
+      return b ? { id: b.id, x: b.r.left + 4, y: b.r.top + b.r.height / 2 } : null;
+    }, [k, target]);
+    if (!b) continue;
+    await zp.mouse.move(b.x + 6, b.y);
+    await zp.mouse.down();
+    await zp.mouse.move(target + 6, b.y, { steps: 24 });
+    await zp.mouse.up();
+    await zp.waitForTimeout(250);
+    zDrags.push(await zp.evaluate((id) => {
+      const e = document.querySelector(`.tl-body .bar[data-id="${id}"]`);
+      return { tip: e?.dataset.tip ?? '', label: e?.getAttribute('aria-label') ?? '' };
+    }, b.id));
+  }
+  const zd = stats(await recStop(zp));
+  results['zone: drags onto the day of the change'] = zd;
+  const skipped = zDrags.filter((d) => /28 Mar 02:/.test(d.tip));
+  const onDay = zDrags.filter((d) => /28 Mar/.test(d.tip));
+  check(zd.over33 === 0 && zDrags.length >= 5 && skipped.length === 0 && onDay.length > 0,
+    `zone (Europe/Stockholm): ${zDrags.length} drags onto 02:30 of the change paint every frame in time (${zd.over33} of ${zd.n} over 33 ms, max ${ms(zd.max)}); ${onDay.length} start on 28 March, none in the hour the clocks skip (${zDrags.map((d) => d.tip.split('\n').find((l) => /\d\d:\d\d/.test(l)) ?? '?').slice(0, 3).join(' | ')})`);
+  check(zErrors.length === 0, `zone: no page errors${zErrors.length ? ': ' + [...new Set(zErrors)].join(' | ') : ''}`);
+  await zp.close();
+}
+
+// ---- 0.7.0 part 3: right to left (the gallery's ?bench=timeline&locale=ar page: 20,000 events in Arabic, mirrored) ----
+if (hasGallery) {
+  const ap = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const aErrors = [];
+  ap.on('pageerror', (e) => aErrors.push(String(e)));
+  ap.on('console', (m) => { if (m.type() === 'error') aErrors.push(m.text()); });
+  await ap.goto(`${base}/demos/?bench=timeline&locale=ar&resources=${resources}&events=${perResource}`);
+  await ap.waitForSelector('.bar', { timeout: 120000 });
+  await ap.waitForTimeout(800);
+  const layout = await ap.evaluate(() => {
+    const v = document.querySelector('.tl-viewport').getBoundingClientRect();
+    const g = document.querySelector('.tl-labels').getBoundingClientRect();
+    return { namesRight: g.right > v.right - 20 && g.left > v.left + v.width / 2, dir: document.querySelector('.tl-viewport').dataset.loc?.split('|')[2] };
+  });
+  // Scroll: on through the plan and down the rows, as in the main scroll run.
+  await recStart(ap);
+  await ap.evaluate(async () => {
+    const vp = document.querySelector('.tl-viewport');
+    for (let i = 0; i < 600; i++) {
+      vp.scrollLeft += 20;
+      vp.scrollTop += 36;
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+  });
+  const as = stats(await recStop(ap));
+  results['right to left: scroll'] = as;
+  check(as.over33 === 0 && layout.namesRight, `right to left (ar): the names stand on the right (${layout.dir}) and a scroll paints every frame in time (${as.over33} of ${as.n} over 33 ms, max ${ms(as.max)})`);
+  // Drags to the left: later in right to left (the bar ends further left, its start later).
+  await ap.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 600; vp.scrollLeft = 400; });
+  await ap.waitForTimeout(400);
+  const moves = [];
+  await recStart(ap);
+  for (let k = 0; k < 6; k++) {
+    const b = await ap.evaluate((k) => {
+      const v = document.querySelector('.tl-viewport').getBoundingClientRect();
+      const g = document.querySelector('.tl-labels').getBoundingClientRect();
+      const bars = [...document.querySelectorAll('.tl-body .bar:not(.milestone)')].map((e) => ({ id: e.dataset.id, r: e.getBoundingClientRect() }))
+        .filter((b) => b.r.width > 40 && b.r.left > v.left + 260 && b.r.right < g.left - 40 && b.r.top > v.top + 100 && b.r.bottom < v.bottom - 60);
+      const b = bars[(k * 7) % Math.max(1, bars.length)];
+      return b ? { id: b.id, x: b.r.left + b.r.width / 2, y: b.r.top + b.r.height / 2, right: b.r.right } : null;
+    }, k);
+    if (!b) continue;
+    await ap.mouse.move(b.x, b.y);
+    await ap.mouse.down();
+    await ap.mouse.move(b.x - 180, b.y, { steps: 24 });
+    await ap.mouse.up();
+    await ap.waitForTimeout(250);
+    // In right to left a bar's start is its right edge: later is further left.
+    const after = await ap.evaluate((id) => document.querySelector(`.tl-body .bar[data-id="${id}"]`)?.getBoundingClientRect().right ?? null, b.id);
+    moves.push(after === null ? null : after - b.right);
+  }
+  const ad = stats(await recStop(ap));
+  results['right to left: drag to the left (later)'] = ad;
+  check(ad.over33 === 0 && moves.length >= 5 && moves.every((d) => d !== null && d < -60),
+    `right to left (ar): ${moves.length} drags to the left move their bars left, which is later (${moves.map((d) => Math.round(d ?? 0)).join(', ')} px), every frame in time (${ad.over33} of ${ad.n} over 33 ms, max ${ms(ad.max)})`);
+  check(aErrors.length === 0, `right to left: no page errors${aErrors.length ? ': ' + [...new Set(aErrors)].join(' | ') : ''}`);
+  await ap.close();
+
+  // By touch on a Pixel 7: a long press on a bar and a drag to the left moves it later; a swipe to the right scrolls on.
+  const { devices } = require('playwright');
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  const tp = await phone.newPage();
+  const tErrors = [];
+  tp.on('pageerror', (e) => tErrors.push(String(e)));
+  await tp.goto(`${base}/demos/?bench=timeline&locale=ar&resources=200&events=20`);
+  await tp.waitForSelector('.bar', { timeout: 120000 });
+  await tp.waitForTimeout(800);
+  const tc = await phone.newCDPSession(tp);
+  const wait = (n) => tp.waitForTimeout(n);
+  const t = (type, pts) => tc.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  await tp.evaluate(() => { document.querySelector('.tl-viewport').scrollLeft = 300; });
+  await wait(500);
+  const pick = () => tp.evaluate(() => {
+    const v = document.querySelector('.tl-viewport').getBoundingClientRect();
+    const g = document.querySelector('.tl-labels').getBoundingClientRect();
+    const bars = [...document.querySelectorAll('.tl-body .bar:not(.milestone)')].map((b) => ({ id: b.dataset.id, r: b.getBoundingClientRect() }))
+      .filter((b) => b.r.width > 30 && b.r.right < g.left - 10 && b.r.left > v.left + 70 && b.r.top > v.top + 60 && b.r.bottom < v.bottom - 30).sort((a, b) => b.r.width - a.r.width);
+    const x = bars[0];
+    return x ? { id: x.id, x: Math.round(x.r.left + x.r.width / 2), y: Math.round(x.r.top + x.r.height / 2), right: x.r.right } : null;
+  });
+  const tb = await pick();
+  let tMoved = null;
+  await recStart(tp);
+  if (tb) {
+    await t('touchStart', [{ x: tb.x, y: tb.y, id: 1 }]); await wait(650);
+    for (let i = 1; i <= 16; i++) { await t('touchMove', [{ x: tb.x - (60 * i) / 16, y: tb.y, id: 1 }]); await wait(16); }
+    await t('touchEnd', []); await wait(500);
+    tMoved = await tp.evaluate((id) => document.querySelector(`.tl-body .bar[data-id="${id}"]`)?.getBoundingClientRect().right ?? null, tb.id);
+  }
+  const sl0 = await tp.evaluate(() => document.querySelector('.tl-viewport').scrollLeft);
+  await t('touchStart', [{ x: 60, y: 500, id: 1 }]);
+  for (let i = 1; i <= 12; i++) { await t('touchMove', [{ x: 60 + 15 * i, y: 500, id: 1 }]); await wait(16); }
+  await t('touchEnd', []); await wait(600);
+  const sl1 = await tp.evaluate(() => document.querySelector('.tl-viewport').scrollLeft);
+  const td = stats(await recStop(tp));
+  results['right to left, touch (Pixel 7): drag and swipe'] = td;
+  check(!!tb && tMoved !== null && tMoved < tb.right - 30 && sl1 > sl0 && td.over33 === 0 && tErrors.length === 0,
+    `right to left, touch (Pixel 7): a long press and a drag to the left moves the bar later (${Math.round((tMoved ?? 0) - (tb?.right ?? 0))} px), a swipe to the right scrolls on (${sl0} → ${sl1}), every frame in time (${td.over33} of ${td.n} over 33 ms)${tErrors.length ? ': ' + [...new Set(tErrors)].join(' | ') : ''}`);
   await phone.close();
 }
 

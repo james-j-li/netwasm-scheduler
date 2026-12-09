@@ -133,8 +133,8 @@ public static partial class TimelineExport
             sb.Append(Chart.Draw(timeline, page.Window));
         }
 
-        var date = options.Date ?? TimeText.LongDay(TimelineModel.LocalNow()) + " " + TimeText.Int(TimelineModel.LocalNow().Year);
-        ExportJs.Print(timeline.InstanceKey, layout.PageCss, layout.ContentWidth, layout.ContentHeight, layout.ChartHeight, options.Title, date, sb.ToString(), options.PreviewInto ?? "");
+        var date = options.Date ?? timeline.Locale.LongDay(TimelineModel.LocalNow()) + " " + TimeText.Int(TimelineModel.LocalNow().Year);
+        ExportJs.Print(timeline.InstanceKey, layout.PageCss, layout.ContentWidth, layout.ContentHeight, layout.ChartHeight, options.Title ?? timeline.Locale[TimelineText.PrintTitle], date, sb.ToString(), options.PreviewInto ?? "");
         return layout;
     }
 }

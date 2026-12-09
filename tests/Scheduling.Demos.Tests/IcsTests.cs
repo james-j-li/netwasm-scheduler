@@ -1,4 +1,5 @@
 using System.Text;
+using Scheduling.Recurrence;
 using Scheduling.Sources;
 
 namespace Scheduling.Demos.Tests;
@@ -274,5 +275,92 @@ public class IcsTests
         var friday = await configured.Fetch(new SourceRange(new DateTime(2027, 3, 19), new DateTime(2027, 3, 20)), CancellationToken.None);
         var closed = Assert.Single(friday.Events);
         Assert.Equal(TimeSpan.FromHours(8), closed.Work); // a day at AllDayWork
+    }
+
+    // ---- 0.7.0 part 3: repeating events ----------------------------------------------------------------
+
+    private static string Describe(RecurringSeries x) =>
+        x.Id + "|" + x.Name + "|" + x.ResourceId + "|" + x.Start.ToString("s") + "|" + x.Work + "|" + x.Rule
+        + "|ex:" + string.Join(",", x.Exceptions.OrderBy(d => d).Select(d => d.ToString("s")))
+        + "|rd:" + string.Join(",", x.ExtraDates.OrderBy(d => d).Select(d => d.ToString("s")))
+        + "|ov:" + string.Join(",", x.Overrides.OrderBy(p => p.Key).Select(p => p.Key.ToString("s") + "=" + p.Value.Start?.ToString("s") + "/" + p.Value.Work + "/" + p.Value.Name + "/" + p.Value.ResourceId));
+
+    [Fact]
+    public void A_google_series_expands_without_its_exdates()
+    {
+        var r = Ics.Import(Sample("google.ics"), Utc);
+        var s = new Schedule(new WorkCalendar(TimeSpan.Zero, TimeSpan.FromHours(24), Enum.GetValues<DayOfWeek>()), new DateTime(2027, 3, 1));
+        var rows = new Dictionary<string, int>();
+        var set = new SeriesSet(s);
+        Ics.AddTo(s, r, e => rows.TryGetValue(e.Location ?? "Other", out var id) ? id : rows[e.Location ?? "Other"] = s.AddResource(e.Location ?? "Other").Id, set);
+        var standup = Assert.Single(set.Series, x => x.Name == "Monday stand-up");
+        set.ShowRange(new DateTime(2027, 3, 1), new DateTime(2027, 7, 1));
+        var held = s.Events.Where(e => !e.IsRemoved && e.SeriesId == standup.Id).Select(e => e.Start).OrderBy(d => d).ToList();
+        Assert.Equal(8, held.Count); // COUNT=10, less two EXDATEs
+        Assert.DoesNotContain(new DateTime(2027, 3, 29, 12, 0, 0), held);
+        Assert.DoesNotContain(new DateTime(2027, 4, 5, 12, 0, 0), held);
+        Assert.Equal(new DateTime(2027, 3, 15, 12, 0, 0), held[0]);
+    }
+
+    [Fact]
+    public void Series_with_exclusions_extra_dates_and_changed_instances_round_trip()
+    {
+        var s = new Schedule(new WorkCalendar(TimeSpan.Zero, TimeSpan.FromHours(24), Enum.GetValues<DayOfWeek>()), new DateTime(2027, 3, 1));
+        var a = s.AddResource("Bay 1").Id;
+        var b = s.AddResource("Bay 2").Id;
+        var set = new SeriesSet(s);
+        var weekly = new RecurringSeries("weekly@test", "Inspection", a, new DateTime(2027, 3, 1, 9, 0, 0), TimeSpan.FromHours(2),
+                RecurrenceRule.Weekly(new[] { DayOfWeek.Monday, DayOfWeek.Wednesday }, until: new DateTime(2027, 5, 31, 23, 59, 59)))
+            .WithException(new DateTime(2027, 3, 10, 9, 0, 0))
+            .WithExtraDates(new[] { new DateTime(2027, 3, 13, 10, 0, 0) })
+            .WithOverride(new DateTime(2027, 3, 15, 9, 0, 0), new OccurrenceOverride { Start = new DateTime(2027, 3, 15, 13, 0, 0), Name = "Inspection (late)" })
+            .WithOverride(new DateTime(2027, 3, 22, 9, 0, 0), new OccurrenceOverride { Work = TimeSpan.FromHours(3), ResourceId = b });
+        var monthly = new RecurringSeries("monthly@test", "Count stock", b, new DateTime(2027, 3, 31, 16, 0, 0), TimeSpan.FromHours(1),
+            RecurrenceRule.Parse("FREQ=MONTHLY;BYDAY=-1FR;COUNT=6"));
+        set.AddSeries(weekly);
+        set.AddSeries(monthly);
+        s.AddEvent("One-off", a, TimeSpan.FromHours(1), new DateTime(2027, 3, 3, 14, 0, 0));
+        s.ScheduleAll();
+        set.ShowRange(new DateTime(2027, 3, 1), new DateTime(2027, 4, 1));
+
+        var text = Ics.Export(s, set, options: new IcsExportOptions { Stamp = new DateTime(2027, 3, 1) });
+        Assert.Contains("RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270531T235959Z", text);
+        Assert.Contains("EXDATE:20270310T090000Z", text);
+        Assert.Contains("RDATE:20270313T100000Z", text);
+        Assert.Equal(2, text.Split("RECURRENCE-ID:").Length - 1);
+        Assert.Equal(1, text.Split("SUMMARY:One-off").Length - 1);
+        Assert.Equal(5, text.Split("BEGIN:VEVENT").Length - 1); // each series once and its two changed instances, not each occurrence
+
+        var back = Ics.Import(text, Utc);
+        var s2 = new Schedule(s.Calendar, s.ProjectStart);
+        var rows = new Dictionary<string, int>();
+        var set2 = new SeriesSet(s2);
+        var placed = Ics.AddTo(s2, back, e => rows.TryGetValue(e.Resource!, out var id) ? id : rows[e.Resource!] = s2.AddResource(e.Resource!).Id, set2);
+        Assert.Single(placed.EventIds);
+        Assert.Equal(Describe(weekly), Describe(set2.Find("weekly@test")!));
+        Assert.Equal(Describe(monthly), Describe(set2.Find("monthly@test")!));
+
+        // The same occurrences, at the same times, once shown.
+        set2.ShowRange(new DateTime(2027, 3, 1), new DateTime(2027, 4, 1));
+        string Held(Schedule x) => string.Join("\n", x.Events.Where(e => !e.IsRemoved).OrderBy(e => e.Start).ThenBy(e => e.Name)
+            .Select(e => e.Name + "|" + x.Resources[e.ResourceId].Name + "|" + e.Start.ToString("s") + "|" + e.End.ToString("s") + "|" + e.SeriesId + "|" + e.OccurrenceDate?.ToString("s")));
+        Assert.Equal(Held(s), Held(s2));
+    }
+
+    [Fact]
+    public void Series_json_round_trips_and_a_feed_answer_carries_series()
+    {
+        var series = new RecurringSeries("s1", "Check \"A\"", 3, new DateTime(2027, 3, 1, 9, 0, 0), TimeSpan.FromMinutes(90), RecurrenceRule.Parse("FREQ=MONTHLY;BYDAY=2TU;UNTIL=20271231T000000"))
+            .WithException(new DateTime(2027, 4, 13, 9, 0, 0))
+            .WithExtraDates(new[] { new DateTime(2027, 5, 2, 9, 0, 0) })
+            .WithOverride(new DateTime(2027, 6, 8, 9, 0, 0), new OccurrenceOverride { Start = new DateTime(2027, 6, 8, 11, 0, 0), Work = TimeSpan.FromHours(2), Name = "Late" })
+            .WithSkipNonWorking(true);
+        var json = SeriesJson.Write(series, r => "row" + r);
+        var back = Assert.Single(SeriesJson.Parse("[" + json + "]"));
+        Assert.Equal("row3", back.Resource);
+        Assert.True(back.Series.WithResource(3).SameAs(series), json);
+
+        var feed = JsonFeedSource.Parse("{\"events\":[],\"series\":[" + json + ",{\"id\":\"bad\",\"rule\":\"\"}]}");
+        Assert.Equal("s1", Assert.Single(feed.Series!).Series.Id);
     }
 }

@@ -62,8 +62,8 @@ public sealed class PrintOptions
     /// <summary>The chart's time is spread over this many pages side by side (1 to 20); rows run on to more pages below.</summary>
     public int PagesWide { get; init; } = 1;
 
-    /// <summary>The title at the top of every page. Default "Schedule".</summary>
-    public string Title { get; init; } = "Schedule";
+    /// <summary>The title at the top of every page; null: the timeline's locale's word ("Schedule").</summary>
+    public string? Title { get; init; }
 
     /// <summary>The date at the top right of every page; null: today.</summary>
     public string? Date { get; init; }
