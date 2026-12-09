@@ -1,0 +1,580 @@
+// 0.8.0: the calendar's per-frame work. C# (CalendarModel.Command) hears about a gesture once, when it ends; while it runs
+// only transforms and a few styles change, so a drag allocates nothing per frame beyond the browser's own event objects.
+//
+// The time grid: x is the day column (data-col-w px a column), y the axis minute (data-hour-px px an hour); C# maps a column
+// and an axis minute to an instant (daylight-saving days included). The month: the day under the pointer counts from the
+// first cell. Mouse: drag at once. Touch: a swipe scrolls (or, sideways, changes the days), a tap selects, a long press lifts
+// an event or draws a range; the edges of a selected event resize at once.
+
+const cals = new Map(); // key -> state
+let answer = "ok";
+
+export function say(what) { answer = what; }
+
+const buzz = () => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); } catch { /* none */ } };
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function attach(root, command) {
+  const key = root.getAttribute("data-cal");
+  const st = { root, command, drag: null, press: 0, hoverTimer: 0, swipe: null, offs: [] };
+  cals.set(key, st);
+  const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); st.offs.push(() => target.removeEventListener(type, fn, opts)); };
+
+  let lastW = -1, lastH = -1;
+  const ro = new ResizeObserver(() => {
+    const w = Math.round(root.clientWidth), h = Math.round(root.clientHeight);
+    if (w === lastW && h === lastH) return;
+    lastW = w; lastH = h;
+    command(`size:${w}:${h}`);
+  });
+  ro.observe(root);
+  st.offs.push(() => ro.disconnect());
+  const tick = setInterval(() => command("tick"), 60000);
+  st.offs.push(() => clearInterval(tick));
+
+  on(root, "pointerdown", (e) => down(st, e));
+  on(root, "pointermove", (e) => move(st, e));
+  on(root, "pointerup", (e) => up(st, e, false));
+  on(root, "pointercancel", (e) => up(st, e, true));
+  on(root, "dblclick", (e) => {
+    const ev = e.target.closest?.(".cal-ev");
+    if (ev) command(`dbl:${ev.dataset.id}:${e.clientX | 0}:${e.clientY | 0}:0`);
+  });
+  on(root, "contextmenu", (e) => menu(st, e));
+  on(root, "keydown", (e) => keydown(st, e));
+  on(root, "click", (e) => click(st, e));
+  on(root, "pointerover", (e) => hoverIn(st, e));
+  // Once something is lifted, a finger moving must not scroll the page.
+  on(root, "touchmove", (e) => { if (st.drag?.lifted || st.swipe?.on) e.preventDefault(); }, { passive: false });
+  on(window, "keydown", (e) => { if (e.key === "Escape" && st.drag) { e.preventDefault(); cancel(st); } }, true);
+}
+
+export function detach(key) {
+  const st = cals.get(key);
+  if (!st) return;
+  cancel(st);
+  for (const off of st.offs) off();
+  cals.delete(key);
+}
+
+function rootOf(key) { return cals.get(key)?.root; }
+
+const evOf = (root, id) => root?.querySelector(`.cal-ev[data-id="${id}"]`);
+
+export function shake(key, id) {
+  const el = evOf(rootOf(key), id);
+  if (!el || still()) return;
+  el.classList.remove("shake");
+  void el.offsetWidth;
+  el.classList.add("shake");
+  el.addEventListener("animationend", () => el.classList.remove("shake"), { once: true });
+}
+
+export function rect(key, id) {
+  const el = evOf(rootOf(key), id);
+  if (!el) return "";
+  const r = el.getBoundingClientRect();
+  return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}`;
+}
+
+export function scrollTo(key, y) {
+  const sc = rootOf(key)?.querySelector(".cal-scroll");
+  if (!sc || sc.classList.contains("cal-month-scroll")) return;
+  sc.scrollTop = Math.max(0, y);
+}
+
+export function reveal(key, id) {
+  const root = rootOf(key);
+  const el = root && document.getElementById(id);
+  if (!el) return;
+  const sc = root.querySelector(".cal-scroll");
+  const head = (root.querySelector(".cal-head")?.offsetHeight ?? 0) + (root.querySelector(".cal-allday")?.offsetHeight ?? 0);
+  const r = el.getBoundingClientRect(), s = sc.getBoundingClientRect();
+  if (r.top < s.top + head) sc.scrollTop -= s.top + head - r.top + 4;
+  else if (r.bottom > s.bottom) sc.scrollTop += r.bottom - s.bottom + 4;
+  const sx = sc.scrollLeft;
+  if (r.left < s.left) sc.scrollLeft = sx - (s.left - r.left);
+  else if (r.right > s.right) sc.scrollLeft = sx + (r.right - s.right);
+}
+
+export function renameStart(key, id, name) {
+  const st = cals.get(key);
+  if (!st) return;
+  st.root.querySelector(".cal-rename")?.remove();
+  let tries = 0;
+  const open = () => {
+    const el = evOf(st.root, id);
+    if (!el) { if (++tries < 120) requestAnimationFrame(open); return; }
+    const r = el.getBoundingClientRect(), o = st.root.getBoundingClientRect();
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "cal-rename";
+    input.value = name;
+    input.setAttribute("aria-label", el.getAttribute("aria-label") ?? name);
+    input.style.left = `${Math.round(r.left - o.left)}px`;
+    input.style.top = `${Math.round(r.top - o.top)}px`;
+    input.style.width = `${Math.max(Math.round(r.width), 160)}px`;
+    let done = false;
+    const close = (keep) => {
+      if (done) return;
+      done = true;
+      const value = input.value;
+      input.remove();
+      focusGrid(st);
+      if (keep && value.trim() && value !== name) st.command(`rename:${id}:${value}`);
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); close(true); }
+      else if (e.key === "Escape") { e.preventDefault(); close(false); }
+    });
+    input.addEventListener("blur", () => close(true));
+    input.addEventListener("pointerdown", (e) => e.stopPropagation());
+    st.root.append(input);
+    input.focus({ preventScroll: true });
+    input.select();
+  };
+  requestAnimationFrame(open);
+}
+
+function focusGrid(st) { st.root.querySelector(".cal-grid, .cal-month")?.focus({ preventScroll: true }); }
+
+// ---- geometry --------------------------------------------------------------------------------------------------------
+
+const rtl = (st) => st.root.getAttribute("dir") === "rtl";
+const num = (el, name, d) => { const v = el?.getAttribute(name); return v == null ? d : +v; };
+const keysOf = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey || e.metaKey ? 2 : 0) | (e.altKey ? 4 : 0);
+
+// The time grid: the column and the axis minute under a client point (unclamped), snapped.
+function gridAt(st, x, y, snap = true) {
+  const g = st.root.querySelector(".cal-grid");
+  if (!g) return null;
+  const r = g.getBoundingClientRect();
+  const w = num(g, "data-col-w", 100), px = num(g, "data-hour-px", 48), cols = num(g, "data-cols", 7), sn = num(g, "data-snap", 15);
+  const dx = rtl(st) ? r.right - x : x - r.left;
+  const col = Math.max(0, Math.min(cols - 1, Math.floor(dx / w)));
+  let min = ((y - r.top) / px) * 60;
+  if (snap) min = Math.round(min / sn) * sn;
+  min = Math.max(0, Math.min(num(g, "data-minutes", 1440), min));
+  return { col, min, w, px, sn, inside: dx >= 0 && dx < cols * w };
+}
+
+// The month (or the all-day strip): the day index under a client point.
+function dayAt(st, x, y) {
+  const strip = st.root.querySelector(".cal-strip");
+  const m = st.root.querySelector(".cal-month");
+  if (m) {
+    const r = m.getBoundingClientRect();
+    const w = num(m, "data-cell-w", 100), cols = num(m, "data-cols", 7), wk = num(m, "data-wk", 0);
+    const dx = (rtl(st) ? r.right - x : x - r.left) - wk;
+    const col = Math.max(0, Math.min(cols - 1, Math.floor(dx / w)));
+    const weeks = m.querySelectorAll(".cal-week");
+    let row = weeks.length - 1;
+    for (let i = 0; i < weeks.length; i++) {
+      const b = weeks[i].getBoundingClientRect();
+      if (y < b.bottom) { row = i; break; }
+    }
+    return Math.max(0, row) * cols + col;
+  }
+  if (strip) {
+    const g = st.root.querySelector(".cal-grid");
+    const r = strip.getBoundingClientRect();
+    const w = num(g, "data-col-w", 100), cols = num(g, "data-cols", 7);
+    const dx = rtl(st) ? r.right - x : x - r.left;
+    return Math.max(0, Math.min(cols - 1, Math.floor(dx / w)));
+  }
+  return 0;
+}
+
+const overStrip = (st, y) => {
+  const s = st.root.querySelector(".cal-allday");
+  if (!s) return false;
+  const r = s.getBoundingClientRect();
+  return y >= r.top && y < r.bottom;
+};
+
+// ---- pointer ---------------------------------------------------------------------------------------------------------
+
+function pressDelays(st) {
+  const [ev, sel] = (st.root.getAttribute("data-press") ?? "450,450").split(",").map(Number);
+  return { ev: ev || 450, sel: sel || 450 };
+}
+
+function down(st, e) {
+  if (e.button !== 0 && e.pointerType === "mouse") return;
+  if (e.target.closest?.("button, input, .cal-pop, .cal-daylist")) return;
+  if (st.drag) return;
+  const touch = e.pointerType !== "mouse";
+  const readonly = st.root.hasAttribute("data-readonly");
+  const ev = e.target.closest?.(".cal-ev");
+  const edge = e.target.closest?.(".cal-edge");
+  const month = !!st.root.querySelector(".cal-month");
+  const inGrid = !!e.target.closest?.(".cal-grid");
+  const inStrip = !!e.target.closest?.(".cal-strip");
+  const inMonth = !!e.target.closest?.(".cal-month");
+  if (!ev && !inGrid && !inStrip && !inMonth) return;
+  const d = {
+    id: ev ? +ev.dataset.id : -1, el: ev, mode: "press", touch, x: e.clientX, y: e.clientY, pid: e.pointerId,
+    lifted: false, moved: false, edge: edge?.dataset.edge ?? null, strip: !!ev?.closest(".cal-strip"), bar: !!ev?.closest(".cal-strip, .cal-bars"),
+    month, keys: keysOf(e), start: null, last: null, draft: null, can: true,
+  };
+  if (ev) {
+    d.kind = d.edge ? d.edge : "move";
+    d.start = month || d.strip ? { day: dayAt(st, e.clientX, e.clientY) } : gridAt(st, e.clientX, e.clientY);
+    d.top = +(ev.dataset.top ?? 0);
+    d.mins = +(ev.dataset.min ?? 0);
+    d.col = +(ev.dataset.col ?? 0);
+  } else {
+    d.kind = inGrid ? "draw" : "days";
+    d.start = inGrid ? gridAt(st, e.clientX, e.clientY, false) : { day: dayAt(st, e.clientX, e.clientY) };
+    if (inGrid) d.start.min = Math.floor(d.start.min / d.start.sn) * d.start.sn;
+  }
+  st.drag = d;
+  // The edges of a selected event resize at once, by touch too; the rest of an event lifts after a long press.
+  if (touch) {
+    const delays = pressDelays(st);
+    if (ev && d.edge && ev.classList.contains("selected") && !readonly) lift(st, e);
+    else if (!readonly) {
+      clearTimeout(st.press);
+      st.press = setTimeout(() => { if (st.drag === d && !d.moved) { buzz(); lift(st, null); } }, ev ? delays.ev : delays.sel);
+    }
+    // A sideways swipe on the time grid or the month changes the days (the grid scrolls up and down by itself).
+    st.swipe = { x: e.clientX, y: e.clientY, on: false, dx: 0 };
+  }
+}
+
+// The gesture becomes a drag: asks C# first (a drag hook may refuse), then follows the pointer.
+function lift(st, e) {
+  const d = st.drag;
+  if (!d || d.lifted) return;
+  if (st.root.hasAttribute("data-readonly")) return;
+  if (d.id >= 0) {
+    const lock = d.kind === "move" ? "lock-x" : d.kind === "end" ? "lock-e" : "lock-s";
+    if (d.el.classList.contains("locked") || d.el.classList.contains(lock)) { shakeEl(d.el); st.drag = null; return; }
+    answer = "ok";
+    if ((st.root.getAttribute("data-hooks") ?? "").includes("g")) st.command(`ds:${d.id}:${d.kind}:${d.touch ? 1 : 0}`);
+    if (answer === "no") { shakeEl(d.el); st.drag = null; return; }
+    d.el.classList.add("lifted");
+    // Every piece of the event follows the one held.
+    d.pieces = [...st.root.querySelectorAll(`.cal-ev[data-id="${d.id}"]`)];
+    for (const p of d.pieces) p.classList.add("dragging");
+  } else {
+    d.draft = document.createElement("div");
+    d.draft.className = "cal-draft";
+    d.draft.setAttribute("aria-hidden", "true");
+    (d.kind === "draw" ? st.root.querySelector(".cal-events") : st.root.querySelector(".cal-strip, .cal-bars"))?.append(d.draft);
+  }
+  d.lifted = true;
+  try { st.root.setPointerCapture(d.pid); } catch { /* gone */ }
+  if (st.swipe) st.swipe = null;
+  if (e) follow(st, e.clientX, e.clientY);
+  else follow(st, d.x, d.y);
+}
+
+function shakeEl(el) {
+  if (!el || still()) return;
+  el.classList.remove("shake");
+  void el.offsetWidth;
+  el.classList.add("shake");
+  el.addEventListener("animationend", () => el.classList.remove("shake"), { once: true });
+}
+
+function move(st, e) {
+  const d = st.drag;
+  if (!d || e.pointerId !== d.pid) return;
+  const dist = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+  if (!d.lifted) {
+    if (d.touch) {
+      const s = st.swipe;
+      if (dist > 8) { clearTimeout(st.press); d.moved = true; }
+      if (s && !s.on && Math.abs(e.clientX - s.x) > 12 && Math.abs(e.clientX - s.x) > 1.5 * Math.abs(e.clientY - s.y)) s.on = true;
+      if (s?.on) swipeMove(st, e.clientX - s.x);
+      return;
+    }
+    if (dist < 4) return;
+    d.moved = true;
+    lift(st, e);
+    return;
+  }
+  d.moved = d.moved || dist >= 4;
+  follow(st, e.clientX, e.clientY);
+}
+
+// Where the drag is: an event's pieces move or stretch, a draft covers the drawn range.
+function follow(st, x, y) {
+  const d = st.drag;
+  if (!d) return;
+  if (d.id >= 0) {
+    if (d.month || (d.strip && !st.root.querySelector(".cal-grid")) || (d.bar && d.kind === "move" && overStrip(st, y)) || d.strip && d.kind !== "move") {
+      // A bar: whole days. Over the strip a dragged block becomes a bar ("allday").
+      const day = dayAt(st, x, y);
+      d.last = { day, toStrip: !d.bar };
+      const by = day - d.start.day;
+      if (d.kind === "move") {
+        const w = d.month ? num(st.root.querySelector(".cal-month"), "data-cell-w", 100) : num(st.root.querySelector(".cal-grid"), "data-col-w", 100);
+        const rows = d.month ? Math.floor(day / 7) - Math.floor(d.start.day / 7) : 0;
+        const cols = d.month ? (day % 7) - (d.start.day % 7) : by;
+        const rowH = d.month ? (st.root.querySelector(".cal-week")?.offsetHeight ?? 100) : 0;
+        const sx = (rtl(st) ? -1 : 1) * cols * w;
+        for (const p of d.pieces) p.style.transform = `translate(${sx}px, ${rows * rowH}px)`;
+      } else {
+        d.el.classList.add("stretch");
+        d.el.dataset.to = day;
+      }
+      return;
+    }
+    const at = gridAt(st, x, y);
+    if (!at) return;
+    if (d.kind === "move" && d.bar) {
+      // A bar out of the strip into the grid: a timed block where it is dropped.
+      d.last = { col: at.col, min: at.min, timed: true };
+      d.el.style.transform = `translate(${x - d.x}px, ${y - d.y}px)`;
+      return;
+    }
+    if (d.kind === "move" && overStrip(st, y)) {
+      d.last = { col: at.col, allday: true };
+      d.el.style.transform = `translate(${x - d.x}px, ${y - d.y}px)`;
+      return;
+    }
+    d.last = at;
+    if (d.kind === "move") {
+      const dc = at.col - d.start.col;
+      const dm = at.min - d.start.min;
+      d.last = { col: d.col + dc, min: Math.max(0, d.top + dm), grab: d.col };
+      const sx = (rtl(st) ? -1 : 1) * dc * at.w;
+      const sy = Math.round(dm * at.px / 60);
+      for (const p of d.pieces) p.style.transform = `translate(${sx}px, ${sy}px)`;
+    } else if (d.kind === "end") {
+      const min = d.col === at.col ? Math.max(d.top + at.sn, at.min) : at.min;
+      d.last = { col: at.col, min, grab: d.col };
+      if (at.col === d.col) d.el.style.height = `${Math.max(Math.round((min - d.top) * at.px / 60), 12)}px`;
+      else d.el.classList.add("stretch");
+    } else if (d.kind === "start") {
+      const min = d.col === at.col ? Math.min(d.top + d.mins - at.sn, at.min) : at.min;
+      d.last = { col: at.col, min, grab: d.col };
+      if (at.col === d.col) {
+        const top0 = Math.round(d.top * at.px / 60), top1 = Math.round(min * at.px / 60);
+        d.el.style.transform = `translateY(${top1 - top0}px)`;
+        d.el.style.height = `${Math.max(d.el.offsetHeight - (top1 - top0) + (parseFloat(d.el.dataset.h0 ?? "0") || 0), 12)}px`;
+        if (!d.el.dataset.h0) d.el.dataset.h0 = "0";
+      }
+    }
+    if ((st.root.getAttribute("data-hooks") ?? "").includes("m") && d.last.col != null && d.last.min != null) {
+      const key = `${d.last.col}:${d.last.min}`;
+      if (key !== d.sent) { d.sent = key; st.command(`dm:${d.id}:${d.last.col}:${d.last.min}`); }
+    }
+    return;
+  }
+  // Drawing a range.
+  if (d.kind === "draw") {
+    const at = gridAt(st, x, y, false);
+    if (!at) return;
+    const c0 = Math.min(d.start.col, at.col), c1 = Math.max(d.start.col, at.col);
+    let m0 = d.start.min, m1 = Math.ceil(at.min / at.sn) * at.sn;
+    if (at.col === d.start.col && m1 <= m0) { m1 = m0 + at.sn; m0 = Math.floor(at.min / at.sn) * at.sn; if (m0 >= d.start.min) m0 = d.start.min; m1 = Math.max(m1, d.start.min + at.sn); }
+    if (at.col < d.start.col) { m0 = Math.floor(at.min / at.sn) * at.sn; m1 = d.start.min + at.sn; }
+    d.last = { c0: at.col < d.start.col ? at.col : d.start.col, m0, c1: at.col < d.start.col ? d.start.col : at.col, m1 };
+    const top = Math.round(m0 * at.px / 60), bottom = Math.round(m1 * at.px / 60);
+    const side = rtl(st) ? "right" : "left";
+    d.draft.style[side] = `${c0 * at.w}px`;
+    d.draft.style.width = `${(c1 - c0 + 1) * at.w - 2}px`;
+    d.draft.style.top = `${top}px`;
+    d.draft.style.height = `${Math.max(bottom - top, 8)}px`;
+    if (c0 !== c1) d.draft.classList.add("multi");
+    else d.draft.classList.remove("multi");
+    if ((st.root.getAttribute("data-hooks") ?? "").includes("v")) {
+      const key = `${d.last.c0}:${d.last.m0}:${d.last.c1}:${d.last.m1}`;
+      if (key !== d.asked) {
+        d.asked = key;
+        answer = "ok";
+        st.command(`sq:${key}`);
+        d.can = answer !== "no";
+        d.draft.classList.toggle("no", !d.can);
+      }
+    }
+    return;
+  }
+  // Days: across the strip or the month.
+  const day = dayAt(st, x, y);
+  d.last = { d0: Math.min(d.start.day, day), d1: Math.max(d.start.day, day) };
+  for (const c of st.root.querySelectorAll(".cal-cell.picked, .cal-adcell.picked")) c.classList.remove("picked");
+  const cells = st.root.querySelectorAll(".cal-cell, .cal-adcell");
+  for (const c of cells) {
+    const i = +(c.dataset.day ?? c.dataset.col ?? -1);
+    if (i >= d.last.d0 && i <= d.last.d1) c.classList.add("picked");
+  }
+  if (d.draft) d.draft.style.display = "none";
+}
+
+function up(st, e, cancelled) {
+  const d = st.drag;
+  clearTimeout(st.press);
+  if (st.swipe?.on) { swipeEnd(st, cancelled ? 0 : e.clientX - st.swipe.x); st.swipe = null; st.drag = null; return; }
+  st.swipe = null;
+  if (!d || e.pointerId !== d.pid) return;
+  if (cancelled && !d.lifted) { st.drag = null; return; }
+  if (cancelled) { cancel(st); return; }
+  if (!d.lifted) {
+    st.drag = null;
+    if (d.moved && d.touch) return; // a scroll
+    // A tap or a click.
+    const t = d.touch ? 1 : 0;
+    if (d.id >= 0) {
+      st.command(`sel:${d.id}:${d.keys}:${e.clientX | 0}:${e.clientY | 0}:${t}`);
+      focusGrid(st);
+      return;
+    }
+    if (d.kind === "draw") {
+      const at = gridAt(st, e.clientX, e.clientY, false);
+      if (at) st.command(`click:${at.col}:${Math.floor(at.min / at.sn) * at.sn}:${e.clientX | 0}:${e.clientY | 0}:${d.keys}:${t}`);
+    } else {
+      const day = dayAt(st, e.clientX, e.clientY);
+      if (d.month && st.root.classList.contains("cal-narrow")) st.command(`phoneday:${day}`);
+      else st.command(`clickday:${day}:${e.clientX | 0}:${e.clientY | 0}:${d.keys}:${t}`);
+    }
+    focusGrid(st);
+    return;
+  }
+  finish(st, d);
+}
+
+function finish(st, d) {
+  const t = d.touch ? 1 : 0;
+  const l = d.last;
+  reset(st, d);
+  st.drag = null;
+  if (!l) { if (d.id >= 0) st.command("de"); return; }
+  if (d.id >= 0) {
+    if (d.month) {
+      if (d.kind === "move") st.command(`mdrop:${d.id}:move:${l.day - d.start.day}`);
+      else st.command(`mdrop:${d.id}:${d.kind}:${l.day}`);
+    } else if (l.allday) st.command(`drop:${d.id}:allday:${l.col}:0:0`);
+    else if (l.timed) st.command(`drop:${d.id}:timed:${l.col}:${l.min}:0`);
+    else if (d.strip && d.kind === "move") st.command(`drop:${d.id}:days:${l.day}:0:${d.start.day}`);
+    else if (d.strip && l.day != null) st.command(`drop:${d.id}:${d.kind === "end" ? "allday" : "allday"}:${l.day}:0:0`);
+    else st.command(`drop:${d.id}:${d.kind}:${l.col}:${l.min}:${l.grab ?? l.col}`);
+    focusGrid(st);
+    return;
+  }
+  if (d.kind === "draw") {
+    if (d.can) st.command(`create:${l.c0}:${l.m0}:${l.c1}:${l.m1}:${t}`);
+  } else if (l.d0 != null) {
+    st.command(`createday:${l.d0}:${l.d1}:${t}`);
+  }
+  focusGrid(st);
+}
+
+// Puts everything a drag changed back (C# redraws what was dropped).
+function reset(st, d) {
+  for (const p of d.pieces ?? []) { p.style.transform = ""; p.classList.remove("dragging"); }
+  if (d.el) {
+    d.el.style.transform = "";
+    d.el.style.height = "";
+    delete d.el.dataset.h0;
+    d.el.classList.remove("lifted", "stretch");
+  }
+  d.draft?.remove();
+  for (const c of st.root.querySelectorAll(".cal-cell.picked, .cal-adcell.picked")) c.classList.remove("picked");
+  try { st.root.releasePointerCapture(d.pid); } catch { /* gone */ }
+}
+
+function cancel(st) {
+  const d = st.drag;
+  clearTimeout(st.press);
+  if (st.swipe?.on) swipeEnd(st, 0);
+  st.swipe = null;
+  if (!d) return;
+  st.drag = null;
+  const lifted = d.lifted;
+  reset(st, d);
+  if (lifted && d.id >= 0) st.command("de");
+}
+
+// ---- swipes (a phone) ------------------------------------------------------------------------------------------------
+
+function swipeLayers(st) {
+  return st.root.querySelectorAll(".cal-heads, .cal-strip, .cal-grid, .cal-month");
+}
+
+function swipeMove(st, dx) {
+  st.swipe.dx = dx;
+  if (st.drag) clearTimeout(st.press);
+  for (const el of swipeLayers(st)) el.style.transform = `translateX(${Math.round(dx)}px)`;
+}
+
+function swipeEnd(st, dx) {
+  const month = !!st.root.querySelector(".cal-month");
+  const w = month ? st.root.clientWidth : num(st.root.querySelector(".cal-grid"), "data-col-w", 100);
+  let n = Math.round(-dx / w);
+  if (n === 0 && Math.abs(dx) > Math.min(60, w / 3)) n = dx < 0 ? 1 : -1;
+  if (month) n = Math.sign(n);
+  if (rtl(st)) n = -n;
+  const layers = swipeLayers(st);
+  if (n === 0 || still()) {
+    for (const el of layers) el.style.transform = "";
+    if (n !== 0) st.command(`shift:${n}`);
+    return;
+  }
+  // Snap: the days slide to the next column (or month), then C# redraws them in place.
+  const to = month ? (dx < 0 ? -w : w) : -n * w * (rtl(st) ? -1 : 1);
+  for (const el of layers) { el.style.transition = "transform 140ms ease-out"; el.style.transform = `translateX(${Math.round(to)}px)`; }
+  setTimeout(() => {
+    for (const el of swipeLayers(st)) { el.style.transition = ""; el.style.transform = ""; }
+    st.command(`shift:${n}`);
+  }, 140);
+}
+
+// ---- clicks, menus, hover, keys --------------------------------------------------------------------------------------
+
+function click(st, e) {
+  const nav = e.target.closest?.("[data-nav]");
+  if (nav) { e.preventDefault(); st.command(`nav:${nav.dataset.nav}`); return; }
+  const wk = e.target.closest?.("[data-navweek]");
+  if (wk) { e.preventDefault(); st.command(`navweek:${wk.dataset.navweek}`); return; }
+  const more = e.target.closest?.("[data-more]");
+  if (more) {
+    e.preventDefault();
+    const r = more.getBoundingClientRect();
+    const t = e.pointerType && e.pointerType !== "mouse" ? 1 : 0;
+    st.command(`more:${more.dataset.more}:${r.left | 0}:${r.top | 0}:${r.width | 0}:${r.height | 0}:${t}`);
+  }
+}
+
+function menu(st, e) {
+  if (st.root.getAttribute("data-menu") !== "true") return;
+  const ev = e.target.closest?.(".cal-ev");
+  const at = st.root.querySelector(".cal-grid") ? gridAt(st, e.clientX, e.clientY) : null;
+  const day = at ? at.col : dayAt(st, e.clientX, e.clientY);
+  e.preventDefault();
+  if (st.drag && !st.drag.lifted) { clearTimeout(st.press); st.drag = null; }
+  st.command(`menu:${ev ? ev.dataset.id : -1}:${day}:${at ? at.min : -1}:${e.clientX | 0}:${e.clientY | 0}:${e.pointerType === "touch" ? 1 : 0}`);
+}
+
+function hoverIn(st, e) {
+  if (e.pointerType !== "mouse" || st.drag) return;
+  if (!(st.root.getAttribute("data-hooks") ?? "").includes("h")) return;
+  const ev = e.target.closest?.(".cal-ev");
+  clearTimeout(st.hoverTimer);
+  if (!ev || ev === st.hovered) { if (!ev) st.hovered = null; return; }
+  st.hovered = ev;
+  st.hoverTimer = setTimeout(() => { if (st.hovered === ev) st.command(`hover:${ev.dataset.id}:${e.clientX | 0}:${e.clientY | 0}:0`); }, 250);
+}
+
+const KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", "Enter", "Delete", "Backspace", "F2", "+", "-", "=", "Escape"]);
+
+function keydown(st, e) {
+  if (e.target.closest?.("input, textarea, .cal-pop")) {
+    if (e.key === "Escape" && e.target.closest?.(".cal-pop")) { e.preventDefault(); st.command("key:Escape:0"); focusGrid(st); }
+    return;
+  }
+  if (!e.target.closest?.(".cal-grid, .cal-month")) return;
+  if (e.key === "Escape" && st.drag) { e.preventDefault(); cancel(st); return; }
+  const ctrl = e.ctrlKey || e.metaKey;
+  const letter = ctrl && /^[zyxcva]$/i.test(e.key);
+  if (!KEYS.has(e.key) && !letter) return;
+  e.preventDefault();
+  let k = letter ? e.key.toLowerCase() : e.key;
+  // Right to left: the arrows follow the screen.
+  if (rtl(st) && (k === "ArrowLeft" || k === "ArrowRight")) k = k === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+  st.command(`key:${k}:${keysOf(e)}`);
+}

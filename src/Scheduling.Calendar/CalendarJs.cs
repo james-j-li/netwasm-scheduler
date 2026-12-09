@@ -41,3 +41,4 @@ internal static partial class CalendarJs
     [JSImport("reveal", Module)]
     public static partial void Reveal(string calendar, string elementId);
 }
+

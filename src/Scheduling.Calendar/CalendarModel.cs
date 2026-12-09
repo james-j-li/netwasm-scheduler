@@ -32,7 +32,7 @@ public sealed partial class CalendarModel
         _resources = new Signal<IReadOnlyList<int>?>(Options.Resources);
         FocusDay = new Signal<DateTime>(Date.Peek());
         FocusMinute = new Signal<int>(Math.Max(0, Options.ScrollToHour * 60));
-        Layout = new Computed<CalendarLayoutResult>(BuildLayout);
+        Layout = new Computed<CalendarLayoutResult>(() => _layout = BuildLayout());
         Status.Value = Timeline.LastAction.Peek();
         _ = new Effect(() =>
         {

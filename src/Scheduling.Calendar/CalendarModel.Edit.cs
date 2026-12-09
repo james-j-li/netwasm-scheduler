@@ -211,7 +211,7 @@ public sealed partial class CalendarModel
             _enterArmed = -1;
         }
 
-        var layout = Layout.Peek();
+        var layout = PeekLayout();
         switch (p[0])
         {
             case "size" when p.Length >= 3:
@@ -291,24 +291,24 @@ public sealed partial class CalendarModel
             case "ds" when p.Length >= 4:
                 CalendarJs.Say(DragStart(Int(p[1]), p[2], p[3] == "1") ? "ok" : "no");
                 break;
-            case "dm" when p.Length >= 4 && _drag is { } d:
+            case "dm" when p.Length >= 4 && _drag is { } dg:
                 if (TimeAtSlot(layout, Int(p[2]), Num(p[3])) is DateTime at)
                 {
-                    if (d.Edge == DragEdge.None)
+                    if (dg.Edge == DragEdge.None)
                     {
-                        d.Start = at;
+                        dg.Start = at;
                     }
-                    else if (d.Edge == DragEdge.Start)
+                    else if (dg.Edge == DragEdge.Start)
                     {
-                        d.Start = at;
+                        dg.Start = at;
                     }
                     else
                     {
-                        d.Work = SnapWork(Schedule.CalendarOf(d.Event).WorkBetween(d.Event.Start, at));
+                        dg.Work = SnapWork(Schedule.CalendarOf(dg.Event).WorkBetween(dg.Event.Start, at));
                     }
                 }
 
-                (d.Edge == DragEdge.None ? Timeline.Options.OnDragMove : Timeline.Options.OnResizeMove)?.Invoke(d);
+                (dg.Edge == DragEdge.None ? Timeline.Options.OnDragMove : Timeline.Options.OnResizeMove)?.Invoke(dg);
                 break;
             case "de":
                 DragEnd(false);

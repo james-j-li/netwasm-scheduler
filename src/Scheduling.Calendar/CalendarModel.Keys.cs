@@ -17,7 +17,7 @@ public sealed partial class CalendarModel
             _enterArmed = -1;
         }
 
-        var layout = Layout.Peek();
+        var layout = PeekLayout();
         var selected = Timeline.Selected.Peek() is int s && Live(s) ? s : -1;
         if (ctrl)
         {
@@ -295,7 +295,7 @@ public sealed partial class CalendarModel
             return;
         }
 
-        var layout = Layout.Peek();
+        var layout = PeekLayout();
         var i = IndexOfDay(layout, FocusDay.Peek());
         CalendarJs.Reveal(InstanceKey, layout.View == CalendarViewKind.Month ? CellId(i) : SlotId(i, FocusMinute.Peek() / Options.SlotMinutes));
     }
@@ -328,7 +328,7 @@ public sealed partial class CalendarModel
 
         KeyStep(id, false, () => Move(id, target, fromUi: true));
         FocusDay.Value = Shown(e.Start).Date;
-        if (IndexOfDay(Layout.Peek(), FocusDay.Peek()) < 0)
+        if (IndexOfDay(PeekLayout(), FocusDay.Peek()) < 0)
         {
             GoTo(FocusDay.Peek());
         }
@@ -347,5 +347,18 @@ public sealed partial class CalendarModel
             ? Back(Shown(e.End).AddDays(by))
             : e.End.AddMinutes(by * Snap);
         KeyStep(id, true, () => Resize(id, end, fromUi: true));
+    }
+
+    // A new week or day opens at ScrollToHour (on the axis: the visible hours may start later).
+    internal void ScrollToStart()
+    {
+        var layout = PeekLayout();
+        if (!_mounted || layout.Axis is not { } axis)
+        {
+            return;
+        }
+
+        var minute = Math.Max(0, Options.ScrollToHour * 60 - axis.From);
+        CalendarJs.ScrollTo(InstanceKey, minute * Math.Max(20, Options.HourHeight) / 60);
     }
 }

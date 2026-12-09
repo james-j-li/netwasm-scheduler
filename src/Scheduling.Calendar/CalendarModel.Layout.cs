@@ -86,6 +86,11 @@ public sealed partial class CalendarModel
     /// <summary>The layout of the date range shown, worked out once per change of the schedule, the selection, the view or the size.</summary>
     public Computed<CalendarLayoutResult> Layout { get; }
 
+    private CalendarLayoutResult? _layout;
+
+    // The layout without tracking it (a handler, or an effect that must not re-run on every redraw).
+    internal CalendarLayoutResult PeekLayout() => _layout ?? Layout.Value;
+
     // Kept by key: Each rebuilds an item whose instance changed, so an unchanged block is handed back as the same object.
     private Dictionary<string, CalendarBlock> _blocks = new(), _nextBlocks = new();
     private Dictionary<string, CalendarBar> _bars = new(), _nextBars = new();
@@ -200,7 +205,7 @@ public sealed partial class CalendarModel
         {
             sb.Append(" selected primary");
         }
-        else if (Timeline.Selection.Peek().Contains(e.Id))
+        else if (Timeline.Selection.Value.Contains(e.Id))
         {
             sb.Append(" selected");
         }
