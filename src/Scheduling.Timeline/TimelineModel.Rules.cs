@@ -41,7 +41,7 @@ public sealed partial class TimelineModel : IRulesWatcher
         BeginEdit();
         var sw = Stopwatch.StartNew();
         History.SetEditFlags(eventId, flags);
-        AfterEdit(new[] { eventId }, "Rules of “" + Schedule.Events[eventId].Name + "” changed", sw, "edit", eventId);
+        AfterEdit(new[] { eventId }, F(TimelineText.RulesChanged, Schedule.Events[eventId].Name), sw, "edit", eventId);
         return true;
     }
 
@@ -59,7 +59,7 @@ public sealed partial class TimelineModel : IRulesWatcher
         BeginEdit();
         var sw = Stopwatch.StartNew();
         History.SetConstrainTo(eventId, area);
-        AfterEdit(new[] { eventId }, area is null ? "“" + Schedule.Events[eventId].Name + "” may go anywhere" : "“" + Schedule.Events[eventId].Name + "” must stay " + _rules.AreaText(area), sw, "edit", eventId);
+        AfterEdit(new[] { eventId }, area is null ? F(TimelineText.MayGoAnywhere, Schedule.Events[eventId].Name) : F(TimelineText.MustStay, Schedule.Events[eventId].Name, _rules.AreaText(area)), sw, "edit", eventId);
         return true;
     }
 
@@ -132,19 +132,19 @@ public sealed partial class TimelineModel : IRulesWatcher
 
             if (!CanChange(e))
             {
-                return "“" + e.Name + "” is locked";
+                return m.F(TimelineText.IsLocked, e.Name);
             }
 
             switch (request.Kind)
             {
                 case EditKind.Move when request.Start != e.Start && !CanMoveInTime(e):
-                    return "“" + e.Name + "” cannot move in time";
+                    return m.F(TimelineText.CannotMoveInTime, e.Name);
                 case EditKind.Move when request.ResourceId != e.ResourceId && !CanChangeRow(e):
-                    return "“" + e.Name + "” stays on " + Schedule.Resources[e.ResourceId].Name;
+                    return m.F(TimelineText.StaysOn, e.Name, Schedule.Resources[e.ResourceId].Name);
                 case EditKind.Resize when !CanChangeWork(e):
-                    return "the work of “" + e.Name + "” is fixed";
+                    return m.F(TimelineText.WorkFixed, e.Name);
                 case EditKind.ResizeStart when !CanMoveInTime(e) || !CanChangeWork(e):
-                    return "the start of “" + e.Name + "” is fixed";
+                    return m.F(TimelineText.StartFixed, e.Name);
                 default:
                     return null;
             }
@@ -208,7 +208,7 @@ public sealed partial class TimelineModel : IRulesWatcher
         {
             if (e.ConstrainTo is { } area && !area.Allows(e.Start, e.End, e.ResourceId))
             {
-                return "“" + e.Name + "” must stay " + AreaText(area);
+                return m.F(TimelineText.MustStay, e.Name, AreaText(area));
             }
 
             if (e.IsMilestone)
@@ -223,7 +223,7 @@ public sealed partial class TimelineModel : IRulesWatcher
             {
                 if (o.Id != e.Id && !o.IsMilestone && o.Start < e.End && e.Start < o.End && (!MayOverlap(e) || !MayOverlap(o)))
                 {
-                    return "“" + e.Name + "” would overlap “" + o.Name + "”";
+                    return m.F(TimelineText.WouldOverlap, e.Name, o.Name);
                 }
             }
 
@@ -235,25 +235,26 @@ public sealed partial class TimelineModel : IRulesWatcher
             var text = "";
             if (area.From is { } from)
             {
-                text = "after " + m.When(from);
+                text = m.F(TimelineText.AreaAfter, m.When(from));
             }
 
             if (area.To is { } to)
             {
-                text += (text.Length == 0 ? "" : ", ") + "before " + m.When(to);
+                text += (text.Length == 0 ? "" : ", ") + m.F(TimelineText.AreaBefore, m.When(to));
             }
 
             if (area.ResourceIds is { Count: > 0 } ids)
             {
                 for (var i = 0; i < ids.Count; i++)
                 {
-                    text += (i == 0 ? (text.Length == 0 ? "on " : ", on ") : " or ") + ((uint)ids[i] < (uint)Schedule.Resources.Count ? Schedule.Resources[ids[i]].Name : "?");
+                    var on = (uint)ids[i] < (uint)Schedule.Resources.Count ? Schedule.Resources[ids[i]].Name : "?";
+                    text += i == 0 ? (text.Length == 0 ? "" : ", ") + m.F(TimelineText.AreaOn, on) : m.F(TimelineText.AreaOr, on);
                 }
             }
 
             if (area.Calendar is not null)
             {
-                text += (text.Length == 0 ? "" : ", ") + "in its working hours";
+                text += (text.Length == 0 ? "" : ", ") + m.T(TimelineText.AreaWorkingHours);
             }
 
             return text;

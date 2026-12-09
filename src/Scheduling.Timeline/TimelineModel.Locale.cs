@@ -23,10 +23,27 @@ public sealed partial class TimelineModel
     /// </summary>
     public void SetLocale(TimelineLocale locale)
     {
+        var hint = LastAction.Peek() == T(TimelineText.MouseHint);
         _locale = locale ?? TimelineLocale.English;
+        if (hint)
+        {
+            LastAction.Value = T(TimelineText.MouseHint);
+        }
+
+        // The rows' titles and labels are made again in the new words.
+        _rowsBuiltFor = -2;
         _localeVersion.Value = _localeVersion.Peek() + 1;
         ZoneChanged();
     }
+
+    /// <summary>A word of the locale.</summary>
+    internal string T(TimelineText text) => Locale[text];
+
+    /// <summary>A word of the locale with {0} to {3} filled in.</summary>
+    internal string F(TimelineText text, string a, string b = "", string c = "", string d = "") => TimelineLocale.Fill(Locale[text], a, b, c, d);
+
+    /// <summary>A word of the locale, read again after <see cref="SetLocale"/> (for the view's lambdas).</summary>
+    internal string Word(TimelineText text) => _localeVersion.Value >= 0 ? Locale[text] : "";
 
     /// <summary>
     /// For timeline.mjs and the CSS, one attribute: the display zone (an IANA id the browser knows, or ""), the header's
@@ -41,7 +58,20 @@ public sealed partial class TimelineModel
             var z = DisplayZone?.Id ?? "";
             return string.Concat(
                 z == "UTC" || z.IndexOf('/') > 0 ? z : "", "|", TimeText.Int(HeadHeight), "|", Locale.Direction == TimelineDirection.Rtl ? "rtl" : "ltr", "|",
-                Locale.Name, "|", Locale.Clock24 ? "24" : "12", "|", string.Join("|", Locale.Drag));
+                Locale.Name, "|", Locale.Clock24 ? "24" : "12", JsWords());
         }
+    }
+
+    // The words timeline.mjs draws itself (the drag pill, the link handles and guide, the rename box, the minimap), in order.
+    private string JsWords()
+    {
+        var sb = new System.Text.StringBuilder();
+        for (var t = TimelineText.DragNotBefore; t <= TimelineText.MinimapLabel; t++)
+        {
+            sb.Append('|').Append(Locale[t]);
+        }
+
+        // export.mjs: the picture's alternative text.
+        return sb.Append('|').Append(Locale[TimelineText.ChartPicture]).Append('|').Append(Locale[TimelineText.ChartPicturePart]).ToString();
     }
 }

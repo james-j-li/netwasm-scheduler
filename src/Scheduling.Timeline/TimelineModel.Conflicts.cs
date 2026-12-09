@@ -154,9 +154,9 @@ public sealed partial class TimelineModel
                     ? m.Schedule.CalendarOf(e).SubtractWork(date, e.Duration)
                     : date;
                 Raise(hook, ConflictKind.Constraint, broken, focus != broken && focus >= 0 ? focus : null,
-                    "“" + e.Name + "” can no longer keep its rule (" + ConstraintName(e.Constraint).ToLowerInvariant() + " " + m.When(date) + "): what it waits for puts it later.",
-                    Fix(step, ConflictFixKind.RemoveConstraint, "Remove the constraint", "“" + e.Name + "” loses its date rule and goes where its links put it.", broken, -1, default),
-                    Fix(step, ConflictFixKind.Pin, "Pin it on its date", "“" + e.Name + "” stays on " + m.When(at) + "; the link that pushes it is broken, drawn dashed.", broken, -1, at));
+                    m.F(TimelineText.ConflictRule, e.Name, ConstraintName(e.Constraint, m.Locale).ToLowerInvariant() + " " + m.When(date)),
+                    Fix(step, ConflictFixKind.RemoveConstraint, m.T(TimelineText.RemoveConstraint), m.F(TimelineText.RemoveConstraintDetail, e.Name), broken, -1, default),
+                    Fix(step, ConflictFixKind.Pin, m.T(TimelineText.PinOnDate), m.F(TimelineText.PinOnDateDetail, e.Name, m.When(at)), broken, -1, at));
                 return;
             }
 
@@ -183,8 +183,8 @@ public sealed partial class TimelineModel
                         {
                             var pinned = a.IsPinned ? a : b;
                             Raise(hook, ConflictKind.PinnedLink, pinned.Id, pinned == a ? b.Id : a.Id,
-                                "“" + pinned.Name + "” is pinned, so “" + b.Name + "” waiting for “" + a.Name + "” is broken by " + TimeText.Num(slip.TotalHours) + " h of work.",
-                                Fix(step, ConflictFixKind.DropLink, "Drop the link", "“" + b.Name + "” no longer waits for “" + a.Name + "”.", d.From, d.To, default));
+                                m.F(TimelineText.ConflictPinned, pinned.Name, b.Name, a.Name, TimeText.Num(slip.TotalHours)),
+                                Fix(step, ConflictFixKind.DropLink, m.T(TimelineText.DropLink), m.F(TimelineText.DropLinkDetail, b.Name, a.Name), d.From, d.To, default));
                             return;
                         }
                     }
@@ -198,8 +198,8 @@ public sealed partial class TimelineModel
                 var (row, other) = OverlapOf(e);
                 var name = m.Schedule.Resources[row].Name;
                 Raise(hook, ConflictKind.Overlap, focus, other < 0 ? null : other,
-                    "“" + e.Name + "” now overlaps " + (other < 0 ? "another event" : "“" + m.Schedule.Events[other].Name + "”") + " on " + name + ".",
-                    Fix(step, ConflictFixKind.LevelResource, "Level " + name, "What overlaps on " + name + " is delayed until nothing does.", row, -1, default));
+                    m.F(TimelineText.ConflictOverlap, e.Name, other < 0 ? m.T(TimelineText.AnotherEvent) : m.F(TimelineText.Quoted, m.Schedule.Events[other].Name), name),
+                    Fix(step, ConflictFixKind.LevelResource, m.F(TimelineText.LevelResource, name), m.F(TimelineText.LevelResourceDetail, name), row, -1, default));
             }
         }
 
@@ -233,7 +233,7 @@ public sealed partial class TimelineModel
             _conflictStep = step;
             var all = new ConflictFix[fixes.Length + 1];
             Array.Copy(fixes, all, fixes.Length);
-            all[fixes.Length] = Fix(step, ConflictFixKind.Cancel, "Cancel", "The change is taken back; nothing else changes.", -1, -1, default);
+            all[fixes.Length] = Fix(step, ConflictFixKind.Cancel, m.T(TimelineText.Cancel), m.T(TimelineText.CancelDetail), -1, -1, default);
             hook(Placed(new ConflictArgs(kind, eventId, other, message, all)));
         }
 
@@ -269,7 +269,7 @@ public sealed partial class TimelineModel
             {
                 var back = m.History.Undo();
                 m.History.ForgetRedo();
-                m.AfterEdit(back, "Cancelled: " + edit, sw, "undo");
+                m.AfterEdit(back, m.F(TimelineText.Cancelled, edit), sw, "undo");
                 return;
             }
 
@@ -324,17 +324,17 @@ public sealed partial class TimelineModel
                     changed.UnionWith(m.History.AddDependency(from, to, lag, type));
                 }
 
-                m.AfterEdit(changed, "Dropped “" + closes + " → " + a.Name + "” and linked “" + a.Name + " → " + b.Name + "”", sw, "fix", to);
+                m.AfterEdit(changed, m.F(TimelineText.DroppedAndLinked, closes, a.Name, b.Name), sw, "fix", to);
             };
             hook(Placed(new ConflictArgs(ConflictKind.Loop, to, from,
-                "“" + b.Name + "” waiting for “" + a.Name + "” would close a loop: " + path + a.Name + ".",
+                m.F(TimelineText.ConflictLoop, b.Name, a.Name, path + a.Name),
                 new[]
                 {
-                    new ConflictFix(ConflictFixKind.DropLink, "Drop “" + closes + " → " + a.Name + "”", "That link goes, so “" + a.Name + "” no longer waits for “" + closes + "”, and “" + b.Name + "” waits for “" + a.Name + "”.", drop),
-                    new ConflictFix(ConflictFixKind.Cancel, "Cancel", "No link is made.", () =>
+                    new ConflictFix(ConflictFixKind.DropLink, m.F(TimelineText.DropLoopLink, closes, a.Name), m.F(TimelineText.DropLoopLinkDetail, closes, a.Name, b.Name), drop),
+                    new ConflictFix(ConflictFixKind.Cancel, m.T(TimelineText.Cancel), m.T(TimelineText.NoLinkMade), () =>
                     {
                         _conflictStep = -1;
-                        m.LastAction.Value = "Not linked: it would have closed a loop.";
+                        m.LastAction.Value = m.T(TimelineText.NotLinkedLoop);
                     }),
                 })));
         }

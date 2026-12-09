@@ -84,8 +84,8 @@ public sealed partial class TimelineModel
             _ = _localeVersion.Value;
             var all = Schedule.ResourceCount;
             return _passCount == all
-                ? TimelineLocale.Fill(Locale.Rows, TimeText.Thousands(all))
-                : TimelineLocale.Fill(Locale.RowsOf, TimeText.Thousands(_passCount), TimeText.Thousands(all));
+                ? F(TimelineText.Rows, TimeText.Thousands(all))
+                : F(TimelineText.RowsOf, TimeText.Thousands(_passCount), TimeText.Thousands(all));
         }
     }
 
@@ -162,8 +162,8 @@ public sealed partial class TimelineModel
         Sort(columnId, next);
         var column = ColumnById(columnId);
         LastAction.Value = next == Timeline.SortDirection.None
-            ? "Rows in their own order."
-            : $"Rows sorted by {column?.Header ?? columnId}, {(next == Timeline.SortDirection.Ascending ? "ascending" : "descending")}.";
+            ? T(TimelineText.RowsOwnOrder)
+            : F(next == Timeline.SortDirection.Ascending ? TimelineText.SortedAscending : TimelineText.SortedDescending, column?.Header == "Resource" ? T(TimelineText.Resource) : column?.Header ?? columnId);
     }
 
     /// <summary>Groups the rows under headers by <paramref name="groupBy"/>; null takes the groups away.</summary>
@@ -248,12 +248,12 @@ public sealed partial class TimelineModel
         {
             var folding = !_collapsedGroups.Contains(row.GroupId);
             Fold(g, folding);
-            LastAction.Value = (folding ? "Folded " : "Unfolded ") + g + ": " + TimeText.Thousands(row.Count.Peek()) + " rows. Last fold " + Fmt(LastFoldMs) + " ms.";
+            LastAction.Value = F(folding ? TimelineText.FoldedGroup : TimelineText.UnfoldedGroup, g, TimeText.Thousands(row.Count.Peek()), Fmt(LastFoldMs));
         }
         else if (row.HasChildren)
         {
             FoldNode(row.Index, !_collapsedNodes.Contains(row.Index));
-            LastAction.Value = (_collapsedNodes.Contains(row.Index) ? "Folded " : "Unfolded ") + Schedule.Resources[row.Index].Name + ". Last fold " + Fmt(LastFoldMs) + " ms.";
+            LastAction.Value = F(_collapsedNodes.Contains(row.Index) ? TimelineText.FoldedRow : TimelineText.UnfoldedRow, Schedule.Resources[row.Index].Name, Fmt(LastFoldMs));
         }
     }
 

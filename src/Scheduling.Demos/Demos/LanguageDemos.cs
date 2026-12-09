@@ -73,7 +73,7 @@ internal static class LanguageDemos
             {
                 _ = timeline.LocaleRevision.Value;
                 var l = timeline.Locale;
-                return string.Join("\n", l.Name + " · " + l.NativeName, string.Join(" ", l.ShortDays), string.Join(" ", l.ShortMonths), TimelineLocale.Fill(l.HoursOfWork, "6"), TimelineLocale.Fill(l.Done, "40"),
+                return string.Join("\n", l.Name + " · " + l.NativeName, string.Join(" ", l.ShortDays), string.Join(" ", l.ShortMonths), TimelineLocale.Fill(l[TimelineText.HoursOfWork], "6"), TimelineLocale.Fill(l[TimelineText.Done], "40"),
                     "Shipped: " + string.Join(", ", TimelineLocales.All.Select(x => x.Name + " " + x.NativeName)));
             },
             Controls =

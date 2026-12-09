@@ -73,13 +73,14 @@ internal static class Kit
         }
 
         var items = new List<DemoControl>();
-        foreach (var (action, label) in new[]
+        // 0.7.0 part 3: the names in the timeline's language (TimelineLocale.ActionName).
+        foreach (var action in new[]
         {
-            (TouchActions.Milestone, "Add a milestone here"), (TouchActions.Paste, "Paste here"), (TouchActions.SelectSeveral, "Select several"),
-            (TouchActions.Rename, "Rename"), (TouchActions.Edit, "Edit…"), (TouchActions.PinHere, "Pin where I drop it next"), (TouchActions.Unpin, "Unpin"),
-            (TouchActions.MoveWhole, "Move the whole event next"), (TouchActions.Copy, "Copy"), (TouchActions.Cut, "Cut"), (TouchActions.Delete, "Delete"),
+            TouchActions.Milestone, TouchActions.Paste, TouchActions.SelectSeveral, TouchActions.Rename, TouchActions.Edit, TouchActions.PinHere,
+            TouchActions.Unpin, TouchActions.MoveWhole, TouchActions.Copy, TouchActions.Cut, TouchActions.Delete,
         })
         {
+            var label = m.Locale.ActionName(action);
             if ((a.Actions & action) != 0)
             {
                 items.Add(new DemoAction(label, () =>
@@ -90,7 +91,7 @@ internal static class Kit
             }
         }
 
-        var title = a.EventId is int id ? m.Schedule.Events[id].Name : m.Schedule.Resources[a.ResourceId].Name + ", " + When(a.Time);
+        var title = a.EventId is int id ? m.Schedule.Events[id].Name : m.Schedule.Resources[a.ResourceId].Name + ", " + m.Locale.ShortDay(m.Shown(a.Time)) + " " + m.Locale.Clock(m.Shown(a.Time));
         return new DemoPopup(title, a.ClientX, a.ClientY, items, () => menu.Value = null);
     }
 

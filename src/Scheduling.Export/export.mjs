@@ -131,6 +131,10 @@ export function drawPng(key, width, height, scale, tile, ops, preview, done) {
     into.style.cssText = `display:flex;flex-wrap:wrap;max-width:${width}px`;
     box.replaceChildren(into);
   }
+  // The alternative text in the timeline's language (its data-loc ends with the two words), English without one.
+  const host = document.querySelector(`[data-tl="${key}"]`);
+  const loc = (host?.closest(".tl-viewport") ?? host?.querySelector(".tl-viewport") ?? document.querySelector(".tl-viewport"))?.dataset.loc?.split("|") ?? [];
+  const words = loc.length > 2 ? loc.slice(-2) : ["The chart as a picture", "The chart as a picture, part {0} of {1}"];
   let index = 0;
   // A tile a task, so that a big picture does not hold the page up in one go.
   const next = () => {
@@ -146,7 +150,7 @@ export function drawPng(key, width, height, scale, tile, ops, preview, done) {
     if (into) {
       const img = new Image();
       img.src = url;
-      img.alt = count === 1 ? "The chart as a picture" : `The chart as a picture, part ${index + 1} of ${count}`;
+      img.alt = count === 1 ? words[0] : words[1].replace("{0}", String(index + 1)).replace("{1}", String(count));
       img.className = "tl-export-image";
       img.style.cssText = `display:block;width:${(100 * w) / width}%;height:auto;margin:0;border:0`;
       into.append(img);

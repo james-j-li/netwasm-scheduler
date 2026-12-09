@@ -47,13 +47,13 @@ public sealed partial class TimelineModel
         var b = Schedule.Events[to];
         if (from == to)
         {
-            LastAction.Value = $"“{a.Name}” cannot wait for itself.";
+            LastAction.Value = F(TimelineText.CannotWaitForItself, a.Name);
             return false;
         }
 
         if (Schedule.LagOf(from, to) is not null)
         {
-            LastAction.Value = $"“{b.Name}” already waits for “{a.Name}”.";
+            LastAction.Value = F(TimelineText.AlreadyWaits, b.Name, a.Name);
             return false;
         }
 
@@ -73,7 +73,7 @@ public sealed partial class TimelineModel
                 loop.Append(Schedule.Events[id].Name).Append(" → ");
             }
 
-            LastAction.Value = "Not linked: “" + b.Name + "” waiting for “" + a.Name + "” would make a loop (" + loop.Append(a.Name) + ").";
+            LastAction.Value = F(TimelineText.NotLinkedLoopPath, b.Name, a.Name, loop.Append(a.Name).ToString());
             TimelineJs.Shake(to);
             return false;
         }
@@ -87,7 +87,7 @@ public sealed partial class TimelineModel
         var sw = Stopwatch.StartNew();
         var changed = History.AddDependency(from, to, lag, type);
         LinkingFrom.Value = null;
-        AfterEdit(changed, $"Linked {TypeName(type)}: “{b.Name}” waits for “{a.Name}”{(lag == TimeSpan.Zero ? "" : " " + Lag(lag))}", sw, "edit", to);
+        AfterEdit(changed, F(TimelineText.Linked, TypeName(type, Locale), b.Name, a.Name, lag == TimeSpan.Zero ? "" : " " + Lag(lag, Locale)), sw, "edit", to);
         return true;
     }
 
@@ -104,7 +104,7 @@ public sealed partial class TimelineModel
 
         if (ReadOnly.Peek())
         {
-            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            LastAction.Value = T(TimelineText.ReadOnly);
             return false;
         }
 
@@ -116,7 +116,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.SetDependencyType(from, to, type);
-        AfterEdit(changed, $"“{Schedule.Events[to].Name}” waits for “{Schedule.Events[from].Name}” {TypeName(type)}", sw, "edit", to);
+        AfterEdit(changed, F(TimelineText.WaitsForHow, Schedule.Events[to].Name, Schedule.Events[from].Name, TypeName(type, Locale)), sw, "edit", to);
         return true;
     }
 
@@ -125,13 +125,15 @@ public sealed partial class TimelineModel
         SelectedDependency.Value is (int from, int to) && Schedule.DependencyOf(from, to) is { } d ? d.Type : null;
 
     /// <summary>"finish to start", "start to start", "finish to finish", "start to finish".</summary>
-    public static string TypeName(DependencyType type) => type switch
+    public static string TypeName(DependencyType type) => TypeName(type, TimelineLocale.English);
+
+    internal static string TypeName(DependencyType type, TimelineLocale l) => l[type switch
     {
-        DependencyType.StartToStart => "start to start",
-        DependencyType.FinishToFinish => "finish to finish",
-        DependencyType.StartToFinish => "start to finish",
-        _ => "finish to start",
-    };
+        DependencyType.StartToStart => TimelineText.StartToStart,
+        DependencyType.FinishToFinish => TimelineText.FinishToFinish,
+        DependencyType.StartToFinish => TimelineText.StartToFinish,
+        _ => TimelineText.FinishToStart,
+    }];
 
     /// <summary>"FS", "SS", "FF", "SF".</summary>
     public static string TypeCode(DependencyType type) => type switch
@@ -166,7 +168,7 @@ public sealed partial class TimelineModel
             SelectedDependency.Value = null;
         }
 
-        AfterEdit(changed, $"Unlinked: “{b.Name}” no longer waits for “{Schedule.Events[from].Name}” (Ctrl+Z puts the link back)", sw, "edit", to);
+        AfterEdit(changed, F(TimelineText.Unlinked, b.Name, Schedule.Events[from].Name), sw, "edit", to);
         return true;
     }
 
@@ -184,7 +186,7 @@ public sealed partial class TimelineModel
 
         if (ReadOnly.Peek())
         {
-            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            LastAction.Value = T(TimelineText.ReadOnly);
             return false;
         }
 
@@ -196,23 +198,25 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.SetLag(from, to, lag);
-        AfterEdit(changed, $"“{Schedule.Events[to].Name}” waits for “{Schedule.Events[from].Name}” {(lag == TimeSpan.Zero ? "with no lag" : Lag(lag))}", sw, "edit", to);
+        AfterEdit(changed, F(TimelineText.WaitsForHow, Schedule.Events[to].Name, Schedule.Events[from].Name, lag == TimeSpan.Zero ? T(TimelineText.NoLag) : Lag(lag, Locale)), sw, "edit", to);
         return true;
     }
 
     /// <summary>"+2 h", "+30 min", "−1 h"; "0 h" for none.</summary>
-    public static string Lag(TimeSpan lag)
+    public static string Lag(TimeSpan lag) => Lag(lag, TimelineLocale.English);
+
+    internal static string Lag(TimeSpan lag, TimelineLocale l)
     {
         var sign = lag < TimeSpan.Zero ? "−" : "+";
         var abs = lag.Duration();
         if (abs == TimeSpan.Zero)
         {
-            return "0 h";
+            return TimelineLocale.Fill(l[TimelineText.Hours], "0");
         }
 
         return abs.TotalHours >= 1 || abs.TotalMinutes % 60 == 0
-            ? sign + TimeText.Num(abs.TotalHours) + " h"
-            : sign + TimeText.Num(abs.TotalMinutes, 0) + " min";
+            ? sign + TimelineLocale.Fill(l[TimelineText.Hours], TimeText.Num(abs.TotalHours))
+            : sign + TimelineLocale.Fill(l[TimelineText.Minutes], TimeText.Num(abs.TotalMinutes, 0));
     }
 
     // ---- the keyboard route -------------------------------------------------------------------------------
@@ -221,13 +225,13 @@ public sealed partial class TimelineModel
     {
         if (ReadOnly.Peek())
         {
-            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            LastAction.Value = T(TimelineText.ReadOnly);
             return;
         }
 
         SelectOnly(e.Id);
         LinkingFrom.Value = e.Id;
-        LastAction.Value = $"Linking from “{e.Name}”: go to the event that should wait for it ([ ] or the arrow keys), then Enter. Escape cancels.";
+        LastAction.Value = F(TimelineText.LinkingFrom, e.Name);
     }
 
     /// <summary>While linking: the arrow keys and [ ] walk to another event, Enter links. Every other key is ignored.</summary>
@@ -246,8 +250,8 @@ public sealed partial class TimelineModel
             Selected.Value = next.Id;
             ScrollIntoView(next, centre: false);
             LastAction.Value = next.Id == from
-                ? $"Linking from “{next.Name}”: go to the event that should wait for it, then Enter."
-                : $"Enter makes “{next.Name}” wait for “{Schedule.Events[from].Name}”; Escape cancels.";
+                ? F(TimelineText.LinkingFromNext, next.Name)
+                : F(TimelineText.EnterMakesWait, next.Name, Schedule.Events[from].Name);
             return true;
         }
 
@@ -255,7 +259,7 @@ public sealed partial class TimelineModel
         {
             if (at.Id == from)
             {
-                LastAction.Value = $"Go to another event first: “{at.Name}” cannot wait for itself.";
+                LastAction.Value = F(TimelineText.GoToAnother, at.Name);
             }
             else
             {
@@ -382,9 +386,8 @@ public sealed partial class TimelineModel
             SelectedDependency.Value = (from, to);
             var dep = Schedule.DependencyOf(from, to)!.Value;
             var lag = dep.Lag;
-            LastAction.Value = $"Selected the link ({TypeName(dep.Type)}): “{Schedule.Events[to].Name}” waits for “{Schedule.Events[from].Name}”"
-                + (lag == TimeSpan.Zero ? "" : " " + Lag(lag))
-                + (ReadOnly.Peek() ? "." : ". Delete removes it" + (Options.OnDependencyRequest is null ? "." : ", Enter edits it."));
+            LastAction.Value = F(TimelineText.SelectedLink, TypeName(dep.Type, Locale), Schedule.Events[to].Name, Schedule.Events[from].Name, lag == TimeSpan.Zero ? "" : " " + Lag(lag, Locale))
+                + T(ReadOnly.Peek() ? TimelineText.FullStop : Options.OnDependencyRequest is null ? TimelineText.LinkDeleteHint : TimelineText.LinkDeleteEditHint);
             if (twice)
             {
                 RequestDependencyEdit(from, to, clientX, clientY);

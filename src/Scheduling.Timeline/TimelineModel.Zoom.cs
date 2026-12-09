@@ -464,7 +464,7 @@ public sealed partial class TimelineModel
                 var hours = (nu - u).Ticks / TimeSpan.TicksPerHour;
                 tick = new Tick(key, x, tw, TickLabel(_fold is null ? t : TimeAt(x), unit, major, width), major, isToday, weekend)
                 {
-                    Mark = zone is not null && unit == TickUnit.Day && hours != 24 ? TimelineLocale.Fill(Locale.Hours, TimeText.Int(hours)) : null,
+                    Mark = zone is not null && unit == TickUnit.Day && hours != 24 ? F(TimelineText.Hours, TimeText.Int(hours)) : null,
                 };
             }
 
@@ -484,9 +484,9 @@ public sealed partial class TimelineModel
         TickUnit.FiveMinutes or TickUnit.QuarterHour => Locale.Clock(t),
         TickUnit.Hour or TickUnit.ThreeHours or TickUnit.SixHours => Locale.Hour(t),
         TickUnit.Day => major ? Locale.LongDay(t) : Locale.DayTick(t),
-        TickUnit.Week => major ? TimelineLocale.Fill(Locale.WeekOf, Locale.DayMonth(t)) : width >= 64 ? Locale.DayMonth(t) : Locale.WeekShort + TimeText.Int(TimeText.IsoWeek(t)),
+        TickUnit.Week => major ? F(TimelineText.WeekOf, Locale.DayMonth(t)) : width >= 64 ? Locale.DayMonth(t) : T(TimelineText.WeekShort) + TimeText.Int(TimeText.IsoWeek(t)),
         TickUnit.Month => major ? Locale.MonthYear(t, true) : width >= 72 ? Locale.MonthYear(t, false) : Locale.ShortMonths[t.Month - 1],
-        TickUnit.Quarter => Locale.QuarterShort + TimeText.Int((t.Month + 2) / 3) + (major || width >= 64 ? " " + TimeText.Int(t.Year) : ""),
+        TickUnit.Quarter => T(TimelineText.QuarterShort) + TimeText.Int((t.Month + 2) / 3) + (major || width >= 64 ? " " + TimeText.Int(t.Year) : ""),
         _ => TimeText.Int(t.Year),
     };
 

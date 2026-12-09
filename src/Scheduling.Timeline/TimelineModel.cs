@@ -704,6 +704,7 @@ public sealed partial class TimelineModel
     public TimelineModel(Schedule schedule, TimelineOptions? options = null)
     {
         Options = options ?? new TimelineOptions();
+        LastAction.Value = T(TimelineText.MouseHint);
         _prompts = Options.Prompts?.Invoke(this);
         Schedule = schedule;
         History = new EditHistory(schedule);
@@ -808,9 +809,8 @@ public sealed partial class TimelineModel
     /// <summary>Every other row lightly shaded; set it to switch.</summary>
     public Signal<bool> Zebra { get; }
 
-    public Signal<string> LastAction { get; } = new(MouseHint);
-
-    private const string MouseHint = "Drag a bar to move it (up and down changes the resource), drag its edges to change its start or its work, drag on empty space to add an event.";
+    /// <summary>What the last action did, in the locale's words (a status line for the host).</summary>
+    public Signal<string> LastAction { get; } = new("");
 
     public double Width
     {
@@ -1009,8 +1009,8 @@ public sealed partial class TimelineModel
 
         GoTo(now);
         LastAction.Value = now < Origin || now > Horizon.Peek()
-            ? $"Today ({TimeText.Date(Shown(now))}) is outside this schedule."
-            : $"Today, {When(now)}.";
+            ? F(TimelineText.TodayOutside, Locale.ShortDay(Shown(now)) + " " + Locale.DayMonth(Shown(now)))
+            : F(TimelineText.Today, When(now));
     }
 
     private DateTime Now() => Options.Now?.Invoke() ?? LocalNow();
@@ -1423,8 +1423,8 @@ public sealed partial class TimelineModel
             _ = Revision.Value;
             _ = _ends.Value;
             return Schedule.Direction == ScheduleDirection.Backward
-                ? TimelineLocale.Fill(Locale.Starts, When(Schedule.FirstStart))
-                : TimelineLocale.Fill(Locale.Ends, When(Schedule.ProjectEnd));
+                ? F(TimelineText.Starts, When(Schedule.FirstStart))
+                : F(TimelineText.Ends, When(Schedule.ProjectEnd));
         }
     }
 
@@ -1918,7 +1918,7 @@ public sealed partial class TimelineModel
     {
         if (ReadOnly.Peek())
         {
-            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            LastAction.Value = T(TimelineText.ReadOnly);
             return false;
         }
 
@@ -1930,7 +1930,7 @@ public sealed partial class TimelineModel
 
         if (fromUi && Options.CanEdit is { } canEdit && !canEdit(request))
         {
-            LastAction.Value = $"Not allowed: {Describe(request)}.";
+            LastAction.Value = F(TimelineText.NotAllowed, Describe(request));
             if (request.EventId is int id)
             {
                 TimelineJs.Shake(id);
@@ -1953,15 +1953,15 @@ public sealed partial class TimelineModel
         var name = r.EventId is int id ? Schedule.Events[id].Name : r.Name;
         return r.Kind switch
         {
-            EditKind.Move => $"moving “{name}” to {Schedule.Resources[r.ResourceId].Name}",
-            EditKind.Resize => $"changing the work of “{name}”",
-            EditKind.ResizeStart => $"moving the start of “{name}”",
-            EditKind.Create => $"adding an event on {Schedule.Resources[r.ResourceId].Name}",
-            EditKind.Delete => $"deleting “{name}”",
-            EditKind.Link => $"making “{name}” wait for “{(r.DependencyFrom is int f ? Schedule.Events[f].Name : "")}”",
-            EditKind.Unlink => $"removing the link from “{(r.DependencyFrom is int f2 ? Schedule.Events[f2].Name : "")}” to “{name}”",
-            EditKind.Progress => $"changing how much of “{name}” is done",
-            _ => $"renaming “{name}”",
+            EditKind.Move => F(TimelineText.DescMove, name, Schedule.Resources[r.ResourceId].Name),
+            EditKind.Resize => F(TimelineText.DescResize, name),
+            EditKind.ResizeStart => F(TimelineText.DescResizeStart, name),
+            EditKind.Create => F(TimelineText.DescCreate, Schedule.Resources[r.ResourceId].Name),
+            EditKind.Delete => F(TimelineText.DescDelete, name),
+            EditKind.Link => F(TimelineText.DescLink, name, r.DependencyFrom is int f ? Schedule.Events[f].Name : ""),
+            EditKind.Unlink => F(TimelineText.DescUnlink, r.DependencyFrom is int f2 ? Schedule.Events[f2].Name : "", name),
+            EditKind.Progress => F(TimelineText.DescProgress, name),
+            _ => F(TimelineText.DescRename, name),
         };
     }
 
@@ -2020,7 +2020,7 @@ public sealed partial class TimelineModel
                 // 0.7.0: let go where it began: nothing changes, and no undo step is made.
                 break;
             case "resize":
-                SetWorkCore(id, SnapWork(WorkFor(e, Schedule.CalendarOf(e).WorkBetween(e.Start, e.End + shift))), fromUi: true, "drop", $"Resized “{e.Name}” to");
+                SetWorkCore(id, SnapWork(WorkFor(e, Schedule.CalendarOf(e).WorkBetween(e.Start, e.End + shift))), fromUi: true, "drop", TimelineText.ResizedTo);
                 break;
             case "start":
                 SetStartCore(id, e.Start + shift, fromUi: true, "drop");
@@ -2088,7 +2088,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.Move(eventId, notBefore, resourceId);
-        AfterEdit(changed, $"Moved “{e.Name}” to {Schedule.Resources[resourceId].Name}", sw, kind, eventId);
+        AfterEdit(changed, F(TimelineText.MovedTo, e.Name, Schedule.Resources[resourceId].Name), sw, kind, eventId);
         return true;
     }
 
@@ -2110,7 +2110,7 @@ public sealed partial class TimelineModel
 
         BeginEdit();
         var sw = Stopwatch.StartNew();
-        AfterEdit(History.Unpin(eventId), $"Unpinned “{Schedule.Events[eventId].Name}”", sw, "edit", eventId);
+        AfterEdit(History.Unpin(eventId), F(TimelineText.Unpinned, Schedule.Events[eventId].Name), sw, "edit", eventId);
         return true;
     }
 
@@ -2125,7 +2125,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.Pin(eventId, start, resourceId);
-        AfterEdit(changed, $"Pinned “{e.Name}” at {When(e.Start)} (Ctrl+Z unpins it)", sw, fromUi ? "drop" : "edit", eventId);
+        AfterEdit(changed, F(TimelineText.PinnedAt, e.Name, When(e.Start)), sw, fromUi ? "drop" : "edit", eventId);
         return true;
     }
 
@@ -2147,7 +2147,7 @@ public sealed partial class TimelineModel
 
         BeginEdit();
         var sw = Stopwatch.StartNew();
-        AfterEdit(History.SetConstraint(eventId, type, date), $"“{Schedule.Events[eventId].Name}”: {ConstraintName(type)}{(date is { } d ? " " + When(d) : "")}", sw, "edit", eventId);
+        AfterEdit(History.SetConstraint(eventId, type, date), F(TimelineText.NameColon, Schedule.Events[eventId].Name, ConstraintName(type, Locale) + (date is { } d ? " " + When(d) : "")), sw, "edit", eventId);
         return true;
     }
 
@@ -2164,7 +2164,7 @@ public sealed partial class TimelineModel
 
         BeginEdit();
         var sw = Stopwatch.StartNew();
-        AfterEdit(History.SetCalendar(eventId, calendar), $"“{Schedule.Events[eventId].Name}”: {(calendar is null ? "its resource's calendar" : "its own calendar")}", sw, "edit", eventId);
+        AfterEdit(History.SetCalendar(eventId, calendar), F(TimelineText.NameColon, Schedule.Events[eventId].Name, T(calendar is null ? TimelineText.ResourceCalendar : TimelineText.ItsOwnCalendar)), sw, "edit", eventId);
         return true;
     }
 
@@ -2178,7 +2178,7 @@ public sealed partial class TimelineModel
 
         BeginEdit();
         var sw = Stopwatch.StartNew();
-        AfterEdit(History.SetDeadline(eventId, deadline), $"“{Schedule.Events[eventId].Name}”: {(deadline is { } d ? "deadline " + When(d) : "no deadline")}", sw, "edit", eventId);
+        AfterEdit(History.SetDeadline(eventId, deadline), F(TimelineText.NameColon, Schedule.Events[eventId].Name, deadline is { } d ? F(TimelineText.DeadlineAt, When(d)) : T(TimelineText.NoDeadline)), sw, "edit", eventId);
         return true;
     }
 
@@ -2189,22 +2189,24 @@ public sealed partial class TimelineModel
     }
 
     /// <summary>"Start no earlier than", "Must finish on", "As late as possible", ...</summary>
-    public static string ConstraintName(ConstraintType type) => type switch
+    public static string ConstraintName(ConstraintType type) => ConstraintName(type, TimelineLocale.English);
+
+    internal static string ConstraintName(ConstraintType type, TimelineLocale l) => l[type switch
     {
-        ConstraintType.StartNoEarlierThan => "Start no earlier than",
-        ConstraintType.StartNoLaterThan => "Start no later than",
-        ConstraintType.FinishNoEarlierThan => "Finish no earlier than",
-        ConstraintType.FinishNoLaterThan => "Finish no later than",
-        ConstraintType.MustStartOn => "Must start on",
-        ConstraintType.MustFinishOn => "Must finish on",
-        ConstraintType.AsLateAsPossible => "As late as possible",
-        _ => "As soon as possible",
-    };
+        ConstraintType.StartNoEarlierThan => TimelineText.StartNoEarlierThan,
+        ConstraintType.StartNoLaterThan => TimelineText.StartNoLaterThan,
+        ConstraintType.FinishNoEarlierThan => TimelineText.FinishNoEarlierThan,
+        ConstraintType.FinishNoLaterThan => TimelineText.FinishNoLaterThan,
+        ConstraintType.MustStartOn => TimelineText.MustStartOn,
+        ConstraintType.MustFinishOn => TimelineText.MustFinishOn,
+        ConstraintType.AsLateAsPossible => TimelineText.AsLateAsPossible,
+        _ => TimelineText.AsSoonAsPossible,
+    }];
 
     /// <summary>Changes an event's work from code. Undoable, animated and shown like a resize.</summary>
-    public void SetWork(int eventId, TimeSpan work) => SetWorkCore(eventId, work, fromUi: false, "edit", "Set “" + Schedule.Events[eventId].Name + "” to");
+    public void SetWork(int eventId, TimeSpan work) => SetWorkCore(eventId, work, fromUi: false, "edit", TimelineText.SetTo);
 
-    private bool SetWorkCore(int eventId, TimeSpan work, bool fromUi, string kind, string what)
+    private bool SetWorkCore(int eventId, TimeSpan work, bool fromUi, string kind, TimelineText what)
     {
         var e = Schedule.Events[eventId];
         if (!Live(eventId) || !Allowed(new EditRequest(EditKind.Resize, eventId, e.ResourceId, e.Start, work, e.Name), fromUi))
@@ -2215,7 +2217,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.SetWork(eventId, work);
-        AfterEdit(changed, what + " " + TimeText.Num(work.TotalHours) + " h of work", sw, kind, eventId);
+        AfterEdit(changed, F(what, e.Name, TimeText.Num(work.TotalHours)), sw, kind, eventId);
         return true;
     }
 
@@ -2249,7 +2251,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.Update(eventId, start, e.ResourceId, work, "Resize start of " + e.Name);
-        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"“{e.Name}” starts {When(e.Start)}, {TimeText.Num(work.TotalHours)} h of work"), sw, kind, eventId);
+        AfterEdit(changed, F(TimelineText.StartsAt, e.Name, When(e.Start), TimeText.Num(work.TotalHours)), sw, kind, eventId);
         return true;
     }
 
@@ -2272,8 +2274,8 @@ public sealed partial class TimelineModel
         var sw = Stopwatch.StartNew();
         var e = History.AddEvent(name, resourceId, work, start);
         AfterEdit(new[] { e.Id }, work == TimeSpan.Zero
-            ? string.Create(CultureInfo.InvariantCulture, $"Added the milestone “{name}” on {Schedule.Resources[resourceId].Name}, {When(e.Start)} (F2 renames it)")
-            : string.Create(CultureInfo.InvariantCulture, $"Added “{name}” on {Schedule.Resources[resourceId].Name}, {When(e.Start)}, {TimeText.Num(work.TotalHours)} h (F2 renames it)"), sw, "edit", e.Id);
+            ? F(TimelineText.AddedMilestone, name, Schedule.Resources[resourceId].Name, When(e.Start))
+            : F(TimelineText.AddedEvent, name, Schedule.Resources[resourceId].Name, When(e.Start), TimeText.Num(work.TotalHours)), sw, "edit", e.Id);
         SelectOnly(e.Id);
         return e.Id;
     }
@@ -2303,7 +2305,7 @@ public sealed partial class TimelineModel
         var changed = History.RemoveEvent(eventId);
         ForgetRemoved();
 
-        AfterEdit(changed, $"Deleted “{e.Name}” (Ctrl+Z brings it back)", sw, "edit");
+        AfterEdit(changed, F(TimelineText.DeletedOne, e.Name), sw, "edit");
         return true;
     }
 
@@ -2328,7 +2330,7 @@ public sealed partial class TimelineModel
         var old = e.Name;
         var sw = Stopwatch.StartNew();
         History.Rename(eventId, name);
-        AfterEdit(new[] { eventId }, $"Renamed “{old}” to “{name}”", sw, "edit");
+        AfterEdit(new[] { eventId }, F(TimelineText.RenamedEvent, old, name), sw, "edit");
         return true;
     }
 
@@ -2345,7 +2347,7 @@ public sealed partial class TimelineModel
 
         if (ReadOnly.Peek())
         {
-            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            LastAction.Value = T(TimelineText.ReadOnly);
             return;
         }
 
@@ -2358,7 +2360,7 @@ public sealed partial class TimelineModel
         SelectOnly(eventId);
         ScrollIntoView(e, centre: false);
         TimelineJs.RenameStart(eventId, e.Name);
-        LastAction.Value = $"Renaming “{e.Name}”: Enter keeps the new name, Escape lets it be.";
+        LastAction.Value = F(TimelineText.Renaming, e.Name);
     }
 
     /// <summary>Asks the host's editor (<see cref="TimelineOptions.OnEditRequest"/>) to edit an event. Returns whether one was asked.</summary>
@@ -2412,12 +2414,12 @@ public sealed partial class TimelineModel
                 && (uint)e.ResourceId < (uint)_resPass.Length && _resPass[e.ResourceId] && PassesEventFilter(e))
             {
                 Reveal(e.Id);
-                LastAction.Value = $"Found “{e.Name}” on {Schedule.Resources[e.ResourceId].Name}. Arrow keys move it, + and - change its work.";
+                LastAction.Value = F(TimelineText.Found, e.Name, Schedule.Resources[e.ResourceId].Name);
                 return true;
             }
         }
 
-        LastAction.Value = $"No event's name contains “{text}”.";
+        LastAction.Value = F(TimelineText.NotFound, text);
         return false;
     }
 
@@ -2426,7 +2428,7 @@ public sealed partial class TimelineModel
     {
         if (ReadOnly.Peek())
         {
-            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            LastAction.Value = T(TimelineText.ReadOnly);
             return;
         }
 
@@ -2436,9 +2438,8 @@ public sealed partial class TimelineModel
         BeginEdit();
         var delayed = History.Level();
         var what = delayed.Count == 0
-            ? "Nothing overlaps: nothing to level"
-            : string.Create(CultureInfo.InvariantCulture,
-                $"Levelled {TimeText.Thousands(conflicts)} overlapping events by delaying {TimeText.Thousands(delayed.Count)}; the project ends {When(Schedule.ProjectEnd)} (was {When(endBefore)})");
+            ? T(TimelineText.NothingOverlaps)
+            : F(TimelineText.Levelled, TimeText.Thousands(conflicts), TimeText.Thousands(delayed.Count), When(Schedule.ProjectEnd), When(endBefore));
         AfterEdit(delayed, what, sw, "level");
     }
 
@@ -2462,7 +2463,7 @@ public sealed partial class TimelineModel
         // An undone add (or a redone delete) takes away what may be selected.
         ForgetRemoved();
 
-        AfterEdit(changed, (undo ? "Undid “" : "Redid “") + label + "”", sw, label.StartsWith("Level", StringComparison.Ordinal) ? "level" : "undo");
+        AfterEdit(changed, F(undo ? TimelineText.Undid : TimelineText.Redid, label), sw, label.StartsWith("Level", StringComparison.Ordinal) ? "level" : "undo");
     }
 
     /// <summary>
@@ -2573,9 +2574,9 @@ public sealed partial class TimelineModel
                 break;
             case "coarse":
                 // timeline.mjs on a touch screen, once: the opening hint in a finger's words.
-                if (LastAction.Peek() == MouseHint)
+                if (LastAction.Peek() == T(TimelineText.MouseHint))
                 {
-                    LastAction.Value = "Swipe to scroll. Tap a bar for its handles, hold it to move it; hold empty space to add an event.";
+                    LastAction.Value = T(TimelineText.TouchHint);
                 }
 
                 break;
@@ -2761,7 +2762,7 @@ public sealed partial class TimelineModel
             if (LinkingFrom.Peek() is not null)
             {
                 LinkingFrom.Value = null;
-                LastAction.Value = "No link made.";
+                LastAction.Value = T(TimelineText.NoLinkMadeKey);
                 return;
             }
 
@@ -2782,7 +2783,7 @@ public sealed partial class TimelineModel
             if (FirstOnScreen() is { } first)
             {
                 SelectOnly(first.Id);
-                LastAction.Value = $"Selected “{first.Name}”. Arrow keys move it, + and - change its work, [ and ] go to its neighbours, F2 renames it.";
+                LastAction.Value = F(TimelineText.SelectedKeys, first.Name);
             }
 
             return;
@@ -2849,14 +2850,14 @@ public sealed partial class TimelineModel
                 KeyMove(e, e.Start, ResourceSteps(e.ResourceId, 1));
                 break;
             case "+" or "=" when !e.IsMilestone:
-                if (SetWorkCore(id, e.Work + workStep, fromUi: true, "edit", "Set “" + e.Name + "” to"))
+                if (SetWorkCore(id, e.Work + workStep, fromUi: true, "edit", TimelineText.SetTo))
                 {
                     ScrollIntoView(e, centre: false);
                 }
 
                 break;
             case "-" when e.Work > TimeSpan.FromMinutes(SnapMinutes):
-                if (SetWorkCore(id, TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(SnapMinutes).Ticks, (e.Work - workStep).Ticks)), fromUi: true, "edit", "Set “" + e.Name + "” to"))
+                if (SetWorkCore(id, TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(SnapMinutes).Ticks, (e.Work - workStep).Ticks)), fromUi: true, "edit", TimelineText.SetTo))
                 {
                     ScrollIntoView(e, centre: false);
                 }
@@ -2873,7 +2874,7 @@ public sealed partial class TimelineModel
                 {
                     SelectOnly(next.Id);
                     ScrollIntoView(next, centre: false);
-                    LastAction.Value = $"Selected “{next.Name}”.";
+                    LastAction.Value = F(TimelineText.SelectedOne, next.Name);
                 }
 
                 break;
@@ -2918,8 +2919,8 @@ public sealed partial class TimelineModel
             }
 
             LastAction.Value = waitsFor is null
-                ? $"“{e.Name}” cannot start earlier: it is at the start of the project."
-                : $"“{e.Name}” cannot start earlier: it waits for “{waitsFor.Name}”.";
+                ? F(TimelineText.CannotStartEarlier, e.Name)
+                : F(TimelineText.CannotStartEarlierWaits, e.Name, waitsFor.Name);
         }
 
         ScrollIntoView(e, centre: false);
@@ -3042,6 +3043,7 @@ public sealed partial class TimelineModel
     /// </summary>
     private void AfterEdit(IReadOnlyCollection<int> changed, string what, Stopwatch sw, string kind = "edit", int focus = -1)
     {
+        var refused = false;
         if (_checkRules)
         {
             _checkRules = false;
@@ -3050,7 +3052,8 @@ public sealed partial class TimelineModel
                 // 0.7.0: it landed over an event that allows no overlap, or outside its area: put back, no redo, and say why.
                 History.Undo();
                 History.ForgetRedo();
-                what = "Not allowed: " + why;
+                what = F(TimelineText.NotAllowed, why);
+                refused = true;
                 TimelineJs.Shake(focus);
             }
         }
@@ -3091,7 +3094,7 @@ public sealed partial class TimelineModel
 
         var totalMs = sw.Elapsed.TotalMilliseconds;
 
-        LastAction.Value = what.StartsWith("Not allowed: ", StringComparison.Ordinal) ? what + "." : $"{what}: {changed.Count} event{(changed.Count == 1 ? "" : "s")} changed. Engine {TimeText.Num(engineMs, 1)} ms, re-render {TimeText.Num(totalMs - engineMs, 1)} ms.";
+        LastAction.Value = refused ? what : F(changed.Count == 1 ? TimelineText.ChangedOne : TimelineText.ChangedMany, what, TimeText.Num(engineMs, 1), TimeText.Num(totalMs - engineMs, 1), TimeText.Int(changed.Count));
         TimelineJs.Report($"{{\"lastEngineMs\":{Fmt(engineMs)},\"lastRenderMs\":{Fmt(totalMs - engineMs)},\"lastChanged\":{changed.Count}}}");
         if (Animating)
         {

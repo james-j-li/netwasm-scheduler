@@ -90,10 +90,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             Style(() => $"--tl-row-height:{Px(m, d => d.Row)}px;--tl-bar-height:{Px(m, d => d.Bar)}px;--tl-group-height:{Px(m, d => (int)Math.Round(28.0 * d.Row / TimelineModel.RowHeight))}px" + GridStyle(m)),
             Attr("tabindex", "0"),
             Attr("role", "application"),
-            Attr("aria-roledescription", "resource timeline"),
-            Attr("aria-label", () => m.ReadOnly.Value
-                ? "Resource timeline, read-only. Click an event to select it; [ and ] go to its neighbours, Enter brings it into view."
-                : "Resource timeline. Click an event, then arrow keys move it, Shift moves it further, + and - change its work, comma and period how much is done, [ and ] go to its neighbours, L then Enter links it to another, F2 renames it, Delete deletes it. Ctrl+click or Shift+drag selects several; Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste. Drag on empty space to add an event, Alt+click for a milestone."),
+            Attr("aria-roledescription", () => m.Word(TimelineText.RoleDescription)),
+            Attr("aria-label", () => m.Word(m.ReadOnly.Value ? TimelineText.HelpReadOnly : TimelineText.Help)),
             Attr("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown + - , . [ ] L Enter Shift+Enter F2 Delete Escape Control+A Control+C Control+X Control+V Control+Z Control+Shift+Z Shift+F10"),
             Attr("aria-activedescendant", () => m.Selected.Value is int id ? BarId(id) : null),
             Attr("data-menu", m.Options.OnContextMenu is null ? "false" : "true"),
@@ -123,7 +121,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                         Each(m.VisibleTicks, t => t.Key, RenderTick),
                         Each(m.RangeLabels, b => b.Key, RenderRangeLabel),
                         Span(Class("tl-flag end"), Style(() => $"transform:translateX({m.ProjectEndX}px)"), Text(() => m.ProjectEndLabel)),
-                        Span(Class("tl-flag now"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none"), Text(() => m.LocaleRevision.Value >= 0 ? m.Locale.Now : "")))),
+                        Span(Class("tl-flag now"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none"), Text(() => m.Word(TimelineText.Now))))),
                 Div(
                     Class("tl-body-row"),
                     Style(() => $"height:{TimelineModel.Fmt(m.Height)}px"),
@@ -132,11 +130,11 @@ public sealed class TimelineView(TimelineModel model) : Component
                     Div(
                         Class("tl-labels"),
                         Attr("role", "treegrid"),
-                        Attr("aria-label", "Resources"),
+                        Attr("aria-label", () => m.Word(TimelineText.Resources)),
                         Attr("tabindex", "0"),
                         Attr("aria-rowcount", () => { _ = m.RowList.Value; return TimeText.Int(m.RowCount); }),
                         // The pane's edge, the whole height of the grid (the header has its own piece).
-                        Span(Class("tl-pane-resize"), Attr("aria-hidden", "true"), Attr("title", "Drag to resize the grid")),
+                        Span(Class("tl-pane-resize"), Attr("aria-hidden", "true"), Attr("title", () => m.Word(TimelineText.ResizeGrid))),
                         Each(() => rows.Value, r => r.Key, RenderRow)),
                     body),
                 // The foot, pinned to the bottom: the summary row and the minimap, each with its label under the grid.
@@ -144,11 +142,11 @@ public sealed class TimelineView(TimelineModel model) : Component
                     Class(() => m.ShowMinimap.Value || m.SummaryMode.Value != SummaryMode.Off ? "tl-foot" : "tl-foot off"),
                     Div(
                         Class(() => m.SummaryMode.Value == SummaryMode.Off ? "tl-foot-row tl-summary-row off" : "tl-foot-row tl-summary-row"),
-                        Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), Text(() => m.SummaryMode.Value == SummaryMode.Hours ? "Booked hours" : "Events")),
+                        Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), Text(() => m.Word(m.SummaryMode.Value == SummaryMode.Hours ? TimelineText.BookedHours : TimelineText.Events))),
                         summaryHost),
                     Div(
                         Class(() => m.ShowMinimap.Value ? "tl-foot-row tl-minimap-row" : "tl-foot-row tl-minimap-row off"),
-                        Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), "Overview"),
+                        Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), Text(() => m.Word(TimelineText.Overview))),
                         minimapHost))));
 
         OnMount(() =>
@@ -301,7 +299,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         if (bar.Classes.Contains(" primary", StringComparison.Ordinal))
         {
             // The progress grip, on the selected bar only (hidden while read-only).
-            parts.Add(Span(Class("bar-grip"), Attr("title", model.Locale.DragDone), Style($"left:{bar.Done}%")));
+            parts.Add(Span(Class("bar-grip"), Attr("title", model.T(TimelineText.DragDone)), Style($"left:{bar.Done}%")));
         }
 
         parts.Add(content is { Detail: { Length: > 0 } detail }
@@ -380,8 +378,6 @@ public sealed class TimelineView(TimelineModel model) : Component
     /// The hover card's lines (timeline.mjs lays them out): the name, the resource, the times, the
     /// work; then flags, "!" for a warning and "*" for the critical path.
     /// </summary>
-    private TimelineLocale L => model.Locale;
-
     private string Tip(ScheduledEvent e)
     {
         var s = model.Schedule;
@@ -389,25 +385,25 @@ public sealed class TimelineView(TimelineModel model) : Component
             .Append(e.Name).Append('\n')
             .Append(s.Resources[e.ResourceId].Name).Append('\n')
             .Append(model.When(e.Start)).Append(" – ")
-            .Append((model.Shown(e.End).Date == model.Shown(e.Start).Date ? L.Clock(model.Shown(e.End)) : model.When(e.End))).Append('\n')
-            .Append(e.IsMilestone ? L.Milestone : TimelineLocale.Fill(L.HoursOfWork, TimeText.Num(e.Work.TotalHours)));
+            .Append((model.Shown(e.End).Date == model.Shown(e.Start).Date ? model.Locale.Clock(model.Shown(e.End)) : model.When(e.End))).Append('\n')
+            .Append(e.IsMilestone ? model.T(TimelineText.Milestone) : model.F(TimelineText.HoursOfWork, TimeText.Num(e.Work.TotalHours)));
         if (e.PercentDone > 0 && !e.IsMilestone)
         {
-            tip.Append(" · ").Append(TimelineLocale.Fill(L.Done, TimeText.Num(e.PercentDone * 100, 0)));
+            tip.Append(" · ").Append(model.F(TimelineText.Done, TimeText.Num(e.PercentDone * 100, 0)));
         }
 
         var waitsFor = s.PredecessorsOf(e.Id).Count;
         var waiting = s.SuccessorsOf(e.Id).Count;
         if (waitsFor + waiting > 0)
         {
-            tip.Append(" · waits for ").Append(waitsFor).Append(", ").Append(waiting).Append(" wait for it");
+            tip.Append(" · ").Append(model.F(TimelineText.WaitsFor, TimeText.Int(waitsFor), TimeText.Int(waiting)));
         }
 
         // A date rule ("start no earlier than", what a drag sets, only where it holds the event), a deadline, a pin.
         var rule = e.Constraint;
         if (rule != ConstraintType.AsSoonAsPossible && (rule != ConstraintType.StartNoEarlierThan || e.NotBefore is DateTime nb && nb > e.Start.AddMinutes(-1) && nb <= e.Start))
         {
-            tip.Append(e.ConstraintViolated ? "\n!" : "\n").Append(TimelineModel.ConstraintName(rule));
+            tip.Append(e.ConstraintViolated ? "\n!" : "\n").Append(TimelineModel.ConstraintName(rule, model.Locale));
             if (e.ConstraintDate is DateTime date)
             {
                 tip.Append(' ').Append(model.When(date));
@@ -415,41 +411,41 @@ public sealed class TimelineView(TimelineModel model) : Component
 
             if (e.ConstraintViolated)
             {
-                tip.Append(": ").Append(L.NotMet);
+                tip.Append(": ").Append(model.T(TimelineText.NotMet));
             }
         }
 
         if (e.Deadline is DateTime deadline)
         {
-            tip.Append(e.MissesDeadline ? "\n!" : "\n").Append(L.Deadline).Append(' ').Append(model.When(deadline));
+            tip.Append(e.MissesDeadline ? "\n!" : "\n").Append(model.T(TimelineText.Deadline)).Append(' ').Append(model.When(deadline));
             if (e.MissesDeadline)
             {
-                tip.Append(": ").Append(L.MissedBy).Append(" ").Append(Slack(s.CalendarOf(e).WorkBetween(deadline, e.End)));
+                tip.Append(": ").Append(model.T(TimelineText.MissedBy)).Append(" ").Append(Slack(s.CalendarOf(e).WorkBetween(deadline, e.End)));
             }
         }
 
         // Its other resources, effort, parts, buffers and priority: one line, for what it has.
-        var more = e.AssignmentCount > 1 ? "\nWith " + TimeText.Int(e.AssignmentCount - 1) + " more resource" + (e.AssignmentCount > 2 ? "s" : "") : "";
-        more += e.EffortDriven ? (more.Length > 0 ? ", effort-driven" : "\nEffort-driven") : "";
-        more += e.SegmentCount > 1 ? (more.Length > 0 ? ", " : "\n") + "in " + TimeText.Int(e.SegmentCount) + " parts" : "";
-        more += e.BufferStart != e.Start || e.BufferEnd != e.End ? (more.Length > 0 ? ", " : "\n") + "buffers" : "";
-        more += e.Priority != 500 ? (more.Length > 0 ? ", " : "\n") + TimelineLocale.Fill(L.Priority, TimeText.Int(e.Priority)) : "";
+        var more = e.AssignmentCount > 1 ? "\n" + model.F(e.AssignmentCount > 2 ? TimelineText.MoreResources : TimelineText.MoreResource, TimeText.Int(e.AssignmentCount - 1)) : "";
+        more += e.EffortDriven ? (more.Length > 0 ? ", " + model.T(TimelineText.EffortDriven) : "\n" + model.T(TimelineText.EffortDrivenFirst)) : "";
+        more += e.SegmentCount > 1 ? (more.Length > 0 ? ", " : "\n") + model.F(TimelineText.InParts, TimeText.Int(e.SegmentCount)) : "";
+        more += e.BufferStart != e.Start || e.BufferEnd != e.End ? (more.Length > 0 ? ", " : "\n") + model.T(TimelineText.Buffers) : "";
+        more += e.Priority != 500 ? (more.Length > 0 ? ", " : "\n") + model.F(TimelineText.Priority, TimeText.Int(e.Priority)) : "";
         tip.Append(more);
 
         // 0.7.0 part 3: an occurrence of a repeating series (Scheduling.Recurrence) names it.
         if (e.SeriesName is { } series)
         {
-            tip.Append('\n').Append(TimelineLocale.Fill(L.Repeats, series));
+            tip.Append('\n').Append(model.F(TimelineText.Repeats, series));
         }
 
         if (e.Calendar is { } own)
         {
-            tip.Append('\n').Append(TimelineLocale.Fill(L.OwnCalendar, TimeText.Clock(own.DayStart) + "–" + TimeText.Clock(own.DayEnd)));
+            tip.Append('\n').Append(model.F(TimelineText.OwnCalendar, TimeText.Clock(own.DayStart) + "–" + TimeText.Clock(own.DayEnd)));
         }
 
         if (e.IsPinned)
         {
-            tip.Append("\nPinned");
+            tip.Append('\n').Append(model.T(TimelineText.Pinned));
             for (var pass = 0; pass < 2; pass++)
             {
                 foreach (var d in pass == 0 ? s.PredecessorsOf(e.Id) : s.SuccessorsOf(e.Id))
@@ -457,7 +453,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                     var slip = s.LinkSlip(d.From, d.To);
                     if (slip > TimeSpan.Zero)
                     {
-                        tip.Append("\n!Breaks the link with “").Append(s.Events[pass == 0 ? d.From : d.To].Name).Append("” by ").Append(Slack(slip));
+                        tip.Append("\n!").Append(model.F(TimelineText.BreaksLink, s.Events[pass == 0 ? d.From : d.To].Name, Slack(slip)));
                     }
                 }
             }
@@ -465,20 +461,20 @@ public sealed class TimelineView(TimelineModel model) : Component
 
         if (model.ShowCritical.Peek())
         {
-            tip.Append(e.Critical ? "\n*On the critical path" : "\nSlack " + Slack(e.Slack));
+            tip.Append(e.Critical ? "\n*" + model.T(TimelineText.Critical) : "\n" + model.F(TimelineText.Slack, Slack(e.Slack)));
         }
 
         if (e.Conflict)
         {
-            tip.Append("\n!Overlaps another event on this resource");
+            tip.Append("\n!").Append(model.T(TimelineText.Overlaps));
         }
 
         return tip.ToString();
     }
 
-    private static string Slack(TimeSpan slack) => slack.TotalHours >= 24
-        ? TimeText.Num(slack.TotalDays, 1) + " days"
-        : TimeText.Num(slack.TotalHours, 1) + " h";
+    private string Slack(TimeSpan slack) => slack.TotalHours >= 24
+        ? model.F(TimelineText.DaysCount, TimeText.Num(slack.TotalDays, 1))
+        : model.F(TimelineText.Hours, TimeText.Num(slack.TotalHours, 1));
 
     /// <summary>The grid's widths, for the stylesheet: the pane, and each column (--tl-col-0, --tl-col-1, ...).</summary>
     private static string GridStyle(TimelineModel m)
@@ -513,7 +509,7 @@ public sealed class TimelineView(TimelineModel model) : Component
     /// <summary>The header row of the grid: each column's name (a sort button when it sorts), its resize grip, the row count in the first.</summary>
     // 0.7.0 part 3: the default name column's title in the locale's word.
     private static string HeaderText(TimelineModel m, string header) =>
-        m.LocaleRevision.Value >= 0 && header == "Resource" ? m.Locale.Resource : header;
+        header == "Resource" ? m.Word(TimelineText.Resource) : header;
 
     private Content[] HeaderCells(TimelineModel m)
     {
@@ -536,7 +532,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                 parts.Add(Button(
                     Type("button"),
                     Class("tl-sort"),
-                    Attr("title", "Sort by " + column.Header),
+                    Attr("title", () => m.F(TimelineText.SortBy, HeaderText(m, column.Header))),
                     OnClick(() => m.CycleSort(id)),
                     Span(Class("tl-col-title"), Text(() => HeaderText(m, column.Header))),
                     Span(Class("tl-sort-arrow"), Attr("aria-hidden", "true"), Text(() => m.SortColumn.Value != id ? "" : m.SortDirection.Value == SortDirection.Descending ? "↓" : "↑"))));
@@ -551,17 +547,17 @@ public sealed class TimelineView(TimelineModel model) : Component
                 parts.Add(Span(Class("tl-count"), Text(() => m.CountText)));
             }
 
-            parts.Add(Span(Class("tl-col-resize"), Attr("aria-hidden", "true"), Attr("title", "Drag to resize the column")));
+            parts.Add(Span(Class("tl-col-resize"), Attr("aria-hidden", "true"), Attr("title", () => m.Word(TimelineText.ResizeColumn))));
             cells.Add(Div([.. parts]));
         }
 
-        cells.Add(Span(Class("tl-pane-resize"), Attr("aria-hidden", "true"), Attr("title", "Drag to resize the grid")));
+        cells.Add(Span(Class("tl-pane-resize"), Attr("aria-hidden", "true"), Attr("title", () => m.Word(TimelineText.ResizeGrid))));
         // 0.6.1: on a narrow timeline (TimelineOptions.CompactBelow) the grid shows its first column; this opens the rest over the time.
         cells.Add(Button(
             Type("button"),
             Class("tl-grid-toggle"),
             Attr("aria-expanded", () => m.GridExpanded.Value ? "true" : "false"),
-            Attr("aria-label", () => m.GridExpanded.Value ? "Fold the grid to its first column" : "Show every column of the grid"),
+            Attr("aria-label", () => m.Word(m.GridExpanded.Value ? TimelineText.FoldGrid : TimelineText.ShowGrid)),
             OnClick(() => m.SetGridExpanded(!m.GridExpanded.Peek()))));
         return [.. cells];
     }
@@ -615,11 +611,11 @@ public sealed class TimelineView(TimelineModel model) : Component
                     HistogramToggle(resource.Id),
                     Span(
                         Class(() => row.Conflicts.Value > 0 ? "tl-conflicts" : "tl-conflicts none"),
-                        Attr("title", () => row.Conflicts.Value > 0 ? $"{row.Conflicts.Value} of its events overlap another" : null),
+                        Attr("title", () => row.Conflicts.Value > 0 ? m.F(TimelineText.RowConflicts, TimeText.Int(row.Conflicts.Value)) : null),
                         Text(() => row.Conflicts.Value > 0 ? TimeText.Int(row.Conflicts.Value) : "")),
                     Span(
                         Class("tl-lanes"),
-                        Attr("title", () => row.Lanes.Value > 1 ? $"Up to {row.Lanes.Value} events overlap here; they are stacked in {row.Lanes.Value} lanes" : null),
+                        Attr("title", () => row.Lanes.Value > 1 ? m.F(TimelineText.RowLanes, TimeText.Int(row.Lanes.Value)) : null),
                         Text(() => row.Lanes.Value > 1 ? $"×{row.Lanes.Value}" : "")));
             case ColumnKind.Number:
                 return Div(Class(cls + " tl-cell-number"), Attr("role", "gridcell"), Text(() => Value(m, column, resource)));
@@ -669,8 +665,7 @@ public sealed class TimelineView(TimelineModel model) : Component
     private static string LoadTitle(TimelineModel m, int resourceId)
     {
         var load = m.LoadIn(resourceId);
-        return TimeText.Num(load.Booked.TotalHours, 1) + " h booked of "
-            + TimeText.Num(load.Available.TotalHours, 1) + " h available on screen";
+        return m.F(TimelineText.LoadTitle, TimeText.Num(load.Booked.TotalHours, 1), TimeText.Num(load.Available.TotalHours, 1));
     }
 
     private static string Tone(RangeTone tone) => tone switch
@@ -714,8 +709,8 @@ public sealed class TimelineView(TimelineModel model) : Component
         Class(() => { _ = model.Histograms.Value; return model.HasHistogram(resourceId) ? "tl-hist-toggle on" : "tl-hist-toggle"; }),
         Attr("tabindex", "-1"),
         Attr("aria-pressed", () => { _ = model.Histograms.Value; return model.HasHistogram(resourceId) ? "true" : "false"; }),
-        Attr("aria-label", "Histogram (H)"),
-        Attr("title", "Booked time against capacity under this row (H)"),
+        Attr("aria-label", model.T(TimelineText.Histogram)),
+        Attr("title", model.T(TimelineText.HistogramTitle)),
         OnClick(() => model.ToggleHistogram(resourceId)),
         Span(Class("tl-hist-glyph"), Attr("aria-hidden", "true")));
 
@@ -731,7 +726,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             Type("button"),
             Class(() => row.Expanded.Value == 1 ? "tl-chevron open" : "tl-chevron"),
             Attr("tabindex", "-1"),
-            Attr("aria-label", () => row.Expanded.Value == 1 ? "Fold" : "Unfold"),
+            Attr("aria-label", () => model.T(row.Expanded.Value == 1 ? TimelineText.Fold : TimelineText.Unfold)),
             OnClick(() => model.ToggleRow(row)));
     }
 
@@ -744,19 +739,19 @@ public sealed class TimelineView(TimelineModel model) : Component
         Attr("aria-rowindex", () => TimeText.Int((row.Position.Value + 1))),
         Attr("aria-level", "1"),
         Attr("aria-expanded", () => row.Expanded.Value == 1 ? "true" : "false"),
-        Attr("aria-label", (row.Group!.Length == 0 ? "(none)" : row.Group) + ", group"),
+        Attr("aria-label", model.F(TimelineText.GroupLabel, row.Group!.Length == 0 ? model.T(TimelineText.NoGroup) : row.Group)),
         Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
         Button(
             Type("button"),
             Class(() => row.Expanded.Value == 1 ? "tl-chevron open" : "tl-chevron"),
             Attr("tabindex", "-1"),
-            Attr("aria-label", () => row.Expanded.Value == 1 ? "Fold " + row.Group : "Unfold " + row.Group),
+            Attr("aria-label", () => model.F(row.Expanded.Value == 1 ? TimelineText.FoldGroup : TimelineText.UnfoldGroup, row.Group!)),
             OnClick(() => model.ToggleRow(row))),
-        Span(Class("tl-group-name"), row.Group!.Length == 0 ? "(none)" : row.Group),
+        Span(Class("tl-group-name"), row.Group!.Length == 0 ? model.T(TimelineText.NoGroup) : row.Group),
         Span(Class("tl-group-count"), Text(() => TimeText.Thousands(row.Count.Value))));
 
     /// <summary>"06–14" (and "Sat" for a sixth day) beside a resource that keeps its own hours.</summary>
-    private static Content CalendarTag(WorkCalendar? calendar)
+    private Content CalendarTag(WorkCalendar? calendar)
     {
         if (calendar is null)
         {
@@ -776,8 +771,8 @@ public sealed class TimelineView(TimelineModel model) : Component
 
         var standardWeek = weekdays == 5 && !calendar.IsWorkingDayOfWeek(DayOfWeek.Saturday) && !calendar.IsWorkingDayOfWeek(DayOfWeek.Sunday);
         var extra = standardWeek ? "" : " · " + TimeText.Int(weekdays) + "d";
-        var breaks = calendar.Hours.Count > 1 ? " · breaks" : "";
-        return Span(Class("tl-cal"), Attr("title", "Its own calendar: " + Full(calendar.DayStart) + "–" + Full(calendar.DayEnd) + breaks + ", " + TimeText.Int(weekdays) + " days a week"), hours + breaks + extra);
+        var breaks = calendar.Hours.Count > 1 ? " · " + model.T(TimelineText.Breaks) : "";
+        return Span(Class("tl-cal"), Attr("title", model.F(TimelineText.OwnCalendar, Full(calendar.DayStart) + "–" + Full(calendar.DayEnd) + breaks + ", " + model.F(TimelineText.DaysAWeek, TimeText.Int(weekdays)))), hours + breaks + extra);
     }
 
     /// <summary>A row across the body: its line, and its bars. It moves when a row above it grows; its bars do not change.</summary>

@@ -18,7 +18,7 @@ public sealed partial class TimelineModel
             return false;
         }
 
-        return EventEdit(eventId, 0, resourceId, units, $"“{Schedule.Events[eventId].Name}” is on {Schedule.Resources[resourceId].Name} too");
+        return EventEdit(eventId, 0, resourceId, units, F(TimelineText.AlsoOn, Schedule.Events[eventId].Name, Schedule.Resources[resourceId].Name));
     }
 
     /// <summary>Takes an event off one of its resources (off its primary one, the next becomes primary). One undo.</summary>
@@ -29,7 +29,7 @@ public sealed partial class TimelineModel
             return false;
         }
 
-        return EventEdit(eventId, 1, resourceId, 0, $"“{Schedule.Events[eventId].Name}” is off {Schedule.Resources[resourceId].Name}");
+        return EventEdit(eventId, 1, resourceId, 0, F(TimelineText.OffResource, Schedule.Events[eventId].Name, Schedule.Resources[resourceId].Name));
     }
 
     /// <summary>Changes how much of one of its resources an event takes (1 is full time). One undo.</summary>
@@ -40,7 +40,7 @@ public sealed partial class TimelineModel
             return false;
         }
 
-        return EventEdit(eventId, 2, resourceId, units, string.Create(CultureInfo.InvariantCulture, $"“{Schedule.Events[eventId].Name}” takes {TimeText.Num(units * 100, 0)}% of {Schedule.Resources[resourceId].Name}"));
+        return EventEdit(eventId, 2, resourceId, units, F(TimelineText.Takes, Schedule.Events[eventId].Name, TimeText.Num(units * 100, 0), Schedule.Resources[resourceId].Name));
     }
 
     /// <summary>Moves one of an event's assignments to another resource, the others staying (what dropping one of its bars on another row does). One undo.</summary>
@@ -51,12 +51,12 @@ public sealed partial class TimelineModel
             return false;
         }
 
-        return EventEdit(eventId, 3, fromResourceId, toResourceId, $"“{Schedule.Events[eventId].Name}”: {Schedule.Resources[fromResourceId].Name} → {Schedule.Resources[toResourceId].Name}");
+        return EventEdit(eventId, 3, fromResourceId, toResourceId, F(TimelineText.NameColon, Schedule.Events[eventId].Name, Schedule.Resources[fromResourceId].Name + " → " + Schedule.Resources[toResourceId].Name));
     }
 
     /// <summary>Effort-driven or not: with it, the work is shared, so a second full-time resource halves the time. One undo.</summary>
     public bool SetEffortDriven(int eventId, bool effortDriven) =>
-        Live(eventId) && EventEdit(eventId, 4, effortDriven ? 1 : 0, 0, $"“{Schedule.Events[eventId].Name}” is {(effortDriven ? "effort-driven" : "a fixed duration")}");
+        Live(eventId) && EventEdit(eventId, 4, effortDriven ? 1 : 0, 0, F(effortDriven ? TimelineText.IsEffortDriven : TimelineText.IsFixedDuration, Schedule.Events[eventId].Name));
 
     /// <summary>
     /// Splits an event at <paramref name="at"/> (inside it): it pauses there for <paramref name="gap"/> of working time,
@@ -71,12 +71,12 @@ public sealed partial class TimelineModel
 
         _splitAt = at;
         _splitGap = gap;
-        return EventEdit(eventId, 5, 0, 0, $"Split “{e.Name}” at {When(at)}");
+        return EventEdit(eventId, 5, 0, 0, F(TimelineText.SplitAt, e.Name, When(at)));
     }
 
     /// <summary>Joins a split event's parts again: one piece, no pauses. One undo.</summary>
     public bool Join(int eventId) =>
-        Live(eventId) && Schedule.Events[eventId].Splits.Count > 0 && EventEdit(eventId, 6, 0, 0, $"“{Schedule.Events[eventId].Name}” is one piece again");
+        Live(eventId) && Schedule.Events[eventId].Splits.Count > 0 && EventEdit(eventId, 6, 0, 0, F(TimelineText.OnePiece, Schedule.Events[eventId].Name));
 
     /// <summary>Working time kept free before and after an event on its rows (set-up, clean-up): thin hatched tails. One undo.</summary>
     public bool SetBuffers(int eventId, TimeSpan before, TimeSpan after)
@@ -89,13 +89,13 @@ public sealed partial class TimelineModel
         _splitAt = default;
         _splitGap = before;
         _bufferAfter = after;
-        return EventEdit(eventId, 7, 0, 0, string.Create(CultureInfo.InvariantCulture, $"“{Schedule.Events[eventId].Name}”: {TimeText.Num(before.TotalHours)} h before, {TimeText.Num(after.TotalHours)} h after"));
+        return EventEdit(eventId, 7, 0, 0, F(TimelineText.BuffersSet, Schedule.Events[eventId].Name, TimeText.Num(before.TotalHours), TimeText.Num(after.TotalHours)));
     }
 
     /// <summary>An event's priority, 0 to 1,000 (500 by default): levelling with priorities books the higher first. One undo.</summary>
     public bool SetPriority(int eventId, int priority) =>
         Live(eventId) && priority is >= 0 and <= 1000
-        && EventEdit(eventId, 8, priority, 0, string.Create(CultureInfo.InvariantCulture, $"“{Schedule.Events[eventId].Name}” has priority {priority}"));
+        && EventEdit(eventId, 8, priority, 0, F(TimelineText.HasPriority, Schedule.Events[eventId].Name, TimeText.Int(priority)));
 
     private DateTime _splitAt;
     private TimeSpan _splitGap, _bufferAfter;
@@ -149,7 +149,7 @@ public sealed partial class TimelineModel
     {
         if (ReadOnly.Peek())
         {
-            LastAction.Value = "The timeline is read-only: nothing can be changed.";
+            LastAction.Value = T(TimelineText.ReadOnly);
             return null;
         }
 
@@ -164,9 +164,8 @@ public sealed partial class TimelineModel
         }
 
         var what = result.Moves.Count == 0
-            ? "Nothing to level with these options"
-            : string.Create(CultureInfo.InvariantCulture,
-                $"Levelled: {TimeText.Thousands(result.Moves.Count)} moved{(split > 0 ? ", " + TimeText.Int(split) + " split" : "")}; the project ends {When(Schedule.ProjectEnd)} (was {When(endBefore)})");
+            ? T(TimelineText.NothingToLevelOptions)
+            : F(TimelineText.LevelledOptions, TimeText.Thousands(result.Moves.Count) + (split > 0 ? F(TimelineText.LevelSplit, TimeText.Int(split)) : ""), When(Schedule.ProjectEnd), When(endBefore));
         AfterEdit(result.Delayed, what, sw, "level");
         return result;
     }
@@ -208,7 +207,7 @@ public sealed partial class TimelineModel
         var target = MiddleY(e, onRow) is var middle and >= 0 ? ResourceAt(middle + dy) ?? onRow : onRow;
         if (target != onRow && e.IsAssignedTo(target))
         {
-            Refuse(e.Id, "“" + e.Name + "” is on " + Schedule.Resources[target].Name + " already");
+            Refuse(e.Id, F(TimelineText.AlreadyOn, e.Name, Schedule.Resources[target].Name));
             return;
         }
 
@@ -217,7 +216,7 @@ public sealed partial class TimelineModel
             BeginEdit();
             var sw = Stopwatch.StartNew();
             var changed = History.Reassign(e.Id, onRow, target, shift == TimeSpan.Zero ? null : e.Start + shift);
-            AfterEdit(changed, "Moved “" + e.Name + "” on " + Schedule.Resources[target].Name, sw, "drop", e.Id);
+            AfterEdit(changed, F(TimelineText.MovedOn, e.Name, Schedule.Resources[target].Name), sw, "drop", e.Id);
         }
     }
 
@@ -257,6 +256,6 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.SetSplits(eventId, splits, "Move part of " + e.Name);
-        AfterEdit(changed, gap == TimeSpan.Zero ? "Joined two parts of “" + e.Name + "”" : "Moved part " + TimeText.Int(part + 1) + " of “" + e.Name + "”", sw, "drop", eventId);
+        AfterEdit(changed, gap == TimeSpan.Zero ? F(TimelineText.JoinedParts, e.Name) : F(TimelineText.MovedPart, TimeText.Int(part + 1), e.Name), sw, "drop", eventId);
     }
 }

@@ -409,7 +409,7 @@ public sealed partial class TimelineModel
                 return false;
             }
 
-            m.LastAction.Value = "Today (" + m.When(now) + ") is outside the valid range.";
+            m.LastAction.Value = m.F(TimelineText.TodayOutsideRange, m.When(now));
             return true;
         }
 

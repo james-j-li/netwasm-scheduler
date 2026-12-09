@@ -26,21 +26,83 @@ public class LocaleTests
     {
         Assert.Equal(11, TimelineLocales.All.Count);
         Assert.Equal(["en", "de", "fr", "es", "it", "pt", "nl", "sv", "zh-Hans", "ja", "ar"], TimelineLocales.All.Select(l => l.Name));
+        var count = Enum.GetValues<TimelineText>().Length;
+        var english = TimelineLocale.English;
+        Assert.Equal(count, english.Words.Length);
         foreach (var l in TimelineLocales.All)
         {
             Assert.Equal(7, l.Days.Length);
             Assert.Equal(7, l.ShortDays.Length);
             Assert.Equal(12, l.Months.Length);
             Assert.Equal(12, l.ShortMonths.Length);
-            Assert.Equal(6, l.Drag.Length);
             Assert.Equal(2, l.AmPm.Length);
-            Assert.All(new[] { l.Rows, l.WeekOf, l.Starts, l.Ends, l.HoursOfWork, l.Done, l.Repeats, l.OwnCalendar, l.Priority, l.Hours }, w => Assert.Contains("{0}", w));
-            Assert.Contains("{1}", l.RowsOf);
-            Assert.All(new[] { l.Resource, l.Now, l.Milestone, l.Deadline, l.MissedBy, l.NotMet, l.DragDone, l.WeekShort, l.QuarterShort }, w => Assert.False(string.IsNullOrWhiteSpace(w)));
+            Assert.Equal(count, l.Words.Length);
+            foreach (var t in Enum.GetValues<TimelineText>())
+            {
+                var w = l[t];
+                Assert.False(string.IsNullOrWhiteSpace(w) && t is not TimelineText.FullStop, l.Name + " " + t + " is empty");
+                // The same places to fill, no more and no fewer.
+                for (var i = 0; i < 4; i++)
+                {
+                    var p = "{" + i + "}";
+                    Assert.True(english[t].Contains(p) == w.Contains(p), l.Name + " " + t + ": " + p + " in \"" + w + "\"");
+                }
+            }
         }
 
         Assert.Equal(TimelineDirection.Rtl, TimelineLocales.Arabic.Direction);
         Assert.All(TimelineLocales.All.Where(l => l.Name != "ar"), l => Assert.Equal(TimelineDirection.Ltr, l.Direction));
+    }
+
+    // Words that may read the same as English: symbols, units, key names and words those languages share with English.
+    private static readonly HashSet<string> SameAsEnglish =
+    [
+        "{0} h", "{0} min", "Q", "W", ".", "“{0}”", "“{0}”: {1}", "Histogram (H)", "Start", "Deadline", "Buffers", "buffers", "Planning",
+    ];
+
+    [Fact]
+    public void No_english_is_left_in_the_other_languages()
+    {
+        // English words that only a forgotten translation would bring (key names such as Enter, Esc, Ctrl, Shift, Delete,
+        // Alt and F2 stay as they are on the keyboard).
+        HashSet<string> tell = ["the", "of", "and", "to", "it", "its", "with", "this", "from", "event", "events", "drag", "selected", "moved", "added", "deleted", "linked", "rows", "nothing", "cancel", "waits", "wait", "start", "finish", "work"];
+        foreach (var l in TimelineLocales.All.Where(l => l.Name != "en"))
+        {
+            foreach (var t in Enum.GetValues<TimelineText>())
+            {
+                var w = l[t];
+                var en = TimelineLocale.English[t];
+                Assert.False(w == en && !SameAsEnglish.Contains(w), l.Name + " " + t + " is still English: " + w);
+                foreach (var word in System.Text.RegularExpressions.Regex.Split(w.ToLowerInvariant(), @"[^\p{L}]+"))
+                {
+                    Assert.False(tell.Contains(word) && !(word == "of" && l.Name == "nl") && !(word == "start" && l.Name == "sv"), l.Name + " " + t + " has English (" + word + "): " + w);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void A_host_changes_one_word_and_the_messages_use_it()
+    {
+        var mine = TimelineLocales.German.With(TimelineText.Now, "Gerade jetzt");
+        Assert.Equal("Gerade jetzt", mine[TimelineText.Now]);
+        Assert.Equal("Jetzt", TimelineLocales.German[TimelineText.Now]);
+        Assert.Equal(TimelineLocales.German[TimelineText.Milestone], mine[TimelineText.Milestone]);
+        // A host's own locale with only some words: the rest are English.
+        var partial = new TimelineLocale { Name = "x-short", Words = ["Quelle"] };
+        Assert.Equal("Quelle", partial[TimelineText.Resource]);
+        Assert.Equal("Now", partial[TimelineText.Now]);
+
+        var m = Model(TimelineLocales.French, 6);
+        Assert.True(m.Pin(0));
+        Assert.StartsWith("« Job » fixé au ", m.LastAction.Peek(), StringComparison.Ordinal);
+        Assert.Contains("événement modifié", m.LastAction.Peek(), StringComparison.Ordinal);
+        m.SetLocale(TimelineLocales.Japanese);
+        m.Undo();
+        Assert.StartsWith("「", m.LastAction.Peek(), StringComparison.Ordinal);
+        Assert.Equal("ここにマイルストーンを追加", m.Locale.ActionName(TouchActions.Milestone));
+        Assert.Equal("終了→開始", TimelineLocales.Japanese[TimelineText.FinishToStart]);
+        Assert.Equal("finish to start", TimelineModel.TypeName(DependencyType.FinishToStart));
     }
 
     [Fact]
@@ -75,7 +137,7 @@ public class LocaleTests
     {
         TimelineLocales.RegisterAll();
         Assert.Same(TimelineLocales.French, TimelineLocale.Find("fr"));
-        var mine = new TimelineLocale { Name = "fr", NativeName = "Français (maison)", Now = "Tout de suite" };
+        var mine = TimelineLocales.French.With(TimelineText.Now, "Tout de suite");
         TimelineLocale.Register(mine);
         Assert.Same(mine, TimelineLocale.Find("fr"));
         TimelineLocale.Register(TimelineLocales.French);

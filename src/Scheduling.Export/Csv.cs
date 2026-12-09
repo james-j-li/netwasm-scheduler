@@ -51,7 +51,9 @@ public static partial class TimelineExport
 
         options ??= new CsvOptions();
         var csv = new CsvWriter(options);
-        csv.Text("Resource").Text("Event").Text("Start").Text("End").Text("Work (h)").Text("Done (%)").Text("Id");
+        var l = timeline.Locale;
+        csv.Text(l[TimelineText.Resource]).Text(l[TimelineText.CsvEvent]).Text(l[TimelineText.CsvStart]).Text(l[TimelineText.CsvEnd])
+            .Text(l[TimelineText.CsvWork]).Text(l[TimelineText.CsvDone]).Text("Id");
         foreach (var (header, _) in options.EventColumns ?? [])
         {
             csv.Text(header);
@@ -116,7 +118,7 @@ public static partial class TimelineExport
         var columns = timeline.Columns;
         foreach (var c in columns)
         {
-            csv.Text(c.Header.Length > 0 ? c.Header : c.Id);
+            csv.Text(c.Header == "Resource" ? timeline.Locale[TimelineText.Resource] : c.Header.Length > 0 ? c.Header : c.Id);
         }
 
         csv.End();

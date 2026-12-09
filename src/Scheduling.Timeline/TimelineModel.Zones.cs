@@ -35,7 +35,7 @@ public sealed partial class TimelineModel
     {
         Schedule.DisplayTimeZone = zone;
         ZoneChanged();
-        LastAction.Value = "Times are shown in " + (zone?.Id ?? "UTC") + ".";
+        LastAction.Value = F(TimelineText.TimesShownIn, zone?.Id ?? "UTC");
     }
 
     /// <summary>A second header row with the times in <paramref name="zone"/> (null takes it away).</summary>

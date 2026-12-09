@@ -109,7 +109,7 @@ public sealed partial class TimelineModel
         SelectionMode.Value = on;
         if (on)
         {
-            LastAction.Value = "Selecting: tap events to add them or take them out; tap empty space when done.";
+            LastAction.Value = T(TimelineText.SelectingTouch);
         }
     }
 
@@ -199,8 +199,8 @@ public sealed partial class TimelineModel
             case TouchActions.PinHere or TouchActions.MoveWhole when live && !ReadOnly.Peek():
                 Armed.Value = TimeText.Int(id!.Value) + (action == TouchActions.PinHere ? ":pin" : ":whole");
                 LastAction.Value = action == TouchActions.PinHere
-                    ? $"Drag “{Schedule.Events[id.Value].Name}”: it is pinned where you drop it."
-                    : $"Drag “{Schedule.Events[id.Value].Name}”: the whole event moves, every part.";
+                    ? F(TimelineText.DragPinned, Schedule.Events[id.Value].Name)
+                    : F(TimelineText.DragWhole, Schedule.Events[id.Value].Name);
                 return true;
             case TouchActions.Unpin when live:
                 return Unpin(id!.Value);

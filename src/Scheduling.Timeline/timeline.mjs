@@ -184,7 +184,7 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   // 0.7.0 part 3: right to left, now and whenever SetLocale changes it.
   rtlWatch(viewport);
   if (!viewport.__tlDirWatch) {
-    viewport.__tlDirWatch = new MutationObserver(() => rtlWatch(viewport));
+    viewport.__tlDirWatch = new MutationObserver(() => { rtlWatch(viewport); relabel(viewport); });
     viewport.__tlDirWatch.observe(viewport, { attributes: true, attributeFilter: ["data-loc"] });
   }
   hookFlags = viewport.dataset.hooks ?? "";
@@ -1412,11 +1412,11 @@ export function fxAttach(layer, origin) {
   // One link handle for the whole timeline, moved to the bar under the pointer (or the selected one).
   const handle = document.createElement("div");
   handle.className = "tl-link-handle";
-  handle.title = "Drag to another event to make it wait for this one (drop on its left half: its start; right half: its finish)";
+  handle.title = dragWord(layer, LW.handle);
   // Its twin at the bar's start: links from the start (start to start, start to finish).
   const handleStart = document.createElement("div");
   handleStart.className = "tl-link-handle start";
-  handleStart.title = "Drag to another event to tie it to this one's start";
+  handleStart.title = dragWord(layer, LW.handleStart);
   // The line drawn from the handle to the pointer while a link is being made.
   const guide = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   guide.setAttribute("class", "tl-link-guide");
@@ -1624,7 +1624,7 @@ export function renameStart(id, name) {
     input.type = "text";
     input.className = "tl-rename";
     input.value = name;
-    input.setAttribute("aria-label", "New name");
+    input.setAttribute("aria-label", dragWord(bar, LW.newName));
     input.style.left = `${bar.offsetLeft}px`;
     input.style.top = `${(row?.offsetTop ?? 0) + bar.offsetTop}px`;
     input.style.width = `${Math.max(bar.offsetWidth, 180)}px`;
@@ -1951,11 +1951,26 @@ function whenText(ms, el) {
   }
   return f.format(new Date(ms)).replace(",", "");
 }
-// The drag pill's words (TimelineLocale.Drag), {0} and {1} filled in.
-function dragWord(el, i, a, b = "") {
-  const w = locOf(el?.closest(".tl-viewport"));
-  const english = ["Not before {0}", "Pin at {0}", "Starts {0}, same end", "Ends {0}", "Part {0} starts {1}", "New event · {0}"];
-  return (w[i + 5] ?? english[i]).replace("{0}", a).replace("{1}", b);
+// The words this file draws (TimelineText.DragNotBefore to MinimapLabel, in data-loc after its first five parts), {0} and {1}
+// filled in; English while the viewport has none.
+const ENGLISH = ["Not before {0}", "Pin at {0}", "Starts {0}, same end", "Ends {0}", "Part {0} starts {1}", "New event · {0}",
+  "Drag to another event to make it wait for this one (drop on its left half: its start; right half: its finish)",
+  "Drag to another event to tie it to this one's start", "New name", "Would loop", "Already linked",
+  "From the start: drop on an event's start or finish half", "From the finish: drop on an event's start or finish half",
+  "finish to start", "start to start", "finish to finish", "start to finish", "Visible time: Left and Right pan, Shift further, + and - zoom"];
+const LW = { handle: 6, handleStart: 7, newName: 8, wouldLoop: 9, linked: 10, fromStart: 11, fromFinish: 12, linkName: 13, minimap: 17 };
+function dragWord(el, i, a = "", b = "") {
+  const w = locOf(el?.closest?.(".tl-viewport") ?? current);
+  return (w[i + 5] ?? ENGLISH[i]).replace("{0}", a).replace("{1}", b);
+}
+// The words set once on elements of this file, again after SetLocale.
+function relabel(viewport) {
+  if (fx && viewport === current) {
+    fx.handle.title = dragWord(viewport, LW.handle);
+    fx.handleStart.title = dragWord(viewport, LW.handleStart);
+  }
+  const frame = viewport.querySelector(".tl-minimap-frame");
+  if (frame) frame.setAttribute("aria-label", dragWord(viewport, LW.minimap));
 }
 
 /** Beside the pointer: when the bar would start (or end, resizing), and where. */
@@ -2136,7 +2151,6 @@ export function clientPoint(x, y) {
 // The side a link leaves from and the side it reaches ("f" finish, "s" start), in DependencyType's order.
 const LINK_TYPES = ["fs", "ss", "ff", "sf"];
 const LINK_CODES = ["FS", "SS", "FF", "SF"];
-const LINK_NAMES = ["finish to start", "start to start", "finish to finish", "start to finish"];
 
 /** A link being drawn: a straight line to the pointer, and the bar under it outlined as a target or a refusal. */
 function linkMove(d, e, p) {
@@ -2165,7 +2179,7 @@ function linkMove(d, e, p) {
     const loops = !!id && !!linkInfo?.loop.has(id);
     const linked = !!id && !!linkInfo?.linked.has(id);
     d.ok = !!bar && !loops && !linked;
-    d.why = loops ? "Would loop" : linked ? "Already linked" : "";
+    d.why = loops ? dragWord(bar, LW.wouldLoop) : linked ? dragWord(bar, LW.linked) : "";
     bar?.classList.add(d.ok ? "link-ok" : "link-bad", `link-${to}`);
   }
   const pill = fx.pill;
@@ -2174,7 +2188,7 @@ function linkMove(d, e, p) {
     pill.classList.add("open", "warn");
   } else {
     const code = LINK_CODES[d.type];
-    pill.textContent = d.over ? `${code} · ${LINK_NAMES[d.type]} · ${d.over.getAttribute("aria-label")}` : `${d.from === "s" ? "From the start" : "From the finish"}: drop on an event's start or finish half`;
+    pill.textContent = d.over ? `${code} · ${dragWord(d.over, LW.linkName + d.type)} · ${d.over.getAttribute("aria-label")}` : dragWord(current, d.from === "s" ? LW.fromStart : LW.fromFinish);
     pill.dataset.type = d.over ? code : "";
     pill.classList.add("open");
     pill.classList.remove("warn");
@@ -2476,7 +2490,7 @@ export function minimapAttach(host) {
   frame.className = "tl-minimap-frame";
   frame.tabIndex = 0;
   frame.setAttribute("role", "slider");
-  frame.setAttribute("aria-label", "Visible time: Left and Right pan, Shift further, + and - zoom");
+  frame.setAttribute("aria-label", dragWord(host, LW.minimap));
   frame.setAttribute("aria-valuemin", "0");
   frame.setAttribute("aria-valuemax", "100");
   const left = document.createElement("span");
