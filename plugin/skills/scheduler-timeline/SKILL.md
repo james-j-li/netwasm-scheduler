@@ -1,6 +1,6 @@
 ---
 name: scheduler-timeline
-description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, date rules and pins, several resources per event, split events, buffers, levelling options, conflict prompts (OnConflict), density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
+description: Show and edit a schedule on the NetWasm Scheduler timeline (TimelineModel and TimelineView, namespace Scheduling.Timeline) in a NetWasm.UI app - sizing, toolbar (continuous zoom, presets, Fit, minimap, summary row, histograms, Today, undo, level, dependencies, critical path), creating, deleting and renaming events, read-only mode and edit vetoes, context-menu, editor and dependency hooks, linking and unlinking events, time ranges and deadlines, progress, milestones, custom bar content, multi-select, copy and paste, date rules and pins, several resources per event, split events, buffers, levelling options, conflict prompts (OnConflict), phones and touch (long press, touch handles, selection mode, TouchActions, the compact grid), density, colours, theming and dark mode, and keeping it fast at tens of thousands of events. Use when embedding or customising the resource timeline or Gantt view.
 ---
 
 # The timeline component
@@ -9,7 +9,7 @@ description: Show and edit a schedule on the NetWasm Scheduler timeline (Timelin
 for NetWasm.UI over a `Schedule` from the engine (see the `scheduler-engine` skill). Users drag
 bars in time and between resources, resize by either edge (the left edge moves the start and keeps
 the end), drag on empty space to create an event, rename with F2 or a double-click, delete with
-Delete, pan with the middle button, Space+drag or a touch, undo/redo with Ctrl+Z / Ctrl+Shift+Z /
+Delete, pan with the middle button, Space+drag or a finger (0.6.1: the whole touch model, below), undo/redo with Ctrl+Z / Ctrl+Shift+Z /
 Ctrl+Y, and see lanes, conflicts, dependency lines and the critical path. Since 0.4 they also link
 events by dragging a handle (or L, then Enter), select and delete lines, drag progress, make
 milestones (Alt+click), select several bars (Ctrl/Shift+click, Shift+drag, Ctrl+A) and move, delete,
@@ -41,6 +41,7 @@ snippet on the page, or the `// <snippet id>` block in `src/Scheduling.Demos/Dem
 | Engine | `calendars`, `work-hours`, `holidays`, `levelling`, `level-options`, `change-log`, `server` |
 | Grid | `columns`, `filter`, `groups`, `tree`, `row-menu`, `layouts` |
 | Navigation | `zoom`, `minimap`, `summary`, `histograms`, `find`, `big-data` |
+| Touch | `touch-gestures`, `long-press-settings`, `compact-grid`, `multi-select-mode` |
 
 The catalog is a library of its own, `src/Scheduling.Demos` (`DemoCatalog.All`, `Groups`,
 `Find(id)`, `InGroup(group)`, `Step(demo, +1)`), with no page or styles, so a site can show the
@@ -54,7 +55,8 @@ var run = demo.Start(new DemoContext(today, options => options));
 // (and the height of TimelineModel.HeaderHeight + run.Model.Height + 20, at most demo.Height).
 // run.Controls: DemoToggle, DemoChoice, DemoAction, DemoText, DemoSlider, DemoLink - draw each
 // with your own components. run.Notes, run.Log, run.Popup and run.Css are reactive (Func<...>).
-// demo.Steps[i].Text with run.IsDone(i) is the checklist; demo.Code is the snippet.
+// demo.Steps[i].Text with run.IsDone(i) is the checklist (demo.Steps[i].Touch, when set, is the same step for a
+// finger: show it instead under (hover: none) and (pointer: coarse)); demo.Code is the snippet.
 ```
 
 ## Reference it
@@ -169,7 +171,10 @@ var m = new TimelineModel(schedule, new TimelineOptions
   `DependencyFrom` the one it waits for. The values are what the edit would make. A group move asks
   once per selected event.
 - `ContextMenuArgs(int? EventId, int ResourceId, DateTime Time, double ClientX, double ClientY)`:
-  client coordinates for a fixed-position menu; `Time` is the snapped time under the pointer.
+  client coordinates for a fixed-position menu; `Time` is the snapped time under the pointer. Since 0.6.1 also
+  `Touch` (a finger's long press), `Actions` (the `TouchActions` that apply there) and the bar's client rectangle
+  (`Left`, `Top`, `Width`, `Height`; zero on empty space). Every hook's point (`ContextMenuArgs`, `RowContextMenuArgs`,
+  `DependencyRequestArgs`, `ConflictArgs`) is kept where a 320 x 300 px popup fits in the window (8 px margin).
 - `EditRequestArgs(int EventId, double Left, double Top, double Width, double Height)`: the bar's
   client rectangle, for placing a popover.
 - `OnDependencyRequest`: `DependencyRequestArgs(int From, int To, double ClientX, double ClientY)` with
@@ -190,13 +195,45 @@ var m = new TimelineModel(schedule, new TimelineOptions
 there. `ReadOnly` refuses both. The hooks run inside the timeline's event handler: set signals in
 them, and render the menu or editor elsewhere in your page.
 
+## Phones and touch (0.6.1)
+
+Each pointer event decides: a mouse behaves as before; a finger scrolls first (`touch-action: pan-x pan-y` on the
+viewport, native momentum). A tap selects (card, resize handles and link dots, each with a 44 px hit area; the other
+bars of the event outlined, as hover does). A tap on the selected bar calls `OnEditRequest` (or renames inline). A
+long press (`LongPressDelay`, 450 ms; `EventLongPressDelay` on a bar, `SelectLongPressDelay` on empty space) lifts a
+bar to drag it (shadow and a short vibration), or marks empty space to draw a new event; released without moving it
+starts selection mode on a bar and calls `OnContextMenu` with `Touch = true`. A dragged bar, handle or dot scrolls the
+timeline near an edge. Pinch zooms; a double tap on empty space zooms one preset closer. A long press on a grid row
+calls `OnRowContextMenu`.
+
+Modifier keys have stand-ins. `ContextMenuArgs.Actions` lists what applies (`SelectSeveral`, `PinHere`, `Unpin`,
+`MoveWhole`, `Milestone`, `Paste`, `Rename`, `Edit`, `Delete`, `Copy`, `Cut`); offer one menu item for each and call
+`m.RunTouchAction(action, args)` (the user's own edit: `CanEdit` is asked, one undo). `PinHere` and `MoveWhole` arm the
+next drag of that bar (Alt-drag, Shift-drag). `m.TouchActionsFor(eventId)` gives the same set from code. Calling
+`RunTouchAction` brings all of its cases into the download (about 5 KB); a host that wants less can call the plain
+API instead (`SetSelectionMode(true)`, `Pin`, `Create(..., TimeSpan.Zero, ...)`, `Paste`).
+
+`m.SelectionMode` (signal): while true, taps and clicks add or take away (Ctrl+click). Show "N selected · Done"
+(`m.Selection.Value.Count`, `m.ClearSelection()`); `m.SetSelectionMode(bool)` from a button.
+
+`CompactBelow` (640; 0 never): a narrower timeline keeps its first grid column, about a third of the width
+(`m.Compact`), with a › handle that opens every column over the bars, squeezed to fit (`m.GridExpanded`,
+`m.SetGridExpanded(bool)`). `m.LongPressDelays` and `m.SetLongPressDelays(eventDelay, selectDelay)` read and change the
+delays while it runs. Hover-only styles sit in `@media (hover: hover)`.
+
+The host's part: `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`, padding
+from `env(safe-area-inset-*)`, controls at least 44 px under `(pointer: coarse)`, no sideways scroll at 360 px (a
+toolbar wraps or scrolls on its own), menus that fit the screen, and touch wording where the page tells the user
+what to do. Check a page at `devices['iPhone 13']` and `devices['Pixel 7']` with CDP `Input.dispatchTouchEvent`.
+
 ## Options
 
 `TimelineOptions`: `ColourOf` (above); `Now` (a `Func<DateTime>` for the now line and the today
 column, none by default; pass `TimelineModel.LocalNow`, which reads the page's clock: `DateTime.Now`
 works but brings time zone code into the download); `Minimap`, `Summary` (above, off by default); `Animate` (true by default: bars glide after edits, Level ripples, zoom
 eases in; a reader's reduced-motion setting turns it off regardless); `ReadOnly`; `CanEdit`,
-`OnContextMenu`, `OnEditRequest`, `EditOnDoubleClick`, `OnDependencyRequest`, `OnRowContextMenu` (above); `BarContent`
+`OnContextMenu`, `OnEditRequest`, `EditOnDoubleClick`, `OnDependencyRequest`, `OnRowContextMenu` (above);
+`LongPressDelay`, `EventLongPressDelay`, `SelectLongPressDelay`, `CompactBelow` (Phones and touch, above); `BarContent`
 (below); `Density` (`Default`); `BarStyle`
 (`Soft`: a tinted fill with a coloured edge, or `Solid`); `Zebra` (false); `DependencyMode`
 (`Focus`). The last five set the starting value of the model's signals of the same names.

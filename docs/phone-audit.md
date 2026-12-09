@@ -98,3 +98,44 @@ scrolls sideways (all but `create-delete`); L2 tap targets under 44 px; L3 the g
 | histograms | Toggle (18 px, shown on hover or focus) | Hover-only icon | Shown on the tapped row with a 44 px hit area |
 | find | Typing, Enter on the on-screen keyboard | - | - |
 | big-data | Links | - | - |
+
+## After the fixes (0.6.1)
+
+Measured on the same two phones with `PHONE=1 node bench/demos.mjs` (32 checks) and the touch section of
+`bench/timeline.mjs` (9 checks at 20,050 events on a Pixel 7), all by CDP touch events, no mouse.
+
+### What a finger does in 0.6.1
+
+| Gesture | 0.6.1 |
+|---|---|
+| Swipe, anywhere | Native scroll with momentum (`touch-action: pan-x pan-y`); the page scrolls on past the box. A swipe that starts on a bar scrolls and moves nothing (checked: 900 → 1,106 px, status unchanged). |
+| Tap a bar | Selects it; card, resize handles at both ends and the link dots (44 px hit areas, measured 44 x 45 px), siblings outlined, `Hovered` set. Tap the selected bar: `OnEditRequest`, else rename. |
+| Long press a bar (`EventLongPressDelay`, 450 ms) | Lifts it (shadow, vibration); drag moves it (several when selected), with edge scrolling; released still: selection mode and `OnContextMenu` (`Touch`, `Actions`). |
+| Long press empty space (`SelectLongPressDelay`) | Drag draws a new event (a band in selection mode); released still: the menu (milestone, paste). |
+| Modifiers | `TouchActions` through the menu or buttons: `SelectSeveral`, `PinHere` (Alt-drag), `MoveWhole` (Shift-drag), `Milestone` (Alt+click), `Paste`, `Copy`, `Cut`, `Rename`, `Edit`, `Delete`, `Unpin`. |
+| Keys | Demo buttons where a key is truly needed (Delete selected, → ↓ +, L ] ↑ Enter, `.`, Copy, Cut). |
+| Pinch; double tap | Zooms about the fingers (6 → 22 px an hour); a double tap on empty space zooms one preset in. A line is 12 px to hit for a finger. |
+| Grid | Long press a row's name: `OnRowContextMenu`. Chevrons, sort headers and edges have 44 px (24 px for edges) targets on coarse pointers. |
+
+### Layout (both phones)
+
+| Check | 0.6.1 |
+|---|---|
+| Sideways page scroll | None: all 55 demo pages, the index and the performance demo are exactly the screen's width (390 and 412 px). |
+| Tap targets | 44 px controls under `(pointer: coarse)` in both apps; the top bar is one line (Source hidden, "Performance" short). |
+| Grid width | Compact under 640 px: the first column only, about a third of the box (96-140 px), › opens every column over the bars squeezed to fit, ‹ folds them. |
+| Box height | Fits its rows, capped at `max(240px, 72vh)`; every demo's timeline is on screen (100 px or taller, inside the width). Performance demo: 704 px of timeline on a Pixel 7; its toolbar is one row that scrolls. |
+| Popups | Every hook point is kept where a 320 x 300 px popup fits (the performance demo's long-press menu: 84-361 px of 412). |
+| Safe areas | `viewport-fit=cover` and `env(safe-area-inset-*)` padding in both apps. |
+| Frames | Swiping by touch at 20,050 events: 0 of 355 frames over 33 ms. |
+
+### Per demo (0.6.1)
+
+Every row of the table above now has its fix in place; each demo's steps carry touch wording (`DemoStep.Touch`, shown
+on touch screens), and one step per group is played by a finger in CI (create-delete, bar-styles, link-drag with edge
+scrolling, constraints, multi-select, split-events, levelling, columns through the compact grid, zoom by pinch, and the
+four Touch demos). New: `touch-gestures`, `long-press-settings`, `compact-grid`, `multi-select-mode`.
+
+Left as they are: with six or more columns the opened compact grid squeezes them (values clip, headers shorten), so a
+host with a wide grid may want fewer columns on a phone; `minimap` and `histograms` steps keep their desktop wording,
+which reads the same for a finger; the haptic only works where the browser allows `navigator.vibrate` (not iOS Safari).

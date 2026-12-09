@@ -125,7 +125,7 @@ time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>`
 - **Three layouts** for overlapping events: Stack (a lane each; the row grows), Pack (thinner lanes in
   one row height) and Overlap (drawn over each other, 4 px apart).
 - **Continuous zoom** (0.5), from 480 px an hour (5-minute ticks) out to Quarters (a year across a
-  screen). **Ctrl+wheel**, a trackpad or touch pinch, Ctrl+= and Ctrl+- zoom about the pointer (the
+  screen). **Ctrl+wheel**, a trackpad or touch pinch, a double tap on empty space (one preset closer), Ctrl+= and Ctrl+- zoom about the pointer (the
   time under it stays under it), Ctrl+0 fits the project. Five presets (Hours, Days, Weeks, Months,
   Quarters), **Fit** (the project, or `ZoomToSelection`) and `ZoomToRange` glide there in 200 ms.
   The header picks its units by width (5 min, 15 min, hours, 3 h, 6 h, days, weeks, months, quarters,
@@ -167,11 +167,59 @@ time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>`
   bars move as a wave across the screen. Zooming eases the bars in; showing the critical path fades
   the rest back. A system setting for reduced motion (or `Animate = false`) turns all of it off.
 
+## Phones and touch
+
+Since 0.6.1 every feature works on a phone, with a finger, on a small screen. Each pointer decides for
+itself: a mouse does what it always did, a finger (`pointerType` touch or pen) does this:
+
+| Gesture | What it does |
+|---|---|
+| Swipe, anywhere (a bar too) | Scrolls the timeline, with the browser's momentum. Nothing moves and nothing is created. |
+| Tap a bar | Selects it: its card, its resize handles and its link dots appear (each 44 px to aim at), and its other bars are outlined, as hover does with a mouse. |
+| Tap the selected bar | `OnEditRequest`, or rename in place when the host has no editor. |
+| Long press a bar, then drag | The bar lifts (a shadow and a short vibration where the phone allows it) and moves; near an edge the timeline scrolls itself. |
+| Long press a bar, then let go | Selection mode (taps add or take away, as Ctrl+click) and `OnContextMenu` with `Touch = true`. |
+| Long press empty space, then drag | Draws a new event, as a mouse drag does; in selection mode, the selection box. |
+| Long press empty space, then let go | `OnContextMenu` for that time and row (a milestone, paste). |
+| Drag a handle or a dot | Resizes, moves the start or links, as with the mouse; the dots go above the bar (below on the top row). |
+| Pinch; double tap empty space | Zooms about the fingers; one preset closer. |
+| Long press a row's name | `OnRowContextMenu`. |
+
+What a mouse does with a modifier key, a finger does through the menu: `ContextMenuArgs.Actions` says which of
+`TouchActions` apply there (`SelectSeveral`, `PinHere`, `Unpin`, `MoveWhole`, `Milestone`, `Paste`, `Rename`, `Edit`,
+`Delete`, `Copy`, `Cut`), and `timeline.RunTouchAction(action, args)` does it, as the user's own edit (one undo, through
+`CanEdit`). `PinHere` and `MoveWhole` arm the next drag of that bar (Alt-drag and Shift-drag). `SelectionMode` is a
+signal: show "3 selected · Done" while it is true and leave it with `ClearSelection()` or `SetSelectionMode(false)`.
+`ContextMenuArgs` also carries `Touch` and the bar's rectangle (`Left`, `Top`, `Width`, `Height`); every hook's point is
+moved where a 320 × 300 px popup fits in the window.
+
+```csharp
+var timeline = new TimelineModel(schedule, new TimelineOptions
+{
+    LongPressDelay = 450,          // ms, both long presses (the default)
+    EventLongPressDelay = 500,     // on a bar; null: LongPressDelay
+    SelectLongPressDelay = 350,    // on empty space; null: LongPressDelay
+    CompactBelow = 640,            // narrower than this, the grid keeps its first column (0: never)
+    OnContextMenu = a => menu.Value = a,   // a.Touch, a.Actions: offer RunTouchAction(...) for each
+});
+timeline.SetLongPressDelays(eventDelay: 800);   // while it runs (a settings page)
+timeline.SetGridExpanded(true);                 // open the compact grid, as its › handle does
+```
+
+Below `CompactBelow` the grid shows its first column, narrow, and a › handle at its edge opens every column over the
+bars (squeezed to fit) and ‹ folds them again (`Compact`, `GridExpanded`). The viewport takes `touch-action: pan-x
+pan-y`, hover styles only apply where the device can hover, and the demos' pages keep inside the safe areas
+(`viewport-fit=cover`). A host page should do the same: controls 44 px tall under `(pointer: coarse)`, no sideways
+scroll at 360 px, and its own menus inside the screen. The audit before and after is
+[docs/phone-audit.md](docs/phone-audit.md).
+
+**The rule:** a demo is not done until it passes at phone size by touch (`PHONE=1 node bench/demos.mjs`, in CI).
+
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 51 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 55 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
-tick themselves off as you do them, the switches that matter, and the C# that sets it up (cut from
+tick themselves off as you do them (worded for a finger on a touch screen), the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
 plain HTML, with no UI library around it, in light or dark.
 
@@ -228,10 +276,14 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Resource histograms](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=histograms) | `histograms` |
 |  | [Find and reveal](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=find) | `find` |
 |  | [20,000 and 100,000 events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=big-data) | `big-data` |
+| Touch | [Touch gestures](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=touch-gestures) | `touch-gestures` |
+|  | [Long press settings](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=long-press-settings) | `long-press-settings` |
+|  | [Compact grid on small screens](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=compact-grid) | `compact-grid` |
+|  | [Multi-select mode](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=multi-select-mode) | `multi-select-mode` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of
-them in Chromium on each CI run (see [Run it](#run-it)).
+them in Chromium on each CI run, on a desktop and on two phones by touch (see [Run it](#run-it)).
 
 ## What is in it
 
@@ -239,12 +291,12 @@ them in Chromium on each CI run (see [Run it](#run-it)).
 |---|---|
 | `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays); the four dependency types with lag or lead; date constraints, deadlines and pinned events; and forward or backward scheduling. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
-| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 51 small demos in nine groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 55 small demos in ten groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
 | `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
 | `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
-| `tests/` | 105 engine tests, 11 server tests and 58 demo catalog tests (see [Tests](#tests)). |
-| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 92 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down; and since 0.6: the four link types by the half of the target, an Alt-drag pin and its undo, bars on second resources, split events in parts and buffers, dragging a part and a second resource's bar, and a drop at 100,000 events with every rule in play (assignments, effort, splits and buffers included) under 16 ms. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
+| `tests/` | 105 engine tests, 11 server tests and 66 demo catalog tests (see [Tests](#tests)). |
+| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 92 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down; and since 0.6: the four link types by the half of the target, an Alt-drag pin and its undo, bars on second resources, split events in parts and buffers, dragging a part and a second resource's bar, and a drop at 100,000 events with every rule in play (assignments, effort, splits and buffers included) under 16 ms; and since 0.6.1, on a Pixel 7 by touch: the page fits, a swipe on a bar scrolls and changes nothing, a long press moves a bar, the end handle resizes, a dot links, a pinch zooms, a long press held still opens the menu in selection mode, and swiping at 20,000 events keeps every frame under 33 ms. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
 
 ### How the timeline divides the work
 
@@ -511,9 +563,9 @@ levelling moved (`id`, `from`, `to`, `delayHours`, `split`).
    from code now), and ranges the engine schedules around.
 6. **Roll-ups:** a group's bars summarised into one bar on its header row, and a histogram per group.
 7. **The minimap's detail:** the critical path and the selection marked on it.
-8. **Size.** 978 KB in 0.6.0 (889 KB in 0.5.0; the 0.6 rules added about 34 KB, the richer calendars,
-   assignments, effort, splits, buffers and levelling options about 47 KB more; the conflict prompts are left out
-   of an app that does not set `OnConflict`; the gallery is its own app of 1,471 KB). The biggest parts left are the delegates behind lambdas (about 60 KB) and
+8. **Size.** 991 KB in 0.6.1 (978 KB in 0.6.0, 889 KB in 0.5.0; the 0.6 rules added about 34 KB, the richer calendars,
+   assignments, effort, splits, buffers and levelling options about 47 KB more, the touch model about 13 KB; the conflict
+   prompts are left out of an app that does not set `OnConflict`; the gallery is its own app of 1,529 KB). The biggest parts left are the delegates behind lambdas (about 60 KB) and
    generic collections (about 40 KB); fewer closures in the view would take some of that.
 
 ## Build with AI
@@ -551,6 +603,7 @@ dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
 # serve artifacts/web with any static server, then open /?resources=1000&events=20
 node bench/timeline.mjs artifacts/web 1000 20      # needs the playwright package
 node bench/demos.mjs artifacts/gallery [screenshot-dir] artifacts/web   # every feature demo, as CI runs it
+PHONE=1 node bench/demos.mjs artifacts/gallery [screenshot-dir]          # the same on an iPhone 13 and a Pixel 7, by touch
 dotnet pack src/Scheduling.Engine -c Release -o artifacts/packages
 dotnet pack src/Scheduling.Timeline -c Release -o artifacts/packages
 ```
@@ -602,7 +655,9 @@ The demo catalog tests (`tests/Scheduling.Demos.Tests`) build every demo outside
 unique and kebab-case, each group has three or more, each demo's code was cut from its source and
 reads as plain C# (`new TimelineModel(`, no `ctx.`), its schedule reproduces itself on a full pass,
 its rows fit its box, no step is done before anything is tried, and the steps of `create-delete`, a
-refused drop and a link tick through the probe.
+refused drop and a link tick through the probe. Since 0.6.1 they also cover the touch model without a browser: a
+long press starting selection mode and adding to it, the long press delays, each touch action (and what read-only
+leaves), and the compact grid folding, opening and coming back, with popup points kept on a 360 px screen.
 
 ## Releasing
 
