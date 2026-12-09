@@ -19,6 +19,12 @@ public sealed class Resource
     public string Name { get; set; }
 
     /// <summary>
+    /// 0.7.0: taken away (<see cref="Schedule.RemoveResource"/>). Its slot stays so ids stay dense and stable, like a removed
+    /// event's; a removed resource has no events and gets none, and a timeline shows no row for it.
+    /// </summary>
+    public bool IsRemoved { get; internal set; }
+
+    /// <summary>
     /// When this resource works, if not on the schedule's calendar (a night shift, a crew that works
     /// Saturdays). Its events' work and the lag before them are counted in it.
     /// </summary>

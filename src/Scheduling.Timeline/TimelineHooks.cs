@@ -174,3 +174,168 @@ public sealed class SelectArgs
 
     public double Height { get; internal set; }
 }
+
+/// <summary>Which edge of a bar a resize moves: <see cref="DragArgs.Edge"/>.</summary>
+public enum DragEdge
+{
+    /// <summary>Not a resize: the whole bar moves.</summary>
+    None,
+
+    /// <summary>The start (the left edge): the end stays.</summary>
+    Start,
+
+    /// <summary>The end (the right edge): the work changes.</summary>
+    End,
+}
+
+/// <summary>
+/// A bar moved or resized, by mouse, finger or keyboard: <see cref="TimelineOptions.OnDragStart"/>, <see cref="TimelineOptions.OnDragMove"/>,
+/// <see cref="TimelineOptions.OnDragEnd"/> and the <c>OnResize...</c> three. The same object goes to the start, every move and
+/// the end of one drag, so a host may keep it.
+/// </summary>
+public sealed class DragArgs
+{
+    private readonly TimelineModel _model;
+    private long _recorded = -1;
+    private int _undoCount;
+
+    internal DragArgs(TimelineModel model, ScheduledEvent e, int resourceId, DragEdge edge, bool touch, bool keyboard)
+    {
+        _model = model;
+        Event = e;
+        Edge = edge;
+        Touch = touch;
+        Keyboard = keyboard;
+        OldStart = Start = e.Start;
+        OldWork = Work = e.Work;
+        OldResourceId = ResourceId = resourceId;
+    }
+
+    public int EventId => Event.Id;
+
+    /// <summary>The event (during the drag it is still where it was: the bar alone moves).</summary>
+    public ScheduledEvent Event { get; }
+
+    /// <summary>The edge a resize moves; <see cref="DragEdge.None"/> for a move.</summary>
+    public DragEdge Edge { get; }
+
+    /// <summary>A finger (a long press, or a handle of the selected bar), not a mouse.</summary>
+    public bool Touch { get; }
+
+    /// <summary>An arrow key, + or -: a start and an end around one step, with no moves between.</summary>
+    public bool Keyboard { get; }
+
+    /// <summary>Where it started before the drag.</summary>
+    public DateTime OldStart { get; }
+
+    /// <summary>Its work before the drag.</summary>
+    public TimeSpan OldWork { get; }
+
+    /// <summary>The row it was dragged from.</summary>
+    public int OldResourceId { get; }
+
+    /// <summary>Where it would start if let go now (snapped); after the end, where it starts.</summary>
+    public DateTime Start { get; internal set; }
+
+    /// <summary>Its work if let go now; after the end, its work.</summary>
+    public TimeSpan Work { get; internal set; }
+
+    /// <summary>The row under it now; after the end, the row it is on.</summary>
+    public int ResourceId { get; internal set; }
+
+    /// <summary>For the start callbacks: set it to stop the drag before anything moves (the bar goes back).</summary>
+    public bool Cancel { get; set; }
+
+    /// <summary>
+    /// For the end callbacks: whether the edit was made. False when <see cref="TimelineOptions.CanEdit"/> or a rule refused it,
+    /// when Escape cancelled it, or when the bar was let go where it began.
+    /// </summary>
+    public bool Committed { get; internal set; }
+
+    /// <summary>
+    /// After a committed end: undoes it, as one step. Safe to call once (later calls do nothing), and does nothing if anything
+    /// was edited or undone since. Returns whether it undid.
+    /// </summary>
+    public bool Revert()
+    {
+        if (!Committed || _recorded < 0 || _model.History.Recorded != _recorded || _model.History.UndoCount != _undoCount || !_model.History.CanUndo)
+        {
+            return false;
+        }
+
+        _recorded = -1;
+        _model.Undo();
+        return true;
+    }
+
+    internal void Settled()
+    {
+        _recorded = _model.History.Recorded;
+        _undoCount = _model.History.UndoCount;
+    }
+}
+
+/// <summary>What is selected changed: <see cref="TimelineOptions.OnSelectionChanged"/>.</summary>
+public sealed class SelectionChangedArgs
+{
+    internal SelectionChangedArgs(IReadOnlyList<int> ids, int? primary, (int From, int To)? link, bool selecting)
+    {
+        EventIds = ids;
+        PrimaryId = primary;
+        SelectedLink = link;
+        SelectionMode = selecting;
+    }
+
+    /// <summary>Every selected event (empty when none is).</summary>
+    public IReadOnlyList<int> EventIds { get; }
+
+    /// <summary>The primary one (the one the keyboard and the handles act on).</summary>
+    public int? PrimaryId { get; }
+
+    /// <summary>The selected dependency line, if one is.</summary>
+    public (int From, int To)? SelectedLink { get; }
+
+    /// <summary>Whether the touch selection mode is on (taps add and remove): <see cref="TimelineModel.SelectionMode"/>.</summary>
+    public bool SelectionMode { get; }
+}
+
+/// <summary>The time on screen changed (a scroll or a zoom that settled): <see cref="TimelineOptions.OnVisibleRangeChanged"/>.</summary>
+public sealed class VisibleRangeArgs
+{
+    internal VisibleRangeArgs(DateTime start, DateTime end, double scale, string? preset)
+    {
+        Start = start;
+        End = end;
+        Scale = scale;
+        Preset = preset;
+    }
+
+    /// <summary>The time at the left edge of the chart.</summary>
+    public DateTime Start { get; }
+
+    /// <summary>The time at the right edge.</summary>
+    public DateTime End { get; }
+
+    /// <summary>Pixels an hour.</summary>
+    public double Scale { get; }
+
+    /// <summary>The zoom preset's name ("Hours", "Days", ...) when the scale is one, else null.</summary>
+    public string? Preset { get; }
+}
+
+/// <summary>A resource added, renamed or removed (by the model's methods, or an undo of them): <see cref="TimelineOptions.OnResourceAdded"/> and the others.</summary>
+public sealed class ResourceArgs
+{
+    internal ResourceArgs(Resource resource, string? oldName)
+    {
+        Resource = resource;
+        OldName = oldName;
+    }
+
+    public int ResourceId => Resource.Id;
+
+    public Resource Resource { get; }
+
+    /// <summary>For a rename: the name it had.</summary>
+    public string? OldName { get; }
+}

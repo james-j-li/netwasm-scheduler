@@ -17,5 +17,15 @@ public static partial class Program
 /// <summary>The page: the gallery for the location's ?demo= (the index without one).</summary>
 public sealed class GalleryApp : Component
 {
-    protected override Node Build() => Gallery.Build(GalleryJs.Search());
+    protected override Node Build()
+    {
+        var search = GalleryJs.Search();
+        if (BenchPage.Param(search) is { } bench)
+        {
+            GalleryJs.BenchStart(BenchPage.Revert);
+            return BenchPage.Build(bench, search);
+        }
+
+        return Gallery.Build(search);
+    }
 }

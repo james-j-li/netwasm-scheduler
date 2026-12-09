@@ -2,7 +2,12 @@
 // WebAssembly scheduler is usable - load, scrolling, dragging, and the engine's own passes.
 //
 //   dotnet publish src/Scheduling.Web -c Release -o artifacts/web
-//   node bench/timeline.mjs artifacts/web [resources=1000] [eventsPerResource=20]
+//   dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery   # 0.7.0: the callback pages
+//   node bench/timeline.mjs artifacts/web [resources=1000] [eventsPerResource=20] [gallery=artifacts/gallery]
+//
+// 0.7.0's checks of the callbacks (?bench=callbacks) and the folded time (?bench=hidden) run on the gallery's bench
+// pages (src/Scheduling.Gallery/BenchPage.cs), served at /demos/: the performance demo sets no callback, so its
+// download carries none of their code.
 //
 // Needs the playwright package (NODE_PATH=$(npm root -g) if it is installed globally).
 // Frame times come from requestAnimationFrame in headless Chromium: compare runs on one machine;
@@ -18,13 +23,14 @@ const { chromium } = require('playwright');
 const root = process.argv[2] ?? 'artifacts/web';
 const resources = Number(process.argv[3] ?? 1000);
 const perResource = Number(process.argv[4] ?? 20);
+const galleryRoot = process.argv[5] ?? 'artifacts/gallery';
 const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' };
 
 const exists = async (p) => { try { return (await stat(p)).isFile(); } catch { return false; } };
 const server = createServer(async (req, res) => {
   let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (path.endsWith('/')) path += 'index.html';
-  const file = join(root, path);
+  const file = path.startsWith('/demos/') ? join(galleryRoot, path.slice(6)) : join(root, path);
   if (!(await exists(file))) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(await readFile(file));
 }).listen(0);
@@ -1833,6 +1839,216 @@ check(bigDrop.dropToFrame.avg < 16 && bigDrop.over33 === 0, `${dropName}: drop t
   results[`swiping by touch (Pixel 7, ${(load.perf.events ?? 0).toLocaleString('en')} events)`] = swipeStats;
   check(swipeStats.over33 === 0 && endLeft > startLeft + 200, `touch: swiping with a finger at ${(load.perf.events ?? 0).toLocaleString('en')} events scrolls (${startLeft.toFixed(0)} → ${endLeft.toFixed(0)} px) and paints every frame in time (${swipeStats.over33} of ${swipeStats.n} over 33 ms, max ${ms(swipeStats.max)})`);
   check(phoneErrors.length === 0, `touch: no page errors on the phone${phoneErrors.length ? ': ' + [...new Set(phoneErrors)].join(' | ') : ''}`);
+  await phone.close();
+}
+
+// ---- 0.7.0: the callbacks (the gallery's ?bench=callbacks page: every callback set, each call logged) ---------------
+const hasGallery = await exists(join(galleryRoot, 'index.html'));
+if (!hasGallery) {
+  check(false, `callbacks: no gallery at ${galleryRoot} (dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery)`);
+} else {
+  const cp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const cbErrors = [];
+  cp.on('pageerror', (e) => cbErrors.push(String(e)));
+  cp.on('console', (m) => { if (m.type() === 'error') cbErrors.push(m.text()); });
+  await cp.goto(`${base}/demos/?bench=callbacks&resources=${resources}&events=${perResource}`);
+  await cp.waitForSelector('.bar', { timeout: 120000 });
+  await cp.waitForTimeout(600);
+  const hooks = () => cp.evaluate(() => window.__hooks.splice(0));
+  const first = await hooks();
+  check(first.filter((h) => h.startsWith('range ')).length === 1, `callbacks: OnVisibleRangeChanged once at the first render (${first.filter((h) => h.startsWith('range ')).join(' | ')})`);
+  // A bar well inside the screen, at a new place each time (scrolled there; nothing selected, the pointer away).
+  const pick = async (i = 0) => {
+    await cp.keyboard.press('Escape');
+    await cp.mouse.move(5, 5);
+    for (let tries = 0; tries < 20; tries++) {
+      await cp.evaluate(([i, t]) => { const vp = document.querySelector('.tl-viewport'); vp.scrollTop = 600 + i * 900 + t * 300; vp.scrollLeft = 300 + i * 120; }, [i, tries]);
+      await cp.waitForTimeout(200);
+      const b = await cp.evaluate(() => {
+        const vp = document.querySelector('.tl-viewport').getBoundingClientRect();
+        const pane = document.querySelector('.tl-labels').getBoundingClientRect().right;
+        const bars = [...document.querySelectorAll('.tl-body .bar:not(.milestone):not(.selected)')].map((b) => ({ id: b.dataset.id, left: b.style.left, r: b.getBoundingClientRect() }))
+          .filter((b) => b.r.width > 80 && b.r.left > pane + 80 && b.r.right < vp.right - 300 && b.r.top > vp.top + 140 && b.r.bottom < vp.bottom - 140);
+        const b = bars[Math.floor(bars.length / 2)];
+        return b ? { id: b.id, left: b.left, x: b.r.left, y: b.r.top + b.r.height / 2, w: b.r.width, h: b.r.height } : null;
+      });
+      if (b) return b;
+    }
+    return null;
+  };
+  const record = () => cp.evaluate(() => {
+    window.__rec = { times: [], running: true, last: performance.now() };
+    const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+    requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
+  });
+  const stop = () => cp.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); });
+  await hooks();
+
+  // A mouse drag with OnDragMove set at every size: frames, the order, and where it lands.
+  const allFrames = [];
+  let order = true, landed = true, perFrame = true, committed = 0, ends = 0;
+  for (let i = 0; i < 6; i++) {
+    const b = await pick(i);
+    if (!b) break;
+    await hooks();
+    await record();
+    await cp.mouse.move(b.x + 20, b.y);
+    await cp.mouse.down();
+    await cp.mouse.move(b.x + 20 + 180, b.y + (i % 2 ? b.h + 14 : 0), { steps: 30 });
+    await cp.mouse.up();
+    await cp.waitForTimeout(150);
+    const times = await stop();
+    allFrames.push(...times);
+    const log = await hooks();
+    const drag = log.filter((h) => /^(start|move|end) /.test(h));
+    const moves = drag.filter((h) => h.startsWith('move '));
+    const end = drag[drag.length - 1] ?? '';
+    order &&= drag[0]?.startsWith(`start ${b.id} None`) && end.startsWith(`end ${b.id} None`) && drag.slice(1, -1).every((h) => h.startsWith(`move ${b.id}`));
+    // The last move said where it would land; the end says where it did (the engine may push it later, never earlier).
+    const at = (h) => Number(/ m(\d+)/.exec(h)?.[1] ?? NaN);
+    landed &&= !moves.length || at(moves[moves.length - 1]) <= at(end);
+    perFrame &&= moves.length <= times.length + 1;
+    committed += end.includes(' committed') && !end.includes('not committed') ? 1 : 0;
+    ends++;
+  }
+  const dragStats = stats(allFrames);
+  results[`drag with OnDragMove (${(load.perf.events ?? 0).toLocaleString('en')} events)`] = dragStats;
+  check(dragStats.over33 === 0, `callbacks: dragging with OnDragMove set at ${(load.perf.events ?? 0).toLocaleString('en')} events drops no frame (${dragStats.over33} of ${dragStats.n} over 33 ms, max ${ms(dragStats.max)})`);
+  check(order && ends === 6, `callbacks: each drag is OnDragStart, then OnDragMove only, then OnDragEnd for the same bar (${ends} drags)`);
+  check(perFrame, 'callbacks: at most one OnDragMove an animation frame');
+  check(landed && committed === ends, `callbacks: every drop is committed (${committed} of ${ends}) and lands where the last OnDragMove said, or later where a link holds it`);
+
+  // Revert: exactly back, once.
+  const b0 = await pick(7);
+  await hooks();
+  await cp.mouse.move(b0.x + 20, b0.y);
+  await cp.mouse.down();
+  await cp.mouse.move(b0.x + 140, b0.y, { steps: 12 });
+  await cp.mouse.up();
+  await cp.waitForTimeout(300);
+  const movedLeft = await cp.evaluate((id) => document.querySelector(`.tl-body .bar[data-id="${id}"]`)?.style.left, b0.id);
+  const endLine = (await hooks()).filter((h) => h.startsWith('end ')).pop() ?? '';
+  await cp.evaluate(() => window.__revert());
+  await cp.waitForTimeout(300);
+  await cp.evaluate(() => window.__revert());
+  const reverted = await cp.evaluate((id) => document.querySelector(`.tl-body .bar[data-id="${id}"]`)?.style.left, b0.id);
+  const revertLog = (await hooks()).filter((h) => h.startsWith('revert '));
+  const oldOf = (h) => h.slice(h.indexOf(' old ') + 5, h.indexOf(' now '));
+  check(movedLeft !== b0.left && reverted === b0.left && revertLog.join() === 'revert yes,revert no',
+    `callbacks: Revert() puts the bar back exactly (${b0.left} → ${movedLeft} → ${reverted}), once (${revertLog.join(', ')}); the end said old ${oldOf(endLine)}`);
+
+  // Escape during a drag: an end that is not committed, and nothing moved.
+  const b1 = await pick(8);
+  await hooks();
+  await cp.mouse.move(b1.x + 20, b1.y);
+  await cp.mouse.down();
+  await cp.mouse.move(b1.x + 120, b1.y, { steps: 8 });
+  await cp.keyboard.press('Escape');
+  await cp.mouse.up();
+  await cp.waitForTimeout(200);
+  const esc = (await hooks()).filter((h) => /^(start|end) /.test(h));
+  const escLeft = await cp.evaluate((id) => document.querySelector(`.tl-body .bar[data-id="${id}"]`)?.style.left, b1.id);
+  check(esc.length === 2 && esc[1].endsWith('not committed') && escLeft === b1.left, `callbacks: Escape during a drag ends it not committed and the bar stays (${esc.join(' | ').slice(0, 160)})`);
+
+  // A resize by the right edge: the OnResize three, the End edge.
+  const b2 = await pick(9);
+  await hooks();
+  await cp.mouse.move(b2.x + b2.w - 3, b2.y);
+  await cp.mouse.down();
+  await cp.mouse.move(b2.x + b2.w + 100, b2.y, { steps: 12 });
+  await cp.mouse.up();
+  await cp.waitForTimeout(200);
+  const rs = (await hooks()).filter((h) => /^r(start|move|end) /.test(h));
+  if (!(rs[0]?.startsWith(`rstart ${b2.id} End`) && rs[rs.length - 1]?.startsWith(`rend ${b2.id} End`))) console.log('resize log', rs[0], rs[rs.length - 1]);
+  check(rs[0]?.startsWith(`rstart ${b2.id} End`) && rs[rs.length - 1]?.startsWith(`rend ${b2.id} End`) && rs.length >= 3 && rs[rs.length - 1].endsWith(' committed'),
+    `callbacks: a resize is OnResizeStart, OnResizeMove, OnResizeEnd with the End edge (${rs.length} calls)`);
+
+  // A click selects (OnEventClick, OnSelectionChanged); an arrow key is a start and an end with no move.
+  const b3 = await pick(10);
+  await hooks();
+  await cp.mouse.click(b3.x + Math.min(20, b3.w / 2), b3.y);
+  await cp.waitForTimeout(150);
+  const clickLog = await hooks();
+  await cp.keyboard.press('ArrowRight');
+  await cp.waitForTimeout(200);
+  const keyLog = (await hooks()).filter((h) => /^(start|move|end) /.test(h));
+  check(clickLog.includes(`click ${b3.id}`) && clickLog.some((h) => h === `selection 1 p${b3.id}`), `callbacks: a click calls OnEventClick and OnSelectionChanged (${clickLog.filter((h) => !h.startsWith('hover') && !h.startsWith('leave')).join(' | ')})`);
+  check(keyLog.length === 2 && keyLog[0].startsWith(`start ${b3.id} None keys`) && keyLog[1].startsWith(`end ${b3.id} None keys`) && keyLog[1].endsWith(' committed'),
+    `callbacks: an arrow key is OnDragStart and OnDragEnd around the step, no move (${keyLog.join(' | ').slice(0, 160)})`);
+  await cp.keyboard.press('Escape');
+
+  // Scrolling: one OnVisibleRangeChanged once it has settled, not one per frame.
+  await hooks();
+  await cp.evaluate(async () => { const vp = document.querySelector('.tl-viewport'); for (let i = 0; i < 30; i++) { await new Promise((r) => requestAnimationFrame(r)); vp.scrollLeft += 20; } });
+  await cp.waitForTimeout(400);
+  const ranges = (await hooks()).filter((h) => h.startsWith('range '));
+  check(ranges.length === 1, `callbacks: a 30-frame scroll calls OnVisibleRangeChanged once, after it settles (${ranges.length})`);
+  check(cbErrors.length === 0, `callbacks: no page errors${cbErrors.length ? ': ' + [...new Set(cbErrors)].join(' | ') : ''}`);
+  await cp.close();
+
+  // The same by touch, on a Pixel 7: a tap is a click (and the hover of a finger), a tap on empty space a date click, a
+  // long press and a drag on empty space a range, a long press and a drag on a bar the drag callbacks.
+  const { devices } = require('playwright');
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  const tp = await phone.newPage();
+  const tErrors = [];
+  tp.on('pageerror', (e) => tErrors.push(String(e)));
+  await tp.goto(`${base}/demos/?bench=callbacks&resources=200&events=20`);
+  await tp.waitForSelector('.bar', { timeout: 120000 });
+  await tp.waitForTimeout(600);
+  const tc = await phone.newCDPSession(tp);
+  const wait = (n) => tp.waitForTimeout(n);
+  const t = (type, pts) => tc.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const tap = async ({ x, y }) => { await t('touchStart', [{ x, y, id: 1 }]); await wait(40); await t('touchEnd', []); await wait(200); };
+  const press = async ({ x, y }, dx = 0, dy = 0, hold = 650) => {
+    await t('touchStart', [{ x, y, id: 1 }]); await wait(hold);
+    for (let i = 1; i <= 12 && (dx || dy); i++) { await t('touchMove', [{ x: x + (dx * i) / 12, y: y + (dy * i) / 12, id: 1 }]); await wait(16); }
+    await t('touchEnd', []); await wait(300);
+  };
+  const thooks = () => tp.evaluate(() => window.__hooks.splice(0));
+  await thooks();
+  const tbar = await tp.evaluate(() => {
+    const v = document.querySelector('.tl-viewport');
+    const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+    const b = [...document.querySelectorAll('.tl-body .bar:not(.milestone)')].map((e) => ({ id: e.dataset.id, r: e.getBoundingClientRect() }))
+      .find((b) => b.r.width > 50 && b.r.left > grid + 10 && b.r.right < innerWidth - 10 && b.r.top > v.getBoundingClientRect().top + 70 && b.r.bottom < innerHeight - 120);
+    return b ? { id: b.id, x: Math.round(b.r.left + Math.min(30, b.r.width / 2)), y: Math.round(b.r.top + b.r.height / 2) } : null;
+  });
+  const empty = () => tp.evaluate(() => {
+    const v = document.querySelector('.tl-viewport');
+    const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+    for (const row of document.querySelectorAll('.tl-body .tl-row')) {
+      const r = row.getBoundingClientRect();
+      if (r.top < v.getBoundingClientRect().top + 70 || r.bottom > innerHeight - 120) continue;
+      const y = Math.round(r.top + r.height / 2);
+      for (let x = grid + 20; x < innerWidth - 140; x += 10) {
+        let clear = true;
+        for (let dx = -10; dx <= 120 && clear; dx += 6) { const el = document.elementFromPoint(x + dx, y); clear = el?.closest('.tl-row') === row && !el.closest('.bar'); }
+        if (clear) return { x: Math.round(x), y };
+      }
+    }
+    return null;
+  });
+  if (tbar) await tap(tbar);
+  const tapLog = await thooks();
+  check(!!tbar && tapLog.includes(`click ${tbar.id} touch`) && tapLog.includes(`hover ${tbar.id} touch`), `callbacks, touch: a tap on a bar calls OnEventClick and OnEventHover with Touch (${tapLog.join(' | ').slice(0, 160)})`);
+  let spot = await empty();
+  if (spot) await tap(spot);
+  const dateLog = (await thooks()).filter((h) => h.startsWith('date '));
+  check(dateLog.length === 1 && dateLog[0].endsWith(' touch'), `callbacks, touch: a tap on empty space calls OnDateClick with Touch (${dateLog.join(' | ')})`);
+  spot = await empty();
+  if (spot) await press(spot, 110, 0);
+  const selLog = (await thooks()).filter((h) => h.startsWith('select '));
+  check(selLog.length === 1 && selLog[0].endsWith(' touch'), `callbacks, touch: a long press and a drag on empty space calls OnSelect with Touch (${selLog.join(' | ')})`);
+  await tp.evaluate(() => document.querySelector('.tl-viewport').focus());
+  await tp.keyboard.press('Escape');
+  const lb = await tp.evaluate((id) => { const e = document.querySelector(`.tl-body .bar[data-id="${id}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.left + Math.min(30, r.width / 2)), y: Math.round(r.top + r.height / 2) }; }, tbar?.id);
+  await thooks();
+  if (lb) await press(lb, 90, 0);
+  const tdrag = (await thooks()).filter((h) => /^(start|move|end) /.test(h));
+  check(tdrag.length >= 3 && tdrag[0].startsWith(`start ${tbar.id} None touch`) && tdrag[tdrag.length - 1].startsWith(`end ${tbar.id} None touch`) && tdrag[tdrag.length - 1].endsWith(' committed'),
+    `callbacks, touch: a long press and a drag on a bar is OnDragStart, OnDragMove, OnDragEnd with Touch, committed (${tdrag.length} calls)`);
+  check(tErrors.length === 0, `callbacks, touch: no page errors${tErrors.length ? ': ' + [...new Set(tErrors)].join(' | ') : ''}`);
   await phone.close();
 }
 

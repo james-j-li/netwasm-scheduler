@@ -425,19 +425,19 @@ public sealed class TimelineOptions
     internal Func<TimelineModel, TimelineModel.IHostHooks>? Hooks;
 
     /// <summary>0.7.0: a click on an event's bar (a tap with a finger), after it is selected.</summary>
-    public Action<EventClickArgs>? OnEventClick { get => _onEventClick; init { _onEventClick = value; Hooks = TimelineModel.NewHooks; } }
+    public Action<EventClickArgs>? OnEventClick { get => _onEventClick; init { _onEventClick = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
 
     /// <summary>
     /// 0.7.0: a double-click on an event's bar (a finger: a tap on the bar that is already selected), before the timeline
     /// renames it or calls <see cref="OnEditRequest"/>; set <see cref="EventClickArgs.Handled"/> to stop that.
     /// </summary>
-    public Action<EventClickArgs>? OnEventDoubleClick { get => _onEventDoubleClick; init { _onEventDoubleClick = value; Hooks = TimelineModel.NewHooks; } }
+    public Action<EventClickArgs>? OnEventDoubleClick { get => _onEventDoubleClick; init { _onEventDoubleClick = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
 
     /// <summary>0.7.0: the pointer came onto a bar or left it (<see cref="EventHoverArgs.Entered"/>); with a finger, a bar was selected or let go.</summary>
-    public Action<EventHoverArgs>? OnEventHover { get => _onEventHover; init { _onEventHover = value; Hooks = TimelineModel.NewHooks; } }
+    public Action<EventHoverArgs>? OnEventHover { get => _onEventHover; init { _onEventHover = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
 
     /// <summary>0.7.0: a click or tap on empty chart space: the time (exact and snapped), the row, and whether it is working time there.</summary>
-    public Action<DateClickArgs>? OnDateClick { get => _onDateClick; init { _onDateClick = value; Hooks = TimelineModel.NewHooks; } }
+    public Action<DateClickArgs>? OnDateClick { get => _onDateClick; init { _onDateClick = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
 
     /// <summary>
     /// 0.7.0: what a drag on empty space does (a long press and a drag with a finger): <see cref="Timeline.SelectMode.Create"/>
@@ -447,13 +447,13 @@ public sealed class TimelineOptions
     public SelectMode SelectMode { get => _selectMode; init { _selectMode = value; if (value != SelectMode.Create) Hooks = TimelineModel.NewHooks; } }
 
     /// <summary>0.7.0: asked while a range is drawn on empty space (in either mode): false turns it to the refused style, and letting go then does nothing.</summary>
-    public Func<SelectArgs, bool>? CanSelect { get => _canSelect; init { _canSelect = value; Hooks = TimelineModel.NewHooks; } }
+    public Func<SelectArgs, bool>? CanSelect { get => _canSelect; init { _canSelect = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
 
     /// <summary>0.7.0: a range was drawn on empty space and let go, in <see cref="Timeline.SelectMode.Report"/>: its start, end, row and rectangle.</summary>
-    public Action<SelectArgs>? OnSelect { get => _onSelect; init { _onSelect = value; Hooks = TimelineModel.NewHooks; } }
+    public Action<SelectArgs>? OnSelect { get => _onSelect; init { _onSelect = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
 
     /// <summary>0.7.0: the drawn range was cleared (Escape, a click elsewhere, <see cref="TimelineModel.ClearSelectionRange"/>).</summary>
-    public Action<SelectArgs>? OnUnselect { get => _onUnselect; init { _onUnselect = value; Hooks = TimelineModel.NewHooks; } }
+    public Action<SelectArgs>? OnUnselect { get => _onUnselect; init { _onUnselect = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
 
     private readonly Action<EventClickArgs>? _onEventClick, _onEventDoubleClick;
     private readonly Action<EventHoverArgs>? _onEventHover;
@@ -461,6 +461,59 @@ public sealed class TimelineOptions
     private readonly SelectMode _selectMode;
     private readonly Func<SelectArgs, bool>? _canSelect;
     private readonly Action<SelectArgs>? _onSelect, _onUnselect;
+
+    /// <summary>
+    /// 0.7.0: a bar starts to move (its first movement with a mouse or a lifted finger; before each arrow-key step). Set
+    /// <see cref="DragArgs.Cancel"/> to stop it. Touch: <see cref="DragArgs.Touch"/>; keyboard: <see cref="DragArgs.Keyboard"/>.
+    /// </summary>
+    public Action<DragArgs>? OnDragStart { get => _onDragStart; init { _onDragStart = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>
+    /// 0.7.0: while a bar is dragged, at most once an animation frame, with where it would land (<see cref="DragArgs.Start"/>,
+    /// <see cref="DragArgs.ResourceId"/>). Built and called only when set; never for the keyboard.
+    /// </summary>
+    public Action<DragArgs>? OnDragMove { get => _onDragMove; init { _onDragMove = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>
+    /// 0.7.0: a move ended: let go (after the edit), cancelled with Escape, or refused. <see cref="DragArgs.Committed"/> says
+    /// whether it changed anything, and <see cref="DragArgs.Revert"/> undoes it.
+    /// </summary>
+    public Action<DragArgs>? OnDragEnd { get => _onDragEnd; init { _onDragEnd = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: an edge of a bar starts to move (<see cref="DragArgs.Edge"/>; + and - on the keyboard move the end). Cancellable.</summary>
+    public Action<DragArgs>? OnResizeStart { get => _onResizeStart; init { _onResizeStart = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: while an edge is dragged, at most once a frame; only when set.</summary>
+    public Action<DragArgs>? OnResizeMove { get => _onResizeMove; init { _onResizeMove = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: a resize ended (see <see cref="OnDragEnd"/>).</summary>
+    public Action<DragArgs>? OnResizeEnd { get => _onResizeEnd; init { _onResizeEnd = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>
+    /// 0.7.0: what is selected changed: the events, the primary one, the selected dependency line, the touch selection mode.
+    /// Called once for each change, by mouse, finger, keyboard or code.
+    /// </summary>
+    public Action<SelectionChangedArgs>? OnSelectionChanged { get => _onSelectionChanged; init { _onSelectionChanged = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>
+    /// 0.7.0: the time on screen changed, once it settled (about 120 ms after the last scroll or zoom step), and once when the
+    /// timeline is first shown.
+    /// </summary>
+    public Action<VisibleRangeArgs>? OnVisibleRangeChanged { get => _onVisibleRangeChanged; init { _onVisibleRangeChanged = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: a resource was added (<see cref="TimelineModel.AddResource"/>), or its removal undone.</summary>
+    public Action<ResourceArgs>? OnResourceAdded { get => _onResourceAdded; init { _onResourceAdded = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: a resource was renamed (<see cref="TimelineModel.RenameResource"/>, or an undo of it).</summary>
+    public Action<ResourceArgs>? OnResourceChanged { get => _onResourceChanged; init { _onResourceChanged = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    /// <summary>0.7.0: a resource was removed (<see cref="TimelineModel.RemoveResource"/>), or its adding undone.</summary>
+    public Action<ResourceArgs>? OnResourceRemoved { get => _onResourceRemoved; init { _onResourceRemoved = value; if (value is not null) { Hooks = TimelineModel.NewHooks; } } }
+
+    private readonly Action<DragArgs>? _onDragStart, _onDragMove, _onDragEnd, _onResizeStart, _onResizeMove, _onResizeEnd;
+    private readonly Action<SelectionChangedArgs>? _onSelectionChanged;
+    private readonly Action<VisibleRangeArgs>? _onVisibleRangeChanged;
+    private readonly Action<ResourceArgs>? _onResourceAdded, _onResourceChanged, _onResourceRemoved;
 
     /// <summary>
     /// What each bar shows (its label, a second line at Comfortable density, a badge at its right end, extra
@@ -561,7 +614,6 @@ public sealed partial class TimelineModel
     {
         Options = options ?? new TimelineOptions();
         _prompts = Options.Prompts?.Invoke(this);
-        _hooks = Options.Hooks?.Invoke(this);
         Schedule = schedule;
         History = new EditHistory(schedule);
         Origin = schedule.ProjectStart.Date;
@@ -581,6 +633,7 @@ public sealed partial class TimelineModel
         Selection = new Computed<IReadOnlyCollection<int>>(EffectiveSelection);
         EnsureLayout();
         WatchRowInputs();
+        _hooks = Options.Hooks?.Invoke(this);
     }
 
     public Schedule Schedule { get; }
@@ -691,7 +744,7 @@ public sealed partial class TimelineModel
     /// <summary>Rebuilds row positions if a lane count (or the density) changed. Returns whether it did.</summary>
     private bool EnsureLayout()
     {
-        var resourcesChanged = _rowsBuiltFor != Schedule.Resources.Count;
+        var resourcesChanged = _rowsBuiltFor != Schedule.ResourceVersion;
         if (Schedule.LayoutVersion == _layoutVersion && !resourcesChanged)
         {
             return false;
@@ -699,6 +752,8 @@ public sealed partial class TimelineModel
 
         if (resourcesChanged)
         {
+            // 0.7.0: a resource renamed (or added, removed, back again): the rows on screen are made again.
+            _rows.Clear();
             BuildRows();
             if (_rowsBuiltFor >= 0)
             {
@@ -1735,6 +1790,16 @@ public sealed partial class TimelineModel
     /// <summary>"id,move|resize|start,dx,dy" from timeline.mjs: the bar's snapped pixel offset when it was dropped.</summary>
     public void Drop(string message)
     {
+        DropCore(message);
+        if (_hooks is { } hooks)
+        {
+            var p = message.Split(',');
+            hooks.Dropped(p.Length > 3 ? Num(p[2]) : 0, p.Length > 3 ? Num(p[3]) : 0);
+        }
+    }
+
+    private void DropCore(string message)
+    {
         var p = message.Split(',');
         // "id@row": the bar on another of the event's rows than its primary one.
         var at = p[0].IndexOf('@');
@@ -1769,6 +1834,9 @@ public sealed partial class TimelineModel
 
         switch (p[1])
         {
+            case "resize" or "start" when shift == TimeSpan.Zero:
+                // 0.7.0: let go where it began: nothing changes, and no undo step is made.
+                break;
             case "resize":
                 SetWorkCore(id, SnapWork(WorkFor(e, Schedule.CalendarOf(e).WorkBetween(e.Start, e.End + shift))), fromUi: true, "drop", $"Resized “{e.Name}” to");
                 break;
@@ -1779,6 +1847,11 @@ public sealed partial class TimelineModel
                 // The resource row under the middle of the bar where it was let go; over a group header (not
                 // a drop target) it stays on its own.
                 var row = MiddleY(e) is var middle and >= 0 ? ResourceAt(middle + dy) ?? e.ResourceId : e.ResourceId;
+                if (shift == TimeSpan.Zero && row == e.ResourceId && !(p.Length > 4 && p[4] == "pin"))
+                {
+                    break;
+                }
+
                 if (p.Length > 4 && p[4] == "pin")
                 {
                     // Alt held: pinned where it landed, one undo.
@@ -2530,6 +2603,22 @@ public sealed partial class TimelineModel
         var step = shift ? coarse : fine;
         var workStep = ZoomIndex.Peek() == 0 ? TimeSpan.FromMinutes(SnapMinutes) : TimeSpan.FromHours(1);
         var group = SelectionCount > 1;
+        // 0.7.0: an arrow-key step (or + and -) is a drag of its own for the host's callbacks: a start and an end around it.
+        var life = key is "ArrowRight" or "ArrowLeft" or "ArrowUp" or "ArrowDown" ? 1 : key is "+" or "=" or "-" && !e.IsMilestone && !group ? 2 : 0;
+        if (life != 0 && _hooks is { } hooks && !hooks.KeyStart(id, life == 2))
+        {
+            return;
+        }
+
+        KeyStep(key, shift, e, id, step, workStep, group);
+        if (life != 0)
+        {
+            _hooks?.KeyEnd();
+        }
+    }
+
+    private void KeyStep(string key, bool shift, ScheduledEvent e, int id, TimeSpan step, TimeSpan workStep, bool group)
+    {
         switch (key)
         {
             case "ArrowRight" when group:
@@ -2800,6 +2889,8 @@ public sealed partial class TimelineModel
         {
             _prompts?.Check(changed, focus);
         }
+
+        _hooks?.Edited();
     }
 
     /// <summary>

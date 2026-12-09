@@ -85,6 +85,20 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     // Touch: the selected bar's card comes back once the scroll rests.
     if (touchUI) { clearTimeout(reshowTimer); reshowTimer = setTimeout(placeHandle, 200); }
     onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight},${win}`);
+    settleView?.();
+  };
+  // OnVisibleRangeChanged: once the scroll or zoom has rested 120 ms (and once after the first frame).
+  let viewTimer = 0;
+  settleView = has("w") ? () => { clearTimeout(viewTimer); viewTimer = setTimeout(() => command === onCommand && onCommand("h:vr"), 120); } : null;
+  if (settleView) requestAnimationFrame(() => command === onCommand && onCommand("h:vr"));
+  // OnDragMove / OnResizeMove: at most one a frame, the latest offset.
+  let moveFrame = 0;
+  const sendMove = () => {
+    if (moveFrame) return;
+    moveFrame = requestAnimationFrame(() => {
+      moveFrame = 0;
+      if (drag?.hooked) onCommand(`h:dm:${drag.dx}:${drag.dy}`);
+    });
   };
   viewport.addEventListener("scroll", send, { passive: true });
   const resized = () => { win = `${innerWidth},${innerHeight}`; send(); };
@@ -527,6 +541,19 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       progressMove(drag, e);
       return;
     }
+    if (!drag.moved && has("g")) {
+      // OnDragStart / OnResizeStart, before anything moves: C# answers at once, and "no" puts the bar back.
+      hookAnswer = "";
+      onCommand(`h:ds:${drag.key}:${drag.mode}:${drag.touch ? 1 : 0}`);
+      if (hookAnswer === "no") {
+        const d = drag;
+        drag = null;
+        reset(d);
+        refreshHandle();
+        return;
+      }
+      drag.hooked = true;
+    }
     if (!drag.moved) {
       drag.moved = true;
       drag.bar.classList.add("dragging");
@@ -561,6 +588,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       for (const o of drag.siblings) o.style.width = drag.bar.style.width;
     }
     dragTime(drag, e);
+    if (drag.hooked && has("m")) sendMove();
   };
 
   const reset = (d) => {
@@ -591,6 +619,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     drag = null;
     cancelAnimationFrame(edgeFrame);
     edgeFrame = 0;
+    cancelAnimationFrame(moveFrame);
+    moveFrame = 0;
     if (d.mode === "press") { tap(d, e); return; }
     if (d.lift && !d.moved) {
       // A long press let go without moving.
@@ -685,7 +715,11 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (!drag) return;
     if (drag.mode === "pan") viewport.classList.remove("tl-panning");
     else if (drag.mode !== "press" && drag.mode !== "held") reset(drag);
+    const hooked = drag.hooked;
     drag = null;
+    cancelAnimationFrame(moveFrame);
+    moveFrame = 0;
+    if (hooked) onCommand("h:de"); // OnDragEnd / OnResizeEnd: not committed
   };
 
   // The browser's own menu stays unless the host has one.
@@ -1111,6 +1145,7 @@ export function detach() {
   linkInfo = null;
   kept = null;
   hookFlags = "";
+  settleView = null;
   overview = null;
   mini = null;
   aux = null;
@@ -1450,11 +1485,17 @@ function dropKept(tell) {
   if (tell && k) command?.("h:unsel");
 }
 
-/** 0.7.0: C#'s answer for the callbacks: "ok" or "no" while a range is drawn, "clear" when the kept range goes. */
+/**
+ * 0.7.0: C#'s answer for the callbacks: "ok" or "no" while a range is drawn or a drag starts, "clear" when the kept range
+ * goes, "vr" when the scale changed (the visible range is reported once it settles).
+ */
 export function hookSay(what) {
+  if (what === "vr") { settleView?.(); return; }
   hookAnswer = what;
   if (what === "clear") dropKept(false);
 }
+
+let settleView = null; // restarts the visible range's settle timer (only with OnVisibleRangeChanged)
 
 function hover(e) {
   if (!fx) return;

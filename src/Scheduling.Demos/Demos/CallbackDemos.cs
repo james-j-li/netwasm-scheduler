@@ -28,6 +28,27 @@ internal static class CallbackDemos
             new DemoStep("Drag across empty space on a row: a form opens by the range", (m, p) => p.Count("select") > 0) { Touch = "Hold empty space until it marks, then drag along the row: a form opens" },
             new DemoStep("Drag across a weekend: the range turns red and nothing opens", (m, p) => p.Count("veto") > 0) { Touch = "Hold and drag across a weekend: the range turns red" },
             new DemoStep("Name the booking and press Book", (m, p) => p.EventsAdded > 0)),
+
+        new("drag-lifecycle", DemoCatalog.Callbacks, "Drag lifecycle",
+            "OnDragStart, OnDragMove and OnDragEnd (and the OnResize three) follow a bar from its first movement to the drop, with its old and new place; Revert() undoes a committed one.",
+            DragLifecycle,
+            new DemoStep("Drag a bar to another day or row", (m, p) => p.Count("committed") > 0) { Touch = "Hold a bar until it lifts, then drag it to another day" },
+            new DemoStep("Start a drag and press Escape (or let go where it began): Committed = false", (m, p) => p.Count("not committed") > 0) { Touch = "Lift a bar and put it back where it was: Committed = false" },
+            new DemoStep("Press Revert last", (m, p) => p.Count("revert") > 0)),
+
+        new("selection-range", DemoCatalog.Callbacks, "Selection and visible range callbacks",
+            "OnSelectionChanged reports the selected events, the primary one, a selected link and the touch selection mode; OnVisibleRangeChanged reports the time on screen once a scroll or zoom settles.",
+            SelectionRange,
+            new DemoStep("Select a bar, then Ctrl+click another", (m, p) => p.Count("several") > 0) { Touch = "Long-press a bar and let go, then tap another bar" },
+            new DemoStep("Scroll or zoom the chart", (m, p) => p.Count("range") > 1) { Touch = "Swipe the chart sideways" },
+            new DemoStep("Click empty space: nothing is selected", (m, p) => p.Count("none") > 0) { Touch = "Tap empty space (twice, to leave selection mode)" }),
+
+        new("resources", DemoCatalog.Callbacks, "Add and remove resources",
+            "AddResource, RenameResource and RemoveResource change the rows from code, one undo each; OnResourceAdded, OnResourceChanged and OnResourceRemoved hear them, undo included.",
+            Resources,
+            new DemoStep("Press Add resource", (m, p) => p.Count("added") > 0),
+            new DemoStep("Select a bar and press Remove its row: its events move to another row", (m, p) => p.Count("removed") > 0) { Touch = "Tap a bar and press Remove its row: its events move to another row" },
+            new DemoStep("Press Undo: the row and its events come back", (m, p) => p.Count("back") > 0)),
     ];
 
     /// <summary>A log of the last few calls, newest first, for a demo's Log.</summary>
@@ -208,6 +229,135 @@ internal static class CallbackDemos
                     new DemoAction("Cancel", timeline.ClearSelectionRange),
                 ], timeline.ClearSelectionRange);
             },
+        };
+    }
+
+    private static string Moved(DragArgs a) =>
+        a.Edge == DragEdge.None ? $"{Kit.When(a.OldStart)} → {Kit.When(a.Start)}" : $"{Kit.Hours(a.OldWork)} → {Kit.Hours(a.Work)}";
+
+    private static DemoInstance DragLifecycle(DemoContext ctx)
+    {
+        var log = new CallLog(ctx.Probe);
+        var moving = new Signal<string>("");
+        var last = new Signal<DragArgs?>(null);
+        // <snippet drag-lifecycle>
+        var schedule = Studio(ctx);
+        string Row(int id) => schedule.Resources[id].Name;
+        void Started(DragArgs a) => log.Add("start", $"Start “{a.Event.Name}”{(a.Edge == DragEdge.None ? "" : " " + a.Edge + " edge")}{T(a.Touch)}{(a.Keyboard ? " (keys)" : "")}");
+        void Ended(DragArgs a)
+        {
+            moving.Value = "";
+            if (a.Committed)
+            {
+                last.Value = a; // a.Revert() undoes it, once
+            }
+
+            var rows = a.Edge == DragEdge.None ? $", {Row(a.OldResourceId)} → {Row(a.ResourceId)}" : "";
+            log.Add(a.Committed ? "committed" : "not committed", $"End “{a.Event.Name}” {Moved(a)}{rows}, Committed = {B(a.Committed)}");
+        }
+
+        var timeline = ctx.Model(schedule, new TimelineOptions
+        {
+            ColourOf = e => e.ResourceId + 4,
+            OnDragStart = Started,
+            OnResizeStart = Started,
+            // At most once a frame, where it would land if let go now.
+            OnDragMove = a => moving.Value = $"Move: {Kit.When(a.Start)} on {Row(a.ResourceId)}",
+            OnResizeMove = a => moving.Value = $"Resize: {Kit.Hours(a.Work)} of work",
+            OnDragEnd = Ended,
+            OnResizeEnd = Ended,
+        });
+        // </snippet>
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = Kit.Status(timeline),
+            Log = () =>
+            {
+                var lines = log.Text("Drag a bar or an edge: start, moves and end show here.")();
+                return moving.Value.Length == 0 ? lines : moving.Value + "\n" + lines;
+            },
+            Controls =
+            [
+                new DemoAction("Revert last", () =>
+                {
+                    if (last.Peek() is { } a && a.Revert())
+                    {
+                        log.Add("revert", $"Revert() “{a.Event.Name}”: back to {Kit.When(a.OldStart)} on {Row(a.OldResourceId)}");
+                    }
+
+                    last.Value = null;
+                })
+                { Enabled = () => last.Value is not null, Title = "DragArgs.Revert(): one undo, only if nothing was edited since" },
+            ],
+        };
+    }
+
+    private static DemoInstance SelectionRange(DemoContext ctx)
+    {
+        var log = new CallLog(ctx.Probe);
+        // <snippet selection-range>
+        var schedule = Studio(ctx);
+        var timeline = ctx.Model(schedule, new TimelineOptions
+        {
+            ColourOf = e => e.ResourceId + 5,
+            // Every change: by mouse, finger, keyboard or code.
+            OnSelectionChanged = a =>
+            {
+                var names = string.Join(", ", a.EventIds.Select(id => schedule.Events[id].Name));
+                var link = a.SelectedLink is { } l ? $", link {l.From} → {l.To}" : "";
+                log.Add(a.EventIds.Count > 1 ? "several" : a.EventIds.Count == 0 ? "none" : "one",
+                    $"OnSelectionChanged [{names}]{link}{(a.SelectionMode ? ", selection mode" : "")}");
+            },
+            // Once the scroll or zoom has rested, and once at the start.
+            OnVisibleRangeChanged = a => log.Add("range", $"OnVisibleRangeChanged {Kit.When(a.Start)} – {Kit.When(a.End)}, {a.Preset ?? "custom"} zoom"),
+        });
+        // </snippet>
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = Kit.Status(timeline),
+            Log = log.Text("Select bars, scroll or zoom: each callback shows here."),
+        };
+    }
+
+    private static DemoInstance Resources(DemoContext ctx)
+    {
+        var log = new CallLog(ctx.Probe);
+        var removed = false;
+        var added = 0;
+        // <snippet resources>
+        var schedule = Studio(ctx);
+        var timeline = ctx.Model(schedule, new TimelineOptions
+        {
+            ColourOf = e => e.ResourceId + 6,
+            // Called after each method below, and after an undo or redo of one.
+            OnResourceAdded = a =>
+            {
+                log.Add(removed ? "back" : "added", $"OnResourceAdded {a.Resource.Name} (id {a.ResourceId})");
+                removed = false; // snippet-hide
+            },
+            OnResourceChanged = a => log.Add("renamed", $"OnResourceChanged {a.OldName} → {a.Resource.Name}"),
+            OnResourceRemoved = a =>
+            {
+                removed = true; // snippet-hide
+                log.Add("removed", $"OnResourceRemoved {a.Resource.Name}");
+            },
+        });
+
+        // The selected bar's row, or the last row.
+        int Target() => timeline.Selected.Peek() is int id ? schedule.Events[id].ResourceId : schedule.Resources.Last(r => !r.IsRemoved).Id;
+        int? Other(int r) => schedule.Resources.FirstOrDefault(o => !o.IsRemoved && o.Id != r)?.Id;
+        // </snippet>
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = Kit.Status(timeline),
+            Log = log.Text("Add, rename or remove a row: each callback shows here."),
+            Controls =
+            [
+                new DemoAction("Add resource", () => timeline.AddResource("Studio " + (char)('C' + added++))) { Title = "timeline.AddResource(name)" },
+                new DemoAction("Rename", () => timeline.RenameResource(Target(), schedule.Resources[Target()].Name + " ✓")) { Title = "timeline.RenameResource(id, name)" },
+                new DemoAction("Remove its row", () => timeline.RemoveResource(Target(), Other(Target()))) { Title = "timeline.RemoveResource(id, moveEventsTo)" },
+                new DemoAction("Undo", timeline.Undo),
+            ],
         };
     }
 }

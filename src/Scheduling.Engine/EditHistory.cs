@@ -364,6 +364,60 @@ public sealed class EditHistory
         return changed;
     }
 
+    /// <summary>0.7.0: <see cref="Schedule.AddResource"/>, remembered: an undo takes it away again, a redo brings back the same id.</summary>
+    public Resource AddResource(string name, WorkCalendar? calendar = null)
+    {
+        var r = Schedule.AddResource(name, calendar);
+        Push(new ResourceEdit("Add " + name, r.Id, null, null));
+        return r;
+    }
+
+    /// <summary>0.7.0: <see cref="Schedule.RenameResource"/>, remembered.</summary>
+    public void RenameResource(int resourceId, string name)
+    {
+        var before = Schedule.Resources[resourceId].Name;
+        Schedule.RenameResource(resourceId, name);
+        Push(new ResourceEdit("Rename " + before, resourceId, before, name));
+    }
+
+    /// <summary>
+    /// 0.7.0: takes a resource away, one undo step. A resource with events is refused (false, nothing changes) unless
+    /// <paramref name="moveEventsTo"/> names another: they move there first (an event already on that one only leaves
+    /// this one), in the same step.
+    /// </summary>
+    public bool RemoveResource(int resourceId, int? moveEventsTo = null)
+    {
+        var r = Schedule.Resources[resourceId];
+        var events = Schedule.EventsOn(resourceId);
+        if (r.IsRemoved || (events.Count > 0 && (moveEventsTo is not int to || to == resourceId || (uint)to >= (uint)Schedule.Resources.Count || Schedule.Resources[to].IsRemoved)))
+        {
+            return false;
+        }
+
+        using (Batch("Remove " + r.Name))
+        {
+            if (moveEventsTo is int target)
+            {
+                foreach (var e in new List<ScheduledEvent>(events))
+                {
+                    if (e.IsAssignedTo(target))
+                    {
+                        RemoveAssignment(e.Id, resourceId);
+                    }
+                    else
+                    {
+                        Reassign(e.Id, resourceId, target);
+                    }
+                }
+            }
+
+            Schedule.RemoveResource(resourceId);
+            Push(new ResourceEdit("Remove " + r.Name, resourceId, null, null) { Removing = true });
+        }
+
+        return true;
+    }
+
     /// <summary><see cref="Schedule.Rename"/>, remembered.</summary>
     public void Rename(int eventId, string name)
     {
@@ -645,6 +699,16 @@ public sealed class EditHistory
 
             case Unlinked unlinked:
                 return Schedule.RemoveDependency(unlinked.Dependencies[0].From, unlinked.Dependencies[0].To);
+            case ResourceEdit res when res.Before is not null:
+                Schedule.RenameResource(res.ResourceId, undoing ? res.Before : res.After!);
+                return Array.Empty<int>();
+            case ResourceEdit res when res.Removing != undoing:
+                // Undoing an add, or redoing a removal: the slot is taken away again.
+                Schedule.RemoveResource(res.ResourceId);
+                return Array.Empty<int>();
+            case ResourceEdit res:
+                Schedule.RestoreResource(res.ResourceId);
+                return Array.Empty<int>();
             case LagChanged lag:
             {
                 var d = undoing ? lag.Before : lag.After;
@@ -750,6 +814,18 @@ public sealed class EditHistory
     private sealed class Unlinked(string label, List<Dependency> dependencies) : Edit(label)
     {
         public List<Dependency> Dependencies { get; } = dependencies;
+    }
+
+    /// <summary>0.7.0: a resource added (or removed, <see cref="Removing"/>), or renamed (<see cref="Before"/> set).</summary>
+    private sealed class ResourceEdit(string label, int resourceId, string? before, string? after) : Edit(label)
+    {
+        public int ResourceId { get; } = resourceId;
+
+        public string? Before { get; } = before;
+
+        public string? After { get; } = after;
+
+        public bool Removing { get; init; }
     }
 
     /// <summary>A dependency's lag or type changed.</summary>

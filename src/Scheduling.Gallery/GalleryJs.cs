@@ -37,4 +37,11 @@ internal static partial class GalleryJs
 
     [JSImport("setPref", Module)]
     public static partial void SetPref(string key, string value);
+
+    /// <summary>0.7.0, the bench pages only: a callback's line onto window.__hooks; <paramref name="onRevert"/> becomes window.__revert.</summary>
+    [JSImport("hookLog", Module)]
+    public static partial void HookLog(string line);
+
+    [JSImport("benchStart", Module)]
+    public static partial void BenchStart(Action onRevert);
 }

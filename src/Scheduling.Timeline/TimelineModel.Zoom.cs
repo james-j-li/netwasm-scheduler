@@ -261,6 +261,8 @@ public sealed partial class TimelineModel
             {
                 ZoomIndex.Value = nearest;
             }
+
+            _hooks?.Zoomed();
         }
 
         OnScroll(newLeft, top, width, height);

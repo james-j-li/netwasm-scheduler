@@ -320,5 +320,16 @@ public static class DemoOptions
             CanSelect = o.CanSelect,
             OnSelect = o.OnSelect,
             OnUnselect = o.OnUnselect,
+            OnDragStart = o.OnDragStart,
+            OnDragMove = o.OnDragMove,
+            OnDragEnd = o.OnDragEnd,
+            OnResizeStart = o.OnResizeStart,
+            OnResizeMove = o.OnResizeMove,
+            OnResizeEnd = o.OnResizeEnd,
+            OnSelectionChanged = o.OnSelectionChanged,
+            OnVisibleRangeChanged = o.OnVisibleRangeChanged,
+            OnResourceAdded = o.OnResourceAdded,
+            OnResourceChanged = o.OnResourceChanged,
+            OnResourceRemoved = o.OnResourceRemoved,
         };
 }

@@ -366,6 +366,50 @@ if (process.env.PHONE) {
     await settle();
     const touchForm = !!(await page.$('.g-popup')) && !!(await page.$('[data-demo-box] .tl-new.kept'));
     check(!!room2 && touchForm && await tick(1), `${tag} Callbacks (range-select): a long press and a drag on empty space keeps the range and opens the form`);
+    // Drag lifecycle: a held drag of a bar commits; one put back where it began does not; Revert last.
+    await open('drag-lifecycle');
+    b = await bar('Band session');
+    if (b) await press(b, [[b.x + 90, b.y]]);
+    const dragged = await tick(1);
+    b = await bar('Rough cut');
+    if (b) await press(b, [[b.x + 50, b.y], [b.x, b.y]]);
+    const putBack = await tick(2);
+    await button('revert-last');
+    check(!!b && dragged && putBack && await tick(3), `${tag} Callbacks (drag-lifecycle): a held drag commits, one put back does not, Revert last ticks all three (${dragged}, ${putBack})`);
+    // Selection and visible range: a long press and a tap select two; a swipe reports the range; empty space, twice, none.
+    await open('selection-range');
+    const twoBars = await visible(2);
+    if (twoBars.length === 2) {
+      await press(twoBars[0]);
+      await wait(300);
+      // The second bar where nothing of the first one's handles covers it.
+      const free = await page.evaluate(([x, y]) => {
+        const bar = document.elementFromPoint(x, y)?.closest('.bar') ?? [...document.querySelectorAll('[data-demo-box] .bar:not(.selected)')].find((b) => { const r = b.getBoundingClientRect(); return r.left <= x && r.right >= x && r.top <= y && r.bottom >= y; });
+        if (!bar) return { x, y };
+        const r = bar.getBoundingClientRect();
+        for (let px = Math.min(r.right, innerWidth) - 6; px > r.left; px -= 6) if (document.elementFromPoint(px, y)?.closest('.bar') === bar) return { x: Math.round(px), y };
+        return { x, y };
+      }, [twoBars[1].x, twoBars[1].y]);
+      await tap(free);
+    }
+    const several = await tick(1);
+    const swipeAt = await empty();
+    if (swipeAt) await drag({ x: swipeAt.x + 90, y: swipeAt.y }, { x: swipeAt.x - 30, y: swipeAt.y });
+    await wait(500);
+    const ranged = await tick(2);
+    room2 = await empty();
+    if (room2) { await tap(room2); await wait(300); await tap(room2); }
+    check(twoBars.length === 2 && several && ranged && await tick(3), `${tag} Callbacks (selection-range): a long press and a tap select two, a swipe reports the range, taps on empty space clear (touch; ${twoBars.length}, ${several}, ${ranged}, ${!!room2})`);
+    // Resources: Add, then a tapped bar's row removed, then Undo.
+    await open('resources');
+    await button('add-resource');
+    const addedRow = await tick(1);
+    b = await bar('Rough cut');
+    if (b) await tap(b);
+    await button('remove-its-row');
+    const removedRow = await tick(2);
+    await button('undo');
+    check(!!b && addedRow && removedRow && await tick(3), `${tag} Callbacks (resources): Add resource, Remove its row and Undo tick all three`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -864,6 +908,46 @@ await page.click('.g-popup [data-control="book"]').catch(() => {});
 await settle();
 check(kept && formOpen && selected && cleared && refusedDrawn && vetoed && await tick(3) && !!(await bar('Mixdown')), `Callbacks (range-select): a drag keeps its range and opens the form, Escape clears it, a weekend range is drawn refused and opens nothing, Book makes “Mixdown” (kept ${kept}, form ${formOpen}, cleared ${cleared}, refused ${refusedDrawn})`);
 
+// Callbacks (drag-lifecycle): a drag commits; Escape during one does not; Revert last.
+await open('drag-lifecycle');
+cb = await bar('Band session');
+if (cb) { await page.mouse.move(cb.left + 20, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 140, cb.y, { steps: 10 }); await page.mouse.up(); }
+await settle();
+const dl1 = await tick(1);
+cb = await bar('Rough cut');
+if (cb) { await page.mouse.move(cb.left + 20, cb.y); await page.mouse.down(); await page.mouse.move(cb.left + 90, cb.y, { steps: 8 }); await page.keyboard.press('Escape'); await page.mouse.up(); }
+await settle();
+const dl2 = await tick(2);
+await page.click('[data-control="revert-last"]').catch(() => {});
+await settle();
+check(dl1 && dl2 && await tick(3) && /Revert\(\)/.test(await logText()), `Callbacks (drag-lifecycle): a drag, an Escaped drag and Revert last tick all three (${(await logText()).split('\n')[0]})`);
+// Callbacks (selection-range): a click and a Ctrl+click, a scroll, a click on empty space.
+await open('selection-range');
+cb = await bar('Podcast record');
+if (cb) await page.mouse.click(cb.left + 20, cb.y);
+cb = await bar('Band session');
+if (cb) { await page.keyboard.down('Control'); await page.mouse.click(cb.left + 20, cb.y); await page.keyboard.up('Control'); }
+const sr1 = await tick(1);
+await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 300; });
+await page.waitForTimeout(400);
+const sr2 = await tick(2);
+spot = await spotAt(40);
+if (spot) await page.mouse.click(spot.x, spot.y);
+check(sr1 && sr2 && await tick(3), `Callbacks (selection-range): selecting two, scrolling and clicking empty space tick all three (${(await logText()).split('\n')[0]})`);
+// Callbacks (resources): Add resource, Remove its row (a bar selected), Undo.
+await open('resources');
+await page.click('[data-control="add-resource"]').catch(() => {});
+const rs1 = await tick(1);
+cb = await bar('Rough cut');
+if (cb) await page.mouse.click(cb.left + 20, cb.y);
+await page.click('[data-control="remove-its-row"]').catch(() => {});
+await settle();
+const rs2 = await tick(2) && !(await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-row-name')].some((e) => e.textContent === 'Edit suite')));
+await page.click('[data-control="undo"]').catch(() => {});
+await settle();
+const rs3 = await tick(3) && await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-row-name')].some((e) => e.textContent === 'Edit suite'));
+check(rs1 && rs2 && rs3, `Callbacks (resources): Add resource, Remove its row (the row goes, its events move) and Undo (it comes back) tick all three`);
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
@@ -895,7 +979,9 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // assignments, effort, splits, buffers, levelling options and conflict prompts), plus 2%. 0.6.1: 1,529 KB (55 demos:
 // the touch model, the touch wording of every step, the four Touch demos and their buttons), plus 1%.
 // 0.7.0 part 1, step 1: 1,563 KB (58 demos: the click, hover, date click and range callbacks and their three demos), plus 1%.
-const GALLERY_BUDGET_KB = 1579;
+// Step 2: 1,627 KB (61 demos: the drag, selection, visible range and resource callbacks, AddResource and the others, and
+// the bench pages for bench/timeline.mjs), plus 1%.
+const GALLERY_BUDGET_KB = 1644;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

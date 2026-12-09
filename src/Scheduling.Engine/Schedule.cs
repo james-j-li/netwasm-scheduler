@@ -26,6 +26,7 @@ namespace Scheduling;
 public sealed class Schedule
 {
     private readonly List<Resource> _resources = new();
+    private int _removedResources;
     private readonly List<ScheduledEvent> _events = new();
     private readonly List<List<Dependency>> _successors = new();
     private readonly List<List<Dependency>> _predecessors = new();
@@ -52,7 +53,17 @@ public sealed class Schedule
     /// <summary>Events without a constraint or predecessors start here.</summary>
     public DateTime ProjectStart { get; }
 
+    /// <summary>Every resource slot by id, <b>including removed ones</b> (<see cref="Resource.IsRemoved"/>).</summary>
     public IReadOnlyList<Resource> Resources => _resources;
+
+    /// <summary>0.7.0: how many resources there are, not counting removed ones.</summary>
+    public int ResourceCount => _resources.Count - _removedResources;
+
+    /// <summary>
+    /// 0.7.0: goes up whenever a resource is added, removed, restored or renamed: a timeline compares it to know when
+    /// to build its rows again.
+    /// </summary>
+    public int ResourceVersion { get; private set; }
 
     /// <summary>
     /// Every event slot by id, <c>Events[id]</c>, <b>including removed ones</b>
@@ -216,7 +227,47 @@ public sealed class Schedule
         _resources.Add(r);
         _byResource.Add(new List<ScheduledEvent>());
         _longestOnResource.Add(TimeSpan.Zero);
+        ResourceVersion++;
         return r;
+    }
+
+    /// <summary>0.7.0: renames a resource (<see cref="EditHistory.RenameResource"/> remembers it).</summary>
+    public void RenameResource(int resourceId, string name)
+    {
+        CheckResource(resourceId);
+        _resources[resourceId].Name = name ?? throw new ArgumentNullException(nameof(name));
+        ResourceVersion++;
+    }
+
+    /// <summary>
+    /// 0.7.0: takes a resource away. It must have no events (move them first: <see cref="EditHistory.RemoveResource"/> can);
+    /// its slot stays, so ids do not change, and <see cref="RestoreResource"/> brings it back.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Events are still on it.</exception>
+    public void RemoveResource(int resourceId)
+    {
+        CheckResource(resourceId);
+        if (_byResource[resourceId].Count > 0)
+        {
+            throw new InvalidOperationException(_resources[resourceId].Name + " still has events: move them first.");
+        }
+
+        _resources[resourceId].IsRemoved = true;
+        _removedResources++;
+        ResourceVersion++;
+    }
+
+    /// <summary>0.7.0: brings back a removed resource (what undoing its removal does).</summary>
+    public void RestoreResource(int resourceId)
+    {
+        if ((uint)resourceId >= (uint)_resources.Count || !_resources[resourceId].IsRemoved)
+        {
+            return;
+        }
+
+        _resources[resourceId].IsRemoved = false;
+        _removedResources--;
+        ResourceVersion++;
     }
 
     /// <summary>
@@ -3437,7 +3488,7 @@ public sealed class Schedule
 
     private void CheckResource(int id)
     {
-        if ((uint)id >= (uint)_resources.Count)
+        if ((uint)id >= (uint)_resources.Count || _resources[id].IsRemoved)
         {
             throw new ArgumentOutOfRangeException(nameof(id), "No resource " + id + ".");
         }

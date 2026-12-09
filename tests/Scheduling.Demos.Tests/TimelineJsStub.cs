@@ -1,6 +1,9 @@
 // The timeline's [JSImport] declarations (src/Scheduling.Timeline/TimelineJs.cs) as no-ops, so that
 // TimelineModel runs without a browser. Only the calls the model makes are here: the view's (attach and
 // the canvases, which take JSObjects) are left out with TimelineView.cs. Keep in step with TimelineJs.cs.
+// The reactive runtime is single-threaded, and the stub's answers (LastHookSay) are shared: one test at a time.
+[assembly: Xunit.CollectionBehavior(DisableTestParallelization = true)]
+
 namespace Scheduling.Timeline;
 
 internal static class TimelineJs

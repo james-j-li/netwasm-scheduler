@@ -1,3 +1,5 @@
+using NetWasm.UI.Reactive;
+
 namespace Scheduling.Timeline;
 
 // 0.7.0: the host callbacks (TimelineOptions.OnEventClick, OnDateClick, OnSelect, OnDragStart...). Pay for play: the class
@@ -34,6 +36,21 @@ public sealed partial class TimelineModel
 
         /// <summary>Clears the drawn range (from code).</summary>
         void ClearRange();
+
+        /// <summary>A drop was handled (Drop): the drag's end, with the bar's snapped offset.</summary>
+        void Dropped(double dx, double dy);
+
+        /// <summary>Before an arrow-key step (or + and -): false when the start callback cancelled it.</summary>
+        bool KeyStart(int eventId, bool resize);
+
+        /// <summary>After that step.</summary>
+        void KeyEnd();
+
+        /// <summary>After every edit, undo and redo (AfterEdit): resources compared with what they were.</summary>
+        void Edited();
+
+        /// <summary>The scale changed: the visible range is reported once it settles.</summary>
+        void Zoomed();
     }
 
     /// <summary>Reached only from the callbacks' setters (see <see cref="TimelineOptions.Hooks"/>).</summary>
@@ -50,9 +67,25 @@ public sealed partial class TimelineModel
     /// <summary>0.7.0: clears the range drawn in <see cref="SelectMode.Report"/> (and calls <see cref="TimelineOptions.OnUnselect"/>).</summary>
     public void ClearSelectionRange() => _hooks?.ClearRange();
 
-    private sealed class HostHooks(TimelineModel m) : IHostHooks
+    private sealed class HostHooks : IHostHooks
     {
+        private readonly TimelineModel m;
         private int? _hovered;
+
+        public HostHooks(TimelineModel model)
+        {
+            m = model;
+            if (m.Options.OnSelectionChanged is { } changed)
+            {
+                WatchSelection(changed);
+            }
+
+            if ((m.Options.OnResourceAdded ?? m.Options.OnResourceChanged ?? m.Options.OnResourceRemoved) is not null)
+            {
+                Remember();
+            }
+        }
+
         private SelectArgs? _range;
 
         public string Flags
@@ -61,7 +94,9 @@ public sealed partial class TimelineModel
             {
                 var o = m.Options;
                 return (o.OnEventClick is null ? "" : "c") + (o.OnEventDoubleClick is null ? "" : "d") + (o.OnEventHover is null ? "" : "h")
-                    + (o.OnDateClick is null ? "" : "t") + (o.SelectMode == SelectMode.Report ? "r" : "") + (o.CanSelect is null ? "" : "v");
+                    + (o.OnDateClick is null ? "" : "t") + (o.SelectMode == SelectMode.Report ? "r" : "") + (o.CanSelect is null ? "" : "v")
+                    + ((o.OnDragStart ?? o.OnDragMove ?? o.OnDragEnd ?? o.OnResizeStart ?? o.OnResizeMove ?? o.OnResizeEnd) is null ? "" : "g")
+                    + ((o.OnDragMove ?? o.OnResizeMove) is null ? "" : "m") + (o.OnVisibleRangeChanged is null ? "" : "w");
             }
         }
 
@@ -89,7 +124,243 @@ public sealed partial class TimelineModel
                 case "unsel":
                     Clear(false);
                     break;
+                case "ds" when p.Length >= 5:
+                    // A bar's first movement ("h:ds:id[@row]:move|seg..|start|resize:t"): the answer, at once, says go or stop.
+                    TimelineJs.HookSay(DragStart(p[2], p[3], p[4] == "1") ? "ok" : "no");
+                    break;
+                case "dm" when p.Length >= 4 && _drag is { } d && !d.Keyboard:
+                    // Once a frame while it moves (sent only when a move callback is set): "h:dm:dx:dy".
+                    Measure(d, Num(p[2]), Num(p[3]));
+                    (d.Edge == DragEdge.None ? m.Options.OnDragMove : m.Options.OnResizeMove)?.Invoke(d);
+                    break;
+                case "de":
+                    // Escape (or the browser took the pointer away): the bar went back.
+                    End(false);
+                    break;
+                case "vr":
+                    Visible();
+                    break;
             }
+        }
+
+        // ---- drags ----------------------------------------------------------------------------------
+
+        private DragArgs? _drag;
+        private long _dragRecorded;
+
+        private bool DragStart(string key, string mode, bool touch)
+        {
+            _drag = null;
+            if (!Bar(key, out var e, out var row))
+            {
+                return false;
+            }
+
+            var edge = mode == "start" ? DragEdge.Start : mode == "resize" ? DragEdge.End : DragEdge.None;
+            return Begin(new DragArgs(m, e, row, edge, touch, keyboard: false));
+        }
+
+        public bool KeyStart(int eventId, bool resize)
+        {
+            _drag = null;
+            var e = m.Schedule.Events[eventId];
+            return Begin(new DragArgs(m, e, e.ResourceId, resize ? DragEdge.End : DragEdge.None, touch: false, keyboard: true));
+        }
+
+        private bool Begin(DragArgs args)
+        {
+            (args.Edge == DragEdge.None ? m.Options.OnDragStart : m.Options.OnResizeStart)?.Invoke(args);
+            if (args.Cancel)
+            {
+                m.LastAction.Value = "The host stopped that " + (args.Edge == DragEdge.None ? "move." : "resize.");
+                return false;
+            }
+
+            _drag = args;
+            _dragRecorded = m.History.Recorded;
+            return true;
+        }
+
+        // Where the bar would land with this offset: the drop's own arithmetic, without the edit.
+        private void Measure(DragArgs d, double dx, double dy)
+        {
+            var e = d.Event;
+            var shift = TimeSpan.FromMinutes(Math.Round(dx / m._pph * 60 / m.Snap) * m.Snap);
+            switch (d.Edge)
+            {
+                case DragEdge.End:
+                    d.Work = m.SnapWork(m.WorkFor(e, m.Schedule.CalendarOf(e).WorkBetween(e.Start, e.End + shift)));
+                    break;
+                case DragEdge.Start:
+                    var calendar = m.Schedule.CalendarOf(e);
+                    d.Start = e.Start + shift;
+                    d.Work = m.SnapWork(m.WorkFor(e, calendar.WorkBetween(calendar.NextWorkingInstant(d.Start), e.End)));
+                    break;
+                default:
+                    d.Start = e.Start + shift;
+                    d.ResourceId = m.MiddleY(e, d.OldResourceId) is var middle and >= 0 ? m.ResourceAt(middle + dy) ?? d.OldResourceId : d.OldResourceId;
+                    break;
+            }
+        }
+
+        public void Dropped(double dx, double dy)
+        {
+            if (_drag is { } d)
+            {
+                Measure(d, dx, dy);
+            }
+
+            End(true);
+        }
+
+        public void KeyEnd() => End(true);
+
+        private void End(bool dropped)
+        {
+            if (_drag is not { } d)
+            {
+                return;
+            }
+
+            _drag = null;
+            var e = d.Event;
+            if (dropped && !e.IsRemoved)
+            {
+                // Where it is now: on the row it was aimed at if it got there, else on the one it was on.
+                d.ResourceId = e.IsAssignedTo(d.ResourceId) ? d.ResourceId : e.IsAssignedTo(d.OldResourceId) ? d.OldResourceId : e.ResourceId;
+                d.Start = e.Start;
+                d.Work = e.Work;
+                d.Committed = m.History.Recorded > _dragRecorded && (d.Start != d.OldStart || d.Work != d.OldWork || d.ResourceId != d.OldResourceId);
+            }
+            else
+            {
+                d.Start = d.OldStart;
+                d.Work = d.OldWork;
+                d.ResourceId = d.OldResourceId;
+            }
+
+            d.Settled();
+            (d.Edge == DragEdge.None ? m.Options.OnDragEnd : m.Options.OnResizeEnd)?.Invoke(d);
+        }
+
+        // ---- the visible range ----------------------------------------------------------------------
+
+        private DateTime _shownFrom, _shownTo;
+
+        public void Zoomed()
+        {
+            if (m.Options.OnVisibleRangeChanged is not null)
+            {
+                TimelineJs.HookSay("vr");
+            }
+        }
+
+        private void Visible()
+        {
+            if (m.Options.OnVisibleRangeChanged is not { } hook)
+            {
+                return;
+            }
+
+            var (left, _, width, _) = m._viewport;
+            var from = m.TimeAt(left);
+            var to = m.TimeAt(left + Math.Max(0, width - m.GridWidth.Peek()));
+            if (from == _shownFrom && to == _shownTo)
+            {
+                return;
+            }
+
+            (_shownFrom, _shownTo) = (from, to);
+            hook(new VisibleRangeArgs(from, to, m._pph, m.Preset.Peek()?.Name));
+        }
+
+        // ---- resources ------------------------------------------------------------------------------
+
+        private int _resourceVersion = -1;
+        private string?[] _names = [];
+
+        public void Edited()
+        {
+            var o = m.Options;
+            if ((o.OnResourceAdded ?? o.OnResourceChanged ?? o.OnResourceRemoved) is null || m.Schedule.ResourceVersion == _resourceVersion)
+            {
+                return;
+            }
+
+            // Compared with the last look: a slot that was not there or was removed and is there is added, and so on.
+            _resourceVersion = m.Schedule.ResourceVersion;
+            var resources = m.Schedule.Resources;
+            var was = _names;
+            _names = new string?[resources.Count];
+            for (var i = 0; i < resources.Count; i++)
+            {
+                var r = resources[i];
+                var now = r.IsRemoved ? null : r.Name;
+                _names[i] = now;
+                var before = i < was.Length ? was[i] : null;
+                if (now is not null && before is null)
+                {
+                    o.OnResourceAdded?.Invoke(new ResourceArgs(r, null));
+                }
+                else if (now is null && before is not null)
+                {
+                    o.OnResourceRemoved?.Invoke(new ResourceArgs(r, null));
+                }
+                else if (now is not null && !string.Equals(now, before, StringComparison.Ordinal))
+                {
+                    o.OnResourceChanged?.Invoke(new ResourceArgs(r, before));
+                }
+            }
+        }
+
+        private void Remember()
+        {
+            var resources = m.Schedule.Resources;
+            _resourceVersion = m.Schedule.ResourceVersion;
+            _names = new string?[resources.Count];
+            for (var i = 0; i < resources.Count; i++)
+            {
+                _names[i] = resources[i].IsRemoved ? null : resources[i].Name;
+            }
+        }
+
+        // ---- the selection --------------------------------------------------------------------------
+
+        private void WatchSelection(Action<SelectionChangedArgs> hook)
+        {
+            var first = true;
+            int[] lastIds = [];
+            int? lastPrimary = null;
+            (int, int)? lastLink = null;
+            var lastMode = false;
+            _ = new Effect(() =>
+            {
+                var ids = m.Selection.Value;
+                var primary = m.Selected.Value;
+                var link = m.SelectedDependency.Value;
+                var mode = m.SelectionMode.Value;
+                var list = new int[ids.Count];
+                var n = 0;
+                foreach (var id in ids)
+                {
+                    list[n++] = id;
+                }
+
+                Array.Sort(list);
+                if (!first && primary == lastPrimary && link == lastLink && mode == lastMode && list.AsSpan().SequenceEqual(lastIds))
+                {
+                    return;
+                }
+
+                // Remembered before the call: signals the host reads (or writes) in it may run this again at once.
+                var report = !first;
+                first = false;
+                (lastIds, lastPrimary, lastLink, lastMode) = (list, primary, link, mode);
+                if (report)
+                {
+                    hook(new SelectionChangedArgs(list, primary, link, mode));
+                }
+            });
         }
 
         // The event (and the row) of "id" or "id@row".
