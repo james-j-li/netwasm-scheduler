@@ -668,9 +668,13 @@ public sealed partial class TimelineModel
     public const int SnapMinutes = 15;
 
     // The window moves in chunks and keeps one chunk of margin on each side: scrolling inside it changes
-    // nothing, so most scroll reports cost a comparison and no DOM work.
-    private const int RowChunk = 16;
-    private const double XChunk = 600;
+    // nothing, so most scroll reports cost a comparison and no DOM work. 0.7.0 part 3: chunks of 8 rows and
+    // 300 px (were 16 and 600). The late frames in bench/sections.mjs all followed a re-render, and what a
+    // re-render frame costs (style, layout, paint, hit testing) grows with everything held in the window, not
+    // only with what is new: with about 45% fewer bars held, that frame stays inside its 16 ms. A re-render
+    // runs in the scroll event, before the frame paints, so a 300 px margin does not show blank space.
+    private const int RowChunk = 8;
+    private const double XChunk = 300;
 
     private readonly List<ScheduledEvent> _hits = new();
 

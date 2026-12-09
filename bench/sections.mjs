@@ -31,11 +31,18 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch();
 
 const record = (page) => page.evaluate(() => {
-  window.__rec = { times: [], running: true, last: performance.now() };
-  const tick = (t) => { const r = window.__rec; r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick); };
+  window.__rec = { times: [], running: true, last: performance.now(), calls: window.__schedPerf?.barsCalls ?? 0, late: 0, lateRender: 0 };
+  const tick = (t) => {
+    const r = window.__rec;
+    const calls = window.__schedPerf?.barsCalls ?? 0;
+    if (t - r.last > 25) { performance.mark('late'); r.late++; if (calls !== r.calls || r.prev) r.lateRender++; }
+    r.prev = calls !== r.calls;
+    r.calls = calls;
+    r.times.push(t - r.last); r.last = t; if (r.running) requestAnimationFrame(tick);
+  };
   requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
 });
-const stop = (page) => page.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); });
+const stop = (page) => page.evaluate(() => { window.__rec.running = false; const t = window.__rec.times.slice(1); t.late = window.__rec.late; t.lateRender = window.__rec.lateRender; return { t, late: window.__rec.late, lateRender: window.__rec.lateRender }; });
 
 async function zoomDays(page) {
   await page.click('[data-zoom=Days]');
@@ -114,26 +121,22 @@ async function traceOnce(page, run) {
   await run(page);
   await cdp.send('Tracing.end');
   await done;
-  // Main-thread top-level tasks over 20 ms, broken down by the slices inside them.
-  const main = events.filter((e) => e.name === 'CrRendererMain' && e.ph === 'M');
-  const tid = main[0]?.tid;
-  const onMain = events.filter((e) => e.tid === tid && e.ph === 'X');
-  const tasks = onMain.filter((e) => e.name === 'RunTask' && e.dur > 20000);
-  const sums = {};
-  for (const t of tasks) {
-    for (const e of onMain) {
-      if (e === t || e.ts < t.ts || e.ts + e.dur > t.ts + t.dur) continue;
-      if (['Layout', 'UpdateLayoutTree', 'HitTest', 'Paint', 'PrePaint', 'Layerize', 'Commit', 'FunctionCall', 'MinorGC', 'MajorGC', 'V8.GC_SCAVENGER', 'ParseHTML', 'EventDispatch', 'FireAnimationFrame', 'TimerFire', 'v8.callFunction', 'ScrollLayer', 'UpdateLayer', 'IntersectionObserverController::computeIntersections', 'ResizeObserver::BroadcastObservations'].includes(e.name)) {
-        sums[e.name] = (sums[e.name] ?? 0) + e.dur / 1000;
-      }
-    }
-  }
+  if (process.env.TRACE_OUT) (await import('node:fs')).writeFileSync(process.env.TRACE_OUT + '-' + (page.__name ?? 'x') + '.json', JSON.stringify(events));
+  // Main-thread tasks: their total, the long ones, and what all of them spent their time on.
+  const main = events.filter((e) => e.name === 'thread_name' && e.ph === 'M' && e.args?.name === 'CrRendererMain');
+  const onMain = events.filter((e) => main.some((m) => m.pid === e.pid && m.tid === e.tid) && e.ph === 'X');
+  const all = onMain.filter((e) => e.name === 'RunTask');
+  const tasks = all.filter((e) => e.dur > 16000);
+  const sums = { busy: all.reduce((a, t) => a + t.dur / 1000, 0), longest: Math.max(...all.map((t) => t.dur / 1000)) };
+  const kinds = ['Layout', 'UpdateLayoutTree', 'HitTest', 'Paint', 'PrePaint', 'Layerize', 'Commit', 'EventDispatch', 'FireAnimationFrame', 'TimerFire', 'MinorGC', 'MajorGC', 'ParseHTML', 'IntersectionObserverController::computeIntersections'];
+  for (const e of onMain) if (kinds.includes(e.name)) sums[e.name] = (sums[e.name] ?? 0) + e.dur / 1000;
   return { tasks: tasks.map((t) => (t.dur / 1000).toFixed(1)), sums };
 }
 
 for (const [name, s] of Object.entries(sections)) {
   if (only && !only.includes(name)) continue;
   const per = [];
+  let lateAll = 0, lateRenderAll = 0;
   let page = null;
   for (let i = 0; i < repeats; i++) {
     if (!page || s.fresh) {
@@ -141,17 +144,20 @@ for (const [name, s] of Object.entries(sections)) {
       page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await page.goto(base + s.url);
       await page.waitForSelector('.bar', { timeout: 120000 });
+      if (process.env.EXTRA_CSS) await page.addStyleTag({ content: process.env.EXTRA_CSS });
       await s.setup(page);
     }
-    const t = await s.run(page);
+    const { t, late, lateRender } = await s.run(page);
+    lateAll += late; lateRenderAll += lateRender;
     per.push({ med: median(t), max: Math.max(...t), over: t.filter((x) => x > 33.4).length, over20: t.filter((x) => x > 20).length, n: t.length });
   }
   const maxes = per.map((p) => p.max);
-  console.log(`${name.padEnd(9)} median ${median(per.map((p) => p.med)).toFixed(1)} ms  worst ${Math.max(...maxes).toFixed(1)} ms  runs with a frame over 20 ms ${per.filter((p) => p.over20).length}/${repeats}  over 33 ms ${per.reduce((a, p) => a + p.over, 0)}  [${maxes.map((m) => m.toFixed(0)).join(' ')}]`);
+  console.log(`${name.padEnd(9)} median ${median(per.map((p) => p.med)).toFixed(1)} ms  worst ${Math.max(...maxes).toFixed(1)} ms  runs with a frame over 20 ms ${per.filter((p) => p.over20).length}/${repeats}  over 33 ms ${per.reduce((a, p) => a + p.over, 0)}  [${maxes.map((m) => m.toFixed(0)).join(' ')}]  late frames ${lateAll}, ${lateRenderAll} of them in or just after a C# re-render`);
   if (process.env.TRACE) {
     if (s.fresh) { await page.close(); page = await browser.newPage({ viewport: { width: 1440, height: 900 } }); await page.goto(base + s.url); await page.waitForSelector('.bar', { timeout: 120000 }); await s.setup(page); }
+    page.__name = name;
     const tr = await traceOnce(page, s.run);
-    console.log(`          trace: ${tr.tasks.length} tasks over 20 ms [${tr.tasks.join(' ')}]`);
+    console.log(`          trace: ${tr.tasks.length} tasks over 16 ms [${tr.tasks.join(' ')}]`);
     for (const [k, v] of Object.entries(tr.sums).sort((a, b) => b[1] - a[1])) console.log(`            ${k.padEnd(28)} ${v.toFixed(1)} ms`);
   }
   await page.close();
