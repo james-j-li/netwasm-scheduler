@@ -450,7 +450,7 @@ public sealed partial class CalendarModel
             case CalendarViewKind.Month:
                 return l.MonthYear(date, longName: true);
             case CalendarViewKind.Day:
-                return Fill(CalendarText.DateWithYear, l.Days[(int)start.DayOfWeek] + " " + LongDayMonth(start), TimeText.Int(start.Year));
+                return l.Days[(int)start.DayOfWeek] + " " + Fill(CalendarText.DateWithYear, LongDayMonth(start), TimeText.Int(start.Year));
             default:
                 var last = end.AddDays(-1);
                 if (last == start)
