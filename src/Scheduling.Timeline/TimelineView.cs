@@ -429,6 +429,12 @@ public sealed class TimelineView(TimelineModel model) : Component
         more += e.Priority != 500 ? (more.Length > 0 ? ", " : "\n") + "priority " + TimeText.Int(e.Priority) : "";
         tip.Append(more);
 
+        // 0.7.0 part 3: an occurrence of a repeating series (Scheduling.Recurrence) names it.
+        if (e.SeriesName is { } series)
+        {
+            tip.Append("\nRepeats: ").Append(series);
+        }
+
         if (e.Calendar is { } own)
         {
             tip.Append("\nIts own calendar: ").Append(TimeText.Clock(own.DayStart)).Append('–').Append(TimeText.Clock(own.DayEnd));

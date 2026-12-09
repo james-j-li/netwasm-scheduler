@@ -19,6 +19,7 @@
     <PackageReference Include="NwUi.Browser" />
     <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
     <ProjectReference Include="../Scheduling.Ics/Scheduling.Ics.csproj" />
+    <ProjectReference Include="../Scheduling.Recurrence/Scheduling.Recurrence.csproj" />
   </ItemGroup>
   <ItemGroup>
     <NwUiAsset Include="sources.mjs" Module="sources" />

@@ -224,6 +224,66 @@ public sealed class RecurringSeries
         return Rule.Occurs(Start, date);
     }
 
+    /// <summary>Whether the two describe the same series: id, name, row, start, work, rule, exceptions, extra dates, overrides, skip (the tags are not compared).</summary>
+    public bool SameAs(RecurringSeries? other)
+    {
+        if (other is null)
+        {
+            return false;
+        }
+
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (Id != other.Id || Name != other.Name || ResourceId != other.ResourceId || Start != other.Start || Work != other.Work
+            || SkipNonWorking != other.SkipNonWorking || Rule.ToString() != other.Rule.ToString()
+            || Exceptions.Count != other.Exceptions.Count || ExtraDates.Count != other.ExtraDates.Count || Overrides.Count != other.Overrides.Count)
+        {
+            return false;
+        }
+
+        foreach (var d in Exceptions)
+        {
+            if (!other.IsException(d))
+            {
+                return false;
+            }
+        }
+
+        for (var i = 0; i < ExtraDates.Count; i++)
+        {
+            if (!Contains(other.ExtraDates, ExtraDates[i]))
+            {
+                return false;
+            }
+        }
+
+        foreach (var p in Overrides)
+        {
+            if (!other.Overrides.TryGetValue(p.Key, out var o) || o.Start != p.Value.Start || o.Work != p.Value.Work || o.Name != p.Value.Name || o.ResourceId != p.Value.ResourceId)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool Contains(IReadOnlyList<DateTime> list, DateTime d)
+    {
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i] == d)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal bool IsException(DateTime date)
     {
         foreach (var e in Exceptions)

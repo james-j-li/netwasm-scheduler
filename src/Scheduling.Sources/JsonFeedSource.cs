@@ -59,6 +59,7 @@ public sealed class JsonFeedSource(string id, string urlTemplate) : EventSource(
         var root = Json.Parse(json);
         List<object?>? events = null;
         List<object?>? resources = null;
+        List<object?>? series = null;
         if (root is List<object?> bare)
         {
             events = bare;
@@ -67,6 +68,7 @@ public sealed class JsonFeedSource(string id, string urlTemplate) : EventSource(
         {
             events = o.TryGetValue("events", out var e) ? e as List<object?> : null;
             resources = o.TryGetValue("resources", out var r) ? r as List<object?> : null;
+            series = o.TryGetValue("series", out var sr) ? sr as List<object?> : null;
         }
 
         var list = new List<SourceEvent>(events?.Count ?? 0);
@@ -104,6 +106,6 @@ public sealed class JsonFeedSource(string id, string urlTemplate) : EventSource(
             }
         }
 
-        return new SourceResult(list, rows);
+        return new SourceResult(list, rows) { Series = series is null ? null : SeriesJson.Read(series) };
     }
 }

@@ -38,6 +38,12 @@ public sealed class SourceLoaderOptions
 
     /// <summary>The resource for a source's key that is neither mapped (<see cref="SourceLoader.MapResource"/>) nor given by a source; null leaves the event out.</summary>
     public Func<string, int?>? ResourceOf { get; init; }
+
+    /// <summary>
+    /// 0.7.0 part 3: where the series that sources give go (<see cref="SourceResult.Series"/>, by <see cref="SeriesSet.LoadSeries"/>);
+    /// attach the set to the timeline with <see cref="SeriesTimeline.Attach"/>. Without it, series are left out.
+    /// </summary>
+    public Scheduling.Recurrence.SeriesSet? Series { get; init; }
 }
 
 /// <summary>0.7.0 part 2: <see cref="SourceLoaderOptions.OnSourceLoaded"/>.</summary>
@@ -297,7 +303,7 @@ public sealed class SourceLoader : IEventKeys
         var removed = new List<SourceChange>();
         foreach (var id in _created)
         {
-            if (Live(id))
+            if (Live(id) && _schedule.Events[id].SeriesId is null)
             {
                 added.Add(Describe(id, null, null));
             }
@@ -730,6 +736,22 @@ public sealed class SourceLoader : IEventKeys
                 if (job.At == 0 && job.Result!.Resources is { } given)
                 {
                     AddResources(given);
+                }
+
+                if (job.At == 0 && job.Result!.Series is { Count: > 0 } series && _options.Series is { } set)
+                {
+                    foreach (var x in series)
+                    {
+                        var resource = ResourceFor(x.Resource);
+                        if (resource >= 0)
+                        {
+                            set.LoadSeries(x.Series.WithResource(resource));
+                        }
+                        else
+                        {
+                            Skipped++;
+                        }
+                    }
                 }
 
                 var events = job.Result!.Events;

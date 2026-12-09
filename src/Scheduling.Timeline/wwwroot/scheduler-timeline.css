@@ -147,6 +147,8 @@
   --tl-loading: rgba(110, 100, 170, 0.18);
   --tl-drop: rgba(124, 58, 237, 0.10);
   --tl-drop-refused: rgba(220, 38, 38, 0.10);
+  /* 0.7.0 part 3: the dotted foot of an occurrence of a repeating series. */
+  --tl-repeat: rgba(50, 40, 100, 0.55);
 }
 
 /* Dark: the same tokens, for a dark page. Two copies of one block, because CSS cannot share it between a
@@ -231,6 +233,7 @@
   --tl-loading: rgba(255, 255, 255, 0.12);
   --tl-drop: rgba(167, 139, 250, 0.16);
   --tl-drop-refused: rgba(248, 113, 113, 0.16);
+  --tl-repeat: rgba(225, 220, 255, 0.6);
 }
 @media (prefers-color-scheme: dark) {
   .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
@@ -313,6 +316,7 @@
   --tl-loading: rgba(255, 255, 255, 0.12);
   --tl-drop: rgba(167, 139, 250, 0.16);
   --tl-drop-refused: rgba(248, 113, 113, 0.16);
+  --tl-repeat: rgba(225, 220, 255, 0.6);
 }
 }
 
@@ -684,6 +688,12 @@
 /* Overlapping another event on its resource: a small notch at the top-right corner (the row's chip
    counts them). Overlapping the selected event: a full outline. */
 .bar.conflict { background-image: linear-gradient(225deg, var(--tl-conflict) 0 5px, transparent 5px); }
+/* 0.7.0 part 3. An occurrence of a repeating series: a dotted foot (with the conflict notch when it has one). */
+.bar.repeat { background-image: radial-gradient(circle, var(--tl-repeat) 1px, transparent 1.5px); background-size: 5px 4px; background-position: 1px 100%; background-repeat: repeat-x; }
+.bar.repeat.conflict {
+  background-image: linear-gradient(225deg, var(--tl-conflict) 0 5px, transparent 5px), radial-gradient(circle, var(--tl-repeat) 1px, transparent 1.5px);
+  background-size: auto, 5px 4px; background-position: 0 0, 1px 100%; background-repeat: no-repeat, repeat-x;
+}
 .bar.overlap { outline: 2px solid var(--tl-conflict); outline-offset: 1px; }
 .bar.noncritical { opacity: 0.3; }
 .bar.critical { outline: 2px solid var(--tl-critical); outline-offset: 1px; }

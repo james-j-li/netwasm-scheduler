@@ -111,6 +111,7 @@ public sealed class SeriesSet : IEventKeys
     private readonly Dictionary<int, Expected> _expected = new();
     private readonly HashSet<int> _kept = new();
     private readonly HashSet<int> _named = new();
+    private readonly Dictionary<string, RecurringSeries> _saved = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _removedAt = new(StringComparer.Ordinal);
     // Occurrences the user deleted: an undo may bring the event back, so the date is not loaded again meanwhile.
     private readonly Dictionary<(string, DateTime), (int Id, Expected Was, bool ByUser, Dependency[]? Links)> _gone = new();
@@ -236,6 +237,93 @@ public sealed class SeriesSet : IEventKeys
         var e = _schedule.Events[eventId];
         Change("Detach “" + e.Name + "”", new[] { ((RecurringSeries?)s, (RecurringSeries?)after) }, null, detach: (eventId, s.Id, date));
         return true;
+    }
+
+    // ---- from a store, and back -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Raised for each series added (before null), changed or removed (after null): by the methods above, an answer to
+    /// <see cref="SeriesSetOptions.OnRecurringEdit"/>, an undo or a redo, or <see cref="LoadSeries"/>.
+    /// </summary>
+    public event Action<RecurringSeries?, RecurringSeries?>? SeriesChanged;
+
+    /// <summary>
+    /// A series as a store has it (an event source, a file): added, or put in place of the set's copy when that has no change
+    /// to save; no undo step, and nothing to save (<see cref="Changes"/>). False when the set's copy was changed or removed
+    /// here and not saved yet: it is kept.
+    /// </summary>
+    public bool LoadSeries(RecurringSeries series)
+    {
+        if (series is null)
+        {
+            throw new ArgumentNullException(nameof(series));
+        }
+
+        _saved.TryGetValue(series.Id, out var saved);
+        if (_byId.TryGetValue(series.Id, out var was))
+        {
+            if (!ReferenceEquals(saved, was))
+            {
+                return false;
+            }
+
+            if (!was.SameAs(series))
+            {
+                Change("", new[] { ((RecurringSeries?)was, (RecurringSeries?)series) }, null, record: false);
+                _saved[series.Id] = series;
+            }
+
+            return true;
+        }
+
+        if (saved is not null)
+        {
+            return false;
+        }
+
+        Change("", new[] { ((RecurringSeries?)null, (RecurringSeries?)series) }, null, record: false);
+        _saved[series.Id] = series;
+        return true;
+    }
+
+    /// <summary>What changed since the series were loaded (<see cref="LoadSeries"/>) or last saved (<see cref="MarkSaved"/>).</summary>
+    public SeriesChanges Changes()
+    {
+        var added = new List<RecurringSeries>();
+        var updated = new List<RecurringSeries>();
+        var removed = new List<string>();
+        foreach (var s in _series)
+        {
+            if (!_saved.TryGetValue(s.Id, out var saved))
+            {
+                added.Add(s);
+            }
+            else if (!saved.SameAs(s))
+            {
+                updated.Add(s);
+            }
+        }
+
+        foreach (var p in _saved)
+        {
+            if (!_byId.ContainsKey(p.Key))
+            {
+                removed.Add(p.Key);
+            }
+        }
+
+        removed.Sort(StringComparer.Ordinal);
+        return new SeriesChanges(added, updated, removed);
+    }
+
+    /// <summary>The changes were saved: the series as they are now are what the store has.</summary>
+    public void MarkSaved()
+    {
+        _saved.Clear();
+        foreach (var s in _series)
+        {
+            _saved[s.Id] = s;
+        }
     }
 
     // ---- what is held -----------------------------------------------------------------------------------
@@ -555,6 +643,7 @@ public sealed class SeriesSet : IEventKeys
         {
             var from = undoing ? after : before;
             var to = undoing ? before : after;
+            SeriesChanged?.Invoke(from, to);
             if (from is not null)
             {
                 _byId.Remove(from.Id);
@@ -614,7 +703,7 @@ public sealed class SeriesSet : IEventKeys
     /// <paramref name="join"/> is set: the user's edit that asked for it).
     /// </summary>
     private HashSet<int> Change(string label, (RecurringSeries? Before, RecurringSeries? After)[] changes, Func<string, DateTime, (string, DateTime)>? map,
-        (int Id, string Series, DateTime Date)? detach = null, Func<string, DateTime, (string, DateTime)>? unmap = null, bool join = false)
+        (int Id, string Series, DateTime Date)? detach = null, Func<string, DateTime, (string, DateTime)>? unmap = null, bool join = false, bool record = true)
     {
         var ids = Ids(changes);
         HashSet<int> Run(bool undoing)
@@ -653,7 +742,7 @@ public sealed class SeriesSet : IEventKeys
         }
 
         var result = Run(false);
-        if (_history is not null)
+        if (_history is not null && record)
         {
             var before = _history.Recorded;
             _busy = true;
@@ -1073,4 +1162,16 @@ public sealed class SeriesSet : IEventKeys
     public string? SourceOf(int eventId) => _expected.ContainsKey(eventId) ? "series" : _previousKeys?.SourceOf(eventId);
 
     private readonly record struct Expected(string SeriesId, DateTime Date, DateTime Start, TimeSpan Work, string Name, int ResourceId, double Progress);
+}
+
+/// <summary>0.7.0 part 3: the series to save (<see cref="SeriesSet.Changes"/>): made, changed, and removed (by id).</summary>
+public sealed class SeriesChanges(IReadOnlyList<RecurringSeries> added, IReadOnlyList<RecurringSeries> updated, IReadOnlyList<string> removed)
+{
+    public IReadOnlyList<RecurringSeries> Added { get; } = added;
+
+    public IReadOnlyList<RecurringSeries> Updated { get; } = updated;
+
+    public IReadOnlyList<string> Removed { get; } = removed;
+
+    public bool IsEmpty => Added.Count == 0 && Updated.Count == 0 && Removed.Count == 0;
 }

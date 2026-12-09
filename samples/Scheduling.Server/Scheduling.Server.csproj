@@ -10,5 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Scheduling.Engine/Scheduling.Engine.csproj" />
+    <ProjectReference Include="../../src/Scheduling.Recurrence/Scheduling.Recurrence.csproj" />
   </ItemGroup>
 </Project>

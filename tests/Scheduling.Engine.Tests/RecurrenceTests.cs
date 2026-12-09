@@ -307,4 +307,30 @@ public class RecurrenceTests
             Assert.True(events0 == events1, "run " + run + "\n" + string.Join("\n", log) + "\nMISSING\n" + string.Join("\n", events0.Split('\n').Except(events1.Split('\n'))) + "\nEXTRA\n" + string.Join("\n", events1.Split('\n').Except(events0.Split('\n'))));
         }
     }
+
+    [Fact]
+    public void Loaded_series_count_as_saved_and_edits_are_what_to_save()
+    {
+        var (s, h) = NewSchedule();
+        var set = new SeriesSet(s, h, new SeriesSetOptions { OnRecurringEdit = a => a.Apply(RecurringEditChoice.ThisAndFollowing) });
+        var daily = new RecurringSeries("d", "Daily", 0, D(2027, 1, 4, 9), TimeSpan.FromHours(1), RecurrenceRule.EveryNDays(1));
+        Assert.True(set.LoadSeries(daily));
+        Assert.True(set.LoadSeries(daily.WithName("Daily")));
+        Assert.False(h.CanUndo);
+        set.ShowRange(D(2027, 1, 4), D(2027, 1, 18));
+        Assert.True(set.Changes().IsEmpty);
+
+        h.Move(set.EventOf("d", D(2027, 1, 11, 9)), D(2027, 1, 11, 10), 0);
+        var c = set.Changes();
+        Assert.Equal("d-20270111", Assert.Single(c.Added).Id);
+        Assert.Equal("d", Assert.Single(c.Updated).Id);
+
+        // A changed series is not replaced by the store's copy until saved.
+        Assert.False(set.LoadSeries(daily));
+        set.MarkSaved();
+        Assert.True(set.Changes().IsEmpty);
+        h.Undo();
+        Assert.Equal("d-20270111", Assert.Single(set.Changes().Removed));
+        Assert.Single(set.Series);
+    }
 }

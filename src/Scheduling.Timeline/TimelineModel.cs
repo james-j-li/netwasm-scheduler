@@ -1134,6 +1134,7 @@ public sealed partial class TimelineModel
             var classes = (milestone ? "bar milestone step-" : "bar step-") + Colour(e)
                 + (assist ? " assist" : "")
                 + (e.AssignmentCount > 1 ? " multi" : "")
+                + (e.SeriesId is null ? "" : " repeat") // 0.7.0 part 3: an occurrence of a repeating series
                 + (shape is null ? "" : (parts is null ? "" : " split") + (before is not null || after is not null ? " buffered" : "") + (units != 100 ? " part" : ""))
                 + (e.ConflictOn(row.Index) ? " conflict" : "")
                 + (sel is not null && e.Id != sel.Id && e.BufferStart < sel.BufferEnd && sel.BufferStart < e.BufferEnd ? " overlap" : "")

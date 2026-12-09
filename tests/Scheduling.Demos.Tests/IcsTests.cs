@@ -346,4 +346,21 @@ public class IcsTests
             .Select(e => e.Name + "|" + x.Resources[e.ResourceId].Name + "|" + e.Start.ToString("s") + "|" + e.End.ToString("s") + "|" + e.SeriesId + "|" + e.OccurrenceDate?.ToString("s")));
         Assert.Equal(Held(s), Held(s2));
     }
+
+    [Fact]
+    public void Series_json_round_trips_and_a_feed_answer_carries_series()
+    {
+        var series = new RecurringSeries("s1", "Check \"A\"", 3, new DateTime(2027, 3, 1, 9, 0, 0), TimeSpan.FromMinutes(90), RecurrenceRule.Parse("FREQ=MONTHLY;BYDAY=2TU;UNTIL=20271231T000000"))
+            .WithException(new DateTime(2027, 4, 13, 9, 0, 0))
+            .WithExtraDates(new[] { new DateTime(2027, 5, 2, 9, 0, 0) })
+            .WithOverride(new DateTime(2027, 6, 8, 9, 0, 0), new OccurrenceOverride { Start = new DateTime(2027, 6, 8, 11, 0, 0), Work = TimeSpan.FromHours(2), Name = "Late" })
+            .WithSkipNonWorking(true);
+        var json = SeriesJson.Write(series, r => "row" + r);
+        var back = Assert.Single(SeriesJson.Parse("[" + json + "]"));
+        Assert.Equal("row3", back.Resource);
+        Assert.True(back.Series.WithResource(3).SameAs(series), json);
+
+        var feed = JsonFeedSource.Parse("{\"events\":[],\"series\":[" + json + ",{\"id\":\"bad\",\"rule\":\"\"}]}");
+        Assert.Equal("s1", Assert.Single(feed.Series!).Series.Id);
+    }
 }
