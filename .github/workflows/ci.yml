@@ -46,11 +46,19 @@ jobs:
         run: |
           set -o pipefail
           node bench/demos.mjs artifacts/gallery artifacts/demo-shots artifacts/web 2>&1 | sed -u "s|^FAIL |::error title=demos.mjs::FAIL |"
+      # 0.6.1: the same demos at an iPhone 13's and a Pixel 7's size, by touch (a demo is not done until it passes here).
+      - name: Feature demo checks on phones, by touch
+        shell: bash
+        run: |
+          set -o pipefail
+          PHONE=1 node bench/demos.mjs artifacts/gallery artifacts/demo-shots-phone 2>&1 | sed -u "s|^FAIL |::error title=demos.mjs (phone)::FAIL |"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: demo-screenshots
-          path: artifacts/demo-shots
+          path: |
+            artifacts/demo-shots
+            artifacts/demo-shots-phone
           retention-days: 7
 
       # The two packages, as a build artifact (not published to a feed).

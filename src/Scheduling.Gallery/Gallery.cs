@@ -41,7 +41,7 @@ internal static class Gallery
                 A(Href("?demo="), Attr("data-nav", ""), Class("g-brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "v" + TimelineModel.Version)),
                 Span(Class("g-top-title"), "Feature demos"),
                 Span(Class("g-spacer")),
-                A(Href("../"), Class("btn"), Id("g-perf"), Attr("title", "20,000 events with every feature on"), "Performance", Span(Class("g-wide"), " demo")),
+                A(Href("../"), Class("btn"), Id("g-perf"), Attr("title", "20,000 events with every feature on"), "Performance", Span(Class("g-wide"), "demo")),
                 A(Href("https://github.com/james-j-li/netwasm-scheduler"), Class("btn"), "Source"),
                 Button(
                     Type("button"),

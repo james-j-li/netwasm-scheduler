@@ -137,6 +137,7 @@ html, body { margin: 0; height: 100%; }
 .selecting.off { display: none; }
 @media (pointer: coarse) {
   .btn, .find, .view-menu > summary { min-height: 44px; }
+  a.btn { display: inline-flex; align-items: center; }
   .segmented .btn { min-height: 42px; }
   .zoom-slider { height: 44px; }
   .menu-item { min-height: 44px; }

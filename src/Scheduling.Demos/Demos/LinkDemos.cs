@@ -110,7 +110,7 @@ internal static class LinkDemos
             Controls = [Type("FS", DependencyType.FinishToStart), Type("SS", DependencyType.StartToStart), Type("FF", DependencyType.FinishToFinish), Type("SF", DependencyType.StartToFinish)],
             Log = () => timeline.SelectedDependency.Value is (int f, int t) && schedule.DependencyOf(f, t) is { } d
                 ? "DependencyOf(" + schedule.Events[f].Name + ", " + schedule.Events[t].Name + ") = { Type: " + d.Type + ", Lag: " + TimelineModel.Lag(d.Lag) + " }"
-                : "Click a line to see its type.",
+                : "Click or tap a line to see its type.",
         };
     }
 

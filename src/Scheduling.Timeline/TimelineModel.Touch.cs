@@ -50,8 +50,8 @@ public enum TouchActions
 // the screen. Gestures themselves (long press, handles, edge scrolling, double tap) are in timeline.mjs.
 public sealed partial class TimelineModel
 {
-    // A host's popup at a hook's point should fit: the point is kept this far inside the window (8 px margin).
-    private const int PopupWidth = 260, PopupHeight = 300;
+    // A host's popup at a hook's point should fit: the point is kept where a 320 x 300 px popup fits in the window (8 px margin).
+    private const int PopupWidth = 320, PopupHeight = 300;
 
     // The browser window, from timeline.mjs with each scroll report (0 until the first).
     private (double Width, double Height) _window;
@@ -145,7 +145,7 @@ public sealed partial class TimelineModel
         }
     }
 
-    /// <summary>A client x kept where a popup of a sensible size (260 x 300 px) fits in the window.</summary>
+    /// <summary>A client x kept where a popup of a sensible size (320 x 300 px) fits in the window.</summary>
     internal double ClampX(double x) => _window.Width > 0 ? Math.Max(8, Math.Min(x, _window.Width - PopupWidth - 8)) : x;
 
     internal double ClampY(double y) => _window.Height > 0 ? Math.Max(8, Math.Min(y, _window.Height - PopupHeight - 8)) : y;

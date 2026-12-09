@@ -164,7 +164,7 @@ internal static class EditingDemos
             Notes = Kit.Status(timeline),
             Log = () =>
             {
-                var sel = timeline.Selected.Value is int id ? "Selected: " + schedule.Events[id].Name : "Click a bar to select it.";
+                var sel = timeline.Selected.Value is int id ? "Selected: " + schedule.Events[id].Name : "Click or tap a bar to select it.";
                 return sel + "\n"
                     + "← →      move it an hour (Shift: a day)\n"
                     + "↑ ↓      move it to the row above or below\n"

@@ -198,11 +198,13 @@ html, body { margin: 0; height: 100%; }
   .g-step-text .g-desk { display: none; }
   .g-step-text .g-touch { display: inline; }
 }
+.g-wide { margin-left: 0.3em; }
 /* Fingers: every control 44 px tall (the segmented options too), the demo select as well. */
 @media (pointer: coarse) {
   .gallery .btn, .gallery .g-pick, .gallery .find, .gallery .menu-item { min-height: 44px; }
   .gallery .segmented .btn { min-height: 42px; }
   .gallery .btn { padding: 0.35rem 0.85rem; }
+  .gallery a.btn { display: inline-flex; align-items: center; }
   .gallery .zoom-slider { height: 44px; }
   .g-rail-list a { padding: 0.6rem; }
   .gallery .ctx-menu { min-width: min(17rem, calc(100vw - 16px)); }

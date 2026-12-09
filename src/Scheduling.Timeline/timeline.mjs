@@ -58,6 +58,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 
   // ---- scrolling ------------------------------------------------------------------------------
   let lastTop = viewport.scrollTop;
+  // The window's size goes with each report (for the compact grid and popup points); read on resize only.
+  let win = `${innerWidth},${innerHeight}`;
   const send = () => {
     perf.scrolls++;
     lastTop = viewport.scrollTop;
@@ -67,10 +69,11 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     hideCard();
     // Touch: the selected bar's card comes back once the scroll rests.
     if (touchUI) { clearTimeout(reshowTimer); reshowTimer = setTimeout(placeHandle, 200); }
-    onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight},${innerWidth},${innerHeight}`);
+    onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight},${win}`);
   };
   viewport.addEventListener("scroll", send, { passive: true });
-  window.addEventListener("resize", send);
+  const resized = () => { win = `${innerWidth},${innerHeight}`; send(); };
+  window.addEventListener("resize", resized);
   const resize = new ResizeObserver(send);
   resize.observe(viewport);
   send();
@@ -1026,7 +1029,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     viewport.removeEventListener("pointerup", rowPressEnd);
     viewport.removeEventListener("pointercancel", rowPressEnd);
     body.removeEventListener("touchmove", onTouchMove);
-    window.removeEventListener("resize", send);
+    window.removeEventListener("resize", resized);
     rowPressEnd();
     cancelAnimationFrame(edgeFrame);
     clearTimeout(reshowTimer);

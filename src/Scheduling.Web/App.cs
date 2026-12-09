@@ -445,7 +445,7 @@ public sealed class App : Component
             // 0.6.1: what a finger cannot do with a modifier key (TouchActions).
             // (Plain calls rather than RunTouchAction keep this download small; a.Actions says what applies.)
             items.Add(Item("menu-several", "Select several (Ctrl+click)", () => m.SetSelectionMode(true)));
-            items.Add(Item("menu-pin", "Pin where it is (Alt-drag pins where dropped)", () => m.Pin(eventId), (a.Actions & TouchActions.PinHere) != 0));
+            items.Add(Item("menu-pin", "Pin it where it is", () => m.Pin(eventId), (a.Actions & TouchActions.PinHere) != 0));
             items.Add(Item("menu-predecessor", predecessor is null ? "Waits for nothing" : $"Go to what it waits for: {predecessor.Name}", () =>
             {
                 if (predecessor is not null)

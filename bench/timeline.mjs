@@ -257,8 +257,10 @@ check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws mile
 // constraints, deadlines, pins, backward and ALAP scheduling (engine +21 KB, timeline +13 KB), plus 1%. 0.6.0 part 2:
 // 978 KB with assignments, effort, splits, buffers and levelling options (cut from 997 KB: no Math.Round(x, 2), insertion
 // sorts, arrays for splits, bar styles made in the model; the conflict prompts are left out unless OnConflict is set),
-// plus 1%.
-const WASM_BUDGET_KB = 988;
+// plus 1%. 0.6.1: 991 KB with the touch model (long press, handles and dots, edge scrolling, selection mode, touch
+// actions, the compact grid; cut from 999 KB: the demo's menu calls the plain API, not RunTouchAction, and its
+// selection bar is one button), plus about 0.7% to stay under 1,000 KB.
+const WASM_BUDGET_KB = 998;
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);
@@ -1679,6 +1681,160 @@ const dropName = `drop at ${(bigEvents || bigResources * 20).toLocaleString('en'
 await gesture(dropName, 220, 0, 'move', 6);
 const bigDrop = results[dropName];
 check(bigDrop.dropToFrame.avg < 16 && bigDrop.over33 === 0, `${dropName}: drop to the next frame in ${ms(bigDrop.dropToFrame.avg)} ms on average (max ${ms(bigDrop.dropToFrame.max)}), under 16 ms, with no frame over 33 ms`);
+
+// ---- a phone, by touch (0.6.1) ------------------------------------------------------------------------
+// The performance demo at a Pixel 7's size with real touch (CDP touch events; no mouse): a swipe scrolls and creates
+// nothing, a long press moves a bar, the end handle resizes it, a dot links it, a pinch zooms, a long press held still
+// opens the host's menu, and swiping at the full size keeps every frame in time.
+{
+  const { devices } = require('playwright');
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  const tp = await phone.newPage();
+  const phoneErrors = [];
+  tp.on('pageerror', (e) => phoneErrors.push(String(e)));
+  tp.on('console', (m) => { if (m.type() === 'error') phoneErrors.push(m.text()); });
+  const tc = await phone.newCDPSession(tp);
+  const wait = (n) => tp.waitForTimeout(n);
+  const t = (type, pts) => tc.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const tap = async ({ x, y }) => { await t('touchStart', [{ x, y, id: 1 }]); await wait(40); await t('touchEnd', []); await wait(150); };
+  const press = async ({ x, y }, dx = 0, dy = 0, hold = 650) => {
+    await t('touchStart', [{ x, y, id: 1 }]); await wait(hold);
+    for (let i = 1; i <= 10 && (dx || dy); i++) { await t('touchMove', [{ x: x + (dx * i) / 10, y: y + (dy * i) / 10, id: 1 }]); await wait(16); }
+    await t('touchEnd', []); await wait(250);
+  };
+  const slide = async ({ x, y }, { x: tx, y: ty }, n = 12) => {
+    await t('touchStart', [{ x, y, id: 1 }]); await wait(30);
+    for (let i = 1; i <= n; i++) { await t('touchMove', [{ x: x + ((tx - x) * i) / n, y: y + ((ty - y) * i) / n, id: 1 }]); await wait(16); }
+    await t('touchEnd', []); await wait(250);
+  };
+  const status = () => tp.evaluate(() => document.querySelector('#last-action')?.textContent ?? '');
+  // Bars with 50 px or more in the bars area, below the header, away from the bottom: the middle of what shows, ids,
+  // widths, and whether the end is on screen.
+  const barsOnScreen = () => tp.evaluate(() => {
+    const v = document.querySelector('.tl-viewport');
+    const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+    const body = v.querySelector('.tl-body').getBoundingClientRect();
+    const vr = v.getBoundingClientRect();
+    const lo = grid + 12, hi = Math.min(vr.right, innerWidth) - 12;
+    const top = Math.max(body.top, vr.top + 60), bottom = Math.min(vr.bottom, innerHeight) - 50;
+    return [...document.querySelectorAll('.tl-body .bar:not(.milestone)')].map((b) => ({ id: b.dataset.id, r: b.getBoundingClientRect() }))
+      .filter(({ r }) => Math.min(r.right, hi) - Math.max(r.left, lo) >= 50 && r.top > top && r.bottom < bottom)
+      .map(({ id, r }) => ({ id, x: Math.round((Math.max(r.left, lo) + Math.min(r.right, hi)) / 2), y: Math.round(r.top + r.height / 2), w: r.width, left: Math.max(r.left, lo), right: Math.min(r.right, hi), endShows: r.right < hi - 40, top: r.top }));
+  });
+  await tp.goto(`${base}/?resources=${resources}&events=${perResource}`);
+  await tp.waitForSelector('.bar', { timeout: 120000 });
+  await wait(800);
+  const width = devices['Pixel 7'].viewport.width;
+  const layout = await tp.evaluate(() => ({
+    wide: document.documentElement.scrollWidth,
+    viewport: document.querySelector('.tl-viewport').getBoundingClientRect().toJSON(),
+    toolbar: (() => { const tb = document.querySelector('.toolbar'); return tb ? { w: tb.getBoundingClientRect().width, scroll: tb.scrollWidth, overflow: getComputedStyle(tb).overflowX } : null; })(),
+    compact: document.querySelector('.tl-viewport').classList.contains('tl-narrow'),
+  }));
+  check(layout.wide <= width && layout.viewport.right <= width + 0.5 && layout.viewport.height > 300 && layout.compact && (!layout.toolbar || layout.toolbar.scroll <= layout.toolbar.w + 1 || layout.toolbar.overflow === 'auto'),
+    `touch (Pixel 7): the performance demo fits ${width} px (${layout.wide} px; timeline ${layout.viewport.height.toFixed(0)} px high, compact grid ${layout.compact}; toolbar ${layout.toolbar ? (layout.toolbar.overflow === 'auto' ? 'scrolls' : 'wraps') : 'none'})`);
+
+  // Into the busy part of the project: four or more whole bars on screen.
+  let on = await barsOnScreen();
+  for (let k = 1; k <= 30 && on.length < 4; k++) {
+    await tp.evaluate((k) => { const v = document.querySelector('.tl-viewport'); v.scrollLeft = 300 * k; }, k);
+    await wait(250);
+    on = await barsOnScreen();
+  }
+  // A swipe that starts on a bar scrolls the timeline and changes nothing.
+  const before = { status: await status(), left: await tp.evaluate(() => document.querySelector('.tl-viewport').scrollLeft), perf: await tp.evaluate(() => window.__schedPerf.events) };
+  const swipeBar = on[0];
+  await slide(swipeBar, { x: swipeBar.x - 160, y: swipeBar.y - 40 });
+  await wait(400);
+  const after = { status: await status(), left: await tp.evaluate(() => document.querySelector('.tl-viewport').scrollLeft), perf: await tp.evaluate(() => window.__schedPerf.events) };
+  check(after.left > before.left + 40 && after.status === before.status && after.perf === before.perf,
+    `touch: a swipe that starts on a bar scrolls (${before.left.toFixed(0)} → ${after.left.toFixed(0)} px) and moves or creates nothing (status unchanged)`);
+
+  // A long press lifts a bar; dragged, it moves.
+  on = await barsOnScreen();
+  const lifted = on[1] ?? on[0];
+  await press(lifted, 90, 0);
+  const movedText = await status();
+  check(/^Moved/.test(movedText), `touch: a long press lifts a bar and a drag moves it (“${movedText.slice(0, 60)}…”)`);
+
+  // A tap selects; the end handle (44 px to aim at) resizes.
+  on = await barsOnScreen();
+  const sized = on.find((b) => b.endShows) ?? on[0];
+  await tap(sized);
+  // Its hit area: how far from its middle a finger still lands on it (the grip draws small; its ::before is the target).
+  const grip = await tp.evaluate(() => {
+    const g = document.querySelector('.tl-touch-grip.end');
+    if (!g) return null;
+    const r = g.getBoundingClientRect();
+    const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+    const reach = (dx, dy) => { let n = 0; while (n < 40 && document.elementFromPoint(x + dx * (n + 1), y + dy * (n + 1)) === g) n++; return n; };
+    return { x, y, w: reach(-1, 0) + reach(1, 0) + 1, h: reach(0, -1) + reach(0, 1) + 1, shown: getComputedStyle(g).display !== 'none' };
+  });
+  const w0 = await tp.evaluate((id) => document.querySelector(`.bar[data-id="${id}"]`)?.getBoundingClientRect().width ?? 0, sized.id);
+  if (grip) await slide(grip, { x: grip.x + 70, y: grip.y });
+  const resizedText = await status();
+  const w1 = await tp.evaluate((id) => document.querySelector(`.bar[data-id="${id}"]`)?.getBoundingClientRect().width ?? 0, sized.id);
+  check(!!grip && grip.shown && grip.w >= 40 && grip.h >= 40 && w1 > w0 && /^Resized/.test(resizedText), `touch: a tap shows the bar's handles (${grip ? `${grip.w}×${grip.h} px to aim at` : 'none'}) and the end handle resizes it (${w0.toFixed(0)} → ${w1.toFixed(0)} px; “${resizedText.slice(0, 50)}…”)`);
+
+  // The end dot of the selected bar, dragged onto another bar, links them.
+  await tp.evaluate(() => document.activeElement?.blur());
+  on = await barsOnScreen();
+  const from = on.find((b) => b.id === sized.id) ?? on[0];
+  await tap(from);
+  const dot = await tp.evaluate(() => { const h = document.querySelector('.tl-link-handle.open.touch:not(.start)'); if (!h) return null; const r = h.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  on = await barsOnScreen();
+  const to = on.filter((b) => b.id !== from.id && Math.abs(b.y - from.y) > 10).sort((a, b) => Math.abs(a.y - from.y) - Math.abs(b.y - from.y))[0];
+  if (dot && to) await slide(dot, { x: Math.round(to.left + (to.right - to.left) * 0.75), y: to.y }, 16);
+  const linkText = await status();
+  check(!!dot && !!to && /^Linked/.test(linkText), `touch: dragging a bar's dot onto another bar links them (“${linkText.slice(0, 60)}…”)`);
+  await tp.evaluate(() => document.querySelector('#undo')?.click());
+
+  // A pinch apart zooms in.
+  const centre = await tp.evaluate(() => { const v = document.querySelector('.tl-viewport'); const grid = v.querySelector('.tl-labels').getBoundingClientRect().right; const r = v.getBoundingClientRect(); return { x: Math.round((grid + Math.min(r.right, innerWidth)) / 2), y: Math.round(r.top + Math.min(r.height, innerHeight - r.top) / 2) }; });
+  const p0 = await tp.evaluate(() => Number(document.querySelector('.tl-body').dataset.pxPerHour));
+  await t('touchStart', [{ x: centre.x - 30, y: centre.y, id: 1 }, { x: centre.x + 30, y: centre.y, id: 2 }]);
+  for (let d = 30; d <= 110; d += 8) { await t('touchMove', [{ x: centre.x - d, y: centre.y, id: 1 }, { x: centre.x + d, y: centre.y, id: 2 }]); await wait(16); }
+  await t('touchEnd', []); await wait(400);
+  const p1 = await tp.evaluate(() => Number(document.querySelector('.tl-body').dataset.pxPerHour));
+  check(p1 > p0 * 1.3, `touch: a pinch apart zooms in (${p0} → ${p1.toFixed(2)} px per hour)`);
+  await tp.click('[data-zoom=Days]').catch(() => {});
+  await wait(600);
+
+  // A long press held still on a bar, then let go: the host's menu, with the touch items, inside the screen.
+  on = await barsOnScreen();
+  await press(on[0]);
+  const menu = await tp.evaluate(() => { const m = document.querySelector('.ctx-menu'); if (!m) return null; const r = m.getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom, several: !!m.querySelector('#menu-several') }; });
+  const mode = await tp.evaluate(() => !document.querySelector('#selecting-done')?.classList.contains('off'));
+  check(!!menu && menu.several && menu.left >= 0 && menu.right <= width && mode, `touch: a long press held still opens the host's menu (${menu ? `${menu.left.toFixed(0)}-${menu.right.toFixed(0)} px of ${width}` : 'none'}) with Select several, and selection mode shows “N selected · Done” (${mode})`);
+  await tp.keyboard.press('Escape');
+  await tp.evaluate(() => document.querySelector('#selecting-done')?.click());
+  await wait(200);
+
+  // Frames while swiping with a finger at the full size.
+  await tp.evaluate(() => {
+    window.__swipeFrames = [];
+    let last = performance.now();
+    window.__swipeOn = true;
+    const step = (now) => { window.__swipeFrames.push(now - last); last = now; if (window.__swipeOn) requestAnimationFrame(step); };
+    requestAnimationFrame((now) => { last = now; requestAnimationFrame(step); });
+  });
+  const startLeft = await tp.evaluate(() => document.querySelector('.tl-viewport').scrollLeft);
+  for (let k = 0; k < 6; k++) {
+    const sx = centre.x + 120, sy = centre.y + (k % 2 ? 60 : -60);
+    await t('touchStart', [{ x: sx, y: sy, id: 1 }]);
+    for (let i = 1; i <= 20; i++) { await t('touchMove', [{ x: sx - i * 12, y: sy + (k % 2 ? -i * 6 : i * 6), id: 1 }]); await wait(16); }
+    await t('touchEnd', []);
+    await wait(150);
+  }
+  await wait(600);
+  const swipeTimes = await tp.evaluate(() => { window.__swipeOn = false; return window.__swipeFrames.slice(1); });
+  const endLeft = await tp.evaluate(() => document.querySelector('.tl-viewport').scrollLeft);
+  const swipeStats = stats(swipeTimes);
+  results[`swiping by touch (Pixel 7, ${(load.perf.events ?? 0).toLocaleString('en')} events)`] = swipeStats;
+  check(swipeStats.over33 === 0 && endLeft > startLeft + 200, `touch: swiping with a finger at ${(load.perf.events ?? 0).toLocaleString('en')} events scrolls (${startLeft.toFixed(0)} → ${endLeft.toFixed(0)} px) and paints every frame in time (${swipeStats.over33} of ${swipeStats.n} over 33 ms, max ${ms(swipeStats.max)})`);
+  check(phoneErrors.length === 0, `touch: no page errors on the phone${phoneErrors.length ? ': ' + [...new Set(phoneErrors)].join(' | ') : ''}`);
+  await phone.close();
+}
 
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';

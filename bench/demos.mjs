@@ -10,6 +10,12 @@
 // The gallery is served at /demos/ and the performance demo (when its folder exists) at /, as on GitHub
 // Pages. With a screenshot directory, each demo page is saved there as <id>.png (and the index as
 // index.png); DARK=1 takes them in dark mode.
+//
+//   PHONE=1 node bench/demos.mjs artifacts/gallery [screenshot-dir]
+//
+// The phone pass (0.6.1): an iPhone 13 and a Pixel 7 (Playwright's devices), touch only through CDP touch
+// events: every demo with no errors, no sideways scroll and its timeline on screen, then one step per group
+// played with a finger. Screenshots are the iPhone's. PHONE=steps plays the steps only.
 // Needs the playwright package (NODE_PATH=$(npm root -g) if it is installed globally).
 import { createServer } from 'node:http';
 import { readFile, readdir, stat, mkdir } from 'node:fs/promises';
@@ -59,6 +65,7 @@ const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
 // no sideways scroll and its timeline on screen, and one step per group is played with a finger.
 if (process.env.PHONE) {
   const { devices } = require('playwright');
+  if (shots) await mkdir(shots, { recursive: true });
   const browser = await chromium.launch();
   for (const name of ['iPhone 13', 'Pixel 7']) {
     const device = devices[name];
@@ -221,7 +228,7 @@ if (process.env.PHONE) {
         what.push(box ? `timeline ${box.left.toFixed(0)}-${box.right.toFixed(0)} px, ${box.height.toFixed(0)} px high, ${box.bars} bars` : 'no timeline');
       }
       if (what.length) bad.push(`${id} (${what.join('; ')})`);
-      if (shots && name === 'iPhone 13' && process.env.SHOTS_ALL) await page.screenshot({ path: join(shots, `${id}.png`) });
+      if (shots && name === 'iPhone 13') await page.screenshot({ path: join(shots, `${id}.png`) });
     }
     check(bad.length === 0, `${tag} all ${catalog.length} demos open with no errors, no sideways scroll and their timeline on screen${bad.length ? ': ' + bad.join(', ') : ''}`);
 
