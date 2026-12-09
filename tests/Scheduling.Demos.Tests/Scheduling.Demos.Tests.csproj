@@ -29,6 +29,7 @@
     <Compile Include="../../samples/Scheduling.Server/ProjectScheduler.cs" Link="Server/ProjectScheduler.cs" />
     <DemoSource Include="../../src/Scheduling.Demos/Demos/*.cs" />
     <Using Include="Xunit" />
+    <None Include="IcsSamples/*.ics" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../../src/Scheduling.Demos/DemoSnippets.targets" />
 </Project>

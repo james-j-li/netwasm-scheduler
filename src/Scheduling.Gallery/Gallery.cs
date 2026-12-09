@@ -325,6 +325,41 @@ internal static class Gallery
                 return Div(Class("g-field"), Attr("data-control", c.Key), Maybe("title", c.Title), Span(Class("g-field-label"), c.Label), Div([.. buttons]));
             }
 
+            case DemoText { Lines: > 1 } area:
+                return El(
+                    "label",
+                    Class("g-field g-field-area"),
+                    Attr("data-control", c.Key),
+                    Span(Class("g-field-label"), c.Label),
+                    El(
+                        "textarea",
+                        Class("g-area"),
+                        Attr("rows", TimeText.Int(area.Lines)),
+                        Attr("spellcheck", "false"),
+                        Maybe("placeholder", area.Placeholder),
+                        Maybe("title", c.Title),
+                        Value(() => area.Get()),
+                        OnInput(e => area.Set(e.Value ?? ""))));
+            case DemoFile f:
+                return Button(
+                    Type("button"),
+                    Attr("data-control", c.Key),
+                    Class(menu ? "menu-item" : "btn"),
+                    Maybe("title", c.Title),
+                    OnClick(() => GalleryJs.PickFile(f.Accept, (name, text) => f.Load(name, text))),
+                    c.Label);
+            case DemoDownload d:
+                return Button(
+                    Type("button"),
+                    Attr("data-control", c.Key),
+                    Class(menu ? "menu-item" : "btn"),
+                    Maybe("title", c.Title),
+                    OnClick(() =>
+                    {
+                        var file = d.Make();
+                        GalleryJs.Download(file.FileName, file.MediaType, file.Text);
+                    }),
+                    c.Label);
             case DemoText x:
                 return El(
                     "label",

@@ -42,6 +42,14 @@ internal static partial class GalleryJs
     [JSImport("hookLog", Module)]
     public static partial void HookLog(string line);
 
+    /// <summary>0.7.0 part 2: opens the file picker; <paramref name="done"/> gets the name and the text of the file picked.</summary>
+    [JSImport("pickFile", Module)]
+    public static partial void PickFile(string accept, Action<string, string> done);
+
+    /// <summary>0.7.0 part 2: has the browser download <paramref name="text"/> as <paramref name="fileName"/>.</summary>
+    [JSImport("download", Module)]
+    public static partial void Download(string fileName, string mediaType, string text);
+
     [JSImport("benchStart", Module)]
     public static partial void BenchStart(Action onRevert);
 }

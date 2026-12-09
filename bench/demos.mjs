@@ -606,6 +606,30 @@ if (process.env.PHONE) {
     });
     if (into.y < device.viewport.height - 10) await press(held, [[held.x + 5, held.y + 30], [into.x, into.y]]);
     check(into.y < device.viewport.height - 10 && await tick(1), `${tag} Drag in (two-timelines): a held booking dragged out of Requests lands in Plan`);
+    // 0.7.0 part 2, iCalendar: Import the sample and a held drag of the stand-up; a file picked; on export, a held drag
+    // changes the preview, X- property, and Download.
+    await open('import-ics');
+    await button('import-the-sample');
+    await settle();
+    const pi1 = await tick(1);
+    const su = await bar('Weekly stand-up');
+    if (su) await press(su, [[su.x + 50, su.y]]);
+    const pi2 = await tick(2);
+    const pickAt = await at('[data-control="pick-a-ics-file"]');
+    const [phoneChooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null), pickAt ? tap(pickAt) : Promise.resolve()]);
+    if (phoneChooser) await phoneChooser.setFiles({ name: 'mine.ics', mimeType: 'text/calendar', buffer: Buffer.from('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:p1\r\nDTSTART:20300101T090000Z\r\nDURATION:PT1H\r\nSUMMARY:Phone file\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n') });
+    await settle();
+    check(pi1 && !!su && pi2 && !!phoneChooser && await tick(3), `${tag} Import and export (import-ics): Import the sample, a held drag of the stand-up, a file picked tick all three (${pi1}, ${pi2})`);
+    await open('export-ics');
+    const before = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+    const ej = await bar('Survey loft');
+    if (ej) await press(ej, [[ej.x + 90, ej.y]]);
+    const pe1 = await tick(1) && (await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '')) !== before;
+    await button('resource-as', 'X- property');
+    const pe2 = await tick(2);
+    const dlAt = await at('[data-control="download-ics"]');
+    const [phoneDownload] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), dlAt ? tap(dlAt) : Promise.resolve()]);
+    check(pe1 && pe2 && phoneDownload?.suggestedFilename() === 'crew-plan.ics' && await tick(3), `${tag} Import and export (export-ics): a held drag changes the preview, X- property, Download tick all three (${pe1}, ${pe2})`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1429,6 +1453,49 @@ check(tt1 && planAfter === planBefore + 1 && tt2 && await tick(3), `Drag in (two
 
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
+// ---- 0.7.0 part 2: iCalendar ------------------------------------------------------------------------------------
+// A calendar of one event a few days on, as a calendar app writes it (TZID with its VTIMEZONE), for the file pickers.
+const ownCalendar = (() => {
+  const d = new Date(Date.now() + 3 * 864e5);
+  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Bench//EN', 'BEGIN:VTIMEZONE', 'TZID:Europe/Berlin', 'BEGIN:STANDARD', 'DTSTART:19701025T030000',
+    'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD', 'BEGIN:DAYLIGHT', 'DTSTART:19700329T020000',
+    'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT', 'END:VTIMEZONE', 'BEGIN:VEVENT', 'UID:bench-1@example',
+    `DTSTART;TZID=Europe/Berlin:${ymd}T100000`, `DTEND;TZID=Europe/Berlin:${ymd}T120000`, 'SUMMARY:Bench visit', 'LOCATION:Bay 1', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+})();
+// Import a calendar file (import-ics): the sample (four events, two warnings), the stand-up dragged, a file of one's own picked.
+await open('import-ics');
+await page.click('[data-control="import-the-sample"]').catch(() => {});
+await settle();
+const importLog = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+const ii1 = await tick(1);
+const standup = await firstBar('Weekly stand-up');
+if (standup) await dragBy(standup, 48, 0);
+const ii2 = await tick(2);
+const [icsChooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null), page.click('[data-control="pick-a-ics-file"]').catch(() => {})]);
+if (icsChooser) await icsChooser.setFiles({ name: 'mine.ics', mimeType: 'text/calendar', buffer: Buffer.from(ownCalendar) });
+await settle();
+const ownLog = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+check(/Imported 4 events from the sample, with 2 warnings/.test(importLog) && /repeats/.test(importLog) && /no DTSTART/.test(importLog) && ii1 && ii2 && await tick(3) && /Imported 1 event from “mine.ics”\.$/.test(ownLog.trim()),
+  `Import and export (import-ics): the sample lands with its two warnings, the stand-up is dragged, a picked file with a TZID imports cleanly (“${ownLog.split('\n')[0]}”)`);
+// Export to a calendar file (export-ics): a job dragged changes the preview, X- property drops LOCATION, Download saves the file.
+await open('export-ics');
+const icsBefore = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+const job = await firstBar('Survey loft');
+if (job) await dragBy(job, 200, 0);
+const ie1 = await tick(1);
+const icsAfter = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+await page.click('[data-control="resource-as"] [data-option="X- property"]').catch(() => {});
+await settle();
+const icsProperty = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+const ie2 = await tick(2);
+const [icsDownload] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('[data-control="download-ics"]').catch(() => {})]);
+const icsFile = icsDownload ? await new Promise((done) => icsDownload.createReadStream().then((st) => { const parts = []; st.on('data', (c) => parts.push(c)); st.on('end', () => done(Buffer.concat(parts).toString('utf8'))); })) : '';
+check(icsBefore.includes('BEGIN:VEVENT') && icsAfter !== icsBefore && ie1 && !icsProperty.includes('LOCATION:') && icsProperty.includes('X-NWS-RESOURCE:') && ie2
+  && icsDownload?.suggestedFilename() === 'crew-plan.ics' && icsFile.startsWith('BEGIN:VCALENDAR\r\n') && icsFile.split('\r\n').every((l) => Buffer.byteLength(l) <= 75) && await tick(3),
+  `Import and export (export-ics): a dragged job changes the preview, X- property drops LOCATION, Download saves ${icsDownload?.suggestedFilename()} (${icsFile.length} characters, lines of 75 octets at most)`);
+
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
 errors = [];
 await open('create-delete');
@@ -1465,7 +1532,9 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // 0.7.0 part 2, step 1: 1,874 KB (72 demos: Scheduling.Sources, its loader and async fetches, and the five Sources demos), plus 1%.
 // Step 2: 1,953 KB (75 demos: ExternalDrag in Scheduling.Sources, event transfer between timelines, the three Drag in demos,
 // the item lists and second boxes in the gallery, and the ?bench=drag page), plus 1%.
-const GALLERY_BUDGET_KB = 1973;
+// Step 3: 2,043 KB (77 demos: Scheduling.Ics, its reader and writer with VTIMEZONE rules of its own (no TimeZoneInfo in the
+// download), IcsFeedSource, file pickers and downloads in the gallery, and the two calendar file demos), plus 1%.
+const GALLERY_BUDGET_KB = 2063;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

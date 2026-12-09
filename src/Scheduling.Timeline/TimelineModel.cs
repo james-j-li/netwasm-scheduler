@@ -979,6 +979,14 @@ public sealed partial class TimelineModel
     /// </summary>
     public static DateTime LocalNow() => new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified).AddMilliseconds(Math.Floor(TimelineJs.LocalNowMs()));
 
+    /// <summary>
+    /// 0.7.0 part 2: the browser's offset from UTC at a UTC time (daylight saving included), read from the page as
+    /// <see cref="LocalNow"/> is. For files that carry UTC times: pass it as <c>IcsImportOptions.UtcOffset</c> and
+    /// <c>IcsExportOptions.UtcOffset</c>, so that no time zone data comes into the download.
+    /// </summary>
+    public static TimeSpan UtcOffsetAt(DateTime utc) =>
+        TimeSpan.FromMinutes(TimelineJs.LocalOffset(Math.Floor((utc - new DateTime(1970, 1, 1)).TotalMilliseconds)));
+
     // ---- what is on screen ------------------------------------------------------------------------
 
     public IReadOnlyList<Row> VisibleRows()

@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    0.7.0 part 2: iCalendar (RFC 5545) in and out for the engine: Ics.Import reads VEVENTs (folded lines, escaped text,
+    0.7.0 part 2: iCalendar (RFC 5545) in and out for the engine (namespace Scheduling, beside it): Ics.Import reads VEVENTs (folded lines, escaped text,
     all-day dates, TZID, DURATION; RRULE and EXDATE kept as text) and never throws on bad input; Ics.Export writes one VEVENT
     per event with stable UIDs and UTC times. netstandard2.1 with only the engine, so a server can use it too.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
-    <RootNamespace>Scheduling.Ics</RootNamespace>
+    <RootNamespace>Scheduling</RootNamespace>
     <PackageId>NetWasmScheduler.Ics</PackageId>
     <Description>iCalendar import and export for NetWasmScheduler.Engine: events from .ics files and feeds, and schedules out as .ics.</Description>
     <PackageTags>scheduler;icalendar;ics;rfc5545;calendar</PackageTags>

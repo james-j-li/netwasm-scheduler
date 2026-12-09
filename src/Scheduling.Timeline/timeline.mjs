@@ -1566,6 +1566,11 @@ export function localNow() {
   return now.getTime() - now.getTimezoneOffset() * 60000;
 }
 
+// 0.7.0 part 2: the page's offset from UTC, in minutes, at a UTC time (ms since 1970): for times read from and written to files.
+export function localOffset(utcMs) {
+  return -new Date(utcMs).getTimezoneOffset();
+}
+
 export function afterPaint(cmd) {
   const send = command;
   requestAnimationFrame(() => setTimeout(() => { if (send && send === command) send(cmd); }, 0));
