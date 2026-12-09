@@ -145,8 +145,9 @@ public sealed class DateClickArgs
 /// </summary>
 public sealed class SelectArgs
 {
-    internal SelectArgs(DateTime start, DateTime end, int resourceId, bool touch)
+    internal SelectArgs(DateTime start, DateTime end, int resourceId, bool touch, DateTime workingStart)
     {
+        WorkingStart = workingStart;
         Start = start;
         End = end;
         ResourceId = resourceId;
@@ -161,6 +162,12 @@ public sealed class SelectArgs
 
     /// <summary>The row it was drawn on.</summary>
     public int ResourceId { get; }
+
+    /// <summary>
+    /// 0.7.0 part 2: where an event created from this range would start: <see cref="Start"/>, or the next working time of the
+    /// row's calendar when the range starts in time off (the engine moves a new event there). Show it before creating.
+    /// </summary>
+    public DateTime WorkingStart { get; }
 
     /// <summary>Drawn with a finger (a long press, then a drag).</summary>
     public bool Touch { get; }
@@ -275,6 +282,40 @@ public sealed class DragArgs
     }
 }
 
+/// <summary>
+/// 0.7.0 part 2: an event moved from one timeline to another (<see cref="TimelineOptions.OnEventLeave"/> on the one it left,
+/// <see cref="TimelineOptions.OnEventReceive"/> on the one it came to).
+/// </summary>
+public sealed class EventTransferArgs(TimelineModel from, TimelineModel to, int oldEventId, int newEventId, string name, int resourceId, DateTime start, TimeSpan work, bool touch)
+{
+    /// <summary>The timeline it left.</summary>
+    public TimelineModel From { get; } = from;
+
+    /// <summary>The timeline it came to.</summary>
+    public TimelineModel To { get; } = to;
+
+    /// <summary>Its id in <see cref="From"/> (deleted there; an undo there brings it back).</summary>
+    public int OldEventId { get; } = oldEventId;
+
+    /// <summary>Its id in <see cref="To"/>.</summary>
+    public int NewEventId { get; } = newEventId;
+
+    /// <summary>Its name.</summary>
+    public string Name { get; } = name;
+
+    /// <summary>The resource in <see cref="To"/> it was dropped on.</summary>
+    public int ResourceId { get; } = resourceId;
+
+    /// <summary>Where it starts in <see cref="To"/> (snapped).</summary>
+    public DateTime Start { get; } = start;
+
+    /// <summary>Its work.</summary>
+    public TimeSpan Work { get; } = work;
+
+    /// <summary>Whether a finger moved it.</summary>
+    public bool Touch { get; } = touch;
+}
+
 /// <summary>What is selected changed: <see cref="TimelineOptions.OnSelectionChanged"/>.</summary>
 public sealed class SelectionChangedArgs
 {
@@ -346,4 +387,42 @@ public sealed class ResourceArgs
 
     /// <summary>For a rename: the name it had.</summary>
     public string? OldName { get; }
+}
+
+/// <summary>0.7.0 part 2: what <see cref="TimelineOptions.OnExport"/> is told about.</summary>
+public enum ExportKind
+{
+    /// <summary>Comma-separated values: the events, or the grid's rows as shown.</summary>
+    Csv,
+
+    /// <summary>A picture of the chart (one per tile when it is too big for one).</summary>
+    Png,
+
+    /// <summary>The print layout, about to go to the browser's print dialog (and from there to a printer or a PDF).</summary>
+    Print,
+
+    /// <summary>An iCalendar file.</summary>
+    Ics,
+}
+
+/// <summary>0.7.0 part 2: a file about to be saved (<see cref="TimelineOptions.OnExport"/>).</summary>
+public sealed class ExportArgs(TimelineModel timeline, ExportKind kind, string fileName, string mediaType, string? text, string? dataUrl)
+{
+    public TimelineModel Timeline { get; } = timeline;
+
+    public ExportKind Kind { get; } = kind;
+
+    /// <summary>The name it is saved under ("plan.csv", "plan-2.png").</summary>
+    public string FileName { get; } = fileName;
+
+    public string MediaType { get; } = mediaType;
+
+    /// <summary>The text of a text file (CSV, iCalendar); null for a picture.</summary>
+    public string? Text { get; } = text;
+
+    /// <summary>A picture as a data: URL (base64 PNG); null for text and for <see cref="ExportKind.Print"/>.</summary>
+    public string? DataUrl { get; } = dataUrl;
+
+    /// <summary>Set it to keep the browser from saving (or printing) it: the host takes care of it.</summary>
+    public bool Handled { get; set; }
 }

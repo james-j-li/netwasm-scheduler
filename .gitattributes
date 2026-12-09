@@ -1,0 +1,2 @@
+# The iCalendar samples keep their own line ends (CRLF as RFC 5545 asks, and one with LF on purpose).
+*.ics -text

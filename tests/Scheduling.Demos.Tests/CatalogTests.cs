@@ -131,8 +131,10 @@ public class CatalogTests
         var s = run.Schedule;
         Assert.Same(s, run.Model.Schedule);
         Assert.InRange(s.Resources.Count, 1, 30);
-        Assert.InRange(s.EventCount, demo.HasTimeline ? 1 : 0, 199);
-        Assert.True(demo.HasTimeline == run.Model.Schedule.EventCount > 0, $"{id}: a demo with a timeline has events, the card has none.");
+        // 0.7.0 part 2: a Sources demo starts empty: its events are loaded for the time on screen once it is shown.
+        var lazy = demo.Group == DemoCatalog.Sources;
+        Assert.InRange(s.EventCount, demo.HasTimeline && !lazy ? 1 : 0, 199);
+        Assert.True(lazy || demo.HasTimeline == run.Model.Schedule.EventCount > 0, $"{id}: a demo with a timeline has events, the card has none.");
 
         // Scheduled, and without a loop: a full pass gives the same starts.
         var starts = new List<DateTime>();

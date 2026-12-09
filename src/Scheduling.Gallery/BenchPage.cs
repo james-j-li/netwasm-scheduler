@@ -1,4 +1,5 @@
 using NetWasm.UI;
+using Scheduling.Sources;
 using Scheduling.Timeline;
 using static NetWasm.UI.Html;
 
@@ -18,6 +19,16 @@ internal static class BenchPage
 
     public static Node Build(string name, string search)
     {
+        if (name == "sources")
+        {
+            return Sources(search);
+        }
+
+        if (name == "drag")
+        {
+            return Drag(search);
+        }
+
         var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
         var perResource = Math.Clamp(Number(search, "events", 20), 1, 200);
         var today = TimelineModel.LocalNow().Date;
@@ -34,6 +45,113 @@ internal static class BenchPage
     }
 
     private static void Log(string line) => GalleryJs.HookLog(line);
+
+    // 0.7.0 part 2: ?bench=sources: a FunctionSource over a year, 200 events a row on 500 rows (100,000 events), behind a
+    // SourceLoader with its default cap (50,000). Logs each fetch ("fetch <start> <end>", "overlap" when the loader asked for
+    // time it already held) and each load ("held <n>").
+    private static Node Sources(string search)
+    {
+        var rows = Math.Clamp(Number(search, "resources", 500), 1, 5000);
+        var perRow = Math.Clamp(Number(search, "events", 200), 1, 400);
+        var cap = Math.Clamp(Number(search, "cap", 50_000), 100, 200_000);
+        var today = TimelineModel.LocalNow().Date;
+        var origin = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var schedule = new Schedule(WorkCalendar.Standard(), origin.AddHours(8));
+        for (var r = 0; r < rows; r++)
+        {
+            schedule.AddResource("Row " + TimeText.Int(r + 1));
+        }
+
+        schedule.ScheduleAll();
+        var year = TimeSpan.FromDays(364);
+        var step = year.Ticks / perRow;
+        SourceLoader? loader = null;
+        loader = new SourceLoader(schedule, new SourceLoaderOptions
+        {
+            MaxEvents = cap,
+            Start = origin,
+            End = origin.Add(year),
+            OnSourceLoaded = a => Log("held " + TimeText.Int(loader!.Held.Peek())),
+        });
+        loader.Add(new FunctionSource("year", range =>
+        {
+            var overlap = false;
+            foreach (var h in loader.HeldRanges("year"))
+            {
+                overlap |= h.Start < range.End && range.Start < h.End;
+            }
+
+            Log("fetch " + Min(range.Start) + " " + Min(range.End) + (overlap ? " overlap" : ""));
+            var list = new List<SourceEvent>();
+            var k0 = Math.Max(0, (int)((range.Start - origin).Ticks / step) - 1);
+            var k1 = Math.Min(perRow - 1, (int)((range.End - origin).Ticks / step) + 1);
+            for (var r = 0; r < rows; r++)
+            {
+                for (var k = k0; k <= k1; k++)
+                {
+                    var start = origin.AddTicks(k * step).Date.AddHours(8 + (r + k) % 6);
+                    var work = TimeSpan.FromHours(2 + (r * 7 + k) % 5);
+                    if (range.Overlaps(start, start.Add(work)))
+                    {
+                        list.Add(new SourceEvent((long)r * 1000 + k, "Job " + TimeText.Int(k + 1), TimeText.Int(r), start, work));
+                    }
+                }
+            }
+
+            return list;
+        }));
+        var model = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.Id % 4, Now = TimelineModel.LocalNow });
+        loader.Attach(model);
+        GalleryJs.SetTitle("Bench: sources");
+        return Div(
+            Class("gallery"),
+            Div(Class("g-box"), Style("height:calc(100vh - 2rem);max-height:none"), new TimelineView(model).Render()),
+            P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => TimeText.Int(loader.Held.Value) + " held · " + TimeText.Int(loader.Requests) + " requests")));
+    }
+
+    // 0.7.0 part 2: ?bench=drag: a list of 60 jobs beside a timeline of 1,000 rows of 20 events (20,000 events), with
+    // ExternalDrag onto it. Logs each drop ("drop <key> <resource>") and each event made ("added <name>").
+    private static Node Drag(string search)
+    {
+        var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
+        var perResource = Math.Clamp(Number(search, "events", 20), 1, 200);
+        var today = TimelineModel.LocalNow().Date;
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).AddHours(8);
+        var model = new TimelineModel(DemoProject.Create(resources, perResource, shifts: true, start: monday),
+            new TimelineOptions { ColourOf = e => e.Id % 4, Now = TimelineModel.LocalNow });
+        _drag?.Dispose();
+        _drag = ExternalDrag.Make(".bench-items li", key => key, new ExternalDragOptions
+        {
+            Target = model,
+            OnExternalDrop = a =>
+            {
+                a.Create = new ExternalCreate(a.Label, TimeSpan.FromHours(2));
+                Log("drop " + a.ItemKey + " " + TimeText.Int(a.ResourceId));
+            },
+        });
+        model.Schedule.Changed += set =>
+        {
+            foreach (var id in set.EventsAdded)
+            {
+                Log("added " + model.Schedule.Events[id].Name);
+            }
+        };
+        var items = new Node[60];
+        for (var i = 0; i < items.Length; i++)
+        {
+            var key = "job-" + TimeText.Int(i + 1);
+            items[i] = El("li", Attr("data-drag-key", key), Attr("data-drag-label", "Job " + TimeText.Int(i + 1)), Class("g-item"), "Job " + TimeText.Int(i + 1));
+        }
+
+        GalleryJs.SetTitle("Bench: drag");
+        return Div(
+            Class("gallery"),
+            El("ul", [Class("g-items bench-items"), Style("max-height:6rem"), .. items]),
+            Div(Class("g-box"), Style("height:calc(100vh - 9rem);max-height:none"), new TimelineView(model).Render()),
+            P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => model.LastAction.Value)));
+    }
+
+    private static ExternalDrag? _drag;
 
     // The page's options with the weekend hidden, 07-19 shown and the axis kept to weeks 2 to 9.
     private static TimelineOptions Folded(TimelineOptions o, DateTime start) => new()

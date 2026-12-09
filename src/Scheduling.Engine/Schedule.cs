@@ -164,6 +164,8 @@ public sealed class Schedule
         if (tracker is not null && Changed is { } handler)
         {
             var set = tracker.Build(this, Revision);
+            set.IsLoad = IsLoading;
+            set.Keys = EventKeys;
             if (!set.IsEmpty)
             {
                 handler(set);
@@ -390,6 +392,157 @@ public sealed class Schedule
     }
 
     /// <summary>
+    /// 0.7.0 part 2: adds an event as <see cref="AddEvent"/> does, in a slot that <see cref="Unload"/> gave up when there is
+    /// one (a new event under a reused id), so that a loader that keeps loading and dropping data keeps its memory bounded.
+    /// </summary>
+    public ScheduledEvent AddLoaded(string name, int resourceId, TimeSpan work, DateTime? notBefore = null)
+    {
+        CheckResource(resourceId);
+        if (work < TimeSpan.Zero)
+        {
+            return AddEvent(name, resourceId, work, notBefore);
+        }
+
+        var free = _free ??= new List<int>();
+        if (free.Count == 0)
+        {
+            Reserve(Math.Max(64, _events.Count / 2), resourceId);
+        }
+
+        // A slot that Unload gave up (never one an undo may bring back) takes the new event.
+        var slot = free[free.Count - 1];
+        free.RemoveAt(free.Count - 1);
+        var reused = new ScheduledEvent(slot, name ?? throw new ArgumentNullException(nameof(name)), resourceId, work, notBefore);
+        BeginChanges();
+        _events[slot] = reused;
+        _removedCount--;
+        _tracker?.Event(slot, wasLive: false);
+        _byResource[resourceId].Add(reused);
+        EndChanges();
+        return reused;
+    }
+
+    // 0.7.0 part 2: empty slots for AddLoaded, made many at a time (the order of events grows once, not once an event).
+    private void Reserve(int count, int resourceId)
+    {
+        var first = _events.Count;
+        for (var k = 0; k < count; k++)
+        {
+            _events.Add(new ScheduledEvent(first + k, "", resourceId, TimeSpan.Zero, null) { IsRemoved = true });
+            _successors.Add(new List<Dependency>());
+            _predecessors.Add(new List<Dependency>());
+        }
+
+        _removedCount += count;
+        if (_topoOrder is { } order && _topoIndex is { } index)
+        {
+            // Empty slots have no dependencies: they go last in the order, and the order stays valid.
+            var at = order.Length;
+            Array.Resize(ref order, at + count);
+            Array.Resize(ref index, at + count);
+            for (var k = 0; k < count; k++)
+            {
+                order[at + k] = first + k;
+                index[first + k] = at + k;
+            }
+
+            (_topoOrder, _topoIndex) = (order, index);
+        }
+
+        for (var k = count - 1; k >= 0; k--)
+        {
+            _free!.Add(first + k);
+        }
+    }
+
+    // 0.7.0 part 2: slots given up by Unload or made by Reserve, taken again by AddLoaded.
+    private List<int>? _free;
+
+    /// <summary>
+    /// 0.7.0 part 2: takes events out of the schedule as <see cref="RemoveEvent"/> does (one <see cref="Changed"/> set for
+    /// all of them), and gives their slots up: a later <see cref="AddLoaded"/> may take a slot again, with a new event under
+    /// the same id. For data that a loader holds for a while and drops again (an event source, <c>SourceLoader</c>), so
+    /// that memory stays bounded. Never unload an event that an <see cref="EditHistory"/> step refers to: its undo would
+    /// reach the new event in that slot.
+    /// </summary>
+    /// <returns>Ids of the events whose start, end, lane or conflict flag changed (the unloaded ones included).</returns>
+    public IReadOnlyCollection<int> Unload(IReadOnlyList<int> eventIds)
+    {
+        if (eventIds is null)
+        {
+            throw new ArgumentNullException(nameof(eventIds));
+        }
+
+        var changed = new HashSet<int>();
+        BeginChanges();
+        try
+        {
+            _free ??= new List<int>();
+            foreach (var id in eventIds)
+            {
+                if ((uint)id >= (uint)_events.Count || _events[id].IsRemoved)
+                {
+                    continue;
+                }
+
+                changed.UnionWith(RemoveEventCore(id));
+                _free.Add(id);
+            }
+        }
+        finally
+        {
+            EndChanges();
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// 0.7.0 part 2: opens a load: what is added, placed and unloaded until <see cref="EndLoad"/> is raised as one
+    /// <see cref="Changed"/> set with <see cref="ChangeSet.IsLoad"/>, data loaded rather than an edit to save. Nests.
+    /// </summary>
+    public void BeginLoad()
+    {
+        if (_loadDepth++ == 0)
+        {
+            BeginChanges();
+        }
+    }
+
+    /// <summary>0.7.0 part 2: closes <see cref="BeginLoad"/>.</summary>
+    public void EndLoad()
+    {
+        if (_loadDepth == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_loadDepth == 1)
+            {
+                // Still loading while the set is built, so it is marked as a load.
+                EndChanges();
+            }
+        }
+        finally
+        {
+            _loadDepth--;
+        }
+    }
+
+    private int _loadDepth;
+
+    /// <summary>0.7.0 part 2: whether a <see cref="BeginLoad"/> is open.</summary>
+    public bool IsLoading => _loadDepth > 0;
+
+    /// <summary>
+    /// 0.7.0 part 2: the outside ids of events that came from elsewhere (an event source's own ids), handed to every
+    /// <see cref="ChangeSet"/> (<see cref="ChangeSet.KeyOf"/>) so a save can use them. Set by a loader; null by default.
+    /// </summary>
+    public IEventKeys? EventKeys { get; set; }
+
+    /// <summary>
     /// Puts back an event that <see cref="RemoveEvent"/> took out, with the dependencies it had, and
     /// reschedules it and what waits for it. Its inputs (resource, work, not before) are as they were.
     /// </summary>
@@ -495,6 +648,50 @@ public sealed class Schedule
             TouchEvent(eventId);
             // Its own late start is new, and so may be its predecessors'.
             Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
+            return changed;
+        }
+        finally
+        {
+            EndChanges();
+        }
+    }
+
+    /// <summary>
+    /// 0.7.0 part 2: <see cref="Reschedule(int)"/> for many events at once (a loader's batch): each resource touched is sorted
+    /// and checked for conflicts once, not once an event.
+    /// </summary>
+    public IReadOnlyCollection<int> Reschedule(IReadOnlyList<int> eventIds)
+    {
+        var roots = new List<int>(eventIds.Count);
+        var changed = new HashSet<int>();
+        var resources = new HashSet<int>();
+        foreach (var id in eventIds)
+        {
+            CheckLive(id);
+            roots.Add(id);
+            changed.Add(id);
+            resources.Add(_events[id].ResourceId);
+        }
+
+        BeginChanges();
+        try
+        {
+            foreach (var id in roots)
+            {
+                TouchEvent(id);
+            }
+
+            Propagate(roots, changed, resources, new List<int>(roots));
+            if (_loadDepth > 0 && Direction == ScheduleDirection.Forward && _alapCount == 0)
+            {
+                foreach (var id in changed)
+                {
+                    var e = _events[id];
+                    ProjectEnd = e.EarlyEnd > ProjectEnd ? e.EarlyEnd : ProjectEnd;
+                    FirstStart = e.EarlyStart < FirstStart ? e.EarlyStart : FirstStart;
+                }
+            }
+
             return changed;
         }
         finally
@@ -2756,7 +2953,12 @@ public sealed class Schedule
         }
 
         var end = ProjectEnd;
-        RecomputeProjectEnd();
+        if (_loadDepth == 0 || backward || _alapCount > 0)
+        {
+            // 0.7.0 part 2: while a loader places events the end only grows, in Reschedule(list): no walk over every event.
+            RecomputeProjectEnd();
+        }
+
         if (!backward && _alapCount > 0)
         {
             // Late events that may move: those just placed again, those whose successors were, and (with a new

@@ -226,6 +226,21 @@ internal static class Gallery
                         Button(Type("button"), Id("g-reset"), Class("btn"), Attr("title", "Build this demo again from the start"), OnClick(() => reset.Value = reset.Peek() + 1), "Reset demo")),
                     El("ol", [.. steps])),
             run.Controls.Count == 0 ? Spread() : Div([Class("g-controls"), Attr("aria-label", "Controls"), .. Controls(run.Controls)]),
+            run.Items is { } items
+                ? Div(
+                    Class("g-items-wrap"),
+                    run.ItemsTitle is { } it ? El("h2", Class("g-items-title"), it) : Spread(),
+                    El("ul",
+                        Class("g-items"),
+                        Attr("aria-label", run.ItemsTitle ?? "Items"),
+                        Each(items, i => i, i => El("li",
+                            Class("g-item"),
+                            Attr("data-drag-key", i.Key),
+                            Attr("data-drag-label", i.Label),
+                            Span(Class("g-item-name"), i.Label),
+                            i.Detail.Length > 0 ? Span(Class("g-item-detail"), i.Detail) : Spread()))))
+                : Spread(),
+            run.Titles is { } titles ? El("h2", Class("g-box-title"), titles.First) : Spread(),
             demo.HasTimeline
                 ? Div(
                     Class(() => "g-box " + (run.BoxClass?.Invoke() ?? "")),
@@ -233,8 +248,18 @@ internal static class Gallery
                     Style(() => "height:" + TimeText.Int(BoxHeight(demo, run.Model)) + "px;" + (run.BoxStyle?.Invoke() ?? "")),
                     new TimelineView(run.Model).Render())
                 : Spread(),
+            run.Second is { } second
+                ? Div(
+                    run.Titles is { } t2 ? El("h2", Class("g-box-title"), t2.Second) : Spread(),
+                    Div(
+                        Class("g-box"),
+                        Attr("data-demo-box2", ""),
+                        Style(() => "height:" + TimeText.Int(BoxHeight(demo, second)) + "px;"),
+                        new TimelineView(second).Render()))
+                : Spread(),
             run.Css is { } css ? El("style", Text(css)) : Spread(),
             run.Notes is { } notes ? P(Class("g-notes"), Id("g-notes"), Attr("role", "status"), Attr("aria-live", "polite"), Text(notes)) : Spread(),
+            run.Preview is { } preview ? new PreviewBox(preview).Render() : Spread(),
             run.Log is { } log ? El("pre", Class("g-log"), Id("g-log"), Text(log)) : Spread(),
             Each(() => run.Popup?.Invoke() is { } p ? [p] : Array.Empty<DemoPopup>(), p => p, Popup),
             Div(
@@ -301,6 +326,41 @@ internal static class Gallery
                 return Div(Class("g-field"), Attr("data-control", c.Key), Maybe("title", c.Title), Span(Class("g-field-label"), c.Label), Div([.. buttons]));
             }
 
+            case DemoText { Lines: > 1 } area:
+                return El(
+                    "label",
+                    Class("g-field g-field-area"),
+                    Attr("data-control", c.Key),
+                    Span(Class("g-field-label"), c.Label),
+                    El(
+                        "textarea",
+                        Class("g-area"),
+                        Attr("rows", TimeText.Int(area.Lines)),
+                        Attr("spellcheck", "false"),
+                        Maybe("placeholder", area.Placeholder),
+                        Maybe("title", c.Title),
+                        Value(() => area.Get()),
+                        OnInput(e => area.Set(e.Value ?? ""))));
+            case DemoFile f:
+                return Button(
+                    Type("button"),
+                    Attr("data-control", c.Key),
+                    Class(menu ? "menu-item" : "btn"),
+                    Maybe("title", c.Title),
+                    OnClick(() => GalleryJs.PickFile(f.Accept, (name, text) => f.Load(name, text))),
+                    c.Label);
+            case DemoDownload d:
+                return Button(
+                    Type("button"),
+                    Attr("data-control", c.Key),
+                    Class(menu ? "menu-item" : "btn"),
+                    Maybe("title", c.Title),
+                    OnClick(() =>
+                    {
+                        var file = d.Make();
+                        GalleryJs.Download(file.FileName, file.MediaType, file.Text);
+                    }),
+                    c.Label);
             case DemoText x:
                 return El(
                     "label",
@@ -399,5 +459,15 @@ internal static class Gallery
                 }
             }),
             Div([.. items]));
+    }
+}
+
+/// <summary>0.7.0 part 2: the box a demo draws into (DemoInstance.Preview): once it is in the page, the demo runs in an effect.</summary>
+internal sealed class PreviewBox(Action<string> preview) : Component
+{
+    protected override Node Build()
+    {
+        OnMount(() => _ = new Effect(() => preview(DemoInstance.PreviewSelector)));
+        return Div(Class("g-preview"), Id(DemoInstance.PreviewSelector.Substring(1)), Attr("aria-label", "Preview"));
     }
 }

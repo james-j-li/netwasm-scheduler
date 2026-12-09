@@ -1,7 +1,7 @@
 {
   "name": "netwasm-scheduler",
   "displayName": "NetWasm Scheduler",
-  "description": "Build with the NetWasm Scheduler: the scheduling engine (calendars, dependencies, levelling, critical path, undo), the virtualized timeline component for NetWasm.UI, and the server API.",
+  "description": "Build with the NetWasm Scheduler: the scheduling engine (calendars, dependencies, levelling, critical path, undo), the virtualized timeline component for NetWasm.UI, data in and out (lazy-loading sources, drag in, iCalendar, CSV, PNG and print export), and the server API.",
   "author": { "name": "james-j-li", "url": "https://github.com/james-j-li" },
   "homepage": "https://james-j-li.github.io/netwasm-scheduler/",
   "repository": "https://github.com/james-j-li/netwasm-scheduler",

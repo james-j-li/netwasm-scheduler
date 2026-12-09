@@ -170,6 +170,24 @@ time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>`
   selection, the time on screen and resources; see [Callbacks](#callbacks).
 - **Edit rules and the time axis** (0.7.0): per-event and default edit flags, no-overlap events, an area an event
   must stay in, a valid range, hidden days and visible hours; see [Edit rules and the time axis](#edit-rules-and-the-time-axis).
+- **Data in and out** (0.7.0 part 2, in their own assemblies, so a timeline that uses none of them carries none of
+  their code); see [Data in and out](#data-in-and-out):
+  - **Sources** (`Scheduling.Sources`): `SourceLoader` fetches only the time on screen (and a margin) from one or more
+    `IEventSource`s (`FunctionSource`, `JsonFeedSource`, `IcsFeedSource`), as the user scrolls and zooms, a slice a
+    frame, with a shimmer over time still loading, retries, enable and disable per source, and the edits sent back
+    (`Changes()`, `MarkSaved`). 100,000 events in time load without a frame over 33 ms.
+  - **Drag in** (`ExternalDrag`, in `Scheduling.Sources`): any HTML list's items dragged onto a timeline by mouse,
+    finger (a long press) or keyboard, the row tinted and the bar it would make outlined; `AcceptDrop` refuses,
+    `OnExternalDrop` makes it. `AllowEventTransfer` moves a bar from one timeline to another (`OnEventLeave`,
+    `OnEventReceive`), each side one undo.
+  - **iCalendar** (`Scheduling.Ics`): `Ics.Import` reads the .ics files Google, Outlook and Apple write (time zones
+    from their VTIMEZONE rules, all-day events, folded lines, escapes) into events and warnings by line, and never
+    throws; `Ics.AddTo` puts them on rows; `Ics.Export` writes a schedule any calendar app opens (UTC times, stable
+    UIDs, lines folded at 75 octets).
+  - **Export** (`Scheduling.Export`): CSV of the events or of the grid's rows as shown (quoting, a byte order mark,
+    the same dates in every locale), a PNG of the chart drawn from the model (1x or 2x, in the theme's colours,
+    tiled past a size), and a print layout (paper, orientation, N pages wide, the header and names on every page,
+    title, date and page numbers) for the print dialog and so for a PDF. `OnExport` hears of every file first.
 
 ## Phones and touch
 
@@ -241,6 +259,8 @@ and the pointer ones carry `ClientX`/`ClientY` (moved where a 320 × 300 px popu
 | `OnSelectionChanged` | `SelectionChangedArgs` | Once per change of what is selected, by any source: `EventIds`, `PrimaryId`, `SelectedLink`, `SelectionMode`. | `Touch`: the last pointer was a finger. |
 | `OnVisibleRangeChanged` | `VisibleRangeArgs` | Once a scroll or zoom has rested 120 ms, and once after the first render: `Start`, `End`, `Scale`, `Preset`. | `Touch`: a swipe or pinch. |
 | `OnResourceAdded`, `OnResourceChanged`, `OnResourceRemoved` | `ResourceArgs` | `AddResource`, `RenameResource` (`OldName`), `RemoveResource`, and their undo. | From code, not a gesture. |
+| `OnEventLeave`, `OnEventReceive` (0.7.0 part 2, with `AllowEventTransfer` on both timelines) | `EventTransferArgs` | A bar was dragged from one timeline onto another: deleted on the one it left, made on the one it came to (each one undo); `From`, `To`, `OldEventId`, `NewEventId`, `Name`, `ResourceId`, `Start`, `Work`. | A long press and drag, `Touch`. |
+| `OnExport` (0.7.0 part 2) | `ExportArgs` | Before a file from `TimelineExport` (or a host's `.ics` through `TimelineExport.Save`) is saved: `Kind` (`Csv`, `Png`, `Print`, `Ics`), `FileName`, `MediaType`, `Text` or `DataUrl`. `Handled = true` keeps the browser from downloading it (to upload it instead). For a print, before the dialog. | From a button. |
 
 The order, for a mouse drag: `OnDragStart` on the first movement, `OnDragMove` up to once a frame, the drop (one undo),
 `OnDragEnd` with `Committed`. For an arrow key on a selected bar: `OnDragStart` (`Keyboard`), the step, `OnDragEnd`,
@@ -285,9 +305,69 @@ New tokens (both themes; a host may set them):
 | `--tl-disallowed` | `rgba(60, 55, 90, 0.09)` | `rgba(0, 0, 0, 0.3)` | The rest, while it is dragged. |
 | `--tl-out-of-range` | `rgba(90, 85, 140, 0.14)` | `rgba(255, 255, 255, 0.09)` | The hatch over time outside `ValidRange`. |
 
+## Data in and out
+
+0.7.0 part 2 brings data into a timeline and takes it out, in three assemblies beside `Scheduling.Timeline` (the
+timeline itself gained only small hooks). Each is a project reference for now; the performance demo uses none of them.
+
+| Assembly | What | The main API |
+|---|---|---|
+| `Scheduling.Sources` | Events from elsewhere, fetched by the time on screen; items dragged in from a list | `SourceLoader(schedule, SourceLoaderOptions)` with `Add(source)`, `Attach(timeline)`, `Remove`, `SetEnabled`, `Refetch`, `Changes()` and `MarkSaved`; `FunctionSource`, `JsonFeedSource(id, "/events?start={start}&end={end}")`, `IcsFeedSource(id, url)`; `ExternalDrag.Make(selector, payloadOf, ExternalDragOptions)` and `ExternalDrag.Connect(a, b)` |
+| `Scheduling.Ics` | iCalendar files in and out (netstandard2.1: also on a server) | `Ics.Import(text, IcsImportOptions)` → `IcsImportResult` (`Events`, `Warnings`, `CalendarName`); `Ics.AddTo(schedule, events, resourceOf)` → `IcsPlaced`; `Ics.Export(schedule, IcsRange?, IcsExportOptions)` |
+| `Scheduling.Export` | Files out of a timeline | `TimelineExport.EventsCsv`, `RowsCsv` (`CsvOptions`), `SaveCsv`, `Save`; `Png(timeline, PngOptions)`, `PictureSize`; `Print(timeline, PrintOptions)` → `PrintLayout`, `PrintPages` |
+
+Their callbacks, besides the timeline's `OnEventLeave`, `OnEventReceive` and `OnExport` (see [Callbacks](#callbacks)):
+
+| Callback | Argument | When it fires |
+|---|---|---|
+| `SourceLoaderOptions.OnLoading` | `bool` | Loading started (true) or everything asked for has come (false): for a host's spinner. |
+| `SourceLoaderOptions.OnSourceLoaded` | `SourceLoadedArgs` | A source answered for a range: `SourceId`, `Range`, `Count`. |
+| `SourceLoaderOptions.OnSourceFailed` | `SourceFailedArgs` | A fetch failed: `SourceId`, `Range`, `Error`, and `Retry()` for a host's retry button. |
+| `ExternalDragOptions.AcceptDrop` | `ExternalDropArgs` → `bool` | While an item is over a row: false draws it refused, and letting go does nothing. |
+| `ExternalDragOptions.OnExternalDragEnter`, `OnExternalDragLeave` | `ExternalDropArgs` | The item came onto a timeline or left it. |
+| `ExternalDragOptions.OnExternalDrop` | `ExternalDropArgs` | It was let go on a row: `ItemKey`, `Label`, `Payload`, `Time`, `SnappedTime`, `ResourceId`, `Touch`, `Keyboard`. Set `Create = new ExternalCreate(name, work)` to make the event (one undo; `CreatedId`). |
+| `IcsFeedSource.OnWarnings` | the warnings | A fetched calendar had lines it left out. |
+
+```csharp
+var loader = new SourceLoader(schedule, new SourceLoaderOptions { OnSourceFailed = a => retry.Value = a.Retry });
+loader.Add(new JsonFeedSource("jobs", "/events?start={start}&end={end}"));
+loader.Add(new IcsFeedSource("holidays", "/holidays.ics") { DefaultResource = "Site" });
+loader.Attach(timeline);                                   // fetches the time on screen, then as it changes
+
+using var drag = ExternalDrag.Make(".backlog li", key => backlog[key], new ExternalDragOptions
+{
+    Target = timeline,
+    AcceptDrop = a => a.ResourceId != lockedCrew,
+    OnExternalDrop = a => a.Create = new ExternalCreate(a.Label, TimeSpan.FromHours(4)),
+});
+
+var import = Ics.Import(text, new IcsImportOptions { UtcOffset = TimelineModel.UtcOffsetAt });
+Ics.AddTo(schedule, import.Events, e => rows.IndexOf(e.Location));
+var ics = Ics.Export(schedule, new IcsRange(from, to), new IcsExportOptions { CalendarName = "Crew plan" });
+
+TimelineExport.SaveCsv(timeline, TimelineExport.RowsCsv(timeline, new CsvOptions { Separator = ';' }), "crews.csv");
+TimelineExport.Png(timeline, new PngOptions { Scale = 2, FileName = "plan" });
+TimelineExport.Print(timeline, new PrintOptions { Paper = PaperSize.A3, PagesWide = 2, Title = "Crew plan" });
+```
+
+What a host brings: the UI around them. The gallery's demos show plain versions of each: a source list with
+checkboxes and a loading line, a retry button, the list items to drag (any element with `data-drag-key`), a file
+picker and a text box for a calendar, the download buttons, and a box (`PreviewInto`) for the picture or the pages.
+
+New tokens (both themes; a host may set them):
+
+| Token | Light | Dark | For |
+|---|---|---|---|
+| `--tl-loading` | `rgba(110, 100, 170, 0.18)` | `rgba(255, 255, 255, 0.12)` | The shimmer over time still loading. |
+| `--tl-drop` | `rgba(124, 58, 237, 0.10)` | `rgba(167, 139, 250, 0.16)` | The row an item from outside would land on. |
+| `--tl-drop-refused` | `rgba(220, 38, 38, 0.10)` | `rgba(248, 113, 113, 0.16)` | The same row when `AcceptDrop` refuses it. |
+
+The picture and the print read the theme's own `--tl-*` colours (`--tl-surface`, `--tl-text`, `--tl-grid`, the
+`--tl-step-*` bar colours and so on) when they are drawn; a print always uses the light ones.
+
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 67 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 80 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them (worded for a finger on a touch screen), the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -362,6 +442,19 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Valid range](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=valid-range) | `valid-range` |
 |  | [Hidden days](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=hidden-days) | `hidden-days` |
 |  | [Visible hours](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=visible-hours) | `visible-hours` |
+| Sources | [Function source](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=function-source) | `function-source` |
+|  | [Lazy loading](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=lazy-loading) | `lazy-loading` |
+|  | [Failed load and retry](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=load-retry) | `load-retry` |
+|  | [Several sources](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=several-sources) | `several-sources` |
+|  | [Load, edit, save](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=load-edit-save) | `load-edit-save` |
+| Drag in | [Drag in from a list](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=drag-from-list) | `drag-from-list` |
+|  | [Accept or refuse a drop](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=accept-drop) | `accept-drop` |
+|  | [Two timelines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=two-timelines) | `two-timelines` |
+| Import and export | [Import a calendar file](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=import-ics) | `import-ics` |
+|  | [Export to a calendar file](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=export-ics) | `export-ics` |
+|  | [Export to CSV](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=export-csv) | `export-csv` |
+|  | [Export to an image](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=export-png) | `export-png` |
+|  | [Print and PDF](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=print-pdf) | `print-pdf` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of
@@ -373,12 +466,15 @@ them in Chromium on each CI run, on a desktop and on two phones by touch (see [R
 |---|---|
 | `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays); the four dependency types with lag or lead; date constraints, deadlines and pinned events; and forward or backward scheduling. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
-| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 67 small demos in twelve groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Sources` | 0.7.0 part 2: `SourceLoader` and the sources (`FunctionSource`, `JsonFeedSource`, `IcsFeedSource`), with `sources.mjs`; `ExternalDrag`, with `external.mjs`. |
+| `src/Scheduling.Ics` | 0.7.0 part 2: iCalendar import and export (`Ics`), netstandard2.1 with no dependencies, its own VTIMEZONE rules (no `TimeZoneInfo` in a browser download). |
+| `src/Scheduling.Export` | 0.7.0 part 2: `TimelineExport` (CSV, PNG, print), with `export.mjs`. |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 80 small demos in fifteen groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
 | `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
 | `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
-| `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
-| `tests/` | 111 engine tests, 12 server tests and 105 demo catalog tests (see [Tests](#tests)). |
-| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 129 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down; and since 0.6: the four link types by the half of the target, an Alt-drag pin and its undo, bars on second resources, split events in parts and buffers, dragging a part and a second resource's bar, and a drop at 100,000 events with every rule in play (assignments, effort, splits and buffers included) under 16 ms; and since 0.6.1, on a Pixel 7 by touch: the page fits, a swipe on a bar scrolls and changes nothing, a long press moves a bar, the end handle resizes, a dot links, a pinch zooms, a long press held still opens the menu in selection mode, and swiping at 20,000 events keeps every frame under 33 ms; and since 0.7.0, on the gallery's bench page (`?bench=callbacks`, every callback set and logged): each callback's order and arguments for a mouse drag, a resize, Escape, `Revert()`, a click, an arrow key and a scroll, no frame over 33 ms while `OnDragMove` runs, and by touch on a Pixel 7 the tap, empty-space tap, long-press range, long-press drag and swipe, each with `Touch`; and on a folded axis (`?bench=timeline&hidden=1`: no weekends, 7–19, a valid range): no weekend or night ticks, flings, Ctrl+wheel zooms and drags under 33 ms, drops that land on shown time, a bar dragged one day from a Friday that starts on the Monday at the same time of day, and the scroll stopping at the valid range. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
+| `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask; since 0.7.0 part 2 it also serves an event feed of 100,000 events by range and takes the edits back. |
+| `tests/` | 111 engine tests, 14 server tests and 151 demo catalog tests (see [Tests](#tests)). |
+| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 139 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down; and since 0.6: the four link types by the half of the target, an Alt-drag pin and its undo, bars on second resources, split events in parts and buffers, dragging a part and a second resource's bar, and a drop at 100,000 events with every rule in play (assignments, effort, splits and buffers included) under 16 ms; and since 0.6.1, on a Pixel 7 by touch: the page fits, a swipe on a bar scrolls and changes nothing, a long press moves a bar, the end handle resizes, a dot links, a pinch zooms, a long press held still opens the menu in selection mode, and swiping at 20,000 events keeps every frame under 33 ms; and since 0.7.0, on the gallery's bench page (`?bench=callbacks`, every callback set and logged): each callback's order and arguments for a mouse drag, a resize, Escape, `Revert()`, a click, an arrow key and a scroll, no frame over 33 ms while `OnDragMove` runs, and by touch on a Pixel 7 the tap, empty-space tap, long-press range, long-press drag and swipe, each with `Touch`; and on a folded axis (`?bench=timeline&hidden=1`: no weekends, 7–19, a valid range): no weekend or night ticks, flings, Ctrl+wheel zooms and drags under 33 ms, drops that land on shown time, a bar dragged one day from a Friday that starts on the Monday at the same time of day, and the scroll stopping at the valid range; and since 0.7.0 part 2, on `?bench=sources` and `?bench=drag`: scrolling through a year of 100,000 lazily loaded events with every frame under 33 ms, the events held never past the cap and no request for time already held, five list items carried over 20,000 events under 33 ms, and on a Pixel 7 a swipe on the list that scrolls it and a long press that drops an item on a row. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
 
 ### How the timeline divides the work
 
@@ -630,11 +726,28 @@ with `"level": true`). The answer gives each event these back, with each assignm
 `durationHours`, its `segments` (start and end of each part), `bufferStart` and `bufferEnd`; and `moves`, every event
 levelling moved (`id`, `from`, `to`, `delayHours`, `split`).
 
+0.7.0 part 2 adds an event feed (100,000 generated events on 500 resources through 2027) for `JsonFeedSource`:
+
+```sh
+curl -s 'localhost:5000/events?start=2027-03-01T00:00:00&end=2027-03-08T00:00:00&resources=r1,r2'
+curl -s localhost:5000/resources
+curl -s localhost:5000/events/save -H 'content-type: application/json' -d '{
+  "added": [{ "clientId": 7, "name": "Survey", "resource": "r1", "start": "2027-03-02T08:00:00", "workHours": 3 }],
+  "updated": [], "removed": ["e12"] }'
+```
+
+`GET /events` answers `{ "events": [{ "id", "name", "resource", "start", "workHours", "percentDone" }], "total" }`: the
+events that overlap `[start, end)` (at most 400 days), on the listed resources if `resources` is given. `GET
+/resources` lists `{ "id", "name" }`. `POST /events/save` takes what `SourceLoader.Changes().ToJson()` writes (made
+events by the client's id, changed ones by the feed's id, removed ids) and answers `{ "ids", "updated", "removed",
+"unknown" }`, `ids` giving each made event its feed id for `SourceLoader.MarkSaved`.
+
 ## Next
 
 1. **Time zones.** Times are wall-clock times of the place the work happens. A resource in another
    zone, and a viewer in a third, need conversion at the edges: the engine stays in local time, and
-   the view converts.
+   the view converts. (iCalendar files already convert at the edge: `Ics.Import` and `Ics.Export` take an offset
+   function.)
 2. **A stable release.** The packages are published as prereleases (Actions > Publish > Run
    workflow, see [Releasing](#releasing)).
 3. **More rules:** editing a constraint or a deadline by dragging its mark. (The Weeks canvas marks a pin
@@ -645,8 +758,11 @@ levelling moved (`id`, `from`, `to`, `delayHours`, `split`).
    from code now), and ranges the engine schedules around.
 6. **Roll-ups:** a group's bars summarised into one bar on its header row, and a histogram per group.
 7. **The minimap's detail:** the critical path and the selection marked on it.
-8. **Size.** 997 KB in 0.7.0 (1,021,100 bytes, against a 998 KB budget; the gallery, its own app, is 1,715 KB against
-   1,727 KB). The callbacks, the edit rules and the axis limits are each built only from their own options' setters,
+8. **Size.** 997 KB in 0.7.0 (1,021,609 bytes after part 2, against a 998 KB budget: the data assemblies are not in
+   the performance demo, and the timeline's own hooks for them cost it under 1 KB). The gallery, its own app, is
+   2,098 KB against 2,117 KB (1,715 KB after part 1); of what part 2 added, the code of `Scheduling.Sources` is about
+   78 KB, `Scheduling.Ics` about 44 KB (its own VTIMEZONE rules: `TimeZoneInfo` would have cost about 30 KB more),
+   `Scheduling.Export` about 23 KB and the thirteen new demos about 61 KB. In 0.7.0 part 1 the callbacks, the edit rules and the axis limits are each built only from their own options' setters,
    so the performance demo, which sets none of them, grew by 6 KB, mostly the selection range, the wide compact grid
    and the batched conflict prompt. 991 KB in 0.6.1 (978 KB in 0.6.0, 889 KB in 0.5.0; the 0.6 rules added about 34 KB, the richer calendars,
    assignments, effort, splits, buffers and levelling options about 47 KB more, the touch model about 13 KB; the conflict
@@ -655,9 +771,10 @@ levelling moved (`id`, `from`, `to`, `delayHours`, `split`).
 
 ## Build with AI
 
-`plugin/` is a [Claude Code](https://claude.com/claude-code) plugin with three skills:
+`plugin/` is a [Claude Code](https://claude.com/claude-code) plugin with four skills:
 `scheduler-engine` (the engine and the server API), `scheduler-timeline` (embedding and customising
-the timeline) and `scheduler-contributing` (changing this repository, with its performance rules).
+the timeline), `scheduler-data` (sources, drag in, iCalendar and export) and `scheduler-contributing`
+(changing this repository, with its performance rules).
 It is listed in the BlaizioNw marketplace:
 
 ```sh
@@ -753,6 +870,15 @@ areas, levelling leaving a locked event, the valid range, hidden days and visibl
 setters keeping the middle of the screen, nothing set keeping the plain axis), a conflict inside a batch raised once,
 and the time-range labels and wide compact grid. The server tests round-trip the new event fields (edit flags,
 `AllowOverlap`, `ConstrainTo`).
+
+Since 0.7.0 part 2 they also cover the data assemblies: the loader asking only for time it does not hold, cancelling
+time scrolled away from, the cap, a failed fetch and its retry, several sources off and on, the slot reuse of loaded
+events and the change set (`Changes()`); the JSON feed's parsing; external drops (one undo, a refused place, the
+default length) and moves between timelines; iCalendar files as Google, Outlook and Apple
+write them (zones from their VTIMEZONE rules, all-day events, recurrence kept, escapes and folds), a broken file read
+with its warnings by line, `AddTo` and an export read back; CSV quoting, the formula guard, separators, the byte order
+mark and the rows as shown; the picture's drawing in whole pixels and its tiles; the print's pages across and down; and
+`OnExport` before every file, `Handled` stopping the download. The server tests cover the feed's ranges and saving.
 
 ## Releasing
 

@@ -167,6 +167,32 @@ html, body { margin: 0; height: 100%; }
 
 .g-box { display: flex; flex-direction: column; border: 1px solid var(--g-border); border-radius: 0.75rem; overflow: hidden; background: var(--g-surface); }
 .g-notes { margin: 0.5rem 0 0; min-height: 1.3rem; font-size: 0.82rem; color: var(--g-muted); }
+/* 0.7.0 part 2: a list to drag from (ExternalDrag) and the heading over each of two timelines. */
+.g-items-wrap { margin: 0 0 0.7rem; }
+.g-items-title, .g-box-title { margin: 0 0 0.35rem; font-size: 0.82rem; font-weight: 600; color: var(--g-muted); }
+.g-box-title { margin-top: 0.8rem; }
+.g-items {
+  list-style: none; margin: 0; padding: 0.35rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 0.35rem;
+  max-height: 8.6rem; overflow-y: auto; border: 1px solid var(--g-border); border-radius: 0.6rem; background: var(--g-surface);
+  overscroll-behavior: contain;
+}
+.g-item {
+  display: flex; flex-direction: column; gap: 0.1rem; padding: 0.4rem 0.6rem; border: 1px solid var(--g-border); border-radius: 0.45rem;
+  background: var(--g-code); font-size: 0.8rem; line-height: 1.25;
+}
+.g-item:hover { border-color: var(--tl-accent, #7c3aed); }
+.g-item-name { font-weight: 600; }
+.g-item-detail { color: var(--g-muted); font-size: 0.74rem; }
+@media (max-width: 640px) { .g-items { grid-template-columns: 1fr 1fr; max-height: 7.4rem; } }
+/* 0.7.0 part 2: the box an export demo draws into (pictures, print pages). */
+.g-preview { margin: 0.6rem 0 0; padding: 0.6rem; border: 1px solid var(--g-border); border-radius: 0.6rem; background: var(--g-code); overflow: auto; max-height: 34rem; }
+.g-preview .tl-export-tiles { border: 1px solid var(--g-border); }
+/* 0.7.0 part 2: a text box for pasting a file (DemoText with Lines). */
+.g-field-area { display: flex; flex: 1 1 100%; align-items: flex-start; }
+.g-area {
+  flex: 1; min-width: 0; min-height: 4.5rem; resize: vertical; padding: 0.45rem 0.6rem; border: 1px solid var(--g-border); border-radius: 0.5rem;
+  background: var(--g-surface); color: inherit; font: 0.76rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
 .g-log, .g-code pre {
   margin: 0.6rem 0 0; padding: 0.7rem 0.9rem; border: 1px solid var(--g-border); border-radius: 0.6rem; background: var(--g-code);
   font: 0.78rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow: auto; max-height: 22rem;

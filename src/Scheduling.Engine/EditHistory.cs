@@ -104,6 +104,24 @@ public sealed class EditHistory
         return new BatchScope(this);
     }
 
+    /// <summary>
+    /// 0.7.0 part 2: <see cref="Batch(string)"/>, and with <paramref name="quiet"/> a promise that the caller deals with
+    /// what the edits break: a check that waits for the batch's end (the timeline's conflict prompts,
+    /// <c>TimelineOptions.OnConflict</c>) is skipped for this batch (<see cref="IsQuiet"/>). Inside another batch, a
+    /// quiet one makes the whole outer batch quiet.
+    /// </summary>
+    public IDisposable Batch(string label, bool quiet)
+    {
+        var scope = Batch(label);
+        _quiet |= quiet;
+        return scope;
+    }
+
+    /// <summary>0.7.0 part 2: whether the open batch (or the one whose <see cref="BatchEnded"/> is running) was asked to be quiet.</summary>
+    public bool IsQuiet => _quiet;
+
+    private bool _quiet;
+
     /// <summary><see cref="Batch(string)"/> around <paramref name="edits"/>: one undo step for all of them.</summary>
     public void Batch(string label, Action edits)
     {
@@ -140,7 +158,14 @@ public sealed class EditHistory
             Schedule.EndChanges();
         }
 
-        BatchEnded?.Invoke();
+        try
+        {
+            BatchEnded?.Invoke();
+        }
+        finally
+        {
+            _quiet = false;
+        }
     }
 
     private sealed class BatchScope(EditHistory history) : IDisposable

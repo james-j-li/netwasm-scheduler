@@ -384,6 +384,32 @@ public sealed partial class TimelineModel
         return ticks;
     }
 
+    /// <summary>
+    /// 0.7.0 part 2 (exports): the header's ticks from <paramref name="from"/> to <paramref name="to"/> as they would be with the
+    /// time drawn <paramref name="scale"/> times as wide (the units chosen for that width), majors first; X and Width stay in
+    /// the body's pixels at the current zoom. Hidden days and hours have no tick.
+    /// </summary>
+    public IReadOnlyList<Tick> TicksBetween(DateTime from, DateTime to, double scale = 1)
+    {
+        var pph = _pph * scale;
+        var (minor, major) = UnitsAt(pph);
+        var ticks = new List<Tick>();
+        foreach (var (unit, isMajor) in major != minor ? [(major, true), (minor, false)] : new[] { (minor, false) })
+        {
+            for (var t = Floor(from, unit); t < to; t = Next(t, unit))
+            {
+                var x = X(t);
+                var w = X(Next(t, unit)) - x;
+                if (w * scale >= 0.5)
+                {
+                    ticks.Add(new Tick("", x, w, TickLabel(_fold is null ? t : TimeAt(x), unit, isMajor, HoursOf(unit) * pph), isMajor));
+                }
+            }
+        }
+
+        return ticks;
+    }
+
     private void AddTicks(List<Tick> ticks, TickUnit unit, bool major, DateTime from, DateTime to, double pph, DateTime today)
     {
         var width = HoursOf(unit) * pph;

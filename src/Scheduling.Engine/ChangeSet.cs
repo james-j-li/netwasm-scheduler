@@ -56,9 +56,36 @@ public sealed class ChangeSet
     /// <summary>Dependencies whose lag or type changed.</summary>
     public IReadOnlyList<(int From, int To)> DependenciesUpdated { get; }
 
+    /// <summary>0.7.0 part 2: raised while <see cref="Schedule.IsLoading"/>: data loaded or dropped by a loader, not an edit to save.</summary>
+    public bool IsLoad { get; internal set; }
+
+    /// <summary>0.7.0 part 2: the outside ids at the time of the change (<see cref="Schedule.EventKeys"/>), or null.</summary>
+    public IEventKeys? Keys { get; internal set; }
+
+    /// <summary>
+    /// 0.7.0 part 2: an event's own id where it came from (an event source's id), or null for an event made here. Also for
+    /// <see cref="EventsRemoved"/>: a loader keeps the ids of removed events until they are saved.
+    /// </summary>
+    public string? KeyOf(int eventId) => Keys?.KeyOf(eventId);
+
+    /// <summary>0.7.0 part 2: which source an event came from (its id), or null.</summary>
+    public string? SourceOf(int eventId) => Keys?.SourceOf(eventId);
+
     public bool IsEmpty =>
         EventsAdded.Count + EventsRemoved.Count + EventsUpdated.Count
         + DependenciesAdded.Count + DependenciesRemoved.Count + DependenciesUpdated.Count == 0;
+}
+
+/// <summary>
+/// 0.7.0 part 2: the outside ids of events that came from elsewhere, such as an event source (see <see cref="Schedule.EventKeys"/>).
+/// </summary>
+public interface IEventKeys
+{
+    /// <summary>The event's id where it came from, or null for an event made here.</summary>
+    string? KeyOf(int eventId);
+
+    /// <summary>The id of the source it came from, or null.</summary>
+    string? SourceOf(int eventId);
 }
 
 /// <summary>

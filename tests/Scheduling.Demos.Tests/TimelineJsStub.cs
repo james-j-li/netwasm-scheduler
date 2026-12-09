@@ -20,6 +20,7 @@ internal static class TimelineJs
     public static void LinkTargets(string targets) { }
     public static string ClientPoint(double x, double y) => "0,0";
     public static double LocalNowMs() => 1.8e12;
+    public static double LocalOffset(double utcMs) => 60;
     public static void AfterPaint(string command) { }
     public static void Glide(double scale, double leftHours, int ms) { }
     public static void MinimapSet(double[] density, double axisHours, double nowHours, double endHours, double[] ranges) { }

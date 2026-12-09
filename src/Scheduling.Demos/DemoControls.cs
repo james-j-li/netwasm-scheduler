@@ -83,6 +83,41 @@ public sealed class DemoText(string label, Func<string> get, Action<string> set)
     public Action? Submit { get; init; }
 
     public string? Placeholder { get; init; }
+
+    /// <summary>0.7.0 part 2: more than 1 is a text area of this many lines (for pasting a file); Enter then makes a new line.</summary>
+    public int Lines { get; init; } = 1;
+}
+
+/// <summary>
+/// 0.7.0 part 2: a button that opens the browser's file picker; the host reads the file picked as text and hands it to
+/// <see cref="Load"/> with its name.
+/// </summary>
+public sealed class DemoFile(string label, string accept, Action<string, string> load) : DemoControl(label)
+{
+    /// <summary>The picker's accept attribute (".ics,text/calendar").</summary>
+    public string Accept { get; } = accept;
+
+    /// <summary>Called with the file's name and its text.</summary>
+    public Action<string, string> Load { get; } = load;
+}
+
+/// <summary>
+/// 0.7.0 part 2: a button that saves a file the demo writes: the host asks <see cref="Make"/> for the name, the media type and
+/// the text, and has the browser download it.
+/// </summary>
+public sealed class DemoDownload(string label, Func<DemoFileContent> make) : DemoControl(label)
+{
+    public Func<DemoFileContent> Make { get; } = make;
+}
+
+/// <summary>0.7.0 part 2: a file a demo hands its host to download.</summary>
+public sealed class DemoFileContent(string fileName, string mediaType, string text)
+{
+    public string FileName { get; } = fileName;
+
+    public string MediaType { get; } = mediaType;
+
+    public string Text { get; } = text;
 }
 
 /// <summary>A slider over [<see cref="Min"/>, <see cref="Max"/>].</summary>

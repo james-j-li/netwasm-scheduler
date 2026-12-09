@@ -143,6 +143,10 @@
   --tl-allowed: rgba(16, 185, 129, 0.1);
   --tl-disallowed: rgba(60, 55, 90, 0.09);
   --tl-out-of-range: rgba(90, 85, 140, 0.14);
+  /* 0.7.0 part 2: time on screen that an event source has not loaded yet (the header only); an outside drag's preview. */
+  --tl-loading: rgba(110, 100, 170, 0.18);
+  --tl-drop: rgba(124, 58, 237, 0.10);
+  --tl-drop-refused: rgba(220, 38, 38, 0.10);
 }
 
 /* Dark: the same tokens, for a dark page. Two copies of one block, because CSS cannot share it between a
@@ -224,6 +228,9 @@
   --tl-allowed: rgba(52, 211, 153, 0.12);
   --tl-disallowed: rgba(0, 0, 0, 0.3);
   --tl-out-of-range: rgba(255, 255, 255, 0.09);
+  --tl-loading: rgba(255, 255, 255, 0.12);
+  --tl-drop: rgba(167, 139, 250, 0.16);
+  --tl-drop-refused: rgba(248, 113, 113, 0.16);
 }
 @media (prefers-color-scheme: dark) {
   .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
@@ -303,6 +310,9 @@
     --tl-allowed: rgba(52, 211, 153, 0.12);
     --tl-disallowed: rgba(0, 0, 0, 0.3);
     --tl-out-of-range: rgba(255, 255, 255, 0.09);
+  --tl-loading: rgba(255, 255, 255, 0.12);
+  --tl-drop: rgba(167, 139, 250, 0.16);
+  --tl-drop-refused: rgba(248, 113, 113, 0.16);
 }
 }
 
@@ -463,6 +473,40 @@
 .tl-today { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; background: var(--tl-today); }
 /* 0.7.0: outside the valid range (ValidRange), hatched: a small tile, cheap at any width. */
 .tl-out-of-range { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+/* 0.7.0 part 2: a band in the header where an event source has not loaded the time yet (Scheduling.Sources). Never over the chart. */
+.tl-loading-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.tl-loading-band {
+  position: absolute; top: 0; bottom: 0; box-shadow: inset 0 -2px var(--tl-loading);
+  background: linear-gradient(90deg, transparent 0, var(--tl-loading) 50%, transparent 100%) 0 0 / 240px 100% repeat-x;
+  animation: tl-shimmer 1.4s linear infinite;
+}
+@keyframes tl-shimmer { to { background-position: 240px 0; } }
+@media (prefers-reduced-motion: reduce) { .tl-loading-band { animation: none; background: var(--tl-loading); } }
+.tl-loading-band { pointer-events: none; }
+
+/* 0.7.0 part 2: a drop from outside (a list, another timeline): the row it would land on tinted (--tl-drop, or
+   --tl-drop-refused when the host refuses it), the bar it would make outlined at the snapped time, and the item under the
+   pointer while it is outside a timeline. Scheduling.Sources (external.mjs) places them; none of it takes a pointer. */
+.tl-drop-row { position: absolute; left: 0; right: 0; background: var(--tl-drop); pointer-events: none; z-index: 2; }
+.tl-drop-row.refused { background: var(--tl-drop-refused); }
+.tl-drop-bar {
+  position: absolute; box-sizing: border-box; height: var(--tl-bar-height); border-radius: var(--tl-bar-radius);
+  border: 2px dashed var(--tl-accent); background: var(--tl-surface); color: var(--tl-text); font-size: 0.72rem;
+  font-weight: 500; padding: 0 6px; display: flex; align-items: center; overflow: hidden; white-space: nowrap;
+  pointer-events: none; z-index: 6; box-shadow: 0 6px 16px -6px var(--tl-shadow);
+}
+.tl-drop-row.refused + .tl-drop-bar, .tl-drop-bar.refused { border-color: var(--tl-conflict); color: var(--tl-muted); }
+.tl-carry {
+  position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; box-sizing: border-box; max-width: 220px;
+  padding: 5px 10px; border-radius: var(--tl-bar-radius, 6px); background: var(--tl-surface); color: var(--tl-text);
+  border: 1px solid var(--tl-accent); font: 500 0.78rem/1.3 system-ui, sans-serif; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; box-shadow: 0 8px 20px -8px var(--tl-shadow); will-change: transform;
+}
+.tl-carry[hidden] { display: none; }
+.tl-drag-source { cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tl-drag-source.carried { opacity: 0.5; }
+.tl-drag-source:focus-visible { outline: 2px solid var(--tl-ring); outline-offset: 2px; }
+.tl-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tl-out-of-range::before, .tl-out-of-range::after {
   content: ""; position: absolute; top: 0; bottom: 0;
   background: linear-gradient(135deg, var(--tl-out-of-range) 25%, transparent 25% 50%, var(--tl-out-of-range) 50% 75%, transparent 75%) 0 0 / 8px 8px;

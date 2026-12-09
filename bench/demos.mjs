@@ -18,7 +18,7 @@
 // played with a finger. Screenshots are the iPhone's. PHONE=steps plays the steps only.
 // Needs the playwright package (NODE_PATH=$(npm root -g) if it is installed globally).
 import { createServer } from 'node:http';
-import { readFile, readdir, stat, mkdir } from 'node:fs/promises';
+import { readFile, readdir, stat, mkdir, writeFile } from 'node:fs/promises';
 import { extname, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -502,6 +502,165 @@ if (process.env.PHONE) {
     const pw2 = await tick(2);
     await button('visible-hours', '06–22');
     check(pw1 && pw2 && await tick(3), `${tag} Limits (visible-hours): Hours, a held drag of Late call past the fold and 06–22 tick all three (${pw1}, ${pw2})`);
+    // 0.7.0 part 2, sources: swipes ask for more, a held drag moves a loaded job, taps on the buttons.
+    const swipe = async (n, dx = 200) => {
+      for (let i = 0; i < n; i++) {
+        const m = await mid();
+        await drag({ x: m.x + dx / 2, y: m.y }, { x: m.x - dx / 2, y: m.y });
+        await wait(200);
+      }
+    };
+    const slider = async (key, fraction) => {
+      const r = await page.evaluate((key) => { const el = document.querySelector(`[data-control="${key}"] input`); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { left: r.left, width: r.width, y: r.top + r.height / 2 }; }, key);
+      await tap({ x: Math.round(r.left + 8 + (r.width - 16) * fraction), y: Math.round(r.y) });
+    };
+    await open('function-source');
+    await swipe(4);
+    await wait(400);
+    const sf1 = await tick(1);
+    let lb = (await visible(1))[0];
+    if (lb) await press(lb, [[lb.x + 20, lb.y + 64]]);
+    const sf2 = await tick(2);
+    await button('refetch');
+    check(sf1 && sf2 && await tick(3), `${tag} Sources (function-source): swipes ask for the new days, a held drag moves a loaded job to another crew, Refetch tick all three (${sf1}, ${sf2})`);
+    await open('lazy-loading');
+    await swipe(5);
+    await wait(800);
+    const sl1 = await tick(1);
+    await slider('delay', 0.65);
+    await swipe(5);
+    await wait(1800);
+    check(sl1 && await tick(2), `${tag} Sources (lazy-loading): swipes load the next weeks, and again with a delay of a second or more (${await page.evaluate(() => document.querySelector('[data-control="delay"] .g-field-value')?.textContent)})`);
+    await open('load-retry');
+    await swipe(6);
+    await wait(500);
+    const sr1b = await tick(1);
+    await button('server-down');
+    await button('retry');
+    await wait(400);
+    check(sr1b && await tick(2), `${tag} Sources (load-retry): swipes reach time that fails, Server down off and Retry load it`);
+    await open('several-sources');
+    await button('deliveries');
+    const sv1 = await tick(1);
+    await button('deliveries');
+    await wait(500);
+    const sv2 = await tick(2);
+    const findDelivery = () => page.evaluate(() => {
+      document.querySelector('[data-demo-box]').scrollIntoView({ block: 'center' });
+      const v = document.querySelector('[data-demo-box] .tl-viewport');
+      const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+      const right = Math.min(v.getBoundingClientRect().right, innerWidth) - 4;
+      const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => { const r = b.getBoundingClientRect(); return (b.getAttribute('aria-label') ?? '').startsWith('Delivery') && r.left > grid + 2 && r.right < right; });
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    });
+    let del = await findDelivery();
+    for (let i = 0; i < 8 && !del; i++) { await swipe(1, 120); await wait(300); del = await findDelivery(); }
+    if (del) await tap(del);
+    check(sv1 && sv2 && !!del && await tick(3), `${tag} Sources (several-sources): Deliveries off and on, a tap on a delivery tick all three (${sv1}, ${sv2}, ${!!del})`);
+    await open('load-edit-save');
+    lb = (await visible(1))[0];
+    if (lb) await press(lb, [[lb.x + 60, lb.y]]);
+    const se1 = await tick(1);
+    const spare = await empty();
+    if (spare) await press(spare, [[spare.x + 70, spare.y]]);
+    await settle();
+    await page.keyboard.press('Escape').catch(() => {});
+    const se2 = await tick(2);
+    await button('save');
+    check(se1 && se2 && await tick(3), `${tag} Sources (load-edit-save): a held drag, a held drag on empty space and Save tick all three (${se1}, ${se2})`);
+    // 0.7.0 part 2, drag in: a swipe on the list scrolls it (nothing picked up); a long press on a job and a drag onto a crew
+    // drops it; on two timelines, a held booking dragged from one into the other.
+    await open('drag-from-list');
+    const listAt = await at('.g-items');
+    let listScrolled = 0;
+    if (listAt) {
+      await drag({ x: listAt.x, y: listAt.y + 20 }, { x: listAt.x, y: listAt.y - 40 });
+      listScrolled = await page.evaluate(() => document.querySelector('.g-items').scrollTop);
+      await page.evaluate(() => { document.querySelector('.g-items').scrollTop = 0; });
+    }
+    const pickedBySwipe = await tick(1);
+    const job = await at('.g-items [data-drag-key="job-3"]');
+    const crew = await page.evaluate(() => {
+      const l = [...document.querySelectorAll('[data-demo-box] .tl-row-name')].find((e) => e.textContent === 'South crew');
+      const v = document.querySelector('[data-demo-box] .tl-viewport');
+      const g = v.querySelector('.tl-labels').getBoundingClientRect().right, r = l.getBoundingClientRect();
+      return { x: Math.round(g + 60), y: Math.round(r.top + r.height / 2) };
+    });
+    if (job) await press(job, [[job.x, job.y + 40], [crew.x, crew.y]]);
+    check(listScrolled > 0 && !pickedBySwipe && !!job && await tick(1), `${tag} Drag in (drag-from-list): a swipe scrolls the list (${listScrolled} px) and picks nothing up, a long press and a drag drops a job on a crew`);
+    await open('two-timelines');
+    const held = await page.evaluate(() => {
+      document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' });
+      const e = document.querySelector('[data-demo-box] .bar');
+      const r = e.getBoundingClientRect();
+      return { x: Math.round(r.left + Math.min(r.width / 2, 30)), y: Math.round(r.top + r.height / 2) };
+    });
+    await wait(300);
+    const into = await page.evaluate(() => {
+      const l = [...document.querySelectorAll('[data-demo-box2] .tl-row-name')].find((e) => e.textContent === 'South crew');
+      const v = document.querySelector('[data-demo-box2] .tl-viewport');
+      const g = v.querySelector('.tl-labels').getBoundingClientRect().right, r = l.getBoundingClientRect();
+      return { x: Math.round(g + 80), y: Math.round(r.top + r.height / 2) };
+    });
+    if (into.y < device.viewport.height - 10) await press(held, [[held.x + 5, held.y + 30], [into.x, into.y]]);
+    check(into.y < device.viewport.height - 10 && await tick(1), `${tag} Drag in (two-timelines): a held booking dragged out of Requests lands in Plan`);
+    // 0.7.0 part 2, iCalendar: Import the sample and a held drag of the stand-up; a file picked; on export, a held drag
+    // changes the preview, X- property, and Download.
+    await open('import-ics');
+    await button('import-the-sample');
+    await settle();
+    const pi1 = await tick(1);
+    const su = await bar('Weekly stand-up');
+    if (su) await press(su, [[su.x + 50, su.y]]);
+    const pi2 = await tick(2);
+    const pickAt = await at('[data-control="pick-a-ics-file"]');
+    const [phoneChooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null), pickAt ? tap(pickAt) : Promise.resolve()]);
+    if (phoneChooser) await phoneChooser.setFiles({ name: 'mine.ics', mimeType: 'text/calendar', buffer: Buffer.from('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:p1\r\nDTSTART:20300101T090000Z\r\nDURATION:PT1H\r\nSUMMARY:Phone file\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n') });
+    await settle();
+    check(pi1 && !!su && pi2 && !!phoneChooser && await tick(3), `${tag} Import and export (import-ics): Import the sample, a held drag of the stand-up, a file picked tick all three (${pi1}, ${pi2})`);
+    await open('export-ics');
+    const before = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+    const ej = await bar('Survey loft');
+    if (ej) await press(ej, [[ej.x + 90, ej.y]]);
+    const pe1 = await tick(1) && (await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '')) !== before;
+    await button('resource-as', 'X- property');
+    const pe2 = await tick(2);
+    const dlAt = await at('[data-control="download-ics"]');
+    const [phoneDownload] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), dlAt ? tap(dlAt) : Promise.resolve()]);
+    check(pe1 && pe2 && phoneDownload?.suggestedFilename() === 'crew-plan.ics' && await tick(3), `${tag} Import and export (export-ics): a held drag changes the preview, X- property, Download tick all three (${pe1}, ${pe2})`);
+    // 0.7.0 part 2, export: Rows as shown, a held drag, Download CSV; a held drag redraws the picture, 1x, Download PNG;
+    // Pages wide 2, Portrait, Print.
+    await open('export-csv');
+    await button('what', 'Rows as shown');
+    const xpc1 = await tick(1);
+    const xcj = await bar('Survey');
+    if (xcj) await press(xcj, [[xcj.x + 60, xcj.y]]);
+    const xpc2 = await tick(2);
+    const csvAt = await at('[data-control="download-csv"]');
+    const [phoneCsv] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), csvAt ? tap(csvAt) : Promise.resolve()]);
+    check(xpc1 && xpc2 && phoneCsv?.suggestedFilename() === 'crews.csv' && await tick(3), `${tag} Import and export (export-csv): Rows as shown, a held drag, Download tick all three (${xpc1}, ${xpc2})`);
+    await open('export-png');
+    const xpj = await bar('Survey');
+    if (xpj) await press(xpj, [[xpj.x + 60, xpj.y]]);
+    await wait(300);
+    const xpp1 = await tick(1);
+    await button('scale', '1x');
+    const xpp2 = await tick(2);
+    const pngAt = await at('[data-control="download-png"]');
+    const [phonePng] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), pngAt ? tap(pngAt) : Promise.resolve()]);
+    const pngWide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    check(xpp1 && xpp2 && /^crew-plan/.test(phonePng?.suggestedFilename() ?? '') && pngWide && await tick(3), `${tag} Import and export (export-png): a held drag redraws, 1x, Download tick all three, the preview fits the screen (${xpp1}, ${xpp2})`);
+    await open('print-pdf');
+    await page.evaluate(() => { window.print = () => { window.__printed = true; }; });
+    await button('pages-wide', '2');
+    const xpr1 = await tick(1);
+    await button('orientation', 'Portrait');
+    const xpr2 = await tick(2);
+    await button('print-or-save-as-pdf');
+    const printWide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    check(xpr1 && xpr2 && printWide && await tick(3), `${tag} Import and export (print-pdf): Pages wide 2, Portrait, Print tick all three, the page preview fits the screen (${xpr1}, ${xpr2})`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1174,7 +1333,268 @@ const vh2 = await tick(2);
 await page.click('[data-control="visible-hours"] [data-option="06–22"]').catch(() => {});
 check(vh1 && nightTicks === 0 && vh2 && await tick(3), `Limits (visible-hours): Hours shows no folded hour (${nightTicks}), Late call lands the next morning, 06–22 ticks all three`);
 
+// ---- 0.7.0 part 2: sources ------------------------------------------------------------------------------
+const scrollBy = async (dx, wait = 400) => { await page.evaluate((dx) => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += dx; }, dx); await page.waitForTimeout(wait); };
+const firstBar = (prefix = '') => page.evaluate((prefix) => {
+  const v = document.querySelector('[data-demo-box] .tl-viewport');
+  const grid = v.querySelector('.tl-labels')?.getBoundingClientRect().right ?? 0;
+  const right = v.getBoundingClientRect().right - 40;
+  const b = [...document.querySelectorAll('[data-demo-box] .bar')].find((b) => { const r = b.getBoundingClientRect(); return (b.getAttribute('aria-label') ?? '').startsWith(prefix) && r.left > grid + 10 && r.right < right && r.width > (prefix ? 6 : 24); });
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { name: b.getAttribute('aria-label'), x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, right: r.right };
+}, prefix);
+const dragBy = async (b, dx, dy) => { await page.mouse.move(b.left + 12, b.y); await page.mouse.down(); await page.mouse.move(b.left + 12 + dx, b.y + dy, { steps: 10 }); await page.mouse.up(); await settle(); };
+// Sources (function-source): a scroll asks only for the new days; a loaded job dragged to another crew; Refetch.
+await open('function-source');
+await scrollBy(1500, 600);
+const fs1 = await tick(1);
+let sb = await firstBar();
+if (sb) await dragBy(sb, 40, 64);
+const fs2 = await tick(2);
+await page.click('[data-control="refetch"]').catch(() => {});
+check(fs1 && fs2 && await tick(3), `Sources (function-source): a scroll asks for the new days, a loaded job moves to another crew, Refetch (${await page.evaluate(() => document.querySelector('#g-notes')?.textContent.split(' · ')[0])})`);
+// Sources (lazy-loading): scrolled on, the header shimmers and the jobs arrive; at 1,200 ms again; far on, the first weeks go.
+await open('lazy-loading');
+await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 2500; });
+await page.waitForTimeout(150);
+const shimmer = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-loading-band').length);
+await page.waitForTimeout(800);
+const ll1 = await tick(1);
+await page.fill('[data-control="delay"] input', '1200').catch(() => {});
+await scrollBy(2500, 1800);
+const ll2 = await tick(2);
+await page.fill('[data-control="delay"] input', '0').catch(() => {});
+let heldMax = 0;
+for (let i = 0; i < 30 && !(await done(3)); i++) {
+  await scrollBy(2500, 250);
+  heldMax = Math.max(heldMax, await page.evaluate(() => Number((document.querySelector('#g-notes')?.textContent.match(/([\d,]+) events held/)?.[1] ?? '0').replace(/,/g, ''))));
+}
+check(shimmer > 0 && ll1 && ll2 && await tick(3) && heldMax <= 160, `Sources (lazy-loading): the header shimmers (${shimmer} bands), a slow load lands, far on the first weeks are dropped and at most ${heldMax} of 160 are held`);
+// Sources (load-retry): the server goes down after its first answer; a scroll fails; server on and Retry; a scroll loads.
+await open('load-retry');
+await scrollBy(2500, 600);
+const lr1 = await tick(1);
+const failNote = await page.evaluate(() => document.querySelector('#g-notes')?.textContent ?? '');
+await page.click('[data-control="server-down"]').catch(() => {});
+await page.click('[data-control="retry"]').catch(() => {});
+await page.waitForTimeout(400);
+const lr2 = await tick(2);
+await scrollBy(2500, 600);
+check(lr1 && /Could not load/.test(failNote) && lr2 && await tick(3), `Sources (load-retry): a scroll fails (“${failNote.slice(0, 60)}”), server on and Retry load it, a scroll loads at once`);
+// Sources (several-sources): Deliveries off, on again, a delivery clicked.
+await open('several-sources');
+const before = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].filter((b) => (b.getAttribute('aria-label') ?? '').startsWith('Delivery')).length);
+await page.click('[data-control="deliveries"]').catch(() => {});
+await settle();
+const offCount = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].filter((b) => (b.getAttribute('aria-label') ?? '').startsWith('Delivery')).length);
+const ss1 = await tick(1);
+await page.click('[data-control="deliveries"]').catch(() => {});
+await page.waitForTimeout(500);
+const ss2 = await tick(2);
+sb = await firstBar('Delivery');
+if (sb) await page.mouse.click(sb.x, sb.y);
+check(before > 0 && offCount === 0 && ss1 && ss2 && !!sb && await tick(3), `Sources (several-sources): Deliveries off (${before} → ${offCount}), on again, a delivery selected`);
+// Sources (load-edit-save): a job moved, a new event drawn, Save.
+await open('load-edit-save');
+sb = await firstBar();
+if (sb) await dragBy(sb, 60, 0);
+const le1 = await tick(1);
+spot = await spotAt(110);
+if (spot) { await page.mouse.move(spot.x, spot.y); await page.mouse.down(); await page.mouse.move(spot.x + 90, spot.y, { steps: 8 }); await page.mouse.up(); await settle(); }
+const le2 = await tick(2);
+await page.click('[data-control="save"]').catch(() => {});
+await settle();
+const saved = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? document.querySelector('#g-notes')?.textContent ?? '');
+check(le1 && le2 && await tick(3), `Sources (load-edit-save): a job moved, an event drawn, Save ticks all three (${saved.split('\n')[0].slice(0, 80)})`);
+
+// ---- 0.7.0 part 2: drag in --------------------------------------------------------------------------------------
+const itemAt = (label) => page.evaluate((label) => {
+  const e = [...document.querySelectorAll('.g-items [data-drag-key]')].find((e) => e.dataset.dragLabel === label);
+  if (!e) return null;
+  e.scrollIntoView({ block: 'nearest' });
+  const r = e.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}, label);
+const rowAt = (box, name, frac = 0.3) => page.evaluate(([box, name, frac]) => {
+  const l = [...document.querySelectorAll(`[${box}] .tl-row-name`)].find((e) => e.textContent === name);
+  const v = document.querySelector(`[${box}] .tl-viewport`);
+  if (!l || !v) return null;
+  const g = v.querySelector('.tl-labels').getBoundingClientRect().right, r = v.getBoundingClientRect(), lr = l.getBoundingClientRect();
+  return { x: g + (r.right - g) * frac, y: lr.top + lr.height / 2 };
+}, [box, name, frac]);
+const carryTo = async (from, to, look) => {
+  if (!from || !to) return null;
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 14 });
+  await page.waitForTimeout(80);
+  const seen = look ? await page.evaluate(look) : null;
+  await page.mouse.up();
+  await settle();
+  return seen;
+};
+const preview = () => ({ row: !!document.querySelector('[data-demo-box] .tl-drop-row'), bar: document.querySelector('[data-demo-box] .tl-drop-bar')?.textContent ?? '', refused: !!document.querySelector('[data-demo-box] .tl-drop-row.refused') });
+// Drag in (drag-from-list): a job dropped on a crew (row tinted, bar drawn), another on another day, Undo; the keyboard route.
+await open('drag-from-list');
+const dl1Seen = await carryTo(await itemAt('Paint hall'), await rowAt('data-demo-box', 'South crew', 0.3), preview);
+const dg1 = await tick(1);
+await carryTo(await itemAt('Survey loft'), await rowAt('data-demo-box', 'North crew', 0.7));
+const dg2 = await tick(2);
+await page.click('[data-control="undo"]').catch(() => {});
+const dg3 = await tick(3);
+const before2 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar').length);
+await page.focus('.g-items [data-drag-key="job-3"]').catch(() => {});
+await page.keyboard.press('Enter');
+await page.keyboard.press('ArrowDown');
+await page.keyboard.press('ArrowRight');
+await page.waitForTimeout(150);
+const said = await page.evaluate(() => document.querySelector('.tl-live')?.textContent ?? '');
+await page.keyboard.press('Enter');
+await settle();
+const after2 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar').length);
+check(dl1Seen?.row && /Paint hall/.test(dl1Seen?.bar ?? '') && dg1 && dg2 && dg3 && after2 === before2 + 1 && /Strip wallpaper: South crew/.test(said),
+  `Drag in (drag-from-list): a job carried over a crew tints the row and draws the bar (${JSON.stringify(dl1Seen)}), two drops and Undo tick all three, Enter-arrows-Enter places one (“${said}”)`);
+// Drag in (accept-drop): Fit kitchen refused over North crew, dropped on Fitters, any job refused on a Saturday.
+await open('accept-drop');
+const refusedSeen = await carryTo(await itemAt('Fit kitchen'), await rowAt('data-demo-box', 'North crew', 0.3), preview);
+const ad1 = await tick(1);
+await carryTo(await itemAt('Fit kitchen'), await rowAt('data-demo-box', 'Fitters', 0.3));
+const ad2 = await tick(2);
+const satSpot = await page.evaluate(() => {
+  const t = [...document.querySelectorAll('[data-demo-box] .tl-tick')].find((t) => /^Sat/.test(t.textContent.trim()));
+  const l = [...document.querySelectorAll('[data-demo-box] .tl-row-name')].find((e) => e.textContent === 'South crew');
+  if (!t || !l) return null;
+  const r = t.getBoundingClientRect(), lr = l.getBoundingClientRect();
+  return { x: r.left + Math.min(30, r.width / 2) + 10, y: lr.top + lr.height / 2 };
+});
+await carryTo(await itemAt('Paint hall'), satSpot);
+check(refusedSeen?.refused && ad1 && ad2 && !!satSpot && await tick(3), `Drag in (accept-drop): Fit kitchen over North crew is drawn refused, on Fitters it lands, a Saturday refuses any job`);
+// Drag in (two-timelines): a booking out of Requests into Plan; Undo in Requests; one from Plan back up.
+await open('two-timelines');
+await page.waitForSelector('[data-demo-box2] .bar', { timeout: 10000 }).catch(() => {});
+const firstOf = (box) => page.evaluate((box) => { const e = document.querySelector(`[${box}] .bar`); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 }; }, box);
+const planBefore = await page.evaluate(() => document.querySelectorAll('[data-demo-box2] .bar').length);
+await carryTo(await firstOf('data-demo-box'), await rowAt('data-demo-box2', 'South crew', 0.5));
+const planAfter = await page.evaluate(() => document.querySelectorAll('[data-demo-box2] .bar').length);
+const tt1 = await tick(1);
+await page.click('[data-control="undo-in-requests"]').catch(() => {});
+const tt2 = await tick(2);
+await carryTo(await firstOf('data-demo-box2'), await rowAt('data-demo-box', 'Asked for', 0.6));
+check(tt1 && planAfter === planBefore + 1 && tt2 && await tick(3), `Drag in (two-timelines): a booking dragged out of Requests lands in Plan (${planBefore} → ${planAfter} bars), Undo in Requests, one dragged back up tick all three`);
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
+// ---- 0.7.0 part 2: iCalendar ------------------------------------------------------------------------------------
+// A calendar of one event a few days on, as a calendar app writes it (TZID with its VTIMEZONE), for the file pickers.
+const ownCalendar = (() => {
+  const d = new Date(Date.now() + 3 * 864e5);
+  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Bench//EN', 'BEGIN:VTIMEZONE', 'TZID:Europe/Berlin', 'BEGIN:STANDARD', 'DTSTART:19701025T030000',
+    'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD', 'BEGIN:DAYLIGHT', 'DTSTART:19700329T020000',
+    'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT', 'END:VTIMEZONE', 'BEGIN:VEVENT', 'UID:bench-1@example',
+    `DTSTART;TZID=Europe/Berlin:${ymd}T100000`, `DTEND;TZID=Europe/Berlin:${ymd}T120000`, 'SUMMARY:Bench visit', 'LOCATION:Bay 1', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+})();
+// Import a calendar file (import-ics): the sample (four events, two warnings), the stand-up dragged, a file of one's own picked.
+await open('import-ics');
+await page.click('[data-control="import-the-sample"]').catch(() => {});
+await settle();
+const importLog = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+const ii1 = await tick(1);
+const standup = await firstBar('Weekly stand-up');
+if (standup) await dragBy(standup, 48, 0);
+const ii2 = await tick(2);
+const [icsChooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null), page.click('[data-control="pick-a-ics-file"]').catch(() => {})]);
+if (icsChooser) await icsChooser.setFiles({ name: 'mine.ics', mimeType: 'text/calendar', buffer: Buffer.from(ownCalendar) });
+await settle();
+const ownLog = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+check(/Imported 4 events from the sample, with 2 warnings/.test(importLog) && /repeats/.test(importLog) && /no DTSTART/.test(importLog) && ii1 && ii2 && await tick(3) && /Imported 1 event from “mine.ics”\.$/.test(ownLog.trim()),
+  `Import and export (import-ics): the sample lands with its two warnings, the stand-up is dragged, a picked file with a TZID imports cleanly (“${ownLog.split('\n')[0]}”)`);
+// Export to a calendar file (export-ics): a job dragged changes the preview, X- property drops LOCATION, Download saves the file.
+await open('export-ics');
+const icsBefore = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+const job = await firstBar('Survey loft');
+if (job) await dragBy(job, 200, 0);
+const ie1 = await tick(1);
+const icsAfter = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+await page.click('[data-control="resource-as"] [data-option="X- property"]').catch(() => {});
+await settle();
+const icsProperty = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+const ie2 = await tick(2);
+const [icsDownload] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('[data-control="download-ics"]').catch(() => {})]);
+const icsFile = icsDownload ? await new Promise((done) => icsDownload.createReadStream().then((st) => { const parts = []; st.on('data', (c) => parts.push(c)); st.on('end', () => done(Buffer.concat(parts).toString('utf8'))); })) : '';
+check(icsBefore.includes('BEGIN:VEVENT') && icsAfter !== icsBefore && ie1 && !icsProperty.includes('LOCATION:') && icsProperty.includes('X-NWS-RESOURCE:') && ie2
+  && icsDownload?.suggestedFilename() === 'crew-plan.ics' && icsFile.startsWith('BEGIN:VCALENDAR\r\n') && icsFile.split('\r\n').every((l) => Buffer.byteLength(l) <= 75) && await tick(3),
+  `Import and export (export-ics): a dragged job changes the preview, X- property drops LOCATION, Download saves ${icsDownload?.suggestedFilename()} (${icsFile.length} characters, lines of 75 octets at most)`);
+
+// ---- 0.7.0 part 2: export ---------------------------------------------------------------------------------------
+const readDownload = (d) => d ? new Promise((done) => d.createReadStream().then((st) => { const parts = []; st.on('data', (c) => parts.push(c)); st.on('end', () => done(Buffer.concat(parts))); })) : Promise.resolve(Buffer.alloc(0));
+// Export to CSV (export-csv): Rows as shown, a job dragged changes its line, Download saves a CSV with a byte order mark.
+await open('export-csv');
+const csvEvents = await logText();
+await page.click('[data-control="what"] [data-option="Rows as shown"]').catch(() => {});
+await settle();
+const csvRows = await logText();
+const ec1 = await tick(1);
+await page.click('[data-control="what"] [data-option="Events"]').catch(() => {});
+await settle();
+const csvJob = await firstBar('Survey');
+if (csvJob) await dragBy(csvJob, 160, 0);
+const ec2 = await tick(2);
+const csvMoved = await logText();
+const [csvDownload] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('[data-control="download-csv"]').catch(() => {})]);
+const csvFile = await readDownload(csvDownload);
+check(csvEvents.startsWith('(byte order mark)Resource,Event,Start,End,Work (h),Done (%),Id') && /"Plaster, flat 4 ""B"""/.test(csvEvents) && csvRows.startsWith('(byte order mark)Crew,Role,Load') && ec1
+  && csvMoved !== csvEvents && ec2 && csvDownload?.suggestedFilename() === 'jobs.csv' && csvFile[0] === 0xef && csvFile[1] === 0xbb && csvFile[2] === 0xbf
+  && csvFile.toString('utf8').includes('\r\nCrew 01,') && await tick(3),
+  `Import and export (export-csv): events with a quoted name, Rows as shown, a dragged job's line changes, Download saves ${csvDownload?.suggestedFilename()} (${csvFile.length} bytes, BOM, CRLF)`);
+// Export to an image (export-png): the preview is drawn from the model, again after a drag; 1x; Download saves the PNGs.
+await open('export-png');
+await page.waitForSelector('#demo-preview img', { timeout: 10000 }).catch(() => {});
+const pngFirst = await page.evaluate(() => [...document.querySelectorAll('#demo-preview img')].map((i) => i.src.length).join());
+const pngJob = await firstBar('Survey');
+if (pngJob) await dragBy(pngJob, 160, 0);
+await page.waitForTimeout(400);
+const pngAfter = await page.evaluate(() => [...document.querySelectorAll('#demo-preview img')].map((i) => i.src.length).join());
+const ep1 = await tick(1);
+await page.click('[data-control="scale"] [data-option="1x"]').catch(() => {});
+await page.waitForTimeout(400);
+const ep2 = await tick(2);
+const pngShape = await page.evaluate(() => { const i = document.querySelector('#demo-preview img'); return i ? { w: i.naturalWidth, h: i.naturalHeight, n: document.querySelectorAll('#demo-preview img').length } : null; });
+const pngDownloads = [];
+const onPng = (d) => pngDownloads.push(d);
+page.on('download', onPng);
+await page.click('[data-control="download-png"]').catch(() => {});
+await page.waitForTimeout(1500);
+page.off('download', onPng);
+const pngBytes = pngDownloads.length ? await readDownload(pngDownloads[0]) : Buffer.alloc(0);
+if (shots && pngBytes.length) await writeFile(join(shots, 'exported-crew-plan.png'), pngBytes);
+check(pngFirst.length > 0 && pngAfter !== pngFirst && ep1 && ep2 && pngShape?.h > 100 && pngDownloads.length === pngShape?.n && /^crew-plan(-1)?\.png$/.test(pngDownloads[0]?.suggestedFilename() ?? '')
+  && pngBytes.subarray(1, 4).toString() === 'PNG' && await tick(3),
+  `Import and export (export-png): the preview is drawn again after a drag, 1x (${pngShape?.w} × ${pngShape?.h} in ${pngShape?.n} tile${pngShape?.n === 1 ? "" : "s"}), Download saves ${pngDownloads.map((d) => d.suggestedFilename()).join(', ')} (${pngBytes.length} bytes)`);
+// Print and PDF (print-pdf): Pages wide 2 previews two pages each with the names and header; Portrait; Print fills the print root.
+await open('print-pdf');
+await page.evaluate(() => { window.print = () => { window.__printed = (window.__printed ?? 0) + 1; }; });
+await page.waitForSelector('#demo-preview .tl-print-page', { timeout: 10000 }).catch(() => {});
+const printOne = await page.evaluate(() => document.querySelectorAll('#demo-preview .tl-print-page').length);
+await page.click('[data-control="pages-wide"] [data-option="2"]').catch(() => {});
+await settle();
+const printTwo = await page.evaluate(() => [...document.querySelectorAll('#demo-preview .tl-print-page')].map((p) => p.querySelector('.tl-print-foot')?.textContent ?? ''));
+const pp1 = await tick(1);
+await page.click('[data-control="orientation"] [data-option="Portrait"]').catch(() => {});
+await settle();
+const pp2 = await tick(2);
+const printLog = await logText();
+await page.click('[data-control="print-or-save-as-pdf"]').catch(() => {});
+await page.waitForTimeout(300);
+const printed = await page.evaluate(() => ({ calls: window.__printed ?? 0, pages: document.querySelectorAll('body > .tl-print-root .tl-print-page').length, style: document.getElementById('tl-print-style')?.textContent.includes('@media print') }));
+if (shots) {
+  await page.emulateMedia({ media: 'print' });
+  await page.pdf({ path: join(shots, 'print-layout.pdf'), preferCSSPageSize: true, printBackground: true });
+  await page.emulateMedia({ media: 'screen' });
+}
+check(printOne === 1 && printTwo.length === 2 && printTwo[1] === 'Page 2 of 2' && pp1 && pp2 && /portrait/.test(printLog) && printed.calls === 1 && printed.pages >= 2 && printed.style && await tick(3),
+  `Import and export (print-pdf): 1 page, then 2 wide (${printTwo.join(', ')}), Portrait (“${printLog.split(';')[0]}”), Print lays ${printed.pages} pages out and opens the dialog`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
 errors = [];
@@ -1209,7 +1629,14 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // the bench pages for bench/timeline.mjs), plus 1%. Step 3: 1,673 KB (64 demos: per-event edit flags, no overlap, areas and
 // the rule checks the gallery builds), plus 1%.
 // Step 4: 1,710 KB (67 demos: ValidRange, HiddenDays, VisibleHours and the folded axis, and their three demos), plus 1%.
-const GALLERY_BUDGET_KB = 1727;
+// 0.7.0 part 2, step 1: 1,874 KB (72 demos: Scheduling.Sources, its loader and async fetches, and the five Sources demos), plus 1%.
+// Step 2: 1,953 KB (75 demos: ExternalDrag in Scheduling.Sources, event transfer between timelines, the three Drag in demos,
+// the item lists and second boxes in the gallery, and the ?bench=drag page), plus 1%.
+// Step 3: 2,043 KB (77 demos: Scheduling.Ics, its reader and writer with VTIMEZONE rules of its own (no TimeZoneInfo in the
+// download), IcsFeedSource, file pickers and downloads in the gallery, and the two calendar file demos), plus 1%.
+// Step 4: 2,096 KB (80 demos: Scheduling.Export's CSV, chart drawing and print layout, the gallery's preview box, and the
+// three export demos; the picture's header reuses the timeline's own ticks rather than a second set), plus 1%.
+const GALLERY_BUDGET_KB = 2117;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

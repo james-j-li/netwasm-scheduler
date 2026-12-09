@@ -1,0 +1,27 @@
+<Project Sdk="NetWasm.Sdk">
+  <!--
+    0.7.0 part 2: event sources for the timeline. IEventSource (FunctionSource, JsonFeedSource, IcsFeedSource) and
+    SourceLoader, which asks each source for the time on screen plus a margin, merges, cancels and drops ranges so that
+    memory stays bounded, and maps the sources' own ids to the engine's; and ExternalDrag, items dragged in from a list or
+    from another timeline. A separate assembly: an app that loads its
+    schedule itself carries none of it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Scheduling.Sources</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageId>NetWasmScheduler.Sources</PackageId>
+    <Description>Event sources and lazy loading for the NetWasmScheduler timeline: load only the time on screen, from a function, a JSON feed or an iCalendar feed.</Description>
+    <PackageTags>netwasm;netwasm-ui;scheduler;timeline;lazy-loading;event-source</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
+    <ProjectReference Include="../Scheduling.Ics/Scheduling.Ics.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <NwUiAsset Include="sources.mjs" Module="sources" />
+    <NwUiAsset Include="external.mjs" Module="external" />
+  </ItemGroup>
+</Project>

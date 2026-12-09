@@ -100,7 +100,7 @@ public sealed partial class TimelineModel
                     + (o.OnDateClick is null ? "" : "t") + (o.SelectMode == SelectMode.Report ? "r" : "") + (o.CanSelect is null ? "" : "v")
                     + ((o.OnDragStart ?? o.OnDragMove ?? o.OnDragEnd ?? o.OnResizeStart ?? o.OnResizeMove ?? o.OnResizeEnd) is null ? "" : "g")
                     + ((o.OnDragMove ?? o.OnResizeMove) is null ? "" : "m") + (o.OnVisibleRangeChanged is null ? "" : "w")
-                    + (o.OnSelectionChanged is null ? "" : "s");
+                    + (o.OnSelectionChanged is null ? "" : "s") + (o.AllowEventTransfer ? "x" : "");
             }
         }
 
@@ -437,9 +437,14 @@ public sealed partial class TimelineModel
         private SelectArgs? Ask(string[] p)
         {
             var (x0, x1, y) = (Num(p[2]), Num(p[3]), Num(p[4]));
-            return m.ResourceAt(y) is int resource
-                ? new SelectArgs(m.SnapTime(Math.Min(x0, x1)), m.SnapTime(Math.Max(x0, x1)), resource, p.Length > 9 && p[9] == "1")
-                : null;
+            return m.ResourceAt(y) is int resource ? NewRange(x0, x1, resource, p.Length > 9 && p[9] == "1") : null;
+        }
+
+        private SelectArgs NewRange(double x0, double x1, int resource, bool touch)
+        {
+            var start = m.SnapTime(Math.Min(x0, x1));
+            var calendar = m.Schedule.Resources[resource].Calendar ?? m.Schedule.Calendar;
+            return new SelectArgs(start, m.SnapTime(Math.Max(x0, x1)), resource, touch, calendar.NextWorkingInstant(start));
         }
 
         public bool Create(double x0, double x1, double y)
@@ -450,7 +455,7 @@ public sealed partial class TimelineModel
             }
 
             return m.Options.CanSelect is { } can && m.ResourceAt(y) is int resource
-                && !can(new SelectArgs(m.SnapTime(Math.Min(x0, x1)), m.SnapTime(Math.Max(x0, x1)), resource, false));
+                && !can(NewRange(x0, x1, resource, false));
         }
 
         // "h:sel:x0:x1:y:left:top:width:height:t": a range let go in Report mode; it stays drawn until cleared.

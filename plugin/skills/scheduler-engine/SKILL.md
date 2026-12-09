@@ -1,6 +1,6 @@
 ---
 name: scheduler-engine
-description: Schedule resources and events with the NetWasm Scheduler engine (namespace Scheduling) - working-time calendars, dependencies of four types with lag or lead (adding, removing, changing lag or type, refusing loops), date constraints, deadlines, pinned events, backward and as-late-as-possible scheduling, calendars with breaks and exceptions, several resources per event with units, effort-driven work, split events, buffers, priorities, levelling options, milestones, progress, conflicts and lanes, levelling, critical path, undo/redo with batches (and BatchEnded), a change log, 0.7.0's resource add/rename/remove, per-event edit flags (Editable, StartEditable, DurationEditable, ResourceEditable, AllowOverlap) and EventArea limits, and the JSON server API. Use for any scheduling logic in C#, in the browser or on a server.
+description: Schedule resources and events with the NetWasm Scheduler engine (namespace Scheduling) - working-time calendars, dependencies of four types with lag or lead (adding, removing, changing lag or type, refusing loops), date constraints, deadlines, pinned events, backward and as-late-as-possible scheduling, calendars with breaks and exceptions, several resources per event with units, effort-driven work, split events, buffers, priorities, levelling options, milestones, progress, conflicts and lanes, levelling, critical path, undo/redo with batches (and BatchEnded), a change log, 0.7.0's resource add/rename/remove, per-event edit flags (Editable, StartEditable, DurationEditable, ResourceEditable, AllowOverlap) and EventArea limits, 0.7.0 part 2's loaded events (AddLoaded, Unload, BeginLoad, EventKeys and ChangeSet.KeyOf/IsLoad) and iCalendar files on a server (Scheduling.Ics), and the JSON server API with its event feed. Use for any scheduling logic in C#, in the browser or on a server.
 ---
 
 # The scheduling engine
@@ -161,6 +161,21 @@ it to sync a store or a server; replaying the sets onto a copy gives identical s
 costs nothing while nobody listens. Do not edit the schedule from the handler. `Schedule.Revision`
 is the current number.
 
+### Loaded events and outside ids (0.7.0 part 2)
+
+For data that comes and goes (the `SourceLoader` in `Scheduling.Sources`, see the `scheduler-data` skill):
+`schedule.AddLoaded(name, resourceId, work, notBefore)` adds an event in a slot `Unload(ids)` gave up (a new event
+under a reused id), so memory stays bounded; never unload an event an `EditHistory` step refers to. Changes made
+between `BeginLoad()` and `EndLoad()` raise sets with `IsLoad` true (data arriving, not an edit to save).
+`schedule.EventKeys` (`IEventKeys`: `KeyOf(id)`, `SourceOf(id)`) holds the outside ids; every `ChangeSet` carries
+them (`set.KeyOf(id)`, `set.SourceOf(id)`), also for removed events, so a save can name them.
+
+### iCalendar on a server
+
+`Scheduling.Ics` is netstandard2.1 too: `Ics.Import(text, new IcsImportOptions { FindZone = Ics.SystemZone,
+UtcOffset = Ics.UtcOffsetIn(zone) })` reads a .ics file (never throws; warnings by line), `Ics.AddTo(schedule, events,
+resourceOf)` places the events, `Ics.Export(schedule, range, options)` writes one. See the `scheduler-data` skill.
+
 ## Critical path
 
 - `ComputeCriticalPath()`: one backward pass; fills `LateStart`, `Slack`, `Critical` on every event.
@@ -236,9 +251,16 @@ and the request's `"levelOptions"` (`from`, `to`, `resources`, `events`, `respec
 `segments`, `bufferStart`, `bufferEnd`, and `moves` (`id`, `from`, `to`, `delayHours`, `split`). Copy `Contracts.cs` and `ProjectScheduler.cs` for your own endpoint. The
 request format is in the repository README, section "On a server".
 
+0.7.0 part 2 adds an event feed for a timeline's `JsonFeedSource` (100,000 generated events, `FeedStore.cs`):
+`GET /events?start=&end=&resources=r1,r2` answers `{ events: [{ id, name, resource, start, workHours, percentDone }],
+total }` for the events that overlap the range (at most 400 days; 400 otherwise); `GET /resources` lists
+`{ id, name }`; `POST /events/save` takes `{ added: [{ clientId, name, resource, start, workHours }], updated: [...],
+removed: [ids] }` (what `SourceLoader.Changes().ToJson()` writes) and answers `{ ids, updated, removed, unknown }`,
+`ids` mapping each client id to its new feed id (for `SourceLoader.MarkSaved`).
+
 ## Not supported yet (say so rather than work around it silently)
 
-Time zones; levelling a backward project; levelling that splits an event with buffers or splits of its own; thread safety (one schedule per request or per UI).
+Time zones in the engine (it works in wall-clock time; iCalendar files are converted at the edge); levelling a backward project; levelling that splits an event with buffers or splits of its own; thread safety (one schedule per request or per UI).
 
 ## Performance notes
 

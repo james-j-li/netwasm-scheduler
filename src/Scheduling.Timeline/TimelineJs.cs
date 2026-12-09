@@ -86,6 +86,10 @@ internal static partial class TimelineJs
     [JSImport("localNow", Module)]
     public static partial double LocalNowMs();
 
+    /// <summary>0.7.0 part 2: the browser's offset from UTC in minutes at <paramref name="utcMs"/> (ms since 1970, UTC).</summary>
+    [JSImport("localOffset", Module)]
+    public static partial double LocalOffset(double utcMs);
+
     /// <summary>Sends <paramref name="command"/> back (to <see cref="TimelineModel.Command"/>) once the next frame is painted.</summary>
     [JSImport("afterPaint", Module)]
     public static partial void AfterPaint(string command);

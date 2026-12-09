@@ -58,8 +58,47 @@ export function report(json) {
   Object.assign(perf, JSON.parse(json));
 }
 
+// 0.7.0 part 2: several timelines on one page. One is attached at a time (its listeners on, the module's state its own); the
+// others keep what attach was given and their own card, overview, minimap and strips, and the one a pointer, a finger or the
+// focus comes to is attached again (before its own handlers run: the switch listens on the document, in capture).
+const timelines = new Map(); // viewport -> { args, fx, overview, mini, aux }
+let switching = false;
+
 export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
-  detach();
+  keepState();
+  timelines.set(viewport, { args: [viewport, body, onScroll, onDrop, onSelect, onCommand], fx: null, overview: null, mini: null, aux: null });
+  attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand);
+  if (timelines.size > 1 && !switching) {
+    switching = true;
+    for (const type of ["pointerdown", "pointerover", "touchstart", "focusin", "wheel"]) {
+      document.addEventListener(type, (e) => {
+        if (type === "pointerover" && e.buttons) return; // never in the middle of a drag
+        activate(e.target?.closest?.(".tl-viewport"));
+      }, { capture: true, passive: true });
+    }
+  }
+}
+
+// Scheduling.Sources attaches the timeline it is about to change (a drop, a transfer), so what C# then calls lands there.
+globalThis.__tlActivate = (key) => activate(document.querySelector(`.tl-viewport[data-tl="${key}"]`));
+
+function keepState() {
+  const t = current && timelines.get(current);
+  if (t) Object.assign(t, { fx, overview, mini, aux });
+}
+
+function activate(viewport) {
+  const t = viewport && viewport !== current && timelines.get(viewport);
+  if (!t || !viewport.isConnected) return;
+  // The one left behind keeps no handles or card open (its C# may change it while another is attached).
+  for (const h of current?.querySelectorAll(".tl-link-handle.open, .tl-touch-grip.open, .tl-card.open") ?? []) h.classList.remove("open");
+  keepState();
+  attachCore(...t.args);
+  ({ fx, overview, mini, aux } = t);
+}
+
+function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
+  detachCore();
   current = viewport;
   currentBody = body;
   command = onCommand;
@@ -602,7 +641,22 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       hideHandle();
       hideCard();
     }
+    // 0.7.0 part 2: dragged out of a timeline that allows transfer (data-hooks "x"): Scheduling.Sources carries it on to
+    // another one (external.mjs), and here the bar goes back.
+    if (drag.mode === "move" && has("x") && !drag.others?.length && globalThis.__tlTransfer) {
+      const v = viewport.getBoundingClientRect();
+      if (e.clientX < v.left - 12 || e.clientX > v.right + 12 || e.clientY < v.top - 12 || e.clientY > v.bottom + 12) {
+        const d = drag;
+        const r = d.bar.getBoundingClientRect();
+        drag = null;
+        reset(d);
+        refreshHandle();
+        globalThis.__tlTransfer({ key: viewport.dataset.tl, id: d.id, name: d.bar.getAttribute("aria-label") ?? "", width: r.width, height: r.height, clientX: e.clientX, clientY: e.clientY, touch: !!d.touch });
+        return;
+      }
+    }
     drag.dx = drag.fixedX && (drag.mode === "move" || drag.mode === "seg") ? 0 : snap(rawX);
+    if (drag.touch && drag.mode === "move" && !drag.fixedX) { dropTarget(drag, e.clientY); drag.dx = magnet(drag, drag.dx); }
     drag.alt = e.altKey || !!drag.armPin; // Alt held (or "pin here" armed): the drop pins the bar where it lands
     if (drag.mode === "seg") {
       // One part of a split event: along its row only; on the part before it, the two join.
@@ -895,7 +949,8 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     zoomX = clientX;
     viewport.classList.add("tl-zooming");
     clearTimeout(zoomQuiet);
-    zoomQuiet = setTimeout(() => viewport.classList.remove("tl-zooming"), 180);
+    // 0.7.0 part 2: once the zoom rests, C# brings up to date the bars it left off screen while zooming ("zoomrest").
+    zoomQuiet = setTimeout(() => { viewport.classList.remove("tl-zooming"); onCommand("zoomrest"); }, 180);
     if (zoomFrame) return;
     zoomFrame = requestAnimationFrame(() => {
       zoomFrame = 0;
@@ -1218,6 +1273,11 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 }
 
 export function detach() {
+  if (current) timelines.delete(current);
+  detachCore();
+}
+
+function detachCore() {
   for (const d of detachers) d();
   detachers = [];
   current = null;
@@ -1506,6 +1566,11 @@ export function localNow() {
   return now.getTime() - now.getTimezoneOffset() * 60000;
 }
 
+// 0.7.0 part 2: the page's offset from UTC, in minutes, at a UTC time (ms since 1970): for times read from and written to files.
+export function localOffset(utcMs) {
+  return -new Date(utcMs).getTimezoneOffset();
+}
+
 export function afterPaint(cmd) {
   const send = command;
   requestAnimationFrame(() => setTimeout(() => { if (send && send === command) send(cmd); }, 0));
@@ -1624,13 +1689,20 @@ function showCard(bar) {
     parts.push(span);
   }
   card.replaceChildren(...parts);
-  // Below the bar, or above it if there is no room; kept inside the window.
+  // Below the bar, or above it if there is no room; kept inside the chart (clear of the names column, which is drawn
+  // over it: 0.7.0 part 2, a phone's narrow chart cut the card there) and inside the window.
   const r = bar.getBoundingClientRect();
+  const vp = current?.getBoundingClientRect();
+  const pane = current?.querySelector(".tl-labels")?.getBoundingClientRect();
+  const minX = Math.max(8, pane ? pane.right + 6 : (vp?.left ?? 0) + 6);
+  const maxX = Math.min(innerWidth - 8, vp ? vp.right - 6 : innerWidth - 8);
+  card.style.maxWidth = maxX - minX < 320 ? `${Math.max(160, Math.round(maxX - minX))}px` : "";
+  card.style.minWidth = maxX - minX < 200 ? "0" : "";
   const w = card.offsetWidth, h = card.offsetHeight;
   // A finger: clear of the link dots when they sit under the bar, and of the selected bar's handles.
   const gap = touchUI ? (card.dataset.room === "below" ? 44 : 14) : 8;
   const below = r.bottom + gap + h <= innerHeight;
-  card.style.left = `${Math.round(Math.max(8, Math.min(r.left, innerWidth - w - 8)))}px`;
+  card.style.left = `${Math.round(Math.max(minX, Math.min(Math.max(r.left, minX), maxX - w)))}px`;
   card.style.top = `${Math.round(below ? r.bottom + gap : Math.max(8, r.top - h - (touchUI ? 44 : 8)))}px`;
   card.dataset.side = below ? "below" : "above";
   card.classList.add("open");
@@ -1682,6 +1754,35 @@ function newBar(d, x1, e) {
 }
 
 /** The resource under the pointer: its name in the time pill, its row picked out. */
+/**
+ * 0.7.0 part 2: a finger's drag sticks to an edge of another bar on the row under it only within MAGNET px, so that a bar
+ * can be laid end to end with a neighbour; a little further and it moves on freely (an overlap is as easy as with a mouse).
+ * The row's edges are read once each time the row under the finger changes.
+ */
+const MAGNET = 6;
+function magnet(d, dx) {
+  const key = d.target?.dataset.key ?? null;
+  if (key !== d.edgesKey) {
+    d.edgesKey = key;
+    d.edges = [];
+    const row = key !== null && currentBody ? currentBody.querySelector(`.tl-row[data-key="${key}"]`) : null;
+    if (row) {
+      for (const b of row.querySelectorAll(".bar")) {
+        if (b === d.bar || d.others.includes(b) || b.dataset.id === d.id) continue;
+        const l = parseFloat(b.style.left) || 0;
+        d.edges.push(l, l + b.offsetWidth);
+      }
+    }
+  }
+  const l = d.left + dx, r = l + d.width;
+  let best = MAGNET + 1, fix = 0;
+  for (const x of d.edges) {
+    if (Math.abs(x - l) < best) { best = Math.abs(x - l); fix = x - l; }
+    if (Math.abs(x - r) < best) { best = Math.abs(x - r); fix = x - r; }
+  }
+  return best <= MAGNET ? dx + fix : dx;
+}
+
 function dropTarget(d, clientY) {
   const v = current.getBoundingClientRect();
   const label = document.elementsFromPoint(v.left + 12, clientY).find((el) => el.classList?.contains("tl-row-label"));
