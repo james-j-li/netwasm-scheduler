@@ -87,6 +87,7 @@ public sealed class SourceLoader : IEventKeys
     private readonly HashSet<int> _rowsChanged = new();
     private short[] _days = [];
     private int _waited;
+    private double _refreshMs;
     private readonly List<SourceState> _sources = new();
     private readonly Dictionary<string, int> _byKey = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _resources = new(StringComparer.Ordinal);
@@ -672,7 +673,7 @@ public sealed class SourceLoader : IEventKeys
     internal void Frame(double spent)
     {
         _frameAsked = false;
-        if (spent > 2 * _options.FrameBudget && _jobs.Count > 0 && ++_waited < 4)
+        if (spent > _options.FrameBudget / 2 && _jobs.Count > 0 && ++_waited < 4)
         {
             // A busy frame (a scroll that rendered a new chunk): the results wait a frame or two, never longer.
             AskFrame();
@@ -681,7 +682,8 @@ public sealed class SourceLoader : IEventKeys
 
         _waited = 0;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var budget = (long)(Math.Max(1, _options.FrameBudget - spent / 2) * System.Diagnostics.Stopwatch.Frequency / 1000);
+        // 0.7.0 part 3: the budget covers the timeline's refresh that the placing causes too (the last one's time stands for it).
+        var budget = (long)(Math.Max(1, _options.FrameBudget - spent - _refreshMs) * System.Diagnostics.Stopwatch.Frequency / 1000);
         var changed = false;
         var evicted = false;
         _schedule.BeginLoad();
@@ -774,7 +776,9 @@ public sealed class SourceLoader : IEventKeys
         if (changed)
         {
             Held.Value = _held;
+            var refreshStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _timeline?.Refresh(_rowsChanged);
+            _refreshMs = Math.Min(_options.FrameBudget / 2, (System.Diagnostics.Stopwatch.GetTimestamp() - refreshStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
             _rowsChanged.Clear();
             if (_held > _options.MaxEvents)
             {

@@ -142,6 +142,7 @@ for (const [name, s] of Object.entries(sections)) {
     if (!page || s.fresh) {
       if (page) await page.close();
       page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      if (process.env.INIT_JS) await page.addInitScript(process.env.INIT_JS);
       await page.goto(base + s.url);
       await page.waitForSelector('.bar', { timeout: 120000 });
       if (process.env.EXTRA_CSS) await page.addStyleTag({ content: process.env.EXTRA_CSS });

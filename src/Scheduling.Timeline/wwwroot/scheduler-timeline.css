@@ -636,7 +636,10 @@
 .tl-solid .bar.step-7 { background-color: var(--tl-step-7); --tl-fill: var(--tl-step-7); }
 .tl-compact .bar { font-size: 0.68rem; }
 /* The handles: the left edge moves the start, the right edge the end. */
-.bar::before, .bar::after { content: ""; position: absolute; top: 0; height: 100%; cursor: ew-resize; }
+/* 0.7.0 part 3: made only under the pointer (two boxes fewer per bar for style, layout and hit testing while
+   scrolling); timeline.mjs finds the edges from the pointer's place, these only give the cursor. */
+.bar::before, .bar::after { position: absolute; top: 0; height: 100%; cursor: ew-resize; }
+.bar:hover::before, .bar:hover::after { content: ""; }
 .bar::before { left: 0; width: 4px; } /* with the 3px edge beside it: the 6px timeline.mjs takes for the left edge */
 .bar::after { right: 0; width: 8px; }
 .tl-readonly .bar { cursor: default; }
@@ -645,7 +648,7 @@
 .bar.lock-s::before, .bar.lock-e::after { display: none; }
 .bar.lock-x.lock-y { cursor: not-allowed; }
 .bar.lock-x.lock-y:hover::after, .bar.lock-x.lock-y.selected::after {
-  display: block; right: 4px; top: 50%; width: 8px; height: 9px; margin-top: -5px; cursor: not-allowed; background: var(--tl-lock);
+  content: ""; display: block; right: 4px; top: 50%; width: 8px; height: 9px; margin-top: -5px; cursor: not-allowed; background: var(--tl-lock);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 9'%3E%3Cpath d='M1 4V2.5a3 3 0 0 1 6 0V4h1v5H0V4zm1.5 0h3V2.5a1.5 1.5 0 0 0-3 0z'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 9'%3E%3Cpath d='M1 4V2.5a3 3 0 0 1 6 0V4h1v5H0V4zm1.5 0h3V2.5a1.5 1.5 0 0 0-3 0z'/%3E%3C/svg%3E") center / contain no-repeat;
 }

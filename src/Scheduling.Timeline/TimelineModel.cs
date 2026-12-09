@@ -924,13 +924,31 @@ public sealed partial class TimelineModel
     /// <summary>"left,top,width,height" of the scroll box, from timeline.mjs on every scroll.</summary>
     public void OnScrollMessage(string message)
     {
-        var p = message.Split(',');
-        if (p.Length == 6)
+        // 0.7.0 part 3: read in place, without Split (no garbage on every scroll).
+        var at = 0;
+        var left = Field(message, ref at);
+        var top = Field(message, ref at);
+        var width = Field(message, ref at);
+        var height = Field(message, ref at);
+        if (at < message.Length)
         {
-            _window = (Num(p[4]), Num(p[5]));
+            _window = (Field(message, ref at), Field(message, ref at));
         }
 
-        OnScroll(Num(p[0]), Num(p[1]), Num(p[2]), Num(p[3]));
+        OnScroll(left, top, width, height);
+    }
+
+    private static double Field(string s, ref int at)
+    {
+        var end = s.IndexOf(',', at);
+        if (end < 0)
+        {
+            end = s.Length;
+        }
+
+        var v = TimeText.TryNum(s.AsSpan(at, end - at), out var n) ? n : throw new FormatException("Not a number.");
+        at = end + 1;
+        return v;
     }
 
     public void OnScroll(double left, double top, double width, double height)
