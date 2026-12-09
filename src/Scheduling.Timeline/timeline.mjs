@@ -79,6 +79,9 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   }
 }
 
+// Scheduling.Sources attaches the timeline it is about to change (a drop, a transfer), so what C# then calls lands there.
+globalThis.__tlActivate = (key) => activate(document.querySelector(`.tl-viewport[data-tl="${key}"]`));
+
 function keepState() {
   const t = current && timelines.get(current);
   if (t) Object.assign(t, { fx, overview, mini, aux });
@@ -87,6 +90,8 @@ function keepState() {
 function activate(viewport) {
   const t = viewport && viewport !== current && timelines.get(viewport);
   if (!t || !viewport.isConnected) return;
+  // The one left behind keeps no handles or card open (its C# may change it while another is attached).
+  for (const h of current?.querySelectorAll(".tl-link-handle.open, .tl-touch-grip.open, .tl-card.open") ?? []) h.classList.remove("open");
   keepState();
   attachCore(...t.args);
   ({ fx, overview, mini, aux } = t);

@@ -31,6 +31,9 @@ internal static partial class ExternalJs
     [JSImport("say", Module)]
     public static partial void Say(string text);
 
+    [JSImport("activate", Module)]
+    public static partial void Activate(int key);
+
     [JSImport("stop", Module)]
     public static partial void Stop();
 }

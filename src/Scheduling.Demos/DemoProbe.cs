@@ -347,5 +347,8 @@ public static class DemoOptions
             ValidRange = o.ValidRange,
             HiddenDays = o.HiddenDays,
             VisibleHours = o.VisibleHours,
+            AllowEventTransfer = o.AllowEventTransfer,
+            OnEventLeave = o.OnEventLeave,
+            OnEventReceive = o.OnEventReceive,
         };
 }

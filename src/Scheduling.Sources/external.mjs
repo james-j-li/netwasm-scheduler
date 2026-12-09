@@ -312,6 +312,11 @@ export function say(text) {
   requestAnimationFrame(() => { live.textContent = text; });
 }
 
+/** Attaches timeline key in timeline.mjs (several on a page: one is attached at a time) before C# changes it. */
+export function activate(key) {
+  globalThis.__tlActivate?.(String(key));
+}
+
 /** Ends a keyboard carry from C# (nothing to carry, or no timeline). */
 export function stop() {
   const item = carry?.item;

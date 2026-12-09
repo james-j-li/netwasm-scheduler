@@ -384,9 +384,12 @@ public sealed class ExternalDrag : IDisposable
         {
             // Another timeline's event: created here (one undo here), deleted there (one undo there).
             var e = from.Schedule.Events[c.EventId];
+            ExternalJs.Activate(m.InstanceKey);
             if (m.Create(args.ResourceId, args.SnappedTime, e.Work, e.Name) is int made)
             {
+                ExternalJs.Activate(from.InstanceKey);
                 from.Delete(c.EventId);
+                ExternalJs.Activate(m.InstanceKey);
                 var moved = new EventTransferArgs(from, m, c.EventId, made, e.Name, args.ResourceId, m.Schedule.Events[made].Start, e.Work, c.Touch);
                 from.Options.OnEventLeave?.Invoke(moved);
                 m.Options.OnEventReceive?.Invoke(moved);
@@ -407,6 +410,7 @@ public sealed class ExternalDrag : IDisposable
 
         if (args.Create is { } create)
         {
+            ExternalJs.Activate(m.InstanceKey);
             args.CreatedId = m.Create(args.ResourceId, args.SnappedTime, create.Work, create.Name);
         }
 

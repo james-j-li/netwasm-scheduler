@@ -70,4 +70,6 @@ internal static class ExternalJs
     public static void Say(string text) => Calls.Add("say " + text);
 
     public static void Stop() => Calls.Add("stop");
+
+    public static void Activate(int key) => Calls.Add("activate " + key);
 }

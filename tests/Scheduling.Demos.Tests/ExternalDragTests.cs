@@ -112,7 +112,9 @@ public class ExternalDragTests
         var x = F(b.X(Monday.AddDays(2)));
         var y = F(b.RowBounds(1).Top + 5);
         ExternalDrag.Command("t:" + a.InstanceKey + ":0:0:Survey");
-        Assert.Contains(ExternalJs.Calls, c => c == "targets " + b.InstanceKey);    // not the closed one
+        var targets = ExternalJs.Calls.Last(c => c.StartsWith("targets ", StringComparison.Ordinal))[8..].Split(',');
+        Assert.Contains(b.InstanceKey.ToString(CultureInfo.InvariantCulture), targets);
+        Assert.DoesNotContain(closed.InstanceKey.ToString(CultureInfo.InvariantCulture), targets);  // it does not allow transfer
         ExternalDrag.Command("drop:" + b.InstanceKey + ":" + x + ":" + y);
         Assert.True(a.Schedule.Events[0].IsRemoved);
         Assert.Equal(2, b.Schedule.EventCount);

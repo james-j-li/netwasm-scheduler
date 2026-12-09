@@ -226,12 +226,36 @@ internal static class Gallery
                         Button(Type("button"), Id("g-reset"), Class("btn"), Attr("title", "Build this demo again from the start"), OnClick(() => reset.Value = reset.Peek() + 1), "Reset demo")),
                     El("ol", [.. steps])),
             run.Controls.Count == 0 ? Spread() : Div([Class("g-controls"), Attr("aria-label", "Controls"), .. Controls(run.Controls)]),
+            run.Items is { } items
+                ? Div(
+                    Class("g-items-wrap"),
+                    run.ItemsTitle is { } it ? El("h2", Class("g-items-title"), it) : Spread(),
+                    El("ul",
+                        Class("g-items"),
+                        Attr("aria-label", run.ItemsTitle ?? "Items"),
+                        Each(items, i => i, i => El("li",
+                            Class("g-item"),
+                            Attr("data-drag-key", i.Key),
+                            Attr("data-drag-label", i.Label),
+                            Span(Class("g-item-name"), i.Label),
+                            i.Detail.Length > 0 ? Span(Class("g-item-detail"), i.Detail) : Spread()))))
+                : Spread(),
+            run.Titles is { } titles ? El("h2", Class("g-box-title"), titles.First) : Spread(),
             demo.HasTimeline
                 ? Div(
                     Class(() => "g-box " + (run.BoxClass?.Invoke() ?? "")),
                     Attr("data-demo-box", ""),
                     Style(() => "height:" + TimeText.Int(BoxHeight(demo, run.Model)) + "px;" + (run.BoxStyle?.Invoke() ?? "")),
                     new TimelineView(run.Model).Render())
+                : Spread(),
+            run.Second is { } second
+                ? Div(
+                    run.Titles is { } t2 ? El("h2", Class("g-box-title"), t2.Second) : Spread(),
+                    Div(
+                        Class("g-box"),
+                        Attr("data-demo-box2", ""),
+                        Style(() => "height:" + TimeText.Int(BoxHeight(demo, second)) + "px;"),
+                        new TimelineView(second).Render()))
                 : Spread(),
             run.Css is { } css ? El("style", Text(css)) : Spread(),
             run.Notes is { } notes ? P(Class("g-notes"), Id("g-notes"), Attr("role", "status"), Attr("aria-live", "polite"), Text(notes)) : Spread(),

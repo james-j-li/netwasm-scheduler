@@ -33,7 +33,7 @@ public static class DemoCatalog
     private static FeatureDemo[]? s_all;
 
     /// <summary>The groups, in order.</summary>
-    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation, Touch, Callbacks, Limits, Sources];
+    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation, Touch, Callbacks, Limits, Sources, ExternalDrag];
 
     /// <summary>Every demo, in order: by group, then as the group lists them.</summary>
     public static IReadOnlyList<FeatureDemo> All => s_all ??=
@@ -51,6 +51,7 @@ public static class DemoCatalog
         .. CallbackDemos.All(),
         .. LimitDemos.All(),
         .. SourceDemos.All(),
+        .. ExternalDemos.All(),
     ];
 
     /// <summary>The demo with this id, or null.</summary>

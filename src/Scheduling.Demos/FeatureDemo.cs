@@ -150,6 +150,21 @@ public sealed class DemoInstance(Schedule schedule, TimelineModel model)
     /// </summary>
     public Func<string>? Css { get; init; }
 
+    /// <summary>
+    /// 0.7.0 part 2: a list of items to drag onto the timeline, shown above it (reactive; each item an element with
+    /// <c>data-drag-key</c> inside <c>.g-items</c>, for <c>ExternalDrag.Make(".g-items [data-drag-key]", ...)</c>).
+    /// </summary>
+    public Func<IReadOnlyList<DemoItem>>? Items { get; init; }
+
+    /// <summary>0.7.0 part 2: the heading over <see cref="Items"/>.</summary>
+    public string? ItemsTitle { get; init; }
+
+    /// <summary>0.7.0 part 2: a second timeline, shown under the first in its own box (<c>[data-demo-box2]</c>).</summary>
+    public TimelineModel? Second { get; init; }
+
+    /// <summary>0.7.0 part 2: the headings over the two timelines when there is a <see cref="Second"/>.</summary>
+    public (string First, string Second)? Titles { get; init; }
+
     /// <summary>The demo this was built from (set by <see cref="FeatureDemo.Start"/>).</summary>
     public FeatureDemo Demo { get; internal set; } = null!;
 
@@ -187,6 +202,16 @@ public sealed class DemoInstance(Schedule schedule, TimelineModel model)
             return n;
         }
     }
+}
+
+/// <summary>0.7.0 part 2: an item of <see cref="DemoInstance.Items"/>: its key (<c>data-drag-key</c>), its name and a detail line.</summary>
+public sealed class DemoItem(string key, string label, string detail = "")
+{
+    public string Key { get; } = key;
+
+    public string Label { get; } = label;
+
+    public string Detail { get; } = detail;
 }
 
 /// <summary>A small menu or form at a client point, drawn by the host: a title and controls.</summary>
