@@ -2146,6 +2146,47 @@ if (hasGallery) {
   results['hidden: drag across the fold'] = dragStats;
   check(dragged >= 4 && dragStats.over33 === 0, `hidden: dragging on the folded axis paints every frame in time (${dragged} drags, ${dragStats.over33} of ${dragStats.n} over 33 ms, max ${ms(dragStats.max)})`);
   check(landedVisible === dragged, `hidden: every drop lands on a day and an hour that show (${landedVisible} of ${dragged})`);
+  // Across the seam: a bar that starts on a Friday, dragged exactly one day's width, starts on the Monday after at the
+  // same place in the day (the weekend has no width, the hours are folded the same way on both days).
+  let seamMoved = 0, seamExact = 0;
+  const seamLog = [];
+  for (let i = 0; i < 14 && seamMoved < 4; i++) {
+    const b = await hp.evaluate((i) => {
+      const vp = document.querySelector('.tl-viewport');
+      vp.scrollTop = 300 + i * 650;
+      const v = vp.getBoundingClientRect();
+      const body = document.querySelector('.tl-body');
+      const [va, vb] = body.dataset.valid.split(',').map(Number);
+      const bl = body.getBoundingClientRect().left;
+      const fridays = [...document.querySelectorAll('.tl-tick')].map((t) => ({ t: t.textContent.trim(), r: t.getBoundingClientRect() })).filter((t) => /^Fri \d/.test(t.t));
+      const bars = [...document.querySelectorAll('.tl-body .bar:not(.milestone):not(.seam):not(.selected)')].map((b) => ({ id: b.dataset.id, r: b.getBoundingClientRect() }))
+        .filter((b) => b.r.width > 30 && b.r.left - bl > va + 4 && b.r.right - bl + 600 < vb && b.r.top > v.top + 120 && b.r.bottom < v.bottom - 60)
+        .map((b) => ({ ...b, fri: fridays.find((t) => b.r.left >= t.r.left + 2 && b.r.left < t.r.right - 2) }))
+        .filter((b) => b.fri && b.fri.r.right + b.fri.r.width < v.right - 40);
+      const b = bars[0];
+      return b ? { id: b.id, x: b.r.left + Math.min(20, b.r.width / 2), y: b.r.top + b.r.height / 2, off: b.r.left - b.fri.r.left, day: b.fri.r.width, from: b.fri.t } : null;
+    }, i);
+    if (!b) continue;
+    await hp.waitForTimeout(150);
+    const before = await hp.evaluate(() => document.querySelector('#bench-status')?.textContent ?? '');
+    await hp.mouse.move(b.x, b.y);
+    await hp.mouse.down();
+    await hp.mouse.move(b.x + b.day, b.y, { steps: 20 });
+    await hp.mouse.up();
+    await hp.waitForTimeout(300);
+    const after = await hp.evaluate((id) => {
+      const r = document.querySelector(`.tl-body .bar[data-id="${id}"]`)?.getBoundingClientRect();
+      const t = r && [...document.querySelectorAll('.tl-tick')].map((t) => ({ t: t.textContent.trim(), r: t.getBoundingClientRect() })).find((t) => /^[A-Z][a-z]{2} \d/.test(t.t) && r.left >= t.r.left - 0.5 && r.left < t.r.right - 0.5);
+      return { day: t?.t ?? '?', off: t ? r.left - t.r.left : NaN, status: document.querySelector('#bench-status')?.textContent ?? '' };
+    }, b.id);
+    if (/^Moved/.test(after.status) && after.status !== before) {
+      seamMoved++;
+      if (/^Mon /.test(after.day) && Math.abs(after.off - b.off) <= 1) seamExact++;
+      seamLog.push(`${b.from} +${b.off.toFixed(0)} px → ${after.day} +${after.off.toFixed(0)} px`);
+    }
+    await hp.keyboard.press('Escape');
+  }
+  check(seamMoved >= 3 && seamExact === seamMoved, `hidden: a bar dragged a day from a Friday starts on the Monday at the same time of day (${seamExact} of ${seamMoved}: ${seamLog.slice(0, 3).join('; ')})`);
   // The valid range: the scroll stops at its ends (a little of the hatch shows), and Home on the minimap too.
   const ends = await hp.evaluate(async () => {
     const vp = document.querySelector('.tl-viewport'), body = document.querySelector('.tl-body');
