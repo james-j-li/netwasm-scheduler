@@ -49,9 +49,11 @@ internal static class ExportDemos
             for (var k = 0; k < jobs; k++)
             {
                 var name = Jobs[(i + k) % Jobs.Length] + (k == 2 && i == 1 ? ", flat 4 \"B\"" : "");
-                schedule.AddEvent(name, i, TimeSpan.FromHours(3 + (i * 5 + k * 3) % 5), at);
-                at = at.AddDays(1 + (i + k) % 2);
-                while (at.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+                var work = TimeSpan.FromHours(10 + (i * 5 + k * 3) % 7);                         // a day and a bit to two days
+                schedule.AddEvent(name, i, work, at);
+                var end = schedule.Calendar.AddWork(at, work);
+                at = at.AddDays(2 + (i + k) % 2);
+                while (at.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || at < end)
                 {
                     at = at.AddDays(1);
                 }

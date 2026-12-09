@@ -759,6 +759,9 @@ public sealed partial class TimelineModel
     /// <summary>Touched after the engine changes events: everything that reads it recomputes.</summary>
     public Signal<int> Revision { get; } = new(0);
 
+    // 0.7.0 part 2: touched by Refresh(resources) when a loader's events move the project's end, which Revision does not cover.
+    private readonly Signal<int> _ends = new(0);
+
     /// <summary>Touched when row heights change (a resource gained or lost a lane, or the density changed).</summary>
     public Signal<int> Layout { get; } = new(0);
 
@@ -1373,6 +1376,7 @@ public sealed partial class TimelineModel
         {
             _ = Revision.Value;
             _ = Scale.Value;
+            _ = _ends.Value;
             // Scheduled backward from a deadline, the date that comes out is the start.
             return F(X(Schedule.Direction == ScheduleDirection.Backward ? Schedule.FirstStart : Schedule.ProjectEnd));
         }
@@ -1383,6 +1387,7 @@ public sealed partial class TimelineModel
         get
         {
             _ = Revision.Value;
+            _ = _ends.Value;
             return Schedule.Direction == ScheduleDirection.Backward
                 ? "Starts " + TimeText.DateAndTime(Schedule.FirstStart)
                 : "Ends " + TimeText.DateAndTime(Schedule.ProjectEnd);

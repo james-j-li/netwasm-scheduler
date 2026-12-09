@@ -1370,7 +1370,7 @@ for (let i = 0; i < 30 && !(await done(3)); i++) {
   await scrollBy(2500, 250);
   heldMax = Math.max(heldMax, await page.evaluate(() => Number((document.querySelector('#g-notes')?.textContent.match(/([\d,]+) events held/)?.[1] ?? '0').replace(/,/g, ''))));
 }
-check(shimmer > 0 && ll1 && ll2 && await tick(3) && heldMax <= 400, `Sources (lazy-loading): the header shimmers (${shimmer} bands), a slow load lands, far on the first weeks are dropped and at most ${heldMax} of 400 are held`);
+check(shimmer > 0 && ll1 && ll2 && await tick(3) && heldMax <= 160, `Sources (lazy-loading): the header shimmers (${shimmer} bands), a slow load lands, far on the first weeks are dropped and at most ${heldMax} of 160 are held`);
 // Sources (load-retry): the server goes down after its first answer; a scroll fails; server on and Retry; a scroll loads.
 await open('load-retry');
 await scrollBy(2500, 600);

@@ -53,6 +53,12 @@ public sealed partial class TimelineModel
             ClearSelection();
         }
 
+        if (Schedule.ProjectEnd != _endSeen)
+        {
+            _endSeen = Schedule.ProjectEnd;
+            _ends.Value = _ends.Peek() + 1;
+        }
+
         if (resources is null || moved || OverviewMode)
         {
             Revision.Value = Revision.Peek() + 1;
@@ -67,6 +73,8 @@ public sealed partial class TimelineModel
             }
         }
     }
+
+    private DateTime _endSeen;
 
     /// <summary>0.7.0 part 2: the time at body x, snapped as a drag snaps it (to the zoom's step, or the folded axis's).</summary>
     public DateTime SnappedTimeAt(double x) => SnapTime(x);

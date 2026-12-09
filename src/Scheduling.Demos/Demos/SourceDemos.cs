@@ -49,27 +49,34 @@ internal static class SourceDemos
     private static readonly string[] Jobs = ["Survey", "Install", "Inspect", "Repair", "Wire", "Paint", "Test", "Fit out"];
 
     /// <summary>
-    /// A made-up job list without end: per crew and working day, one or two jobs, the same each time a day is asked for. The
-    /// id says crew and day, so a day fetched twice gives the same ids.
+    /// A made-up job list without end: per crew, a job of two working days, then a day off, again and again (the crews take
+    /// turns), the same each time a day is asked for. The id says crew and day, so a day fetched twice gives the same ids.
     /// </summary>
     internal static List<SourceEvent> JobsIn(SourceRange range, int crews, DateTime origin, string prefix = "")
     {
         var list = new List<SourceEvent>();
-        for (var day = range.Start.Date.AddDays(-2); day < range.End; day = day.AddDays(1))
+        for (var day = range.Start.Date.AddDays(-4); day < range.End; day = day.AddDays(1))
         {
-            if (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+            var w = WorkingDay(day, origin);
+            if (w < 0)
             {
-                continue;
+                continue;                                                                         // a weekend, or before the axis starts
             }
 
             var n = (int)((day - origin.Date).Ticks / TimeSpan.TicksPerDay);
+            var next = day.AddDays(day.DayOfWeek == DayOfWeek.Friday ? 3 : 1);
             for (var c = 0; c < crews; c++)
             {
+                if (Mod3(w + c) != 0)
+                {
+                    continue;                                                                     // the second day of a job, or the day off
+                }
+
                 var seed = (n * 7 + c * 13) & 0x7fffffff;
-                var hours = 2 + seed % 4;                                                       // done by the end of the day: no overlaps
-                var start = day.AddHours(8 + seed % 2);
+                var hours = 18 - seed % 2;                                                        // a working day is 9 hours: no overlaps
+                var start = day.AddHours(8);
                 var e = new SourceEvent(prefix + (c * 100000 + n), Jobs[(seed + c) % Jobs.Length] + " " + (n + 1), TimeText.Int(c), start, TimeSpan.FromHours(hours));
-                if (range.Overlaps(start, start.AddHours(hours)))
+                if (range.Overlaps(start, next.AddHours(8 + hours - 9)))
                 {
                     list.Add(e);
                 }
@@ -78,6 +85,21 @@ internal static class SourceDemos
 
         return list;
     }
+
+    // Working days (Monday to Friday) counted from the origin's Monday; int.MinValue for a weekend day.
+    private static int WorkingDay(DateTime day, DateTime origin)
+    {
+        if (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+        {
+            return int.MinValue;
+        }
+
+        var n = (int)((day.Date - origin.Date).Ticks / TimeSpan.TicksPerDay);
+        var weeks = n >= 0 ? n / 7 : -((6 - n) / 7);
+        return weeks * 5 + (int)day.DayOfWeek - 1;
+    }
+
+    private static int Mod3(int x) => ((x % 3) + 3) % 3;
 
     private static Schedule Rows(DemoContext ctx, int rows)
     {
@@ -146,7 +168,7 @@ internal static class SourceDemos
         var loader = new SourceLoader(schedule, new SourceLoaderOptions
         {
             End = ctx.Now.AddDays(365),
-            MaxEvents = 400,                                                                      // past it, the farthest weeks go
+            MaxEvents = 160,                                                                      // past it, the farthest weeks go
             OnLoading = busy => status.Value = busy ? "Loading…" : "",                            // a quiet word, never a spinner
             OnSourceLoaded = a => Loaded(probe, delay, held, ctx.Now),                            // snippet-hide
         });
@@ -161,7 +183,7 @@ internal static class SourceDemos
         // </snippet>
         return new DemoInstance(schedule, timeline)
         {
-            Notes = () => status.Value + (status.Value.Length > 0 ? " " : "") + Held(loader, timeline, " (cap 400)")(),
+            Notes = () => status.Value + (status.Value.Length > 0 ? " " : "") + Held(loader, timeline, " (cap 160)")(),
             Controls =
             [
                 new DemoSlider("Delay", 0, 2000, 100, () => delay.Value, v => delay.Value = v) { Text = () => TimeText.Int((int)delay.Value) + " ms", Title = "How long the source takes to answer" },
@@ -271,23 +293,26 @@ internal static class SourceDemos
         };
     }
 
-    // A delivery to each crew every few days, in the afternoon.
+    // A delivery on every other day off of each crew, at noon: a milestone (no work), read-only.
     private static List<SourceEvent> Deliveries(SourceRange range, DateTime origin)
     {
         var list = new List<SourceEvent>();
         for (var day = range.Start.Date.AddDays(-1); day < range.End; day = day.AddDays(1))
         {
-            var n = (int)((day - origin.Date).Ticks / TimeSpan.TicksPerDay);
-            if (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || n % 3 != 1)
+            var w = WorkingDay(day, origin);
+            if (w == int.MinValue)
             {
                 continue;
             }
 
-            var crew = n % 3;
-            var start = day.AddHours(15.5);                                                       // after the crew's job
-            if (range.Overlaps(start, start.AddHours(2)))
+            var n = (int)((day - origin.Date).Ticks / TimeSpan.TicksPerDay);
+            for (var c = 0; c < 3; c++)
             {
-                list.Add(new SourceEvent("d" + n, "Delivery " + (n + 1), TimeText.Int(crew), start, TimeSpan.FromHours(1.5)));
+                var at = day.AddHours(12);
+                if (Mod3(w + c) == 2 && (w + c + 300) / 3 % 2 == 0 && at >= range.Start && at < range.End)
+                {
+                    list.Add(new SourceEvent("d" + (c * 100000 + n), "Delivery", TimeText.Int(c), at, TimeSpan.Zero));
+                }
             }
         }
 

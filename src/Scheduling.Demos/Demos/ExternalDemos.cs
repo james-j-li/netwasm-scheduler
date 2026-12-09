@@ -40,8 +40,8 @@ internal static class ExternalDemos
 
     private static readonly Job[] Jobs =
     [
-        new("Survey loft", 4, false), new("Fit kitchen", 16, true), new("Strip wallpaper", 8, false),
-        new("Fit wardrobe", 8, true), new("Paint hall", 12, false), new("Tile bathroom", 16, false),
+        new("Survey loft", 10, false), new("Fit kitchen", 16, true), new("Strip wallpaper", 10, false),
+        new("Fit wardrobe", 10, true), new("Paint hall", 12, false), new("Tile bathroom", 16, false),
     ];
 
     private static Schedule Crewed(DemoContext ctx)
@@ -52,7 +52,7 @@ internal static class ExternalDemos
             schedule.AddResource(crew);
         }
 
-        schedule.AddEvent("Booked visit", 0, TimeSpan.FromHours(6), ctx.Now.Date.AddHours(9));
+        schedule.AddEvent("Booked visit", 0, TimeSpan.FromHours(10), ctx.Now.Date.AddHours(9));
         schedule.AddEvent("Booked repair", 1, TimeSpan.FromHours(10), ctx.Now.Date.AddDays(1).AddHours(10));
         schedule.AddEvent("Booked fitting", 2, TimeSpan.FromHours(12), ctx.Now.Date.AddDays(2).AddHours(8));
         schedule.ScheduleAll();
@@ -184,16 +184,16 @@ internal static class ExternalDemos
     {
         var day = now.Date;
         var asked = requests.AddResource("Asked for");
-        requests.AddEvent("Boiler service", asked.Id, TimeSpan.FromHours(6), day.AddHours(9));
+        requests.AddEvent("Boiler service", asked.Id, TimeSpan.FromHours(10), day.AddHours(9));
         requests.AddEvent("Fence repair", asked.Id, TimeSpan.FromHours(10), day.AddDays(2).AddHours(9));
-        requests.AddEvent("Gutter clean", asked.Id, TimeSpan.FromHours(8), day.AddDays(4).AddHours(9));
+        requests.AddEvent("Gutter clean", asked.Id, TimeSpan.FromHours(10), day.AddDays(4).AddHours(9));
         requests.ScheduleAll();
         foreach (var crew in Crews)
         {
             plan.AddResource(crew);
         }
 
-        plan.AddEvent("Booked visit", 0, TimeSpan.FromHours(8), day.AddHours(9));
+        plan.AddEvent("Booked visit", 0, TimeSpan.FromHours(10), day.AddHours(9));
         plan.AddEvent("Booked fitting", 2, TimeSpan.FromHours(12), day.AddDays(1).AddHours(8));
         plan.ScheduleAll();
     }
