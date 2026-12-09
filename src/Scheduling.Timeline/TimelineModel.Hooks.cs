@@ -473,7 +473,7 @@ public sealed partial class TimelineModel
             args.Width = Num(p[7]);
             args.Height = Num(p[8]);
             _range = args;
-            m.LastAction.Value = "Selected " + TimeText.DateAndTime(args.Start) + " – " + TimeText.DateAndTime(args.End) + " on " + m.Schedule.Resources[args.ResourceId].Name + ".";
+            m.LastAction.Value = "Selected " + m.When(args.Start) + " – " + m.When(args.End) + " on " + m.Schedule.Resources[args.ResourceId].Name + ".";
             m.Options.OnSelect?.Invoke(args);
         }
 

@@ -71,7 +71,7 @@ public sealed partial class TimelineModel
 
         _splitAt = at;
         _splitGap = gap;
-        return EventEdit(eventId, 5, 0, 0, $"Split “{e.Name}” at {TimeText.DateAndTime(at)}");
+        return EventEdit(eventId, 5, 0, 0, $"Split “{e.Name}” at {When(at)}");
     }
 
     /// <summary>Joins a split event's parts again: one piece, no pauses. One undo.</summary>
@@ -166,7 +166,7 @@ public sealed partial class TimelineModel
         var what = result.Moves.Count == 0
             ? "Nothing to level with these options"
             : string.Create(CultureInfo.InvariantCulture,
-                $"Levelled: {TimeText.Thousands(result.Moves.Count)} moved{(split > 0 ? ", " + TimeText.Int(split) + " split" : "")}; the project ends {TimeText.DateAndTime(Schedule.ProjectEnd)} (was {TimeText.DateAndTime(endBefore)})");
+                $"Levelled: {TimeText.Thousands(result.Moves.Count)} moved{(split > 0 ? ", " + TimeText.Int(split) + " split" : "")}; the project ends {When(Schedule.ProjectEnd)} (was {When(endBefore)})");
         AfterEdit(result.Delayed, what, sw, "level");
         return result;
     }

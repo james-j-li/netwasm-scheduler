@@ -235,12 +235,12 @@ public sealed partial class TimelineModel : IRulesWatcher
             var text = "";
             if (area.From is { } from)
             {
-                text = "after " + TimeText.DateAndTime(from);
+                text = "after " + m.When(from);
             }
 
             if (area.To is { } to)
             {
-                text += (text.Length == 0 ? "" : ", ") + "before " + TimeText.DateAndTime(to);
+                text += (text.Length == 0 ? "" : ", ") + "before " + m.When(to);
             }
 
             if (area.ResourceIds is { Count: > 0 } ids)

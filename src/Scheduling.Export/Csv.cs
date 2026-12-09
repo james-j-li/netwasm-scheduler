@@ -84,7 +84,7 @@ public static partial class TimelineExport
             var name = schedule.Resources[resource].Name;
             foreach (var e in events)
             {
-                csv.Text(name).Text(e.Name).Raw(Stamp(e.Start)).Raw(Stamp(e.End))
+                csv.Text(name).Text(e.Name).Raw(Stamp(schedule.ToDisplay(e.Start))).Raw(Stamp(schedule.ToDisplay(e.End)))
                     .Raw(TimeText.Num(e.Work.TotalHours, 2)).Raw(TimeText.Num(e.PercentDone * 100, 1))
                     .Text(schedule.EventKeys?.KeyOf(e.Id) ?? TimeText.Int(e.Id));
                 foreach (var (_, value) in options.EventColumns ?? [])

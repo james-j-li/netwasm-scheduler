@@ -527,7 +527,7 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       const grid = parseFloat(viewport.style.getPropertyValue("--tl-grid-width")) || 220;
       const zone = 36, max = 16;
       const { clientX: x, clientY: y } = d.last;
-      const left = v.left + grid, top = v.top + 52;
+      const left = v.left + grid, top = v.top + headOf(viewport);
       const vx = x < left + zone ? -Math.ceil(((left + zone - x) / zone) * max) : x > v.right - zone ? Math.ceil(((x - v.right + zone) / zone) * max) : 0;
       const vy = y < top + zone ? -Math.ceil(((top + zone - y) / zone) * max) : y > v.bottom - zone ? Math.ceil(((y - v.bottom + zone) / zone) * max) : 0;
       if (!vx && !vy) return;
@@ -1114,7 +1114,7 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     el.classList.add("focused");
     el.focus({ preventScroll: true });
     const v = viewport.getBoundingClientRect(), r = el.getBoundingClientRect();
-    const head = 52;
+    const head = headOf(viewport);
     if (r.top < v.top + head) viewport.scrollTop -= v.top + head - r.top;
     else if (r.bottom > v.bottom) viewport.scrollTop += r.bottom - v.bottom;
   };
@@ -1124,7 +1124,7 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     // The pane itself took focus (Tab): the browser may have scrolled to show it; put that back, and
     // hand the focus to the first row on screen.
     if (viewport.scrollTop !== lastTop) viewport.scrollTop = lastTop;
-    const top = viewport.getBoundingClientRect().top + 52;
+    const top = viewport.getBoundingClientRect().top + headOf(viewport);
     const first = rowsOf().filter((r) => r.getBoundingClientRect().bottom > top).sort((a, b) => indexOf(a) - indexOf(b))[0];
     if (first) { pane.setAttribute("tabindex", "-1"); focusRow(first); }
   };
@@ -1752,7 +1752,7 @@ function newBar(d, x1, e) {
   d.ghost.style.left = `${left}px`;
   d.ghost.style.width = `${Math.max(2, width)}px`;
   const pph = Number(currentBody.dataset.pxPerHour);
-  const at = (x) => timeFormat.format(new Date(msAt(x, pph))).replace(",", "");
+  const at = (x) => whenText(msAt(x, pph), currentBody);
   fx.pill.textContent = `New event · ${at(left)} – ${at(left + width).replace(/^\w+ \d+ \w+ /, "")}`;
   fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
   fx.pill.style.top = `${Math.round(e.clientY + 18)}px`;
@@ -1813,6 +1813,11 @@ const validOf = numbersOf(), foldOf = numbersOf();
  * the hidden days as bits by weekday, the visible hours) as C#'s RangeLimits works it out: hours fold at 6 px an hour and
  * closer, stretched over the day's width; hidden days have no width.
  */
+// 0.7.0 part 3: the header's height (52 px; 74 with a second zone's row), from the viewport's data-head.
+function headOf(vp) {
+  return Number(vp?.dataset.head) || 52;
+}
+
 function msAt(x, pph) {
   const origin = fx?.origin ?? 0;
   const fold = currentBody?.dataset.fold;
@@ -1830,13 +1835,24 @@ function msAt(x, pph) {
 }
 
 const timeFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+// 0.7.0 part 3: a schedule of UTC instants shown in a zone (the viewport's data-zone): the same text in that zone.
+const zoneFormats = new Map();
+function whenText(ms, el) {
+  const zone = el?.closest(".tl-viewport")?.dataset.zone;
+  let f = timeFormat;
+  if (zone) {
+    f = zoneFormats.get(zone);
+    if (!f) zoneFormats.set(zone, (f = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: zone })));
+  }
+  return f.format(new Date(ms)).replace(",", "");
+}
 
 /** Beside the pointer: when the bar would start (or end, resizing), and where. */
 function dragTime(d, e) {
   if (!fx) return;
   const pph = Number(currentBody.dataset.pxPerHour);
   const x = d.mode === "resize" ? d.left + Math.max(4, d.width + d.dx) : d.mode === "seg" ? d.left + d.seg.offsetLeft + d.dx : d.left + d.dx;
-  const when = timeFormat.format(new Date(msAt(x, pph))).replace(",", "");
+  const when = whenText(msAt(x, pph), currentBody);
   const where = d.mode === "move" ? d.target?.querySelector(".tl-row-name")?.textContent : null;
   fx.pill.textContent = d.mode === "seg" ? `Part ${Number(d.seg.dataset.seg) + 1} starts ${when}` : d.mode === "move" ? `${d.alt ? "Pin at" : "Not before"} ${when}${where ? " · " + where : ""}` : d.mode === "start" ? `Starts ${when}, same end` : `Ends ${when}`;
   fx.pill.style.left = `${Math.round(Math.min(e.clientX + 14, innerWidth - fx.pill.offsetWidth - 8))}px`;
@@ -2493,7 +2509,7 @@ function minimapPlace() {
   m.frame.style.transform = `translateX(${Math.round(Math.min(x, w - fw))}px)`;
   m.frame.style.width = `${Math.round(fw)}px`;
   const pph = Number(body.dataset.pxPerHour) || 1;
-  const at = (px) => timeFormat.format(new Date(msAt(px, pph))).replace(",", "");
+  const at = (px) => whenText(msAt(px, pph), body);
   const text = `${at(vp.scrollLeft)} – ${at(vp.scrollLeft + visible)}`;
   if (m.frame.getAttribute("aria-valuetext") !== text) {
     m.frame.setAttribute("aria-valuetext", text);
@@ -2662,7 +2678,7 @@ function drawAux() {
   if (!a.strips.length) {
     hc.host.style.display = "none";
   } else {
-    const head = 52;
+    const head = headOf(vp);
     const h = Math.max(0, vp.clientHeight - head);
     hc.host.style.display = "block";
     hc.host.style.transform = `translate(${left}px, ${top}px)`;

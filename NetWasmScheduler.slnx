@@ -5,6 +5,7 @@
     <Project Path="src/Scheduling.Sources/Scheduling.Sources.csproj" />
     <Project Path="src/Scheduling.Ics/Scheduling.Ics.csproj" />
     <Project Path="src/Scheduling.Recurrence/Scheduling.Recurrence.csproj" />
+    <Project Path="src/Scheduling.TimeZones/Scheduling.TimeZones.csproj" />
     <Project Path="src/Scheduling.Export/Scheduling.Export.csproj" />
     <Project Path="src/Scheduling.Demos/Scheduling.Demos.csproj" />
     <Project Path="src/Scheduling.Web/Scheduling.Web.csproj" />

@@ -371,14 +371,28 @@ public sealed partial class TimelineModel
         var (minor, major) = UnitsAt(pph);
         var from = TimeAt(w.X0);
         var to = TimeAt(w.X1);
-        var today = Now().Date;
+        var today = Shown(Now()).Date;
         var ticks = new List<Tick>();
-        if (major != minor)
+        _ = _zoneVersion.Value;
+        if (DisplayZone is { } zone && _fold is null)
+        {
+            if (major != minor)
+            {
+                AddZoneTicks(ticks, zone, major, true, from, to, pph, today, true);
+            }
+
+            AddZoneTicks(ticks, zone, minor, false, from, to, pph, today, true);
+        }
+        else if (major != minor)
         {
             AddTicks(ticks, major, true, from, to, pph, today);
         }
 
-        AddTicks(ticks, minor, false, from, to, pph, today);
+        if (DisplayZone is null || _fold is not null)
+        {
+            AddTicks(ticks, minor, false, from, to, pph, today);
+        }
+
         (_ticks, _nextTicks) = (_nextTicks, _ticks);
         _nextTicks.Clear();
         return ticks;
@@ -396,6 +410,19 @@ public sealed partial class TimelineModel
         var ticks = new List<Tick>();
         foreach (var (unit, isMajor) in major != minor ? [(major, true), (minor, false)] : new[] { (minor, false) })
         {
+            if (DisplayZone is { } zone && _fold is null)
+            {
+                // 0.7.0 part 3: in the display zone (exports).
+                var at = ticks.Count;
+                AddZoneTicks(ticks, zone, unit, isMajor, from, to, pph, default, false);
+                for (var i = at; i < ticks.Count; i++)
+                {
+                    ticks[i] = ticks[i] with { X = ticks[i].X / scale, Width = ticks[i].Width / scale };
+                }
+
+                continue;
+            }
+
             for (var t = Floor(from, unit); t < to; t = Next(t, unit))
             {
                 var x = X(t);

@@ -154,9 +154,9 @@ public sealed partial class TimelineModel
                     ? m.Schedule.CalendarOf(e).SubtractWork(date, e.Duration)
                     : date;
                 Raise(hook, ConflictKind.Constraint, broken, focus != broken && focus >= 0 ? focus : null,
-                    "“" + e.Name + "” can no longer keep its rule (" + ConstraintName(e.Constraint).ToLowerInvariant() + " " + TimeText.DateAndTime(date) + "): what it waits for puts it later.",
+                    "“" + e.Name + "” can no longer keep its rule (" + ConstraintName(e.Constraint).ToLowerInvariant() + " " + m.When(date) + "): what it waits for puts it later.",
                     Fix(step, ConflictFixKind.RemoveConstraint, "Remove the constraint", "“" + e.Name + "” loses its date rule and goes where its links put it.", broken, -1, default),
-                    Fix(step, ConflictFixKind.Pin, "Pin it on its date", "“" + e.Name + "” stays on " + TimeText.DateAndTime(at) + "; the link that pushes it is broken, drawn dashed.", broken, -1, at));
+                    Fix(step, ConflictFixKind.Pin, "Pin it on its date", "“" + e.Name + "” stays on " + m.When(at) + "; the link that pushes it is broken, drawn dashed.", broken, -1, at));
                 return;
             }
 

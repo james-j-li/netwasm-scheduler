@@ -165,6 +165,9 @@ public sealed class Row(int index, int top, int height, int lanes)
 /// </summary>
 public sealed record Tick(string Key, double X, double Width, string Label, bool Major, bool Today = false, bool Weekend = false)
 {
+    /// <summary>0.7.0 part 3: a note on the tick ("23 h" on a daylight saving day of the display zone), or null.</summary>
+    public string? Mark { get; init; }
+
     /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
     public override string ToString() => Key;
 }
@@ -955,12 +958,17 @@ public sealed partial class TimelineModel
     {
         _viewport = (left, top, width, height);
         UpdateCompact(width);
+        if (Schedule.TimeKind == TimeKind.Utc)
+        {
+            TrackCentre(left + width / 2);
+        }
+
         // Both edges come from the same chunk index, so they move together: one re-render per chunk
         // crossed, not one for each edge.
         // Rows have their own heights, so the last visible row is looked up rather than counted.
         var rows = _viewRes.Length;
         var rowChunk = RowAt(top) / RowChunk;
-        var lastChunk = Math.Max(rowChunk, RowAt(top + Math.Max(0, height - HeaderHeight)) / RowChunk);
+        var lastChunk = Math.Max(rowChunk, RowAt(top + Math.Max(0, height - HeadHeight)) / RowChunk);
         var rowStart = Math.Max(0, (rowChunk - 1) * RowChunk);
         var rowEnd = Math.Min(rows, (lastChunk + 2) * RowChunk);
 
@@ -998,8 +1006,8 @@ public sealed partial class TimelineModel
 
         GoTo(now);
         LastAction.Value = now < Origin || now > Horizon.Peek()
-            ? $"Today ({TimeText.Date(now)}) is outside this schedule."
-            : $"Today, {TimeText.DateAndTime(now)}.";
+            ? $"Today ({TimeText.Date(Shown(now))}) is outside this schedule."
+            : $"Today, {When(now)}.";
     }
 
     private DateTime Now() => Options.Now?.Invoke() ?? LocalNow();
@@ -1412,8 +1420,8 @@ public sealed partial class TimelineModel
             _ = Revision.Value;
             _ = _ends.Value;
             return Schedule.Direction == ScheduleDirection.Backward
-                ? "Starts " + TimeText.DateAndTime(Schedule.FirstStart)
-                : "Ends " + TimeText.DateAndTime(Schedule.ProjectEnd);
+                ? "Starts " + When(Schedule.FirstStart)
+                : "Ends " + When(Schedule.ProjectEnd);
         }
     }
 
@@ -2114,7 +2122,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.Pin(eventId, start, resourceId);
-        AfterEdit(changed, $"Pinned “{e.Name}” at {TimeText.DateAndTime(e.Start)} (Ctrl+Z unpins it)", sw, fromUi ? "drop" : "edit", eventId);
+        AfterEdit(changed, $"Pinned “{e.Name}” at {When(e.Start)} (Ctrl+Z unpins it)", sw, fromUi ? "drop" : "edit", eventId);
         return true;
     }
 
@@ -2136,7 +2144,7 @@ public sealed partial class TimelineModel
 
         BeginEdit();
         var sw = Stopwatch.StartNew();
-        AfterEdit(History.SetConstraint(eventId, type, date), $"“{Schedule.Events[eventId].Name}”: {ConstraintName(type)}{(date is { } d ? " " + TimeText.DateAndTime(d) : "")}", sw, "edit", eventId);
+        AfterEdit(History.SetConstraint(eventId, type, date), $"“{Schedule.Events[eventId].Name}”: {ConstraintName(type)}{(date is { } d ? " " + When(d) : "")}", sw, "edit", eventId);
         return true;
     }
 
@@ -2167,7 +2175,7 @@ public sealed partial class TimelineModel
 
         BeginEdit();
         var sw = Stopwatch.StartNew();
-        AfterEdit(History.SetDeadline(eventId, deadline), $"“{Schedule.Events[eventId].Name}”: {(deadline is { } d ? "deadline " + TimeText.DateAndTime(d) : "no deadline")}", sw, "edit", eventId);
+        AfterEdit(History.SetDeadline(eventId, deadline), $"“{Schedule.Events[eventId].Name}”: {(deadline is { } d ? "deadline " + When(d) : "no deadline")}", sw, "edit", eventId);
         return true;
     }
 
@@ -2238,7 +2246,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = History.Update(eventId, start, e.ResourceId, work, "Resize start of " + e.Name);
-        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"“{e.Name}” starts {TimeText.DateAndTime(e.Start)}, {TimeText.Num(work.TotalHours)} h of work"), sw, kind, eventId);
+        AfterEdit(changed, string.Create(CultureInfo.InvariantCulture, $"“{e.Name}” starts {When(e.Start)}, {TimeText.Num(work.TotalHours)} h of work"), sw, kind, eventId);
         return true;
     }
 
@@ -2261,8 +2269,8 @@ public sealed partial class TimelineModel
         var sw = Stopwatch.StartNew();
         var e = History.AddEvent(name, resourceId, work, start);
         AfterEdit(new[] { e.Id }, work == TimeSpan.Zero
-            ? string.Create(CultureInfo.InvariantCulture, $"Added the milestone “{name}” on {Schedule.Resources[resourceId].Name}, {TimeText.DateAndTime(e.Start)} (F2 renames it)")
-            : string.Create(CultureInfo.InvariantCulture, $"Added “{name}” on {Schedule.Resources[resourceId].Name}, {TimeText.DateAndTime(e.Start)}, {TimeText.Num(work.TotalHours)} h (F2 renames it)"), sw, "edit", e.Id);
+            ? string.Create(CultureInfo.InvariantCulture, $"Added the milestone “{name}” on {Schedule.Resources[resourceId].Name}, {When(e.Start)} (F2 renames it)")
+            : string.Create(CultureInfo.InvariantCulture, $"Added “{name}” on {Schedule.Resources[resourceId].Name}, {When(e.Start)}, {TimeText.Num(work.TotalHours)} h (F2 renames it)"), sw, "edit", e.Id);
         SelectOnly(e.Id);
         return e.Id;
     }
@@ -2427,7 +2435,7 @@ public sealed partial class TimelineModel
         var what = delayed.Count == 0
             ? "Nothing overlaps: nothing to level"
             : string.Create(CultureInfo.InvariantCulture,
-                $"Levelled {TimeText.Thousands(conflicts)} overlapping events by delaying {TimeText.Thousands(delayed.Count)}; the project ends {TimeText.DateAndTime(Schedule.ProjectEnd)} (was {TimeText.DateAndTime(endBefore)})");
+                $"Levelled {TimeText.Thousands(conflicts)} overlapping events by delaying {TimeText.Thousands(delayed.Count)}; the project ends {When(Schedule.ProjectEnd)} (was {When(endBefore)})");
         AfterEdit(delayed, what, sw, "level");
     }
 
@@ -2945,7 +2953,7 @@ public sealed partial class TimelineModel
         var (left, top, width, height) = _viewport;
         var from = TimeAt(left);
         var to = TimeAt(left + Math.Max(0, width - GridWidth.Peek()));
-        var last = RowAt(top + Math.Max(0, height - HeaderHeight - FootHeight));
+        var last = RowAt(top + Math.Max(0, height - HeadHeight - FootHeight));
         for (var v = RowAt(top); v <= last && v < _viewRes.Length; v++)
         {
             if (_viewRes[v] < 0)
@@ -2978,7 +2986,7 @@ public sealed partial class TimelineModel
     {
         var (left, top, width, height) = _viewport;
         var bodyWidth = Math.Max(0, width - GridWidth.Peek());
-        var bodyHeight = Math.Max(0, height - HeaderHeight - FootHeight);
+        var bodyHeight = Math.Max(0, height - HeadHeight - FootHeight);
         var x = X(e.Start);
         var barWidth = Math.Min(Math.Max(3, X(e.End) - x), bodyWidth * 0.6);
         var v = RowOf(e.ResourceId);

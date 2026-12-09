@@ -320,8 +320,32 @@ public sealed class WorkCalendar
         return _workingDays[(int)day.DayOfWeek] ? _hours : None;
     }
 
+    /// <summary>
+    /// 0.7.0 part 3: the zone this calendar's hours and dates are in, for a schedule of UTC instants
+    /// (<see cref="TimeKind.Utc"/>): NextWorkingInstant, PreviousWorkingInstant, AddWork, SubtractWork and WorkBetween
+    /// then take and give UTC and count in this zone's wall clock (08:00 in Stockholm all year round). Null (the default):
+    /// no conversion, times are the calendar's own.
+    /// </summary>
+    public TimeZoneRules? TimeZone
+    {
+        get => _zone;
+        set
+        {
+            _zone = value;
+            Version++;
+        }
+    }
+
+    private TimeZoneRules? _zone;
+
+    private DateTime In(DateTime t) => _zone is null ? t : _zone.ToLocal(t);
+
+    private DateTime Out(DateTime t) => _zone is null ? t : _zone.ToUtc(t);
+
     /// <summary>The first instant at or after <paramref name="t"/> when work can start.</summary>
-    public DateTime NextWorkingInstant(DateTime t)
+    public DateTime NextWorkingInstant(DateTime t) => _zone is null ? Next(t) : Out(Next(In(t)));
+
+    private DateTime Next(DateTime t)
     {
         var day = t.Date;
         var tod = (t - day).Ticks;
@@ -339,7 +363,9 @@ public sealed class WorkCalendar
     }
 
     /// <summary>The last instant at or before <paramref name="t"/> when work can finish.</summary>
-    public DateTime PreviousWorkingInstant(DateTime t)
+    public DateTime PreviousWorkingInstant(DateTime t) => _zone is null ? Previous(t) : Out(Previous(In(t)));
+
+    private DateTime Previous(DateTime t)
     {
         var day = t.Date;
         var tod = (t - day).Ticks;
@@ -357,14 +383,16 @@ public sealed class WorkCalendar
     }
 
     /// <summary>When <paramref name="work"/> of working time, started at <paramref name="start"/>, is done.</summary>
-    public DateTime AddWork(DateTime start, TimeSpan work)
+    public DateTime AddWork(DateTime start, TimeSpan work) => _zone is null ? Add(start, work) : Out(Add(In(start), work));
+
+    private DateTime Add(DateTime start, TimeSpan work)
     {
         if (work < TimeSpan.Zero)
         {
-            return SubtractWork(start, -work);
+            return Subtract(start, -work);
         }
 
-        var t = NextWorkingInstant(start);
+        var t = Next(start);
         var remaining = work.Ticks;
         var day = t.Date;
         var tod = (t - day).Ticks;
@@ -397,14 +425,16 @@ public sealed class WorkCalendar
     }
 
     /// <summary>When work of <paramref name="work"/> must start to be done by <paramref name="end"/>.</summary>
-    public DateTime SubtractWork(DateTime end, TimeSpan work)
+    public DateTime SubtractWork(DateTime end, TimeSpan work) => _zone is null ? Subtract(end, work) : Out(Subtract(In(end), work));
+
+    private DateTime Subtract(DateTime end, TimeSpan work)
     {
         if (work < TimeSpan.Zero)
         {
-            return AddWork(end, -work);
+            return Add(end, -work);
         }
 
-        var t = PreviousWorkingInstant(end);
+        var t = Previous(end);
         var remaining = work.Ticks;
         var day = t.Date;
         var tod = (t - day).Ticks;
@@ -445,11 +475,13 @@ public sealed class WorkCalendar
     }
 
     /// <summary>The working time between two instants; negative when <paramref name="to"/> is earlier.</summary>
-    public TimeSpan WorkBetween(DateTime from, DateTime to)
+    public TimeSpan WorkBetween(DateTime from, DateTime to) => _zone is null ? Between(from, to) : Between(In(from), In(to));
+
+    private TimeSpan Between(DateTime from, DateTime to)
     {
         if (to < from)
         {
-            return -WorkBetween(to, from);
+            return -Between(to, from);
         }
 
         var total = 0L;

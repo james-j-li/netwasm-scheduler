@@ -50,6 +50,25 @@ public sealed class Schedule
 
     public WorkCalendar Calendar { get; }
 
+    /// <summary>
+    /// 0.7.0 part 3: what this schedule's times are. <see cref="TimeKind.Local"/> (the default): wall-clock times, nothing
+    /// converted. <see cref="TimeKind.Utc"/>: UTC instants, shown in <see cref="DisplayTimeZone"/>; give the calendars a
+    /// <see cref="WorkCalendar.TimeZone"/> so their hours are a zone's wall clock.
+    /// </summary>
+    public TimeKind TimeKind { get; set; }
+
+    /// <summary>
+    /// 0.7.0 part 3: the zone a <see cref="TimeKind.Utc"/> schedule is shown in (the timeline's header, its labels, the
+    /// exports); null shows UTC. TimelineModel.SetDisplayTimeZone changes it while the timeline runs.
+    /// </summary>
+    public TimeZoneRules? DisplayTimeZone { get; set; }
+
+    /// <summary>0.7.0 part 3: a time of this schedule as the display zone shows it (as it is, for a <see cref="TimeKind.Local"/> schedule).</summary>
+    public DateTime ToDisplay(DateTime t) => TimeKind == TimeKind.Utc && DisplayTimeZone is { } z ? z.ToLocal(t) : t;
+
+    /// <summary>0.7.0 part 3: a time read in the display zone, as this schedule keeps it (as it is, for a <see cref="TimeKind.Local"/> schedule).</summary>
+    public DateTime FromDisplay(DateTime t) => TimeKind == TimeKind.Utc && DisplayTimeZone is { } z ? z.ToUtc(t) : t;
+
     /// <summary>Events without a constraint or predecessors start here.</summary>
     public DateTime ProjectStart { get; }
 

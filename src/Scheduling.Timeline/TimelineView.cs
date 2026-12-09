@@ -104,6 +104,9 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("data-tl", TimeText.Int(m.InstanceKey)),
             // 0.6.1: the long presses of a finger, in ms: on a bar, on empty space.
             Attr("data-press", () => TimeText.Int(m.LongPressDelays.Event) + "," + TimeText.Int(m.LongPressDelays.Select)),
+            // 0.7.0 part 3: the display zone of a schedule of UTC instants (the drag pill's times), and the header's height.
+            Attr("data-zone", () => m.DisplayZone is { } z && (z.Id == "UTC" || z.Id.IndexOf('/') > 0) && m.ZoneRevision.Value >= 0 ? z.Id : ""),
+            Attr("data-head", () => TimeText.Int(m.HeadHeight)),
             Div(
                 Class("tl-canvas"),
                 Style(() => $"width:{TimelineModel.Fmt(m.GridWidth.Value + m.Width)}px"),
@@ -111,12 +114,15 @@ public sealed class TimelineView(TimelineModel model) : Component
                 // cannot leave its own grid cell, so the names scrolled away once you scrolled right.)
                 Div(
                     Class("tl-head-row"),
-                    Div([Class(m.Columns.Count > 1 ? "tl-corner tl-columns" : "tl-corner"), Attr("role", "row"), .. HeaderCells(m)]),
+                    Style(() => m.SecondaryTimeZone is null ? "" : "height:" + TimeText.Int(m.HeadHeight) + "px"),
+                    Div([Class(m.Columns.Count > 1 ? "tl-corner tl-columns" : "tl-corner"), Attr("role", "row"), .. HeaderCells(m),
+                        Span(Class("tl-zone-names"), Text(() => m.ZoneNames))]),
                     Div(
                         Class("tl-header"),
                         Attr("aria-hidden", "true"),
                         Style(() => $"width:{TimelineModel.Fmt(m.Width)}px"),
                         Each(m.VisibleTicks, t => t.Key, RenderTick),
+                        Each(m.SecondaryTicks, t => t.Key, RenderZoneTick),
                         Each(m.RangeLabels, b => b.Key, RenderRangeLabel),
                         Span(Class("tl-flag end"), Style(() => $"transform:translateX({m.ProjectEndX}px)"), Text(() => m.ProjectEndLabel)),
                         Span(Class("tl-flag now"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none"), "Now"))),
@@ -355,21 +361,21 @@ public sealed class TimelineView(TimelineModel model) : Component
         Style($"left:{b.X}px;width:{b.Width}px"));
 
     /// <summary>A range's name on a pill hanging from the header, kept readable while the range is on screen.</summary>
-    private static Node RenderRangeLabel(RangeBand b) => Div(
+    private Node RenderRangeLabel(RangeBand b) => Div(
         Class(b.Classes),
         Style($"left:{b.X}px;width:{b.Width}px"),
         Span(Attr("title", RangeTitle(b.Range)), b.Range.Name));
 
     /// <summary>A range of one resource, inside its row: hatched, its name at its top-left.</summary>
-    private static Node RenderRowRange(RangeBand b) => Div(
+    private Node RenderRowRange(RangeBand b) => Div(
         Class(b.Classes),
         Attr("title", RangeTitle(b.Range)),
         Style($"left:{b.X}px;width:{b.Width}px"),
         Span(Class("tl-row-range-label"), b.Range.Name));
 
-    private static string RangeTitle(TimeRange r) => r.IsDeadline
-        ? $"{r.Name}: {TimeText.DateAndTime(r.Start)}"
-        : $"{r.Name}: {TimeText.DateAndTime(r.Start)} – {TimeText.DateAndTime(r.End)}";
+    private string RangeTitle(TimeRange r) => r.IsDeadline
+        ? $"{r.Name}: {model.When(r.Start)}"
+        : $"{r.Name}: {model.When(r.Start)} – {model.When(r.End)}";
 
     /// <summary>
     /// The hover card's lines (timeline.mjs lays them out): the name, the resource, the times, the
@@ -381,8 +387,8 @@ public sealed class TimelineView(TimelineModel model) : Component
         var tip = new System.Text.StringBuilder()
             .Append(e.Name).Append('\n')
             .Append(s.Resources[e.ResourceId].Name).Append('\n')
-            .Append(TimeText.DateAndTime(e.Start)).Append(" – ")
-            .Append((e.End.Date == e.Start.Date ? TimeText.Clock(e.End) : TimeText.DateAndTime(e.End))).Append('\n')
+            .Append(model.When(e.Start)).Append(" – ")
+            .Append((model.Shown(e.End).Date == model.Shown(e.Start).Date ? TimeText.Clock(model.Shown(e.End)) : model.When(e.End))).Append('\n')
             .Append(e.IsMilestone ? "Milestone" : TimeText.Num(e.Work.TotalHours) + " h of work");
         if (e.PercentDone > 0 && !e.IsMilestone)
         {
@@ -403,7 +409,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             tip.Append(e.ConstraintViolated ? "\n!" : "\n").Append(TimelineModel.ConstraintName(rule));
             if (e.ConstraintDate is DateTime date)
             {
-                tip.Append(' ').Append(TimeText.DateAndTime(date));
+                tip.Append(' ').Append(model.When(date));
             }
 
             if (e.ConstraintViolated)
@@ -414,7 +420,7 @@ public sealed class TimelineView(TimelineModel model) : Component
 
         if (e.Deadline is DateTime deadline)
         {
-            tip.Append(e.MissesDeadline ? "\n!Deadline " : "\nDeadline ").Append(TimeText.DateAndTime(deadline));
+            tip.Append(e.MissesDeadline ? "\n!Deadline " : "\nDeadline ").Append(model.When(deadline));
             if (e.MissesDeadline)
             {
                 tip.Append(": missed by ").Append(Slack(s.CalendarOf(e).WorkBetween(deadline, e.End)));
@@ -797,8 +803,22 @@ public sealed class TimelineView(TimelineModel model) : Component
             Each(() => model.BarsIn(row), b => b.Key, RenderBar));
     }
 
-    private static Node RenderTick(Tick t) => Div(
-        Class((t.Major ? "tl-tick major" : "tl-tick") + (t.Today ? " today" : "") + (t.Weekend ? " weekend" : "")),
+    private static Node RenderTick(Tick t) => t.Mark is null
+        ? Div(
+            Class((t.Major ? "tl-tick major" : "tl-tick") + (t.Today ? " today" : "") + (t.Weekend ? " weekend" : "")),
+            Style($"left:{TimelineModel.Fmt(t.X)}px;width:{TimelineModel.Fmt(t.Width)}px"),
+            Span(t.Label))
+        // 0.7.0 part 3: a daylight saving day of the display zone, its length marked.
+        : Div(
+            Class((t.Major ? "tl-tick major dst" : "tl-tick dst") + (t.Today ? " today" : "") + (t.Weekend ? " weekend" : "")),
+            Style($"left:{TimelineModel.Fmt(t.X)}px;width:{TimelineModel.Fmt(t.Width)}px"),
+            Attr("title", "Daylight saving: this day has " + t.Mark),
+            Span(t.Label),
+            Span(Class("tl-dst"), t.Mark));
+
+    // 0.7.0 part 3: a tick of the second zone's row.
+    private static Node RenderZoneTick(Tick t) => Div(
+        Class("tl-tick zone2"),
         Style($"left:{TimelineModel.Fmt(t.X)}px;width:{TimelineModel.Fmt(t.Width)}px"),
         Span(t.Label));
 
@@ -830,11 +850,13 @@ public sealed class TimelineView(TimelineModel model) : Component
             return "background-image:none";
         }
 
-        // The week starts at x = 0 on m.Origin's weekday, so the stops run from that day.
+        // The week starts at x = 0 on m.Origin's weekday, so the stops run from that day. 0.7.0 part 3: a calendar in a zone
+        // (a schedule of UTC instants) starts at that zone's midnight, a few hours either side of the origin.
+        var (firstDay, shift) = m.ZonePhase(calendar);
         var image = new System.Text.StringBuilder("background-image:linear-gradient(to right");
         for (var i = 0; i < 7; i++)
         {
-            var weekday = m.Origin.AddDays(i);
+            var weekday = firstDay.AddDays(i);
             image.Append(calendar.IsWorkingDayOfWeek(weekday.DayOfWeek) ? ",transparent " : ",var(--tl-weekend) ")
                 .Append(f(i * day)).Append("px ").Append(f((i + 1) * day)).Append("px");
         }
@@ -859,6 +881,6 @@ public sealed class TimelineView(TimelineModel model) : Component
             size += "," + f(day) + "px 1px";
         }
 
-        return image.Append(size).ToString();
+        return image.Append(size).Append(shift == 0 ? "" : ";background-position:" + f(shift * pph) + "px 0").ToString();
     }
 }
