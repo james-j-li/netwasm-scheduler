@@ -267,7 +267,7 @@ only while it is the latest edit). See the demos `drag-lifecycle` and `range-sel
   `--tl-out-of-range`), scroll, zoom, Fit and Today stop at it (Today says when today is outside).
 - `HiddenDays = [DayOfWeek.Saturday, DayOfWeek.Sunday]` (`m.SetHiddenDays`; all seven throws): those days take no
   width; an event on them is a 6 px `.bar.seam`; drops and new events skip them.
-- `VisibleHours = new HourRange(8, 18)` (`m.SetVisibleHours`; 0 <= from < to <= 24): at Hours and closer each day
+- `VisibleHours = new HourRange(8, 18)` (`m.SetVisibleHours`; 0 <= from < to <= 24): at Days and closer each day
   shows only those hours, stretched over the day's width (density does not jump between presets).
 - All three are read back from `m.ValidRange`, `m.HiddenDays`, `m.VisibleHours`; changing them keeps the time at the
   centre. The plain axis does not carry any of this code until one is set.
