@@ -12,7 +12,7 @@ namespace Scheduling.Timeline;
 // an area (the engine tells IRulesWatcher.RulesInUse); until then the EditRules base answers that all is open.
 public sealed partial class TimelineModel : IRulesWatcher
 {
-    private EditRules _rules = new();
+    internal EditRules _rules = new();
 
     // Set by Allowed for an edit from the timeline of an event with rules to check on the result; AfterEdit checks them.
     private bool _checkRules;

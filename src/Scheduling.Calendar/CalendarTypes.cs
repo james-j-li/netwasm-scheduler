@@ -1,0 +1,355 @@
+using Scheduling.Timeline;
+
+namespace Scheduling.Calendar;
+
+/// <summary>0.8.0: what a <see cref="CalendarView"/> shows. Later parts add more views.</summary>
+public enum CalendarViewKind
+{
+    /// <summary>A week of days as columns, hours running down (three days on a phone: <see cref="CalendarOptions.DaysOnPhone"/>).</summary>
+    Week,
+
+    /// <summary>One day, hours running down.</summary>
+    Day,
+
+    /// <summary>Six weeks of day cells around a month.</summary>
+    Month,
+}
+
+/// <summary>0.8.0: how weeks are numbered in the month view (<see cref="CalendarOptions.WeekNumbers"/>).</summary>
+public enum WeekNumbering
+{
+    /// <summary>No week numbers (the default).</summary>
+    None,
+
+    /// <summary>ISO 8601: weeks start on Monday, week 1 holds the year's first Thursday.</summary>
+    Iso,
+
+    /// <summary>The locale's rule: weeks start on its first day of the week, week 1 holds 1 January.</summary>
+    Locale,
+}
+
+/// <summary>0.8.0: how a calendar shows the schedule. Every hook and rule of the timeline (CanEdit, OnContextMenu, the flags...) comes from its <see cref="TimelineOptions"/>.</summary>
+public sealed class CalendarOptions
+{
+    /// <summary>The view it opens in (Week by default).</summary>
+    public CalendarViewKind View { get; init; } = CalendarViewKind.Week;
+
+    /// <summary>The date it opens on (null: today, from <see cref="TimelineOptions.Now"/> or the clock).</summary>
+    public DateTime? Date { get; init; }
+
+    /// <summary>The resources whose events show (null: all). Change them with <see cref="CalendarModel.SetResources"/>.</summary>
+    public IReadOnlyList<int>? Resources { get; init; }
+
+    /// <summary>The resource a new event is made on (null: the first shown).</summary>
+    public int? DefaultResource { get; init; }
+
+    /// <summary>Events that pass show (null: all), on top of <see cref="Resources"/>.</summary>
+    public Func<ScheduledEvent, bool>? EventFilter { get; init; }
+
+    /// <summary>The lines of the time grid, in minutes (30 by default; 5 to 60).</summary>
+    public int SlotMinutes { get; init; } = 30;
+
+    /// <summary>Where a drag lands, in minutes (15 by default).</summary>
+    public int SnapMinutes { get; init; } = 15;
+
+    /// <summary>Pixels an hour in the time grid (48 by default).</summary>
+    public int HourHeight { get; init; } = 48;
+
+    /// <summary>The hour the time grid is scrolled to when it opens (7 by default).</summary>
+    public int ScrollToHour { get; init; } = 7;
+
+    /// <summary>Week numbers in the month view, and on the week view's corner (None by default).</summary>
+    public WeekNumbering WeekNumbers { get; init; }
+
+    /// <summary>How many events a month cell lists before "+n more" (null: as many as its height takes).</summary>
+    public int? MaxEventsPerDay { get; init; }
+
+    /// <summary>
+    /// "+n more" was clicked or tapped: the date, its events and the cell's rectangle, for the host's own popover. Null: a
+    /// plain built-in list opens (on a phone, a panel from the bottom).
+    /// </summary>
+    public Action<MoreClickArgs>? OnMoreClick { get; init; }
+
+    /// <summary>A day number or a week number was clicked: the date and the view it suggests. Null: the calendar switches to it.</summary>
+    public Action<NavLinkArgs>? OnNavLink { get; init; }
+
+    /// <summary>The date range shown changed (every navigation, and once at the start).</summary>
+    public Action<CalendarRangeArgs>? OnVisibleRangeChanged { get; init; }
+
+    /// <summary>Days the week view shows on a narrow screen (3 by default): a swipe moves one day.</summary>
+    public int DaysOnPhone { get; init; } = 3;
+
+    /// <summary>Under this width in pixels the calendar takes its phone layout (640 by default).</summary>
+    public int NarrowBelow { get; init; } = 640;
+
+    /// <summary>Milestones show in the all-day strip of the time grid (true by default).</summary>
+    public bool MilestonesAllDay { get; init; } = true;
+}
+
+/// <summary>0.8.0: "+n more" in a day: <see cref="CalendarOptions.OnMoreClick"/>.</summary>
+public sealed class MoreClickArgs
+{
+    internal MoreClickArgs(DateTime date, IReadOnlyList<ScheduledEvent> events, double left, double top, double width, double height, bool touch)
+    {
+        Date = date;
+        Events = events;
+        Left = left;
+        Top = top;
+        Width = width;
+        Height = height;
+        Touch = touch;
+    }
+
+    /// <summary>The day (in the display zone).</summary>
+    public DateTime Date { get; }
+
+    /// <summary>Every event of the day the calendar shows, in order.</summary>
+    public IReadOnlyList<ScheduledEvent> Events { get; }
+
+    /// <summary>The cell's rectangle in client pixels.</summary>
+    public double Left { get; }
+
+    public double Top { get; }
+
+    public double Width { get; }
+
+    public double Height { get; }
+
+    /// <summary>Tapped with a finger.</summary>
+    public bool Touch { get; }
+}
+
+/// <summary>0.8.0: a day number or a week number clicked: <see cref="CalendarOptions.OnNavLink"/>.</summary>
+public sealed class NavLinkArgs
+{
+    internal NavLinkArgs(DateTime date, CalendarViewKind view)
+    {
+        Date = date;
+        View = view;
+    }
+
+    /// <summary>The day, or the week's first day.</summary>
+    public DateTime Date { get; }
+
+    /// <summary>The view it suggests: Day for a day number, Week for a week number.</summary>
+    public CalendarViewKind View { get; }
+}
+
+/// <summary>0.8.0: the dates shown: <see cref="CalendarOptions.OnVisibleRangeChanged"/> and <see cref="CalendarModel.RangeChanged"/>.</summary>
+public sealed class CalendarRangeArgs
+{
+    internal CalendarRangeArgs(DateTime start, DateTime end, CalendarViewKind view)
+    {
+        Start = start;
+        End = end;
+        View = view;
+    }
+
+    /// <summary>The first day shown, 00:00 (display zone).</summary>
+    public DateTime Start { get; }
+
+    /// <summary>The day after the last one shown, 00:00.</summary>
+    public DateTime End { get; }
+
+    public CalendarViewKind View { get; }
+}
+
+/// <summary>0.8.0: one day column of the time grid (and its header).</summary>
+public sealed class DayColumn
+{
+    internal DayColumn(string key) => Key = key;
+
+    public string Key { get; }
+
+    public int Index { get; init; }
+
+    /// <summary>The day, 00:00 in the display zone.</summary>
+    public DateTime Date { get; init; }
+
+    public bool Today { get; init; }
+
+    /// <summary>No shown resource works that day.</summary>
+    public bool Off { get; init; }
+
+    /// <summary>Outside <see cref="TimelineModel.ValidRange"/>.</summary>
+    public bool Outside { get; init; }
+
+    /// <summary>"23 h" or "25 h" on a daylight saving day of the display zone, else null.</summary>
+    public string? Dst { get; init; }
+
+    public string Weekday { get; init; } = "";
+
+    public string Number { get; init; } = "";
+
+    /// <summary>The full date, for its label.</summary>
+    public string Label { get; init; } = "";
+
+    /// <summary>The non-working shading of the column (a background), or "".</summary>
+    public string Shade { get; init; } = "";
+
+    public int X { get; init; }
+
+    public int Width { get; init; }
+}
+
+/// <summary>0.8.0: an event's block in a day column of the time grid (one per day it touches).</summary>
+public sealed class CalendarBlock
+{
+    internal CalendarBlock(string key) => Key = key;
+
+    public string Key { get; }
+
+    public int Id { get; init; }
+
+    public int Column { get; init; }
+
+    public int X { get; init; }
+
+    public int Y { get; init; }
+
+    public int Width { get; init; }
+
+    public int Height { get; init; }
+
+    public string Classes { get; init; } = "";
+
+    public string Name { get; init; } = "";
+
+    /// <summary>"09:00 – 10:30", or the start alone on a short block.</summary>
+    public string Time { get; init; } = "";
+
+    /// <summary>The non-working stretches inside it (hatched), as "top%,height%;..." or null.</summary>
+    public string? Hatch { get; init; }
+
+    /// <summary>The first piece of the event (it has the top edge), and the last (the bottom edge).</summary>
+    public bool First { get; init; }
+
+    public bool Last { get; init; }
+
+    /// <summary>Where the block starts on the axis, in minutes (for the drag).</summary>
+    public int TopMinutes { get; init; }
+
+    public int Minutes { get; init; }
+
+    public string Label { get; init; } = "";
+}
+
+/// <summary>0.8.0: a bar across days: in the all-day strip (row 0) or in a week of the month (row = the week).</summary>
+public sealed class CalendarBar
+{
+    internal CalendarBar(string key) => Key = key;
+
+    public string Key { get; init; }
+
+    public int Id { get; init; }
+
+    public int Row { get; init; }
+
+    public int Lane { get; init; }
+
+    /// <summary>The first column it covers and how many.</summary>
+    public int Column { get; init; }
+
+    public int Span { get; init; }
+
+    public int X { get; init; }
+
+    public int Y { get; init; }
+
+    public int Width { get; init; }
+
+    public string Classes { get; init; } = "";
+
+    public string Name { get; init; } = "";
+
+    /// <summary>A one-day timed event in a month cell: its start ("09:30"), drawn after a dot; null on a bar.</summary>
+    public string? Time { get; init; }
+
+    public string Label { get; init; } = "";
+
+    /// <summary>The day index (from the view's first day) of its first and last covered column.</summary>
+    public int Day0 { get; init; }
+
+    public int Day1 { get; init; }
+}
+
+/// <summary>0.8.0: a day cell of the month view (and its "+n more").</summary>
+public sealed class MonthCell
+{
+    internal MonthCell(string key) => Key = key;
+
+    public string Key { get; }
+
+    public int Index { get; init; }
+
+    public int Row { get; init; }
+
+    public int Column { get; init; }
+
+    public DateTime Date { get; init; }
+
+    public bool InMonth { get; init; }
+
+    public bool Today { get; init; }
+
+    public bool Off { get; init; }
+
+    public bool Outside { get; init; }
+
+    public int Count { get; init; }
+
+    public int More { get; init; }
+
+    /// <summary>On a phone: the colours (0-7) of up to three dots.</summary>
+    public int[] Dots { get; init; } = [];
+
+    public string Number { get; init; } = "";
+
+    public string Label { get; init; } = "";
+
+    public int X { get; init; }
+
+    public int Y { get; init; }
+
+    public int Width { get; init; }
+
+    public int Height { get; init; }
+}
+
+/// <summary>0.8.0: a week's row in the month view: its number (when shown) and its place.</summary>
+public sealed class MonthWeek
+{
+    internal MonthWeek(string key) => Key = key;
+
+    public string Key { get; }
+
+    public int Row { get; init; }
+
+    public DateTime Start { get; init; }
+
+    public string Number { get; init; } = "";
+
+    public int Y { get; init; }
+
+    public int Height { get; init; }
+}
+
+/// <summary>0.8.0: a time range of the timeline drawn in a day column.</summary>
+public sealed class CalendarBand
+{
+    internal CalendarBand(string key) => Key = key;
+
+    public string Key { get; }
+
+    public string Name { get; init; } = "";
+
+    public string Classes { get; init; } = "";
+
+    public int X { get; init; }
+
+    public int Y { get; init; }
+
+    public int Width { get; init; }
+
+    public int Height { get; init; }
+}

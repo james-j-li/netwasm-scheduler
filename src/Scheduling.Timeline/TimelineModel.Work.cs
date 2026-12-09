@@ -171,7 +171,7 @@ public sealed partial class TimelineModel
     }
 
     /// <summary>Says why an edit was refused, and shakes the bar.</summary>
-    private void Refuse(int eventId, string why)
+    internal void Refuse(int eventId, string why)
     {
         LastAction.Value = why;
         TimelineJs.Shake(eventId);
@@ -181,7 +181,7 @@ public sealed partial class TimelineModel
     /// The work that makes an event <paramref name="span"/> long from start to end (what dragging its end means):
     /// its pauses left out, and times its units when it is effort-driven.
     /// </summary>
-    private TimeSpan WorkFor(ScheduledEvent e, TimeSpan span)
+    internal TimeSpan WorkFor(ScheduledEvent e, TimeSpan span)
     {
         if (e.SegmentCount == 1 && !e.EffortDriven)
         {
