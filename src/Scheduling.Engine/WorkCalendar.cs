@@ -338,15 +338,37 @@ public sealed class WorkCalendar
 
     private TimeZoneRules? _zone;
 
-    private DateTime In(DateTime t) => _zone is null ? t : _zone.ToLocal(t);
-
-    private DateTime Out(DateTime t) => _zone is null ? t : _zone.ToUtc(t);
+    // A calendar in a zone: the wall-clock work done with the zone set aside for the call (the code below is the same
+    // as without one, so nothing changes where no zone is set).
+    private DateTime Zoned(DateTime t, TimeSpan work, int op)
+    {
+        var z = _zone!;
+        _zone = null;
+        try
+        {
+            var local = z.ToLocal(t);
+            return z.ToUtc(op switch
+            {
+                0 => NextWorkingInstant(local),
+                1 => PreviousWorkingInstant(local),
+                2 => AddWork(local, work),
+                _ => SubtractWork(local, work),
+            });
+        }
+        finally
+        {
+            _zone = z;
+        }
+    }
 
     /// <summary>The first instant at or after <paramref name="t"/> when work can start.</summary>
-    public DateTime NextWorkingInstant(DateTime t) => _zone is null ? Next(t) : Out(Next(In(t)));
-
-    private DateTime Next(DateTime t)
+    public DateTime NextWorkingInstant(DateTime t)
     {
+        if (_zone is not null)
+        {
+            return Zoned(t, default, 0);
+        }
+
         var day = t.Date;
         var tod = (t - day).Ticks;
         var hours = HoursOn(day);
@@ -363,10 +385,13 @@ public sealed class WorkCalendar
     }
 
     /// <summary>The last instant at or before <paramref name="t"/> when work can finish.</summary>
-    public DateTime PreviousWorkingInstant(DateTime t) => _zone is null ? Previous(t) : Out(Previous(In(t)));
-
-    private DateTime Previous(DateTime t)
+    public DateTime PreviousWorkingInstant(DateTime t)
     {
+        if (_zone is not null)
+        {
+            return Zoned(t, default, 1);
+        }
+
         var day = t.Date;
         var tod = (t - day).Ticks;
         var hours = HoursOn(day);
@@ -383,16 +408,19 @@ public sealed class WorkCalendar
     }
 
     /// <summary>When <paramref name="work"/> of working time, started at <paramref name="start"/>, is done.</summary>
-    public DateTime AddWork(DateTime start, TimeSpan work) => _zone is null ? Add(start, work) : Out(Add(In(start), work));
-
-    private DateTime Add(DateTime start, TimeSpan work)
+    public DateTime AddWork(DateTime start, TimeSpan work)
     {
-        if (work < TimeSpan.Zero)
+        if (_zone is not null)
         {
-            return Subtract(start, -work);
+            return Zoned(start, work, 2);
         }
 
-        var t = Next(start);
+        if (work < TimeSpan.Zero)
+        {
+            return SubtractWork(start, -work);
+        }
+
+        var t = NextWorkingInstant(start);
         var remaining = work.Ticks;
         var day = t.Date;
         var tod = (t - day).Ticks;
@@ -425,16 +453,19 @@ public sealed class WorkCalendar
     }
 
     /// <summary>When work of <paramref name="work"/> must start to be done by <paramref name="end"/>.</summary>
-    public DateTime SubtractWork(DateTime end, TimeSpan work) => _zone is null ? Subtract(end, work) : Out(Subtract(In(end), work));
-
-    private DateTime Subtract(DateTime end, TimeSpan work)
+    public DateTime SubtractWork(DateTime end, TimeSpan work)
     {
-        if (work < TimeSpan.Zero)
+        if (_zone is not null)
         {
-            return Add(end, -work);
+            return Zoned(end, work, 3);
         }
 
-        var t = Previous(end);
+        if (work < TimeSpan.Zero)
+        {
+            return AddWork(end, -work);
+        }
+
+        var t = PreviousWorkingInstant(end);
         var remaining = work.Ticks;
         var day = t.Date;
         var tod = (t - day).Ticks;
@@ -475,13 +506,24 @@ public sealed class WorkCalendar
     }
 
     /// <summary>The working time between two instants; negative when <paramref name="to"/> is earlier.</summary>
-    public TimeSpan WorkBetween(DateTime from, DateTime to) => _zone is null ? Between(from, to) : Between(In(from), In(to));
-
-    private TimeSpan Between(DateTime from, DateTime to)
+    public TimeSpan WorkBetween(DateTime from, DateTime to)
     {
+        if (_zone is { } z)
+        {
+            _zone = null;
+            try
+            {
+                return WorkBetween(z.ToLocal(from), z.ToLocal(to));
+            }
+            finally
+            {
+                _zone = z;
+            }
+        }
+
         if (to < from)
         {
-            return -Between(to, from);
+            return -WorkBetween(to, from);
         }
 
         var total = 0L;

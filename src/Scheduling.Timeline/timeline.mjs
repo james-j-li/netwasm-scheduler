@@ -63,7 +63,7 @@ export function report(json) {
 // focus comes to is attached again (before its own handlers run: the switch listens on the document, in capture).
 // ---- 0.7.0 part 3: right to left --------------------------------------------------------------------------------
 // A right-to-left timeline (TimelineLocale.Direction = Rtl) is the same timeline drawn mirrored: its viewport has
-// data-dir="rtl" and CSS turns it with scaleX(-1) (its text turned back). The scroll box, the rows and the bars keep their
+// "rtl" in its data-loc and CSS turns it with scaleX(-1) (its text turned back). The scroll box, the rows and the bars keep their
 // left-to-right places, so C# and this file work as they always have: while this file's own handlers, frames and timers
 // run, a pointer's clientX inside a mirrored viewport and the boxes of what is inside it are mirrored back (about the
 // viewport's middle). Code outside (a host, a test) still sees the page as drawn. Without a mirrored viewport nothing is
@@ -71,7 +71,7 @@ export function report(json) {
 const nativeRect = Element.prototype.getBoundingClientRect;
 let rtlCount = 0; // mirrored viewports on the page
 let mirrorDepth = 0; // > 0 while this file's code runs
-const RTL = '.tl-viewport[data-dir="rtl"]';
+const RTL = '.tl-viewport[data-loc*="|rtl|"]';
 function rtlOf(el) {
   return rtlCount && el?.closest ? el.closest(RTL) : null;
 }
@@ -114,7 +114,7 @@ const requestAnimationFrame = (fn) => globalThis.requestAnimationFrame(rtlCount 
 const setTimeout = (fn, ms) => globalThis.setTimeout(rtlCount ? mirroredCall(fn) : fn, ms);
 let rtlPatched = false;
 function rtlWatch(viewport) {
-  const on = viewport.dataset.dir === "rtl";
+  const on = locOf(viewport)[2] === "rtl";
   if (on === !!viewport.__tlRtl) return;
   viewport.__tlRtl = on;
   rtlCount += on ? 1 : -1;
@@ -185,7 +185,7 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   rtlWatch(viewport);
   if (!viewport.__tlDirWatch) {
     viewport.__tlDirWatch = new MutationObserver(() => rtlWatch(viewport));
-    viewport.__tlDirWatch.observe(viewport, { attributes: true, attributeFilter: ["data-dir"] });
+    viewport.__tlDirWatch.observe(viewport, { attributes: true, attributeFilter: ["data-loc"] });
   }
   hookFlags = viewport.dataset.hooks ?? "";
   const has = (f) => hookFlags.includes(f);
@@ -1901,9 +1901,17 @@ const validOf = numbersOf(), foldOf = numbersOf();
  * the hidden days as bits by weekday, the visible hours) as C#'s RangeLimits works it out: hours fold at 6 px an hour and
  * closer, stretched over the day's width; hidden days have no width.
  */
-// 0.7.0 part 3: the header's height (52 px; 74 with a second zone's row), from the viewport's data-head.
+// 0.7.0 part 3: the viewport's data-loc: "zone|head|dir|lang|clock|drag words..." (TimelineModel.LocAttr), split once per change.
+const locParts = new WeakMap();
+function locOf(vp) {
+  const text = vp?.dataset.loc ?? "";
+  let p = vp && locParts.get(vp);
+  if (!p || p.text !== text) { p = { text, parts: text.split("|") }; if (vp) locParts.set(vp, p); }
+  return p.parts;
+}
+// The header's height (52 px; 74 with a second zone's row).
 function headOf(vp) {
-  return Number(vp?.dataset.head) || 52;
+  return Number(locOf(vp)[1]) || 52;
 }
 
 function msAt(x, pph) {
@@ -1927,9 +1935,7 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "nu
 const zoneFormats = new Map();
 // 0.7.0 part 3: and in the timeline's language and clock (data-words: "de|24|..."), by the browser's Intl.
 function whenText(ms, el) {
-  const vp = el?.closest(".tl-viewport");
-  const zone = vp?.dataset.zone;
-  const [lang, clock] = (vp?.dataset.words ?? "").split("|");
+  const [zone, , , lang, clock] = locOf(el?.closest(".tl-viewport"));
   let f = timeFormat;
   if (zone || (lang && lang !== "en") || clock === "12") {
     const key = `${zone}|${lang}|${clock}`;
@@ -1947,9 +1953,9 @@ function whenText(ms, el) {
 }
 // The drag pill's words (TimelineLocale.Drag), {0} and {1} filled in.
 function dragWord(el, i, a, b = "") {
-  const w = el?.closest(".tl-viewport")?.dataset.words?.split("|");
+  const w = locOf(el?.closest(".tl-viewport"));
   const english = ["Not before {0}", "Pin at {0}", "Starts {0}, same end", "Ends {0}", "Part {0} starts {1}", "New event · {0}"];
-  return (w?.[i + 2] ?? english[i]).replace("{0}", a).replace("{1}", b);
+  return (w[i + 5] ?? english[i]).replace("{0}", a).replace("{1}", b);
 }
 
 /** Beside the pointer: when the bar would start (or end, resizing), and where. */

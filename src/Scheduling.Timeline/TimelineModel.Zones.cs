@@ -101,70 +101,32 @@ public sealed partial class TimelineModel
 
     private static string Short(string id) => id.Substring(id.LastIndexOf('/') + 1).Replace('_', ' ');
 
-    /// <summary>Ticks in the display zone: a local unit at a time, each placed at its UTC instant (a skipped hour has none).</summary>
-    private void AddZoneTicks(List<Tick> ticks, TimeZoneRules zone, TickUnit unit, bool major, DateTime from, DateTime to, double pph, DateTime today, bool keep)
+    /// <summary>The second zone's row: the minor ticks' places, labelled with that zone's time at each (keys start with "z").</summary>
+    private void AddSecondZone(List<Tick> ticks, TickUnit minor, DateTime from, DateTime to)
     {
-        var width = HoursOf(unit) * pph;
-        for (var lt = Floor(zone.ToLocal(from), unit); ; lt = Next(lt, unit))
-        {
-            var u = zone.ToUtc(lt);
-            if (u >= to)
-            {
-                break;
-            }
-
-            var next = zone.ToUtc(Next(lt, unit));
-            var x = (u - Origin).TotalHours * pph;
-            var tw = (next - u).TotalHours * pph;
-            if (tw < 0.5)
-            {
-                continue;
-            }
-
-            var isToday = unit == TickUnit.Day && lt == today;
-            var key = keep ? string.Concat(major ? "M" : "m", TimeText.Int(u.Ticks), "|", TimeText.Int(_scaleVersion), isToday ? "|today" : "") : "";
-            if (!keep || !_ticks.TryGetValue(key, out var tick))
-            {
-                var hours = (next - u).Ticks / TimeSpan.TicksPerHour;
-                tick = new Tick(key, x, tw, TickLabel(lt, unit, major, width), major, isToday, unit == TickUnit.Day && !Schedule.Calendar.IsWorkingDayOfWeek(lt.DayOfWeek))
-                {
-                    // A daylight saving day: its true length, marked.
-                    Mark = unit == TickUnit.Day && hours != 24 ? TimelineLocale.Fill(Locale.Hours, TimeText.Int(hours)) : null,
-                };
-            }
-
-            if (keep)
-            {
-                _nextTicks[key] = tick;
-            }
-
-            ticks.Add(tick);
-        }
-    }
-
-    /// <summary>The second zone's row: the minor ticks' places, labelled with that zone's time at each.</summary>
-    public IReadOnlyList<Tick> SecondaryTicks()
-    {
-        var w = Rendered.Value;
-        _ = _axisVersion.Value;
-        var second = SecondaryTimeZone;
-        var list = new List<Tick>();
-        if (second is null)
-        {
-            return list;
-        }
-
-        var minor = UnitsAt(_pph).Minor;
-        var main = new List<Tick>();
-        AddZoneTicks(main, DisplayZone ?? TimeZoneRules.Utc, minor, false, TimeAt(w.X0), TimeAt(w.X1), _pph, default, false);
+        var second = _secondZone!;
+        var at = ticks.Count;
+        AddTicks(ticks, minor, false, from, to, _pph, default, DisplayZone ?? TimeZoneRules.Utc, false);
         var hourly = HoursOf(minor) < 24;
-        foreach (var t in main)
+        for (var i = at; i < ticks.Count; i++)
         {
+            var t = ticks[i];
             var lt = second.ToLocal(Origin.AddHours(t.X / _pph));
             var label = hourly
                 ? (lt.Minute == 0 ? Locale.Hour(lt) : Locale.Clock(lt))
                 : Locale.ShortDay(lt) + " " + Locale.Clock(lt);
-            list.Add(new Tick("z" + TimeText.Int((long)t.X) + "|" + TimeText.Int(_scaleVersion), t.X, t.Width, label, false));
+            ticks[i] = new Tick("z" + TimeText.Int((long)t.X) + "|" + TimeText.Int(_scaleVersion) + "|" + second.Id, t.X, t.Width, label, false);
+        }
+    }
+
+    /// <summary>The second zone's row alone (tests, a host's own header).</summary>
+    public IReadOnlyList<Tick> SecondaryTicks()
+    {
+        var list = new List<Tick>();
+        if (_secondZone is not null)
+        {
+            var w = Rendered.Peek();
+            AddSecondZone(list, UnitsAt(_pph).Minor, TimeAt(w.X0), TimeAt(w.X1));
         }
 
         return list;

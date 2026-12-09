@@ -21,7 +21,7 @@ internal static class LanguageDemos
             FirstDayAndClock,
             new DemoStep("Set Week starts to Sunday: the weeks in the header start on Sunday", (m, p) => p.Count("sunday") > 0),
             new DemoStep("Set Clock to 12 hours", (m, p) => p.Count("12") > 0),
-            new DemoStep("Hover a bar: its times read AM and PM", (m, p) => p.Count("hover12") > 0) { Touch = "Tap a bar: its times read AM and PM" }),
+            new DemoStep("Zoom in (Ctrl+wheel) until the header shows hours: they read 6 AM, 12 PM", (m, p) => !m.Locale.Clock24 && m.PxPerHour >= 7) { Touch = "Pinch apart until the header shows hours: they read 6 AM, 12 PM" }),
 
         new("right-to-left", DemoCatalog.TimeAndLanguage, "Right to left",
             "A locale with Direction = Rtl mirrors the whole timeline: time runs right to left, the names stand on the right, and a drag to the left is later.",
@@ -44,6 +44,10 @@ internal static class LanguageDemos
         schedule.ScheduleAll();
         return schedule;
     }
+
+    // Six of the eleven on the buttons (a phone's width); the log lists every one shipped.
+    private static readonly TimelineLocale[] Shown =
+        [TimelineLocale.English, TimelineLocales.German, TimelineLocales.French, TimelineLocales.Spanish, TimelineLocales.ChineseSimplified, TimelineLocales.Japanese];
 
     private static DemoInstance Languages(DemoContext ctx)
     {
@@ -69,14 +73,15 @@ internal static class LanguageDemos
             {
                 _ = timeline.LocaleRevision.Value;
                 var l = timeline.Locale;
-                return string.Join("\n", l.Name + " · " + l.NativeName, string.Join(" ", l.ShortDays), string.Join(" ", l.ShortMonths), TimelineLocale.Fill(l.HoursOfWork, "6"), TimelineLocale.Fill(l.Done, "40"));
+                return string.Join("\n", l.Name + " · " + l.NativeName, string.Join(" ", l.ShortDays), string.Join(" ", l.ShortMonths), TimelineLocale.Fill(l.HoursOfWork, "6"), TimelineLocale.Fill(l.Done, "40"),
+                    "Shipped: " + string.Join(", ", TimelineLocales.All.Select(x => x.Name + " " + x.NativeName)));
             },
             Controls =
             [
-                Kit.Choice("Language", TimelineLocales.All.Select(l => (l.NativeName, l.NativeName)).ToArray(), () => chosen.Value, v =>
+                Kit.Choice("Language", Shown.Select(l => (l.NativeName, l.NativeName)).ToArray(), () => chosen.Value, v =>
                 {
                     chosen.Value = v;
-                    var locale = TimelineLocales.All.First(l => l.NativeName == v);
+                    var locale = Shown.First(l => l.NativeName == v);
                     Use(locale);
                     if (locale.Name is "de" or "ja") probe.Mark(locale.Name);                     // snippet-hide
                 }),
@@ -93,16 +98,13 @@ internal static class LanguageDemos
         var clock = new Signal<bool>(true);
 
         // <snippet first-day-and-clock>
-        var timeline = ctx.Model(schedule, new TimelineOptions                                    // snippet-hide
-        {                                                                                          // snippet-hide
-            OnEventHover = a => { if (a.Entered && !clock.Peek()) probe.Mark("hover12"); },       // snippet-hide
-        });                                                                                        // snippet-hide
+        var timeline = ctx.Model(schedule, new TimelineOptions());                                // snippet-hide
         // snippet-show: var timeline = new TimelineModel(schedule, new TimelineOptions());
         void Apply() => timeline.SetLocale(TimelineLocale.English.Copy(
             firstDay: first.Peek(),                                                               // Sunday: weeks start on Sunday
             clock24: clock.Peek()));                                                              // false: 2:30 PM
         // </snippet>
-        timeline.SetScale(3);                                                                     // snippet-hide
+        timeline.SetScale(5);                                                                     // snippet-hide
 
         return new DemoInstance(schedule, timeline)
         {

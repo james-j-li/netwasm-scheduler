@@ -225,6 +225,7 @@ internal static class BenchPage
     {
         ColourOf = o.ColourOf,
         Now = o.Now,
+        Locale = o.Locale,
         OnEventClick = o.OnEventClick,
         OnEventDoubleClick = o.OnEventDoubleClick,
         OnEventHover = o.OnEventHover,

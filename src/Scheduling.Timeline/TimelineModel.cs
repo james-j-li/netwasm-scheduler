@@ -1175,12 +1175,12 @@ public sealed partial class TimelineModel
                 || !Nullable.Equals(bar.Content, content))
             {
                 var key = string.Concat(
-                    string.Concat(TimeText.Int(e.Id), "|", TimeText.Int(e.Start.Ticks / TimeSpan.TicksPerMinute), "|", TimeText.Int((e.End - e.Start).Ticks / TimeSpan.TicksPerMinute), "|", Fmt(y), "|", classes, "|", e.Name),
+                    string.Concat(TimeText.Int(e.Id), "|", TimeText.Int(e.Start.Ticks / TimeSpan.TicksPerMinute), "|", TimeText.Int((e.End - e.Start).Ticks / TimeSpan.TicksPerMinute), "|", Fmt(y), "|", classes, "|", e.Name, _zoneKey),
                     done == 0 ? "" : "|d" + TimeText.Int(done),
                     room == 0 ? "" : "|r" + TimeText.Int(room),
                     content is { } c ? string.Concat("|c", c.Label, "\u0001", c.Detail, "\u0001", c.Badge, badge ? "\u0001b" : "") : "",
                     height == 0 ? "" : "|h" + TimeText.Int(height))
-                    + (marks is null ? "" : "|m" + marks) + (shape is null ? "" : "|s" + shape) + (assist ? "|@" + TimeText.Int(row.Index) : "") + _zoneKey;
+                    + (marks is null ? "" : "|m" + marks) + (shape is null ? "" : "|s" + shape) + (assist ? "|@" + TimeText.Int(row.Index) : "");
                 bar = new Bar(key, e.Id, x, y, width, classes)
                 {
                     Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge,

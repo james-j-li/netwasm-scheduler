@@ -19,7 +19,8 @@ public enum TimelineDirection
 /// </summary>
 public sealed class TimelineLocale
 {
-    private static readonly Dictionary<string, TimelineLocale> Registered = new(StringComparer.OrdinalIgnoreCase);
+    // A short list, looked through (no dictionary or case-blind comparer in the download).
+    private static readonly List<TimelineLocale> Registered = new();
 
     /// <summary>The language tag: "en", "de", "zh-Hans".</summary>
     public string Name { get; init; } = "en";
@@ -28,16 +29,16 @@ public sealed class TimelineLocale
     public string NativeName { get; init; } = "English";
 
     /// <summary>Day names, Sunday first (7).</summary>
-    public string[] Days { get; init; } = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    public string[] Days { get; init; } = "Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday".Split('|');
 
     /// <summary>Short day names, Sunday first (7).</summary>
-    public string[] ShortDays { get; init; } = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    public string[] ShortDays { get; init; } = "Sun|Mon|Tue|Wed|Thu|Fri|Sat".Split('|');
 
     /// <summary>Month names, January first (12).</summary>
-    public string[] Months { get; init; } = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    public string[] Months { get; init; } = "January|February|March|April|May|June|July|August|September|October|November|December".Split('|');
 
     /// <summary>Short month names, January first (12).</summary>
-    public string[] ShortMonths { get; init; } = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    public string[] ShortMonths { get; init; } = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec".Split('|');
 
     /// <summary>Where a week starts in the header.</summary>
     public DayOfWeek FirstDayOfWeek { get; init; } = DayOfWeek.Monday;
@@ -46,7 +47,7 @@ public sealed class TimelineLocale
     public bool Clock24 { get; init; } = true;
 
     /// <summary>AM and PM, for a 12 hour clock.</summary>
-    public string[] AmPm { get; init; } = ["AM", "PM"];
+    public string[] AmPm { get; init; } = "AM|PM".Split('|');
 
     /// <summary>Right to left (Arabic, Hebrew): the whole timeline mirrored.</summary>
     public TimelineDirection Direction { get; init; } = TimelineDirection.Ltr;
@@ -84,7 +85,7 @@ public sealed class TimelineLocale
     public string Hours { get; init; } = "{0} h";
 
     /// <summary>The drag pill's words, for timeline.mjs: not before, pin at, starts {0} same end, ends {0}, part {0} starts {1}, new event.</summary>
-    public string[] Drag { get; init; } = ["Not before {0}", "Pin at {0}", "Starts {0}, same end", "Ends {0}", "Part {0} starts {1}", "New event · {0}"];
+    public string[] Drag { get; init; } = "Not before {0}|Pin at {0}|Starts {0}, same end|Ends {0}|Part {0} starts {1}|New event · {0}".Split('|');
 
     // ---- the locales ----------------------------------------------------------------------------------------------------
 
@@ -92,11 +93,33 @@ public sealed class TimelineLocale
     public static TimelineLocale English { get; } = new();
 
     /// <summary>Adds or replaces a locale under its <see cref="Name"/> (a host's own, or an override of one shipped).</summary>
-    public static void Register(TimelineLocale locale) => Registered[locale.Name] = locale;
+    public static void Register(TimelineLocale locale)
+    {
+        for (var i = 0; i < Registered.Count; i++)
+        {
+            if (string.Equals(Registered[i].Name, locale.Name, StringComparison.Ordinal))
+            {
+                Registered[i] = locale;
+                return;
+            }
+        }
 
-    /// <summary>A registered locale by name ("de", "zh-Hans"), or English for "en"; null if none.</summary>
-    public static TimelineLocale? Find(string name) =>
-        Registered.TryGetValue(name, out var l) ? l : string.Equals(name, "en", StringComparison.OrdinalIgnoreCase) ? English : null;
+        Registered.Add(locale);
+    }
+
+    /// <summary>A registered locale by its exact name ("de", "zh-Hans"), or English for "en"; null if none.</summary>
+    public static TimelineLocale? Find(string name)
+    {
+        foreach (var l in Registered)
+        {
+            if (string.Equals(l.Name, name, StringComparison.Ordinal))
+            {
+                return l;
+            }
+        }
+
+        return name == "en" ? English : null;
+    }
 
     /// <summary>The registered locales (English first).</summary>
     public static IReadOnlyList<TimelineLocale> All
@@ -104,9 +127,9 @@ public sealed class TimelineLocale
         get
         {
             var list = new List<TimelineLocale> { English };
-            foreach (var l in Registered.Values)
+            foreach (var l in Registered)
             {
-                if (!string.Equals(l.Name, "en", StringComparison.OrdinalIgnoreCase))
+                if (l.Name != "en")
                 {
                     list.Add(l);
                 }

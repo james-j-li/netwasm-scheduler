@@ -28,8 +28,20 @@ public sealed partial class TimelineModel
         ZoneChanged();
     }
 
-    /// <summary>The drag pill's words and the locale for the browser's own date text (timeline.mjs), as one attribute.</summary>
-    internal string DragWords => _localeVersion.Value >= 0
-        ? Locale.Name + "|" + (Locale.Clock24 ? "24" : "12") + "|" + string.Join("|", Locale.Drag)
-        : "";
+    /// <summary>
+    /// For timeline.mjs and the CSS, one attribute: the display zone (an IANA id the browser knows, or ""), the header's
+    /// height, "rtl" or "ltr", the language, "24" or "12", and the drag pill's words.
+    /// </summary>
+    internal string LocAttr
+    {
+        get
+        {
+            _ = _localeVersion.Value;
+            _ = _zoneVersion.Value;
+            var z = DisplayZone?.Id ?? "";
+            return string.Concat(
+                z == "UTC" || z.IndexOf('/') > 0 ? z : "", "|", TimeText.Int(HeadHeight), "|", Locale.Direction == TimelineDirection.Rtl ? "rtl" : "ltr", "|",
+                Locale.Name, "|", Locale.Clock24 ? "24" : "12", "|", string.Join("|", Locale.Drag));
+        }
+    }
 }

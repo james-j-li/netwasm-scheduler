@@ -1034,17 +1034,19 @@
 
 /* The pane's edge also runs the whole height of the grid. */
 .tl-labels > .tl-pane-resize { right: 0; z-index: 3; }
-/* 0.7.0 part 3: with a second zone's row, the column titles stand over the zones' names. */
+/* 0.7.0 part 3: with a second zone's row (TimelineModel.LocAttr gives the header's height), a taller header, and the
+   column titles stand over the zones' names. */
+.tl-viewport[data-loc*="|74|"] .tl-head-row { height: 74px; }
 .tl-corner:has(.tl-zone-names:not(:empty)) .tl-col-head { padding-bottom: 1.7rem; }
 
 /* ---- right to left (0.7.0 part 3) ------------------------------------------------------------------------------ */
 /* TimelineLocale.Direction = Rtl: the whole viewport mirrored (time runs right to left, the names column on the right),
    and every piece of text turned back so it reads; a label at the start of its box (the left) now sits at its right. The
    scroll box keeps its left-to-right places (timeline.mjs mirrors pointers and boxes back while its own code runs). */
-.tl-viewport[data-dir="rtl"] { transform: scaleX(-1); }
-.tl-viewport[data-dir="rtl"] :is(.tl-tick > span, .tl-row-name, .tl-group-name, .tl-col-title, .tl-count, .tl-group-count, .tl-cal, .tl-chip, .tl-avatar-text, .tl-avatar-detail, .tl-row-range-label, .tl-range-label > span, .tl-zone-names, .tl-flag) {
+.tl-viewport[data-loc*="|rtl|"] { transform: scaleX(-1); }
+.tl-viewport[data-loc*="|rtl|"] :is(.tl-tick > span, .tl-row-name, .tl-group-name, .tl-col-title, .tl-count, .tl-group-count, .tl-cal, .tl-chip, .tl-avatar-text, .tl-avatar-detail, .tl-row-range-label, .tl-range-label > span, .tl-zone-names, .tl-flag) {
   display: inline-block; scale: -1 1;
 }
-.tl-viewport[data-dir="rtl"] :is(.bar-label, .bar-text, .bar-badge, .tl-card, .tl-pill, .tl-cell:not(:has(*))) { scale: -1 1; }
-.tl-viewport[data-dir="rtl"] .bar-label { text-align: left; }
-.tl-viewport[data-dir="rtl"] :is(.tl-card, .tl-pill, .tl-row-name, .bar-label) { direction: rtl; }
+.tl-viewport[data-loc*="|rtl|"] :is(.bar-label, .bar-text, .bar-badge, .tl-card, .tl-pill, .tl-cell:not(:has(*))) { scale: -1 1; }
+.tl-viewport[data-loc*="|rtl|"] .bar-label { text-align: left; }
+.tl-viewport[data-loc*="|rtl|"] :is(.tl-card, .tl-pill, .tl-row-name, .bar-label) { direction: rtl; }

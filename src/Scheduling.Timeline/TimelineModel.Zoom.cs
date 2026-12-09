@@ -374,23 +374,18 @@ public sealed partial class TimelineModel
         var today = Shown(Now()).Date;
         var ticks = new List<Tick>();
         _ = _zoneVersion.Value;
-        if (DisplayZone is { } zone && _fold is null)
+        var zone = _fold is null ? DisplayZone : null;
+        if (major != minor)
         {
-            if (major != minor)
-            {
-                AddZoneTicks(ticks, zone, major, true, from, to, pph, today, true);
-            }
-
-            AddZoneTicks(ticks, zone, minor, false, from, to, pph, today, true);
-        }
-        else if (major != minor)
-        {
-            AddTicks(ticks, major, true, from, to, pph, today);
+            AddTicks(ticks, major, true, from, to, pph, today, zone);
         }
 
-        if (DisplayZone is null || _fold is not null)
+        AddTicks(ticks, minor, false, from, to, pph, today, zone);
+
+        // 0.7.0 part 3: the second zone's row, after them (RenderTick knows its ticks by their keys).
+        if (_secondZone is not null)
         {
-            AddTicks(ticks, minor, false, from, to, pph, today);
+            AddSecondZone(ticks, minor, from, to);
         }
 
         (_ticks, _nextTicks) = (_nextTicks, _ticks);
@@ -414,7 +409,7 @@ public sealed partial class TimelineModel
             {
                 // 0.7.0 part 3: in the display zone (exports).
                 var at = ticks.Count;
-                AddZoneTicks(ticks, zone, unit, isMajor, from, to, pph, default, false);
+                AddTicks(ticks, unit, isMajor, from, to, pph, default, zone, false);
                 for (var i = at; i < ticks.Count; i++)
                 {
                     ticks[i] = ticks[i] with { X = ticks[i].X / scale, Width = ticks[i].Width / scale };
@@ -437,30 +432,47 @@ public sealed partial class TimelineModel
         return ticks;
     }
 
-    private void AddTicks(List<Tick> ticks, TickUnit unit, bool major, DateTime from, DateTime to, double pph, DateTime today)
+    // 0.7.0 part 3: with a zone (a schedule of UTC instants), t runs through the zone's own times (a day there may be 23 or 25
+    // hours long, and is marked) and each tick stands at its UTC instant; without one t is the axis time itself.
+    private void AddTicks(List<Tick> ticks, TickUnit unit, bool major, DateTime from, DateTime to, double pph, DateTime today, TimeZoneRules? zone = null, bool keep = true)
     {
         var width = HoursOf(unit) * pph;
-        for (var t = Floor(from, unit); t < to; t = Next(t, unit))
+        for (var t = Floor(zone is null ? from : zone.ToLocal(from), unit); ; t = Next(t, unit))
         {
+            var u = zone is null ? t : zone.ToUtc(t);
+            if (u >= to)
+            {
+                break;
+            }
+
             var next = Next(t, unit);
-            var x = _fold is null ? (t - Origin).TotalHours * pph : X(t);
+            var nu = zone is null ? next : zone.ToUtc(next);
+            var x = _fold is null ? (u - Origin).TotalHours * pph : X(u);
             var isToday = unit == TickUnit.Day && t == today;
             var weekend = unit == TickUnit.Day && !Schedule.Calendar.IsWorkingDayOfWeek(t.DayOfWeek);
-            var key = string.Concat(major ? "M" : "m", TimeText.Int(t.Ticks), "|", TimeText.Int(_scaleVersion), isToday ? "|today" : "");
-            if (!_ticks.TryGetValue(key, out var tick))
+            var key = keep ? string.Concat(major ? "M" : "m", TimeText.Int(u.Ticks), "|", TimeText.Int(_scaleVersion), isToday ? "|today" : "") : "";
+            if (!keep || !_ticks.TryGetValue(key, out var tick))
             {
-                var tw = _fold is null ? (next - t).TotalHours * pph : X(next) - x;
+                var tw = _fold is null ? (nu - u).TotalHours * pph : X(nu) - x;
                 if (tw < 0.5)
                 {
-                    // 0.7.0: a hidden day or hour has no tick.
+                    // 0.7.0: a hidden day or hour has no tick (nor an hour the clocks skip).
                     continue;
                 }
 
                 // A tick whose start is folded away is labelled with the first time that shows (07 rather than 06).
-                tick = new Tick(key, x, tw, TickLabel(_fold is null ? t : TimeAt(x), unit, major, width), major, isToday, weekend);
+                var hours = (nu - u).Ticks / TimeSpan.TicksPerHour;
+                tick = new Tick(key, x, tw, TickLabel(_fold is null ? t : TimeAt(x), unit, major, width), major, isToday, weekend)
+                {
+                    Mark = zone is not null && unit == TickUnit.Day && hours != 24 ? TimelineLocale.Fill(Locale.Hours, TimeText.Int(hours)) : null,
+                };
             }
 
-            _nextTicks[key] = tick;
+            if (keep)
+            {
+                _nextTicks[key] = tick;
+            }
+
             ticks.Add(tick);
         }
     }

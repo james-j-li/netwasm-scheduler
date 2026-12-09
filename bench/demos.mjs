@@ -717,6 +717,27 @@ if (process.env.PHONE) {
     const tzNight = await bar('Night check');
     if (tzNight) await press(tzNight, [[tzNight.x + 40, tzNight.y]]);
     check(tzP3 && !!tzNight && await tick(2), `${tag} Time and language (dst-day): swipes on to the day of 23 h and a held drag of Night check tick their steps (${tzP3}, ${!!tzNight})`);
+    // 0.7.0 part 3, languages: Deutsch tapped; Sunday tapped; right to left, a held drag of a bar to the left (later).
+    await open('languages');
+    await button('language', 'Deutsch');
+    check(await tick(1), `${tag} Time and language (languages): Deutsch ticks its step`);
+    await open('first-day-and-clock');
+    await button('week-starts', 'Sunday');
+    check(await tick(1), `${tag} Time and language (first-day-and-clock): Sunday ticks its step`);
+    await open('right-to-left');
+    // A mirrored timeline has its names on the right: a bar between the left edge and them.
+    await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'center' }));
+    await wait(100);
+    const rtlTouch = await page.evaluate(() => {
+      const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect();
+      const names = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect();
+      const b = [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.getBoundingClientRect())
+        .find((r) => r.width >= 24 && r.left > v.left + 90 && r.right < names.left - 4 && r.top > Math.max(v.top, 0) + 50 && r.bottom < Math.min(v.bottom, innerHeight));
+      return b ? [{ x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }] : [];
+    });
+    if (rtlTouch.length) await press(rtlTouch[0], [[rtlTouch[0].x - 70, rtlTouch[0].y]]);
+    const rtlNamesRight = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect(); const l = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect(); return l.left > v.left + v.width / 3; });
+    check(rtlTouch.length === 1 && rtlNamesRight && await tick(1), `${tag} Time and language (right-to-left): mirrored (the names on the right), a held drag of a bar to the left is later and ticks its step`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1749,7 +1770,7 @@ await settle();
 const dz1 = await tick(1);
 const dzHead2 = (await tickTexts()).join(',');
 const dzBar2 = await firstBar('Release notes');
-const dzZone = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-viewport')?.dataset.zone);
+const dzZone = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-viewport')?.dataset.loc?.split('|')[0]);
 if (dzBar2) { await page.mouse.move(dzBar2.x, dzBar2.y); await page.waitForTimeout(400); }
 const dzCard = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-fx')?.innerText ?? '');
 const dz2 = await tick(2);
@@ -1803,6 +1824,73 @@ const sydney = await page.evaluate(() => [...document.querySelectorAll('[data-de
 check(!!dst && /23 h/.test(dst.text) && Math.abs(dst.width - (dayW * 23) / 24) < 2 && ds1 && ds2 && !!ncLine && !/: \w+ \d+ \w+ 02:/.test(ncLine) && ds3 && /25 h/.test(sydney),
   `Time and language (dst-day): ${dst?.text} drawn ${Math.round(dst?.width ?? 0)} px against ${Math.round(dayW)} for a day, Night check dragged into the change starts ${ncLine.split(': ')[1]?.split(' – ')[0]} (never 02:xx), Sydney shows ${sydney}`);
 check(errors.length === 0, `the time zone demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
+errors = [];
+// ---- 0.7.0 part 3: languages ------------------------------------------------------------------------------------
+// Languages (languages): Deutsch and 日本語 relabel the header, the corner and the card.
+await open('languages');
+await page.click('[data-control="language"] [data-option="Deutsch"]').catch(() => {});
+await settle();
+const lg1 = await tick(1);
+const lgDe = { head: (await tickTexts()).join(','), corner: await page.evaluate(() => document.querySelector('[data-demo-box] .tl-corner')?.innerText ?? '') };
+await page.click('[data-control="language"] [data-option="日本語"]').catch(() => {});
+await settle();
+const lg2 = await tick(2);
+const lgJa = (await tickTexts()).join(',');
+const lgBar = await firstBar();
+if (lgBar) { await page.mouse.move(lgBar.x, lgBar.y); await page.waitForTimeout(400); }
+const lgCard = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-card')?.innerText ?? '');
+check(lg1 && /Mo \d+\./.test(lgDe.head) && /RESSOURCE|Ressource/i.test(lgDe.corner) && /Zeilen/.test(lgDe.corner) && lg2 && /\d+日\(月\)/.test(lgJa) && /作業 .* 時間|マイルストーン/.test(lgCard) && await tick(3),
+  `Time and language (languages): Deutsch (${lgDe.head.split(',').slice(0, 2).join(', ')}), 日本語 (${lgJa.split(',').slice(0, 2).join(', ')}) and a card in Japanese (“${lgCard.split('\n').slice(-1)[0]}”)`);
+// First day and clock (first-day-and-clock): Sunday starts the weeks; 12 hours; the card reads AM and PM.
+await open('first-day-and-clock');
+await page.click('[data-control="week-starts"] [data-option="Sunday"]').catch(() => {});
+await settle();
+const fd1 = await tick(1);
+const fdWeeks = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .tl-tick.major')].map((t) => t.textContent).join(','));
+const fdDays = (await tickTexts()).join(',');
+// The first day tick after a week's start is a Sunday.
+const fdSunday = await page.evaluate(() => {
+  const major = [...document.querySelectorAll('[data-demo-box] .tl-tick.major')].map((t) => parseFloat(t.style.left)).filter((x) => x > 0)[0];
+  return [...document.querySelectorAll('[data-demo-box] .tl-tick:not(.major)')].find((t) => Math.abs(parseFloat(t.style.left) - major) < 1)?.textContent ?? '';
+});
+await page.click('[data-control="clock"] [data-option="12 hours"]').catch(() => {});
+await settle();
+const fd2 = await tick(2);
+const fdMid = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect(); return { x: r.left + r.width * 0.6, y: r.top + 120 }; });
+await page.mouse.move(fdMid.x, fdMid.y);
+for (let i = 0; i < 6; i++) { await page.keyboard.down('Control'); await page.mouse.wheel(0, -240); await page.keyboard.up('Control'); await page.waitForTimeout(120); }
+await settle();
+const fdHours = (await tickTexts()).join(',');
+check(fd1 && /^Sun /.test(fdSunday) && fd2 && /\d (AM|PM)/.test(fdHours) && await tick(3),
+  `Time and language (first-day-and-clock): weeks start on ${fdSunday} (${fdWeeks.split(',')[1]}), zoomed in the hours read ${fdHours.split(',').slice(0, 3).join(', ')}`);
+// Right to left (right-to-left): mirrored (the names on the right); a bar dragged left is later; scrolled on to the left;
+// Left to right unmirrors it.
+await open('right-to-left');
+const rtlNames = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect(); const l = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect(); return { names: l.left > v.left + v.width / 2, dir: document.querySelector('[data-demo-box] .tl-viewport').dataset.loc?.split('|')[2] }; });
+const rtlBar = await page.evaluate(() => {
+  const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect();
+  const names = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect();
+  const b = [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.getBoundingClientRect()).find((r) => r.width > 40 && r.left > v.left + 160 && r.right < names.left - 10);
+  return b ? { left: b.left, right: b.right, y: b.top + b.height / 2 } : null;
+});
+if (rtlBar) {
+  await page.mouse.move(rtlBar.right - 12, rtlBar.y); await page.mouse.down();
+  await page.mouse.move(rtlBar.right - 12 - 120, rtlBar.y, { steps: 10 });
+  await page.waitForTimeout(100);
+  var rtlPill = await page.evaluate(() => { const p = document.querySelector('[data-demo-box] .tl-pill'); const r = p?.getBoundingClientRect(); return p ? { text: p.textContent, left: r.left } : null; });
+  await page.mouse.up(); await settle();
+}
+const rt1 = await tick(1);
+for (let i = 0; i < 4; i++) { await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft += 700; }); await page.waitForTimeout(200); }
+await settle();
+const rt2 = await tick(2);
+await page.click('[data-control="direction"] [data-option="Left to right"]').catch(() => {});
+await settle();
+const rtlAfter = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect(); const l = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect(); return l.left < v.left + v.width / 2; });
+check(rtlNames.names && rtlNames.dir === 'rtl' && !!rtlBar && rt1 && !!rtlPill && Math.abs(rtlPill.left - (rtlBar.right - 132 + 14)) < 40 && rt2 && rtlAfter && await tick(3),
+  `Time and language (right-to-left): mirrored (names on the right), a bar dragged 120 px left is later (the pill by the pointer: “${rtlPill?.text}”), scrolled on, Left to right unmirrors it`);
+check(errors.length === 0, `the language demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 errors = [];
 await open('create-delete');
