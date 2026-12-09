@@ -65,3 +65,101 @@ public sealed record RangeBand(string Key, TimeRange Range, int X, int Width, st
     /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
     public override string ToString() => Key;
 }
+
+/// <summary>What an edit ran into (<see cref="ConflictArgs.Kind"/>).</summary>
+public enum ConflictKind
+{
+    /// <summary>An event's date rule can no longer be met (<see cref="ScheduledEvent.ConstraintViolated"/>).</summary>
+    Constraint,
+
+    /// <summary>A pinned event now breaks one of its links (or breaks it by more).</summary>
+    PinnedLink,
+
+    /// <summary>The link asked for would close a loop: it has not been made.</summary>
+    Loop,
+
+    /// <summary>The edited event now overlaps another on one of its rows.</summary>
+    Overlap,
+}
+
+/// <summary>What a <see cref="ConflictFix"/> does.</summary>
+public enum ConflictFixKind
+{
+    /// <summary>Takes the event's date rule away (as soon as possible).</summary>
+    RemoveConstraint,
+
+    /// <summary>Pins the event: on its date, or where it was put.</summary>
+    Pin,
+
+    /// <summary>Removes a link: the broken one, or the one that closes the loop (and then makes the new link).</summary>
+    DropLink,
+
+    /// <summary>Levels the resource the overlap is on.</summary>
+    LevelResource,
+
+    /// <summary>Takes the edit back.</summary>
+    Cancel,
+}
+
+/// <summary>One way out of a conflict, for the host's dialog: a button label, what it will do in plain words, and the action.</summary>
+public sealed class ConflictFix
+{
+    internal ConflictFix(ConflictFixKind kind, string label, string consequence, Action apply)
+    {
+        Kind = kind;
+        Label = label;
+        Consequence = consequence;
+        Apply = apply;
+    }
+
+    public ConflictFixKind Kind { get; }
+
+    /// <summary>Short, for a button: “Remove the constraint”.</summary>
+    public string Label { get; }
+
+    /// <summary>What happens then, in a sentence.</summary>
+    public string Consequence { get; }
+
+    /// <summary>
+    /// Applies the fix: with the edit, one undo step (Cancel takes the edit back). Does nothing once another edit has
+    /// been made since, or when called a second time.
+    /// </summary>
+    public Action Apply { get; }
+}
+
+/// <summary>
+/// An edit ran into a rule (<see cref="TimelineOptions.OnConflict"/>): what happened and the ways out. The edit has been
+/// made (a loop excepted: that link is not made until a fix makes it); the host shows its own dialog and calls one
+/// fix's <see cref="ConflictFix.Apply"/>. Calling none keeps the edit as it is.
+/// </summary>
+public sealed class ConflictArgs
+{
+    internal ConflictArgs(ConflictKind kind, int eventId, int? otherEventId, string message, IReadOnlyList<ConflictFix> fixes)
+    {
+        Kind = kind;
+        EventId = eventId;
+        OtherEventId = otherEventId;
+        Message = message;
+        Fixes = fixes;
+    }
+
+    public ConflictKind Kind { get; }
+
+    /// <summary>The event the conflict is about: the one whose rule breaks, the pinned one, the link's successor, the one that overlaps.</summary>
+    public int EventId { get; }
+
+    /// <summary>The other event in it, if there is one: what pushes it, the other end of the link, what it overlaps.</summary>
+    public int? OtherEventId { get; }
+
+    /// <summary>What happened, in a sentence, for the dialog's text.</summary>
+    public string Message { get; }
+
+    /// <summary>The ways out, the last of them Cancel.</summary>
+    public IReadOnlyList<ConflictFix> Fixes { get; }
+
+    /// <summary>Below the left end of the event's bar, in client pixels (0 when it is not on screen): where a popover can go.</summary>
+    public double ClientX { get; internal set; }
+
+    /// <summary>See <see cref="ClientX"/>.</summary>
+    public double ClientY { get; internal set; }
+}

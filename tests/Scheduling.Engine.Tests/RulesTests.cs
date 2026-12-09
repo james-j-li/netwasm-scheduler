@@ -253,12 +253,173 @@ public class RulesTests
         _ = a;
     }
 
+    // ---- 0.6 part 2: calendars ------------------------------------------------------------------------------
+
+    [Fact]
+    public void An_event_calendar_overrides_its_resource_and_an_undo_puts_it_back()
+    {
+        var s = NewSchedule(1);
+        var a = s.AddEvent("a", 0, H(4));
+        var b = s.AddEvent("b", 0, H(6));
+        s.AddDependency(a.Id, b.Id);
+        s.ScheduleAll();
+        Assert.Equal(D(4, 12), b.Start);
+        var nights = new WorkCalendar(TimeSpan.FromHours(20), TimeSpan.FromHours(24), DayOfWeek.Monday, DayOfWeek.Tuesday);
+        var h = new EditHistory(s);
+        h.SetCalendar(b.Id, nights);
+        Assert.Same(nights, b.Calendar);
+        Assert.Same(nights, s.CalendarOf(b));
+        Assert.Equal((D(4, 20), D(5, 22)), (b.Start, b.End));   // 20-24 Monday, 20-22 Tuesday
+        h.Undo();
+        Assert.Null(b.Calendar);
+        Assert.Equal((D(4, 12), D(5, 9)), (b.Start, b.End));
+    }
+
+    // ---- 0.6 part 2: assignments, splits, buffers, levelling options ----------------------------------------
+
+    [Fact]
+    public void Units_decide_what_overlaps_and_what_a_row_is_loaded_with()
+    {
+        var s = NewSchedule(2);
+        var a = s.AddEvent("a", 0, H(4));
+        var b = s.AddEvent("b", 1, H(4));
+        s.ScheduleAll();
+        var h = new EditHistory(s);
+        h.SetUnits(a.Id, 0, 0.5);
+        h.AddAssignment(b.Id, 0, 0.5);
+        Assert.False(a.Conflict);
+        Assert.False(b.ConflictOn(0));
+        Assert.Equal(2, s.EventsOn(0).Count);
+        Assert.Equal(H(4), s.LoadOf(0, D(4, 8), D(4, 17)).Booked); // half of 4 h twice
+        h.SetUnits(b.Id, 0, 1);
+        Assert.True(a.Conflict);
+        Assert.True(b.ConflictOn(0));
+        Assert.False(b.ConflictOn(1));
+        Assert.Equal(new[] { 0, 1 }, new[] { a.Lane, b.LaneOn(0) });
+        Assert.Equal(1, s.Resources[0].ConflictCount + s.Resources[1].ConflictCount - 1);
+        h.Undo();
+        h.Undo();
+        h.Undo();
+        Assert.Equal(1, b.AssignmentCount);
+        Assert.Single(s.EventsOn(0));
+        Assert.Equal(1.0, a.Units);
+    }
+
+    [Fact]
+    public void Effort_driven_work_is_shared_and_a_second_full_time_resource_halves_it()
+    {
+        var s = NewSchedule(2);
+        var a = s.AddEvent("a", 0, H(16));
+        var next = s.AddEvent("next", 1, H(1));
+        s.AddDependency(a.Id, next.Id);
+        s.ScheduleAll();
+        Assert.Equal(D(5, 15), a.End);
+        var h = new EditHistory(s);
+        h.AddAssignment(a.Id, 1);
+        Assert.Equal(D(5, 15), a.End); // fixed duration: more hands, same time
+        h.SetEffortDriven(a.Id, true);
+        Assert.Equal(H(8), a.Duration);
+        Assert.Equal((D(4, 8), D(4, 16)), (a.Start, a.End));
+        Assert.Equal(D(4, 16), next.Start);
+        h.SetUnits(a.Id, 1, 0.5);
+        Assert.Equal(TimeSpan.FromMinutes(Math.Round(16 * 60 / 1.5)), a.Duration);
+        h.Undo();
+        h.Undo();
+        h.Undo();
+        Assert.Equal(D(5, 15), a.End);
+        Assert.Equal(D(5, 15), next.Start);
+    }
+
+    [Fact]
+    public void A_split_event_pauses_and_what_sits_in_the_pause_does_not_overlap_it()
+    {
+        var s = NewSchedule(1);
+        var a = s.AddEvent("a", 0, H(6));
+        var b = s.AddEvent("b", 0, H(2), D(4, 10));
+        var after = s.AddEvent("after", 0, H(1));
+        s.AddDependency(a.Id, after.Id);
+        s.ScheduleAll();
+        Assert.True(a.Conflict);
+        var h = new EditHistory(s);
+        h.Split(a.Id, D(4, 10), H(2));
+        Assert.Equal(2, a.SegmentCount);
+        Assert.Equal((D(4, 8), D(4, 10)), (a.SegmentStart(0), a.SegmentEnd(0)));
+        Assert.Equal((D(4, 12), D(4, 16)), (a.SegmentStart(1), a.SegmentEnd(1)));
+        Assert.Equal(H(6), a.Duration);
+        Assert.False(a.Conflict);
+        Assert.False(b.Conflict);
+        Assert.Equal(D(4, 16), after.Start);
+        Assert.Equal(H(6), s.LoadOf(0, D(4, 8), D(4, 17)).Booked - H(2) - H(1));
+        h.SetSplits(a.Id, null);
+        Assert.Equal(1, a.SegmentCount);
+        Assert.True(a.Conflict);
+        h.Undo();
+        h.Undo();
+        Assert.Empty(a.Splits);
+    }
+
+    [Fact]
+    public void Buffers_count_for_overlaps_not_for_links()
+    {
+        var s = NewSchedule(1);
+        var a = s.AddEvent("a", 0, H(2));
+        var b = s.AddEvent("b", 0, H(2));
+        s.AddDependency(a.Id, b.Id);
+        s.ScheduleAll();
+        Assert.False(b.Conflict);
+        var h = new EditHistory(s);
+        h.SetBuffers(a.Id, H(1), H(1));
+        Assert.Equal(D(4, 8), a.Start);                       // the start is the work's, not the buffer's
+        Assert.Equal(D(4, 10), b.Start);                      // the link does not wait for the buffer
+        Assert.Equal((D(1, 16), D(4, 11)), (a.BufferStart, a.BufferEnd)); // Friday 16:00 to Monday 11:00
+        Assert.True(a.Conflict && b.Conflict);
+        h.Level();
+        Assert.Equal(D(4, 11), b.Start);
+        Assert.False(a.Conflict || b.Conflict);
+    }
+
+    [Fact]
+    public void Levelling_options_keep_priorities_limit_delays_and_split()
+    {
+        var s = NewSchedule(1);
+        var low = s.AddEvent("low", 0, H(4));
+        var high = s.AddEvent("high", 0, H(4));
+        s.ScheduleAll();
+        var h = new EditHistory(s);
+        h.SetPriority(high.Id, 900);
+        var result = h.Level(new LevelOptions());
+        Assert.True(result.Moves.Count == 1, string.Join(",", result.Delayed) + " " + low + " " + high);
+        Assert.Equal(D(4, 8), high.Start);                    // the higher is booked first and keeps its place
+        Assert.Equal(D(4, 12), low.Start);
+        var move = Assert.Single(result.Moves);
+        Assert.Equal((low.Id, D(4, 8), D(4, 12), H(4)), (move.EventId, move.From, move.To, move.Delay));
+        h.Undo();
+        Assert.Equal(D(4, 8), low.Start);
+        h.Level(new LevelOptions { MaxDelay = H(2) });
+        Assert.True(low.Conflict);                            // would wait 4 h: stays
+        h.Level(new LevelOptions { Events = new[] { high.Id }, RespectPriority = false });
+        Assert.Equal(D(4, 12), high.Start);                   // only the one allowed to move moves
+
+        // Split around a fixed job: 2 h before it, the rest after.
+        var t = NewSchedule(1);
+        var fixedJob = t.AddEvent("fixed", 0, H(2), D(4, 10));
+        var long1 = t.AddEvent("long", 0, H(6));
+        t.ScheduleAll();
+        t.Pin(fixedJob.Id);
+        var split = t.Level(new LevelOptions { AllowSplits = true });
+        Assert.True(Assert.Single(split.Moves).Split);
+        Assert.Equal(2, long1.SegmentCount);
+        Assert.Equal((D(4, 8), D(4, 10), D(4, 12), D(4, 16)), (long1.SegmentStart(0), long1.SegmentEnd(0), long1.SegmentStart(1), long1.SegmentEnd(1)));
+        Assert.False(long1.Conflict);
+    }
+
     // ---- randomized: incremental equals full, and undo returns the exact original ----------------------------
 
     public static TheoryData<string> Rules() => new()
     {
         "types", "StartNoEarlierThan", "StartNoLaterThan", "FinishNoEarlierThan", "FinishNoLaterThan",
         "MustStartOn", "MustFinishOn", "pinned", "backward", "alap",
+        "calendars", "assignments", "splits", "buffers", "levelling",
     };
 
     [Theory]
@@ -335,7 +496,7 @@ public class RulesTests
     /// <summary>A small random project that uses the rule from the start.</summary>
     private static Schedule Project(string rule, Random rng)
     {
-        var s = NewSchedule(4);
+        var s = rule == "calendars" ? CalendarSchedule(rng) : NewSchedule(4);
         for (var i = 0; i < 24; i++)
         {
             s.AddEvent("e" + i, rng.Next(4), H(rng.Next(8) == 0 ? 0 : rng.Next(1, 14)), rng.Next(3) == 0 ? D(4 + rng.Next(8), 8 + rng.Next(9)) : null);
@@ -366,6 +527,36 @@ public class RulesTests
         return s;
     }
 
+    /// <summary>0.6 part 2: four resources on calendars with breaks, a shutdown, holidays and a worked Saturday.</summary>
+    private static Schedule CalendarSchedule(Random rng)
+    {
+        var s = new Schedule(Calendars[0], D(4, 8));
+        s.AddResource("R0");
+        s.AddResource("R1", Calendars[1]);
+        s.AddResource("R2", Calendars[2]);
+        s.AddResource("R3", Calendars[3]);
+        return s;
+    }
+
+    /// <summary>The calendars the "calendars" rule uses: on resources, and set on events by random edits.</summary>
+    internal static readonly WorkCalendar[] Calendars = MakeCalendars();
+
+    private static WorkCalendar[] MakeCalendars()
+    {
+        var weekdays = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday };
+        var lunch = new WorkCalendar(new[] { new WorkInterval(H(8), H(12)), new WorkInterval(H(13), H(17)) }, weekdays);
+        lunch.AddHoliday(D(6, 0));
+        lunch.AddException(new CalendarException("Stocktake", D(9, 0), D(9, 0), working: true, new[] { new WorkInterval(H(9), H(13)) }));
+        var shifts = new WorkCalendar(new[] { new WorkInterval(H(6), H(10)), new WorkInterval(H(10.5), H(14)), new WorkInterval(H(15), H(22)) }, weekdays);
+        shifts.AddException(new CalendarException("Shutdown", D(11, 0), D(15, 0)));
+        var nights = new WorkCalendar(new[] { new WorkInterval(H(0), H(4)), new WorkInterval(H(20), H(24)) }, DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday);
+        nights.AddException(new CalendarException("Holiday", D(13, 0), D(13, 0)));
+        var standard = WorkCalendar.Standard();
+        standard.AddException(new CalendarException("Overtime Saturday", D(16, 0), D(16, 0), working: true));
+        standard.AddHoliday(D(18, 0));
+        return new[] { standard, lunch, shifts, nights };
+    }
+
     private static TimeSpan Lag(string rule, Random rng) => H(rng.Next(3) == 0 ? rng.Next(-4, 5) : 0) * (rule == "types" || rng.Next(2) == 0 ? 1 : 0);
 
     private static DependencyType Type(string rule, Random rng) =>
@@ -388,6 +579,132 @@ public class RulesTests
                 var at = rng.Next(2) == 0 ? (DateTime?)null : Date(rng);
                 if (h is null) s.Pin(id, at); else h.Pin(id, at, rng.Next(3) == 0 ? rng.Next(4) : null);
                 return "pin " + id;
+            case "calendars":
+                var calendar = rng.Next(3) == 0 ? null : Calendars[rng.Next(Calendars.Length)];
+                if (h is null) s.SetCalendar(id, calendar); else h.SetCalendar(id, calendar);
+                return "calendar " + id;
+            case "assignments":
+            {
+                var e = s.Events[id];
+                var r = rng.Next(s.Resources.Count);
+                switch (rng.Next(6))
+                {
+                    case 0:
+                    case 1:
+                        if (e.IsAssignedTo(r))
+                        {
+                            return "no assign";
+                        }
+
+                        var units = new[] { 0.25, 0.5, 1, 1, 1.5 }[rng.Next(5)];
+                        if (h is null) s.AddAssignment(id, r, units); else h.AddAssignment(id, r, units);
+                        return "assign " + id + " to " + r;
+                    case 2:
+                        if (e.AssignmentCount == 1)
+                        {
+                            return "no unassign";
+                        }
+
+                        var off = e.Assignments[rng.Next(e.AssignmentCount)].ResourceId;
+                        if (h is null) s.RemoveAssignment(id, off); else h.RemoveAssignment(id, off);
+                        return "unassign " + id + " from " + off;
+                    case 3:
+                        var on = e.Assignments[rng.Next(e.AssignmentCount)].ResourceId;
+                        var u = new[] { 0.25, 0.5, 0.75, 1, 2 }[rng.Next(5)];
+                        if (h is null) s.SetUnits(id, on, u); else h.SetUnits(id, on, u);
+                        return "units " + id + " on " + on;
+                    case 4:
+                        if (e.IsAssignedTo(r))
+                        {
+                            return "no reassign";
+                        }
+
+                        var from = e.Assignments[rng.Next(e.AssignmentCount)].ResourceId;
+                        if (h is null) s.Reassign(id, from, r); else h.Reassign(id, from, r);
+                        return "reassign " + id + " " + from + "->" + r;
+                    default:
+                        if (h is null) s.SetEffortDriven(id, !e.EffortDriven); else h.SetEffortDriven(id, !e.EffortDriven);
+                        return "effort " + id;
+                }
+            }
+
+            case "splits":
+            {
+                var e = s.Events[id];
+                if (rng.Next(3) == 0 && h is not null && e.End - e.Start > H(2))
+                {
+                    var cut = e.Start + TimeSpan.FromMinutes(rng.Next(1, (int)(e.End - e.Start).TotalMinutes));
+                    try
+                    {
+                        h.Split(id, cut, H(rng.Next(1, 12)));
+                    }
+                    catch (ArgumentOutOfRangeException)
+                    {
+                        return "no split";
+                    }
+
+                    return "split " + id;
+                }
+
+                var splits = new List<EventSplit>();
+                for (var k = rng.Next(3); k > 0; k--)
+                {
+                    splits.Add(new EventSplit(H(rng.Next(1, 12)), H(rng.Next(1, 16))));
+                }
+
+                if (h is null) s.SetSplits(id, splits); else h.SetSplits(id, splits);
+                return "splits " + id + " x" + splits.Count;
+            }
+
+            case "buffers":
+            {
+                var before = rng.Next(3) == 0 ? TimeSpan.Zero : H(rng.Next(1, 5));
+                var after = rng.Next(3) == 0 ? TimeSpan.Zero : H(rng.Next(1, 5));
+                if (h is null) s.SetBuffers(id, before, after); else h.SetBuffers(id, before, after);
+                if (rng.Next(3) == 0)
+                {
+                    var r = rng.Next(s.Resources.Count);
+                    if (!s.Events[id].IsAssignedTo(r))
+                    {
+                        if (h is null) s.AddAssignment(id, r, 0.5); else h.AddAssignment(id, r, 0.5);
+                    }
+                }
+
+                return "buffers " + id;
+            }
+
+            case "levelling":
+            {
+                if (h is null || rng.Next(3) != 0)
+                {
+                    var priority = rng.Next(1001);
+                    if (h is null) s.SetPriority(id, priority); else h.SetPriority(id, priority);
+                    if (rng.Next(3) == 0)
+                    {
+                        var r = rng.Next(s.Resources.Count);
+                        if (!s.Events[id].IsAssignedTo(r))
+                        {
+                            if (h is null) s.AddAssignment(id, r, rng.Next(2) == 0 ? 0.5 : 1); else h.AddAssignment(id, r, 1);
+                        }
+                    }
+
+                    return "priority " + id;
+                }
+
+                var options = new LevelOptions
+                {
+                    From = rng.Next(3) == 0 ? Date(rng) : null,
+                    To = rng.Next(3) == 0 ? D(14 + rng.Next(10), 8) : null,
+                    Resources = rng.Next(3) == 0 ? new[] { rng.Next(4), rng.Next(4) } : null,
+                    Events = rng.Next(4) == 0 ? new[] { id, LiveEvent(s, rng), LiveEvent(s, rng) } : null,
+                    RespectPriority = rng.Next(4) != 0,
+                    AllowSplits = rng.Next(2) == 0,
+                    MaxDelay = rng.Next(3) == 0 ? H(rng.Next(4, 40)) : null,
+                };
+                h.Level(options);
+                return "level with options";
+            }
+
             case "alap":
                 var type = rng.Next(3) == 0 ? ConstraintType.AsSoonAsPossible : ConstraintType.AsLateAsPossible;
                 if (h is null) s.SetConstraint(id, type); else h.SetConstraint(id, type);
@@ -418,7 +735,7 @@ public class RulesTests
         {
             case 0:
             case 1:
-                h.Move(id, rng.Next(4) == 0 ? null : Date(rng), rng.Next(s.Resources.Count));
+                h.Move(id, rng.Next(4) == 0 ? null : Date(rng), Row(s, id, rng));
                 return "move " + id;
             case 2:
                 h.SetWork(id, H(rng.Next(6) == 0 ? 0 : rng.Next(1, 14)));
@@ -482,7 +799,7 @@ public class RulesTests
                     return "no group move";
                 }
 
-                h.MoveMany([(id, Date(rng), s.Events[id].ResourceId), (other, Date(rng), rng.Next(s.Resources.Count))]);
+                h.MoveMany([(id, Date(rng), s.Events[id].ResourceId), (other, Date(rng), Row(s, other, rng))]);
                 return "move many " + id + "," + other;
             }
 
@@ -496,6 +813,13 @@ public class RulesTests
                 h.Undo();
                 return "undo";
         }
+    }
+
+    /// <summary>A row to move an event to: any but those it is on besides its primary.</summary>
+    private static int Row(Schedule s, int id, Random rng)
+    {
+        var r = rng.Next(s.Resources.Count);
+        return s.Events[id].IsAssignedTo(r) ? s.Events[id].ResourceId : r;
     }
 
     private static int LiveEvent(Schedule s, Random rng)
@@ -551,8 +875,11 @@ public class RulesTests
 
     /// <summary>Every input and result of the live events, their dependencies, the resources and the project.</summary>
     private static string Snapshot(Schedule s) => string.Join(";", s.Events.Where(e => !e.IsRemoved).Select(e =>
-            $"{e.Id},{e.ResourceId},{e.Start:O},es{e.EarlyStart:O},{e.End:O},{e.Lane},{e.Conflict},{e.Constraint},{e.ConstraintDate:O},{e.Deadline:O},{e.PinnedStart:O},{e.Work}," +
+            $"{e.Id},{e.ResourceId},{e.Start:O},es{e.EarlyStart:O},{e.End:O},{e.Lane},{e.Conflict},{e.Constraint},{e.ConstraintDate:O},{e.Deadline:O},{e.PinnedStart:O},{e.Work},cal{Array.IndexOf(Calendars, e.Calendar)}," +
             $"v{e.ConstraintViolated},c{e.Critical},s{e.Slack},ls{e.LateStart:O}," +
+            $"a{string.Join("+", e.Assignments.Select(a => $"{a.ResourceId}:{a.Units}:{e.LaneOn(a.ResourceId)}:{e.ConflictOn(a.ResourceId)}"))},x{e.EffortDriven},d{e.Duration}," +
+            $"sp{string.Join("+", e.Splits.Select(x => $"{x.Offset}:{x.Gap}"))},parts{string.Join("+", Enumerable.Range(0, e.SegmentCount).Select(k => $"{e.SegmentStart(k):O}-{e.SegmentEnd(k):O}"))}," +
+            $"b{e.BufferBefore}/{e.BufferAfter},{e.BufferStart:O}-{e.BufferEnd:O},p{e.Priority}," +
             string.Join("/", s.PredecessorsOf(e.Id).Select(d => $"{d.From}+{d.Lag}{d.Type}").OrderBy(x => x, StringComparer.Ordinal))))
         + "|" + string.Join(",", s.Resources.Select(r => $"{r.LaneCount}:{r.ConflictCount}")) + "|" + s.ConflictCount + "|" + s.DependencyCount
         + "|" + s.EventCount + "|" + s.ProjectEnd.ToString("O") + "|" + s.FirstStart.ToString("O");

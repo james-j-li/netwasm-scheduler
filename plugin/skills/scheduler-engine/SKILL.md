@@ -1,6 +1,6 @@
 ---
 name: scheduler-engine
-description: Schedule resources and events with the NetWasm Scheduler engine (namespace Scheduling) - working-time calendars, dependencies of four types with lag or lead (adding, removing, changing lag or type, refusing loops), date constraints, deadlines, pinned events, backward and as-late-as-possible scheduling, milestones, progress, conflicts and lanes, levelling, critical path, undo/redo with batches, a change log, and the JSON server API. Use for any scheduling logic in C#, in the browser or on a server.
+description: Schedule resources and events with the NetWasm Scheduler engine (namespace Scheduling) - working-time calendars, dependencies of four types with lag or lead (adding, removing, changing lag or type, refusing loops), date constraints, deadlines, pinned events, backward and as-late-as-possible scheduling, calendars with breaks and exceptions, several resources per event with units, effort-driven work, split events, buffers, priorities, levelling options, milestones, progress, conflicts and lanes, levelling, critical path, undo/redo with batches, a change log, and the JSON server API. Use for any scheduling logic in C#, in the browser or on a server.
 ---
 
 # The scheduling engine
@@ -62,7 +62,13 @@ the number of live events (`Events.Count` counts every slot). Resources cannot b
 - `WorkCalendar.Standard()`: 08:00-17:00, Monday to Friday.
 - `new WorkCalendar(dayStart, dayEnd, params DayOfWeek[] workingDays)`; one window per day,
   `[dayStart, dayEnd)`. A night shift that crosses midnight is not one window.
-- `calendar.AddHoliday(date)`.
+- 0.6: `new WorkCalendar(new[] { new WorkInterval(8h, 12h), new WorkInterval(13h, 17h) }, days...)`: several
+  stretches a day (the gap is not working time); `Hours`, `WorkPerDay`, `HoursOf(date)`.
+- `calendar.AddHoliday(date)`; 0.6: `AddException(new CalendarException(name, first, last, working: false, hours: null))`
+  for a range of days off, or `working: true` (with its own `hours`, or the calendar's) for days worked out of the
+  week; `RemoveException`, `Exceptions`, `IsHoliday(date)`. A changed calendar is not rescheduled by itself: call
+  `ScheduleAll()` (and a timeline's `RefreshCalendars()`).
+- 0.6: an event's own calendar, in place of its resource's: `SetCalendar(id, calendar)` (null: back), `e.Calendar`.
 - Arithmetic: `AddWork(start, work)`, `SubtractWork(end, work)`, `WorkBetween(from, to)`,
   `NextWorkingInstant(t)`, `PreviousWorkingInstant(t)`, `IsWorkingDay(date)`.
 - An event's work is counted in its resource's calendar, else the schedule's: `schedule.CalendarOf(e)`.
@@ -85,6 +91,11 @@ the number of live events (`Events.Count` counts every slot). Resources cannot b
 | Drop one dependency | `RemoveDependency(from, to)` | ids that changed |
 | Progress | `SetPercentDone(id, 0..1)` (nothing is rescheduled) | - |
 | Remove every overlap | `Level()` | ids it delayed |
+| 0.6: another resource on it | `AddAssignment(id, resourceId, units = 1)` (units above 0, up to 100; 1 is full time), `RemoveAssignment(id, resourceId)` (off the primary, the next becomes primary; not its only one), `SetUnits(id, resourceId, units)`, `Reassign(id, from, to)` (one assignment to another row) | ids that changed |
+| 0.6: effort-driven | `SetEffortDriven(id, true)`: `e.Duration` = `Work` / `e.TotalUnits` (to the minute); off: `Duration == Work` on every row | ids that changed |
+| 0.6: split it | `Split(id, at, gap)` (at a time inside it; inside a pause it lengthens that pause), `SetSplits(id, splits)` (`EventSplit(offset into its duration, gap)`; null: one piece) | ids that changed |
+| 0.6: buffers | `SetBuffers(id, before, after)`: working time kept free on its rows (overlaps, levelling), not for links; `e.BufferStart`, `e.BufferEnd` | ids that changed |
+| 0.6: priority | `SetPriority(id, 0..1000)` (500 by default; nothing is rescheduled): `Level` books the higher first | - |
 
 Edits reschedule incrementally: only the event and what depends on it. Predecessors still hold,
 so a move to before a predecessor ends starts when that predecessor ends. Editing a removed event
@@ -105,6 +116,9 @@ history.AddDependency(cut.Id, coat.Id, TimeSpan.FromHours(1));   // rescheduled;
 history.SetLag(cut.Id, coat.Id, TimeSpan.Zero);
 history.RemoveDependency(cut.Id, coat.Id);
 history.SetPercentDone(cut.Id, 0.5);
+history.AddAssignment(cut.Id, paint.Id, 0.5); history.SetEffortDriven(cut.Id, true);   // 0.6, each one undo
+history.Split(cut.Id, t1, TimeSpan.FromHours(3)); history.SetBuffers(cut.Id, TimeSpan.FromHours(1), TimeSpan.Zero);
+var result = history.Level(new LevelOptions { Resources = new[] { crew.Id }, AllowSplits = true });   // one undo
 history.MoveMany(new[] { (cut.Id, (DateTime?)t1, crew.Id), (coat.Id, (DateTime?)t2, paint.Id) });   // one propagation, one undo
 using (history.Batch("Plan the week"))      // every edit inside is ONE undo step; nested batches join it
 {
@@ -144,8 +158,16 @@ is the current number.
 `Level()` uses the serial method: it places events one at a time, the one that can start earliest
 first (ties: less slack, then id), into the first gap on its resource long enough for its work.
 It keeps every dependency and calendar. Delays become inputs (each delayed event gets a NotBefore),
-so they survive later edits. Deterministic, fast, not optimal. There are no priorities and no
-partial levelling yet.
+so they survive later edits. Deterministic, fast, not optimal. Load counts units: two half-time
+events side by side do not overlap; buffers count, a split event's pauses do not.
+
+0.6: `LevelResult Level(LevelOptions? options)`, with `LevelOptions { From, To }` (only events starting in that
+range may move), `Resources` (only events on these rows), `Events` (only these), `RespectPriority` (default true:
+higher `Priority` booked first, so it keeps its place), `AllowSplits` (an event may be split around what is in the
+way into parts of an hour or more, when that ends it sooner; not one with buffers or splits already) and
+`MaxDelay` (one that would be delayed more stays where it is, overlapping). What may not move is booked first and
+worked around. `LevelResult.Delayed` lists what it delayed or split; `Moves` every event that moved (`EventId`,
+`From`, `To`, `Delay`, `Split`), followers included. `Level()` is `Level(null).Delayed`.
 
 ## Queries for views
 
@@ -175,8 +197,8 @@ partial levelling yet.
 | Schedule backward | `SetDirection(ScheduleDirection.Backward, deadline)`: each event as late as what waits for it (or the deadline) allows; a move sets "start no later than". `FirstStart` is where the project starts; `ProjectDeadline`; `SetDirection(Forward)` goes back. Levelling does nothing in a backward project |
 | As late as possible, forward | `SetConstraint(id, ConstraintType.AsLateAsPossible)`: placed as late as its successors (or the project end) allow, without delaying anything; its slack counts from where it could start |
 
-Every rule keeps the incremental reschedule, tested against a full reschedule (300 random edits per
-rule) and undo back to the exact original (150 edits). Backward, the critical path is a full pass
+Every rule (0.6 part 2 too: calendars, assignments, splits, buffers, levelling) keeps the incremental
+reschedule, tested against a full reschedule (300 random edits per rule) and undo back to the exact original (150 edits). Backward, the critical path is a full pass
 after each edit.
 
 ## On a server
@@ -189,12 +211,17 @@ milestone; the answer returns `percentDone` and `milestone`. 0.6 adds, by name: 
 `"type"` and a negative `"lagHours"`; an event's `"constraint"` with `"constraintDate"`, `"deadline"`
 and `"pinnedStart"`; the request's `"direction": "Backward"` with `"deadline"`. The answer gives each
 event's `constraint`, `constraintViolated`, `deadline`, `missesDeadline` and `pinned`, every link with
-its `type`, `lagHours` and `slipHours`, `firstStart` and `direction`. Copy `Contracts.cs` and `ProjectScheduler.cs` for your own endpoint. The
+its `type`, `lagHours` and `slipHours`, `firstStart` and `direction`. 0.6 part 2 adds: calendar `"hours"`
+(stretches) and `"exceptions"`, an event's `"calendar"`, `"units"`, `"assignments"` (`resource`, `units`),
+`"effortDriven"`, `"splits"` (`offsetHours`, `gapHours`), `"bufferBeforeHours"`, `"bufferAfterHours"`, `"priority"`,
+and the request's `"levelOptions"` (`from`, `to`, `resources`, `events`, `respectPriority`, `allowSplits`,
+`maxDelayHours`); the answer returns them with each assignment's `lane` and `conflict`, `durationHours`,
+`segments`, `bufferStart`, `bufferEnd`, and `moves` (`id`, `from`, `to`, `delayHours`, `split`). Copy `Contracts.cs` and `ProjectScheduler.cs` for your own endpoint. The
 request format is in the repository README, section "On a server".
 
 ## Not supported yet (say so rather than work around it silently)
 
-Time zones; levelling priorities or a levelling range; levelling a backward project; deleting resources; thread safety (one schedule per request or per UI).
+Time zones; levelling a backward project; levelling that splits an event with buffers or splits of its own; deleting resources; thread safety (one schedule per request or per UI).
 
 ## Performance notes
 

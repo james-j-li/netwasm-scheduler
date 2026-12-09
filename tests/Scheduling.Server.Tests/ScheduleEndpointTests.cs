@@ -197,4 +197,85 @@ public sealed class ScheduleEndpointTests(WebApplicationFactory<Program> factory
         var dateless = new ProjectRequest(Monday, null, [new("Crew", null)], [new("A", 0, 1, null, Constraint: ConstraintType.MustFinishOn)], null);
         Assert.Equal(HttpStatusCode.BadRequest, (await factory.CreateClient().PostAsJsonAsync("/schedule", dateless, Json)).StatusCode);
     }
+
+    [Fact]
+    public async Task Calendars_with_breaks_and_exceptions_and_an_event_calendar_round_trip()
+    {
+        var lunch = new CalendarDto(null, null, null, null,
+            Hours: [new(TimeSpan.FromHours(8), TimeSpan.FromHours(12)), new(TimeSpan.FromHours(13), TimeSpan.FromHours(17))],
+            Exceptions: [new("Shutdown", Monday.AddDays(1), Monday.AddDays(2)), new("Saturday", Monday.AddDays(5), Monday.AddDays(5), Working: true, Hours: [new(TimeSpan.FromHours(9), TimeSpan.FromHours(13))])]);
+        var nights = new CalendarDto(TimeSpan.FromHours(20), TimeSpan.FromHours(24), null, null);
+        var request = new ProjectRequest(
+            Monday,
+            null,
+            [new("Crew", lunch)],
+            [new("Long", 0, 14, null), new("Night", 0, 3, null, Calendar: nights)],
+            null);
+
+        var result = await Post(request);
+        var (longJob, night) = (result.Events[0], result.Events[1]);
+
+        // Monday 08-12 and 13-17 (8 h), Tuesday and Wednesday shut, Thursday 08-12 and 13-15.
+        Assert.Equal(Monday.AddDays(3).AddHours(7), longJob.End);
+        Assert.Equal((Monday.AddHours(12), Monday.AddHours(15)), (night.Start, night.End));   // its own nights: 20-23
+        Assert.NotNull(night.Calendar);
+        Assert.Equal(TimeSpan.FromHours(20), night.Calendar!.Hours![0].Start);
+        Assert.Null(longJob.Calendar);
+
+        var saturday = new ProjectRequest(Monday.AddDays(4).AddHours(8), null, [new("Crew", lunch)], [new("Sat", 0, 3, null)], null);
+        var sat = (await Post(saturday)).Events[0];
+        Assert.Equal((Monday.AddDays(4).AddHours(8), Monday.AddDays(5).AddHours(3)), (sat.Start, sat.End));   // 1 h Friday, 2 h on the worked Saturday
+    }
+    [Fact]
+    public async Task Assignments_effort_splits_buffers_and_priority_round_trip()
+    {
+        var request = new ProjectRequest(
+            Monday,
+            null,
+            [new("Ann", null), new("Bo", null), new("Cy", null)],
+            [
+                new("Shared", 0, 16, null, Units: 1, Assignments: [new(1, 1)], EffortDriven: true, Priority: 800),
+                new("Paused", 2, 6, null, Splits: [new(2, 3)], BufferBeforeHours: 1, BufferAfterHours: 2),
+                new("Half", 1, 4, null, Units: 0.5),
+            ],
+            null);
+
+        var result = await Post(request);
+        var (shared, paused, half) = (result.Events[0], result.Events[1], result.Events[2]);
+        Assert.Equal(1, shared.Units);
+        var other = Assert.Single(shared.Assignments!);
+        Assert.Equal((1, 1.0), (other.Resource, other.Units));
+        Assert.True(shared.EffortDriven);
+        Assert.Equal(8, shared.DurationHours);                                   // two full-time resources halve 16 h
+        Assert.Equal(Monday.AddHours(8), shared.End);
+        Assert.Equal(800, shared.Priority);
+        Assert.Equal((2.0, 3.0), (paused.Splits![0].OffsetHours, paused.Splits[0].GapHours));
+        Assert.Equal(2, paused.Segments!.Count);
+        Assert.Equal((Monday, Monday.AddHours(2), Monday.AddHours(5), Monday.AddHours(9)),
+            (paused.Segments[0].Start, paused.Segments[0].End, paused.Segments[1].Start, paused.Segments[1].End));
+        Assert.Equal((1.0, 2.0), (paused.BufferBeforeHours, paused.BufferAfterHours));
+        Assert.Equal(Monday.AddDays(1).AddHours(2), paused.BufferEnd);
+        Assert.Equal(0.5, half.Units);
+        Assert.True(half.Conflict && other.Conflict);                           // 1 + 0.5 on Bo at once
+        Assert.Equal(500, half.Priority);
+    }
+
+    [Fact]
+    public async Task Levelling_options_round_trip_with_what_moved()
+    {
+        var request = new ProjectRequest(
+            Monday,
+            null,
+            [new("Ann", null)],
+            [new("Low", 0, 4, null), new("High", 0, 4, null, Priority: 900)],
+            null,
+            Level: true,
+            LevelOptions: new LevelOptionsDto(RespectPriority: true, MaxDelayHours: 10));
+
+        var result = await Post(request);
+        Assert.Equal(Monday, result.Events[1].Start);                            // the higher priority keeps its place
+        var move = Assert.Single(result.Moves!);
+        Assert.Equal((0, Monday, Monday.AddHours(4), 4.0, false), (move.Id, move.From, move.To, move.DelayHours, move.Split));
+        Assert.Equal([0], result.Delayed);
+    }
 }

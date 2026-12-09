@@ -44,6 +44,14 @@
   /* Shading outside working time, row hover, zebra rows and today's column: plain translucent values. */
   --tl-night: rgba(90, 85, 140, 0.025);
   --tl-weekend: rgba(90, 85, 140, 0.04);
+  /* 0.6: a calendar's days off (holidays, a shutdown) in a fine hatch, so they read apart from nights and weekends;
+     a day worked out of the week (a Saturday) as working time, with a line along its top. */
+  --tl-holiday: rgba(90, 85, 140, 0.05);
+  --tl-holiday-hatch: rgba(90, 85, 140, 0.2);
+  --tl-worked-edge: rgba(124, 58, 237, 0.45);
+  /* 0.6 part 2: an event's set-up and clean-up buffers (a hatch in thin tails); the outline on its other bars while one is hovered. */
+  --tl-buffer: rgba(90, 85, 140, 0.38);
+  --tl-sibling: rgba(124, 58, 237, 0.7);
   --tl-hover: rgba(90, 85, 140, 0.05);
   --tl-zebra: rgba(90, 85, 140, 0.03);
   --tl-today: rgba(124, 58, 237, 0.06);
@@ -164,6 +172,11 @@
   --tl-critical: #fbbf24;
   --tl-night: rgba(255, 255, 255, 0.0125);
   --tl-weekend: rgba(255, 255, 255, 0.025);
+  --tl-holiday: rgba(255, 255, 255, 0.03);
+  --tl-holiday-hatch: rgba(255, 255, 255, 0.14);
+  --tl-worked-edge: rgba(167, 139, 250, 0.55);
+  --tl-buffer: rgba(255, 255, 255, 0.3);
+  --tl-sibling: rgba(196, 181, 253, 0.8);
   --tl-hover: rgba(255, 255, 255, 0.04);
   --tl-zebra: rgba(255, 255, 255, 0.02);
   --tl-today: rgba(167, 139, 250, 0.08);
@@ -234,6 +247,11 @@
     --tl-critical: #fbbf24;
     --tl-night: rgba(255, 255, 255, 0.0125);
     --tl-weekend: rgba(255, 255, 255, 0.025);
+    --tl-holiday: rgba(255, 255, 255, 0.03);
+    --tl-holiday-hatch: rgba(255, 255, 255, 0.14);
+    --tl-worked-edge: rgba(167, 139, 250, 0.55);
+    --tl-buffer: rgba(255, 255, 255, 0.3);
+    --tl-sibling: rgba(196, 181, 253, 0.8);
     --tl-hover: rgba(255, 255, 255, 0.04);
     --tl-zebra: rgba(255, 255, 255, 0.02);
     --tl-today: rgba(167, 139, 250, 0.08);
@@ -483,6 +501,24 @@
   position: absolute; left: -4px; top: 3px; width: 9px; height: 9px; max-width: none; padding: 0; font-size: 0; line-height: 0;
   border: 1px solid var(--tl-surface); border-radius: 50%; background: var(--tl-r-text); pointer-events: auto; cursor: default;
 }
+/* 0.6: a calendar's day off, hatched finely at 45 degrees (ranges are hatched at 135 degrees, wider): a small tile,
+   not a repeating gradient over a tall band. Across every row for the schedule's calendar; inside a row for a
+   resource on its own. A day worked out of the week covers the weekend's shading, with a line along its top. */
+.tl-holiday, .tl-row-holiday {
+  position: absolute; top: 0; bottom: 0; left: 0; pointer-events: none; box-sizing: border-box;
+  background-color: var(--tl-holiday);
+  background-image: linear-gradient(45deg, var(--tl-holiday-hatch) 0 12.5%, transparent 12.5% 50%, var(--tl-holiday-hatch) 50% 62.5%, transparent 62.5% 100%);
+  background-size: 4px 4px;
+}
+/* Under the rows, like the weekend's shading: a row on its own calendar covers it with its own. */
+.tl-holiday { z-index: 0; }
+.tl-worked, .tl-row-worked {
+  position: absolute; top: 0; bottom: 0; left: 0; pointer-events: none; box-sizing: border-box;
+  background: var(--tl-surface); border-top: 2px solid var(--tl-worked-edge);
+}
+.tl-worked { z-index: 0; }
+.tl-zooming .tl-holiday, .tl-zooming .tl-row-holiday { background-image: none; }
+.tl-range-label.holiday span, .tl-range-label.worked span { font-weight: 500; }
 /* A resource's range: inside its row, hatched, its name at the top-left; the bars sit above it. */
 .tl-row-range {
   position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; box-sizing: border-box;
@@ -503,22 +539,23 @@
   padding: 0 6px 0 5px; display: flex; align-items: center; overflow: hidden; white-space: nowrap;
   font-size: 0.72rem; font-weight: 500; color: var(--tl-text); cursor: grab; user-select: none; z-index: 1;
   background-color: var(--tl-step-0-soft); border-left: 3px solid var(--tl-step-0); --tl-done-colour: var(--tl-step-0-done);
+  --tl-fill: var(--tl-step-0-soft); --tl-edge: var(--tl-step-0);
 }
-.bar.step-1 { background-color: var(--tl-step-1-soft); border-left-color: var(--tl-step-1); --tl-done-colour: var(--tl-step-1-done); }
-.bar.step-2 { background-color: var(--tl-step-2-soft); border-left-color: var(--tl-step-2); --tl-done-colour: var(--tl-step-2-done); }
-.bar.step-3 { background-color: var(--tl-step-3-soft); border-left-color: var(--tl-step-3); --tl-done-colour: var(--tl-step-3-done); }
-.bar.step-4 { background-color: var(--tl-step-4-soft); border-left-color: var(--tl-step-4); --tl-done-colour: var(--tl-step-4-done); }
-.bar.step-5 { background-color: var(--tl-step-5-soft); border-left-color: var(--tl-step-5); --tl-done-colour: var(--tl-step-5-done); }
-.bar.step-6 { background-color: var(--tl-step-6-soft); border-left-color: var(--tl-step-6); --tl-done-colour: var(--tl-step-6-done); }
-.bar.step-7 { background-color: var(--tl-step-7-soft); border-left-color: var(--tl-step-7); --tl-done-colour: var(--tl-step-7-done); }
-.tl-solid .bar { color: var(--tl-bar-text); background-color: var(--tl-step-0); }
-.tl-solid .bar.step-1 { background-color: var(--tl-step-1); }
-.tl-solid .bar.step-2 { background-color: var(--tl-step-2); }
-.tl-solid .bar.step-3 { background-color: var(--tl-step-3); }
-.tl-solid .bar.step-4 { background-color: var(--tl-step-4); }
-.tl-solid .bar.step-5 { background-color: var(--tl-step-5); }
-.tl-solid .bar.step-6 { background-color: var(--tl-step-6); }
-.tl-solid .bar.step-7 { background-color: var(--tl-step-7); }
+.bar.step-1 { background-color: var(--tl-step-1-soft); border-left-color: var(--tl-step-1); --tl-done-colour: var(--tl-step-1-done); --tl-fill: var(--tl-step-1-soft); --tl-edge: var(--tl-step-1); }
+.bar.step-2 { background-color: var(--tl-step-2-soft); border-left-color: var(--tl-step-2); --tl-done-colour: var(--tl-step-2-done); --tl-fill: var(--tl-step-2-soft); --tl-edge: var(--tl-step-2); }
+.bar.step-3 { background-color: var(--tl-step-3-soft); border-left-color: var(--tl-step-3); --tl-done-colour: var(--tl-step-3-done); --tl-fill: var(--tl-step-3-soft); --tl-edge: var(--tl-step-3); }
+.bar.step-4 { background-color: var(--tl-step-4-soft); border-left-color: var(--tl-step-4); --tl-done-colour: var(--tl-step-4-done); --tl-fill: var(--tl-step-4-soft); --tl-edge: var(--tl-step-4); }
+.bar.step-5 { background-color: var(--tl-step-5-soft); border-left-color: var(--tl-step-5); --tl-done-colour: var(--tl-step-5-done); --tl-fill: var(--tl-step-5-soft); --tl-edge: var(--tl-step-5); }
+.bar.step-6 { background-color: var(--tl-step-6-soft); border-left-color: var(--tl-step-6); --tl-done-colour: var(--tl-step-6-done); --tl-fill: var(--tl-step-6-soft); --tl-edge: var(--tl-step-6); }
+.bar.step-7 { background-color: var(--tl-step-7-soft); border-left-color: var(--tl-step-7); --tl-done-colour: var(--tl-step-7-done); --tl-fill: var(--tl-step-7-soft); --tl-edge: var(--tl-step-7); }
+.tl-solid .bar { color: var(--tl-bar-text); background-color: var(--tl-step-0); --tl-fill: var(--tl-step-0); }
+.tl-solid .bar.step-1 { background-color: var(--tl-step-1); --tl-fill: var(--tl-step-1); }
+.tl-solid .bar.step-2 { background-color: var(--tl-step-2); --tl-fill: var(--tl-step-2); }
+.tl-solid .bar.step-3 { background-color: var(--tl-step-3); --tl-fill: var(--tl-step-3); }
+.tl-solid .bar.step-4 { background-color: var(--tl-step-4); --tl-fill: var(--tl-step-4); }
+.tl-solid .bar.step-5 { background-color: var(--tl-step-5); --tl-fill: var(--tl-step-5); }
+.tl-solid .bar.step-6 { background-color: var(--tl-step-6); --tl-fill: var(--tl-step-6); }
+.tl-solid .bar.step-7 { background-color: var(--tl-step-7); --tl-fill: var(--tl-step-7); }
 .tl-compact .bar { font-size: 0.68rem; }
 /* The handles: the left edge moves the start, the right edge the end. */
 .bar::before, .bar::after { content: ""; position: absolute; top: 0; height: 100%; cursor: ew-resize; }
@@ -569,6 +606,28 @@
 .bar.link-bad { outline: 2px dashed var(--tl-conflict); outline-offset: 2px; }
 .bar.link-from { outline: 2px dashed var(--tl-accent); outline-offset: 2px; }
 .bar-label { overflow: hidden; text-overflow: ellipsis; pointer-events: none; position: relative; }
+/* 0.6 part 2. An event on several rows: its bars on the other rows have a double edge; hovering one outlines the rest. */
+.bar.assist { border-left-style: double; }
+.bar.sibling { outline: 2px dashed var(--tl-sibling); outline-offset: 1px; }
+/* Its share of the row when it is not full time. */
+.bar-units { order: -1; margin-right: 4px; font-size: 0.62rem; font-weight: 600; opacity: 0.7; pointer-events: none; }
+/* A split event: its parts are bars of their own, a dotted line through the pauses (free time on the row). */
+.bar.split { background-color: transparent; background-image: none; border-left-width: 0; overflow: visible; }
+.tl-seg-line { position: absolute; left: 0; right: 0; top: calc(50% - 1px); border-top: 2px dotted var(--tl-edge); pointer-events: none; }
+.tl-seg {
+  position: absolute; top: 0; bottom: 0; box-sizing: border-box; border-radius: var(--tl-bar-radius);
+  background-color: var(--tl-fill); border-left: 3px solid var(--tl-edge);
+}
+.bar.split.conflict .tl-seg { background-image: linear-gradient(225deg, var(--tl-conflict) 0 5px, transparent 5px); }
+.bar.split .bar-label { z-index: 1; }
+/* Buffers: thin hatched tails before and after the bar (kept free on the row, not part of the work). */
+.bar.buffered { overflow: visible; }
+.tl-buf {
+  position: absolute; top: calc(50% - 3px); height: 6px; pointer-events: none; opacity: 0.9;
+  background-image: repeating-linear-gradient(135deg, var(--tl-buffer) 0 2px, transparent 2px 5px);
+}
+.tl-buf.before { margin-left: -3px; border-radius: 3px 0 0 3px; }
+.tl-buf.after { left: 100%; border-radius: 0 3px 3px 0; }
 /* The event filter's Dim mode, and the layouts that keep one row: Pack thins lanes, Overlap layers them. */
 .bar.filtered { opacity: var(--tl-dim-alpha); }
 .bar.packed { font-size: 0.66rem; }

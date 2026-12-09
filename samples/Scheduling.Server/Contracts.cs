@@ -9,10 +9,49 @@ public sealed record ProjectRequest(
     IReadOnlyList<DependencyDto>? Dependencies,
     bool Level = false,
     ScheduleDirection Direction = ScheduleDirection.Forward,
-    DateTime? Deadline = null);
+    DateTime? Deadline = null,
+    LevelOptionsDto? LevelOptions = null);
 
-/// <summary>Working hours ("08:00" to "17:00"), working days, holidays. Defaults: 08-17, Monday to Friday.</summary>
-public sealed record CalendarDto(TimeSpan? DayStart, TimeSpan? DayEnd, IReadOnlyList<DayOfWeek>? Days, IReadOnlyList<DateTime>? Holidays);
+/// <summary>Levelling with options (with <c>level</c> true): see <see cref="Scheduling.LevelOptions"/>.</summary>
+public sealed record LevelOptionsDto(
+    DateTime? From = null,
+    DateTime? To = null,
+    IReadOnlyList<int>? Resources = null,
+    IReadOnlyList<int>? Events = null,
+    bool RespectPriority = true,
+    bool AllowSplits = false,
+    double? MaxDelayHours = null);
+
+/// <summary>Another resource an event takes, and how much of it (1 is full time).</summary>
+public sealed record AssignmentDto(int Resource, double Units = 1, int Lane = 0, bool Conflict = false);
+
+/// <summary>A pause in an event: after <c>offsetHours</c> of its duration it stops for <c>gapHours</c> of working time.</summary>
+public sealed record SplitDto(double OffsetHours, double GapHours);
+
+/// <summary>One part of a split event.</summary>
+public sealed record SegmentDto(DateTime Start, DateTime End);
+
+/// <summary>An event levelling moved (or split).</summary>
+public sealed record LevelMoveDto(int Id, DateTime From, DateTime To, double DelayHours, bool Split);
+
+/// <summary>
+/// Working hours ("08:00" to "17:00", or several stretches in <paramref name="Hours"/>, such as 08-12 and 13-17),
+/// working days, holidays, and exceptions by date range (a shutdown week, a Saturday that is worked). Defaults: 08-17,
+/// Monday to Friday.
+/// </summary>
+public sealed record CalendarDto(
+    TimeSpan? DayStart,
+    TimeSpan? DayEnd,
+    IReadOnlyList<DayOfWeek>? Days,
+    IReadOnlyList<DateTime>? Holidays,
+    IReadOnlyList<HoursDto>? Hours = null,
+    IReadOnlyList<ExceptionDto>? Exceptions = null);
+
+/// <summary>A stretch of working time in a day ("08:00" to "12:00").</summary>
+public sealed record HoursDto(TimeSpan Start, TimeSpan End);
+
+/// <summary>Days from <paramref name="First"/> to <paramref name="Last"/> (inclusive) off work, or worked (with their own hours, or the calendar's).</summary>
+public sealed record ExceptionDto(string Name, DateTime First, DateTime Last, bool Working = false, IReadOnlyList<HoursDto>? Hours = null);
 
 public sealed record ResourceDto(string Name, CalendarDto? Calendar);
 
@@ -21,7 +60,7 @@ public sealed record ResourceDto(string Name, CalendarDto? Calendar);
 /// much of it is done (0 to 1; shown, not scheduled). <paramref name="Constraint"/> with
 /// <paramref name="ConstraintDate"/> is a date rule (<paramref name="NotBefore"/> is the same as "start no earlier
 /// than" it); <paramref name="Deadline"/> is shown, not scheduled; <paramref name="PinnedStart"/> holds the event
-/// there whatever its links say.
+/// there whatever its links say. <paramref name="Calendar"/> is its own calendar, in place of its resource's.
 /// </summary>
 public sealed record EventDto(
     string Name,
@@ -32,7 +71,15 @@ public sealed record EventDto(
     ConstraintType Constraint = ConstraintType.AsSoonAsPossible,
     DateTime? ConstraintDate = null,
     DateTime? Deadline = null,
-    DateTime? PinnedStart = null);
+    DateTime? PinnedStart = null,
+    CalendarDto? Calendar = null,
+    double Units = 1,
+    IReadOnlyList<AssignmentDto>? Assignments = null,
+    bool EffortDriven = false,
+    IReadOnlyList<SplitDto>? Splits = null,
+    double BufferBeforeHours = 0,
+    double BufferAfterHours = 0,
+    int Priority = 500);
 
 /// <summary>
 /// A link between two events (indexes into events): by <paramref name="Type"/>, <paramref name="From"/>'s finish
@@ -47,7 +94,8 @@ public sealed record ScheduleResponse(
     IReadOnlyList<ScheduledEventDto> Events,
     DateTime? FirstStart = null,
     ScheduleDirection Direction = ScheduleDirection.Forward,
-    IReadOnlyList<LinkDto>? Links = null);
+    IReadOnlyList<LinkDto>? Links = null,
+    IReadOnlyList<LevelMoveDto>? Moves = null);
 
 /// <summary>A dependency as scheduled: its type and lag, and the working hours by which it is broken (a pinned event).</summary>
 public sealed record LinkDto(int From, int To, double LagHours, DependencyType Type, double SlipHours);
@@ -69,6 +117,18 @@ public sealed record ScheduledEventDto(
     bool ConstraintViolated = false,
     DateTime? Deadline = null,
     bool MissesDeadline = false,
-    bool Pinned = false);
+    bool Pinned = false,
+    CalendarDto? Calendar = null,
+    double Units = 1,
+    IReadOnlyList<AssignmentDto>? Assignments = null,
+    bool EffortDriven = false,
+    double DurationHours = 0,
+    IReadOnlyList<SplitDto>? Splits = null,
+    IReadOnlyList<SegmentDto>? Segments = null,
+    double BufferBeforeHours = 0,
+    double BufferAfterHours = 0,
+    DateTime? BufferStart = null,
+    DateTime? BufferEnd = null,
+    int Priority = 500);
 
 public sealed record Problem(string Error, IReadOnlyList<int>? EventIds = null);

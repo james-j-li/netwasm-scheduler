@@ -96,6 +96,31 @@ public class EditingTests
         Assert.Equal(history.NextRedo, history.RedoLabel(0));
     }
 
+    [Fact]
+    public void JoinLast_makes_an_edit_and_its_fix_one_step_even_at_the_limit()
+    {
+        var s = NewSchedule(2);
+        var a = s.AddEvent("a", 0, H(4));
+        s.ScheduleAll();
+        var history = new EditHistory(s, 2);
+        history.Rename(a.Id, "one");
+        var before = Snapshot(s);
+        history.SetWork(a.Id, H(6));
+        var recorded = history.Recorded;
+        history.Rename(a.Id, "fixed");
+        Assert.Equal(recorded + 1, history.Recorded);
+        Assert.Equal(2, history.UndoCount);       // at the limit: the oldest step was dropped
+        history.JoinLast(2, "Resize a (fix)");
+        Assert.Equal(1, history.UndoCount);
+        Assert.Equal("Resize a (fix)", history.NextUndo);
+        history.Undo();
+        Assert.Equal(before, Snapshot(s));
+        history.Redo();
+        Assert.Equal("fixed", s.Events[a.Id].Name);
+        history.JoinLast(5, "too many");
+        Assert.Equal("Resize a (fix)", history.NextUndo);
+    }
+
     // ---- dependencies --------------------------------------------------------------------------------
 
     [Fact]

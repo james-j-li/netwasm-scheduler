@@ -292,6 +292,159 @@ await open('alap');
 await page.click('[data-control="order-signs"] [data-option="As soon as possible"]');
 check(await tick(2), 'Rules (alap): switching Order signs to as soon as possible ticks its step');
 
+// The rule demos and the 0.6 part 2 ones are drawn so that every bar's name fits (none cut short with an ellipsis).
+const cut = [];
+for (const id of ['constraints', 'deadlines', 'pinned', 'backward', 'alap', 'conflict-prompts', 'work-hours', 'holidays', 'assignments', 'effort-driven', 'split-events', 'buffers', 'level-options']) {
+  await open(id);
+  cut.push(...(await page.$$eval('[data-demo-box] .bar:not(.milestone) .bar-label', (ls) => ls.filter((l) => l.scrollWidth > l.clientWidth + 1).map((l) => l.closest('.bar').getAttribute('aria-label')))).map((n) => `${id}: ${n}`));
+}
+check(cut.length === 0, `Rules and 0.6 part 2: every bar name fits on its bar in the rule, work and calendar demos (cut: ${cut.join(', ') || 'none'})`);
+
+// ---- 0.6 part 2 -------------------------------------------------------------------------------------
+// Engine (work-hours): Weld frames made two hours longer; its end skips the lunch hour.
+await open('work-hours');
+check(await dragBar('Weld frames', (await dayPx()) / 12, { edge: true }) && await tick(1), 'Engine (work-hours): resizing Weld frames ticks its step');
+await page.click('[data-control="cure-on-nights"]');
+check(await tick(2), 'Engine (work-hours): Cure on nights ticks its step');
+
+// Engine (holidays): the holiday is hatched across the rows, the shutdown inside Plant's; switching it off ticks.
+await open('holidays');
+const hatched = await page.evaluate(() => [document.querySelectorAll('[data-demo-box] .tl-holiday').length, document.querySelectorAll('[data-demo-box] .tl-row-holiday').length]);
+await page.click('[data-control="shutdown"]');
+check(hatched[0] > 0 && hatched[1] > 0 && await tick(1), `Engine (holidays): a holiday across the rows and a shutdown in Plant's row are hatched (${hatched.join(', ')}), and switching the shutdown off ticks its step`);
+await page.click('[data-control="work-saturday"]');
+check(await tick(2) && !!(await page.$('[data-demo-box] .tl-row-worked')), 'Engine (holidays): working the Saturday ticks its step and draws the worked day');
+
+// Work (assignments): hovering Lift beams outlines its bars on the other rows; its Crane bar dragged along moves all
+// three; its bar on Ben dropped on Dana moves only that one.
+await open('assignments');
+const liftBars = () => page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar[aria-label="Lift beams"]')].map((b) => {
+  const r = b.getBoundingClientRect();
+  return { row: b.dataset.row ?? 'p', x: Math.round(r.left), y: r.top + r.height / 2, cx: r.left + Math.min(30, r.width / 2) };
+}));
+let lift = await liftBars();
+await page.mouse.move(lift[0].cx, lift[0].y);
+const outlined = await page.waitForFunction(() => document.querySelectorAll('[data-demo-box] .bar.sibling').length === 2, null, { timeout: 3000 }).then(() => true, () => false);
+check(lift.length === 3 && outlined && await tick(1), `Work (assignments): Lift beams has a bar on each of its three rows (${lift.length}), and hovering one outlines the other two and ticks its step`);
+const craneBar = lift.find((b) => b.row === '2');
+await page.mouse.move(craneBar.cx, craneBar.y);
+await page.mouse.down();
+await page.mouse.move(craneBar.cx + 30, craneBar.y, { steps: 5 });
+await page.mouse.move(craneBar.cx + (await dayPx()) / 2, craneBar.y, { steps: 5 });
+await page.mouse.up();
+await settle();
+const moved = await liftBars();
+check(await tick(2) && moved.length === 3 && moved.every((b) => b.x === moved[0].x) && moved[0].x > lift[0].x, `Work (assignments): dragging its Crane bar along moves all three bars together (${lift[0].x} → ${moved.map((b) => b.x).join(', ')}) and ticks its step`);
+const benBar = moved.find((b) => b.row === '1');
+const danaY = await page.evaluate(() => { const l = [...document.querySelectorAll('[data-demo-box] .tl-row-label')].find((x) => x.innerText.includes('Dana')).getBoundingClientRect(); return l.top + l.height / 2; });
+await page.mouse.move(benBar.cx, benBar.y);
+await page.mouse.down();
+await page.mouse.move(benBar.cx, benBar.y + 20, { steps: 5 });
+await page.mouse.move(benBar.cx, danaY, { steps: 5 });
+await page.mouse.up();
+await settle();
+const rows = (await liftBars()).map((b) => b.row).sort().join(',');
+check(await tick(3) && rows === '2,3,p', `Work (assignments): its bar on Ben dropped on Dana moves only that one (rows ${rows}) and ticks its step`);
+
+// Work (effort-driven): Jon helps, then half time, then effort-driven off.
+await open('effort-driven');
+const wiringWidth = async () => (await bar('Wiring'))?.right - (await bar('Wiring'))?.left;
+const w0 = await wiringWidth();
+await page.click('[data-control="jon-helps"]');
+await settle();
+const w1 = await wiringWidth();
+check(await tick(1) && w1 < w0 * 0.75, `Work (effort-driven): with Jon full time the wiring bar is about half as long (${Math.round(w0)} → ${Math.round(w1)} px) and its step ticks`);
+await page.click('[data-control="jon"] [data-option="Half time"]');
+check(await tick(2), 'Work (effort-driven): Jon at half time ticks its step');
+await page.click('[data-control="effort-driven"]');
+check(await tick(3) && (await page.$$('[data-demo-box] .bar[aria-label="Wiring"]')).length === 2, 'Work (effort-driven): switching effort-driven off ticks its step, the wiring still on both rows');
+
+// Work (split-events): the second part dragged later (its pause grows), then back onto the first (they join), then
+// the whole event Shift-dragged.
+await open('split-events');
+const segRect = (k) => page.evaluate((k) => document.querySelector(`[data-demo-box] .tl-seg[data-seg="${k}"]`)?.getBoundingClientRect().toJSON() ?? null, k);
+const dragAt = async (x, y, dx, shift = false) => {
+  await page.mouse.move(x, y);
+  if (shift) await page.keyboard.down('Shift');
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 3, y, { steps: 4 });
+  await page.mouse.move(x + dx, y, { steps: 4 });
+  await page.mouse.up();
+  if (shift) await page.keyboard.up('Shift');
+  await settle();
+};
+const parts = await page.$$eval('[data-demo-box] .tl-seg', (s) => s.length);
+const lanes = await page.evaluate(() => new Set([...document.querySelectorAll('[data-demo-box] .bar')].filter((b) => /Big order|Rush/.test(b.getAttribute('aria-label'))).map((b) => b.style.top)).size);
+let seg1 = await segRect(1);
+await dragAt(seg1.x + 12, seg1.y + seg1.height / 2, 3 * 14);
+check(parts === 2 && lanes === 1 && await tick(1), `Work (split-events): Big order is drawn in ${parts} parts, the rush job in its pause on the same lane (${lanes} lane), and dragging the second part later ticks its step`);
+const seg0 = await segRect(0);
+seg1 = await segRect(1);
+await dragAt(seg1.x + 6, seg1.y + seg1.height / 2, seg0.right - seg1.x - 2);
+check(await tick(2) && !(await page.$('[data-demo-box] .tl-seg')), 'Work (split-events): dragging that part back onto the first joins them (one bar again) and ticks its step');
+await page.click('[data-control="split-at-13-00"]');
+await settle();
+const whole = await segRect(0);
+await dragAt(whole.x + 10, whole.y + whole.height / 2, 24 * 14, true);
+check(await tick(3), 'Work (split-events): Shift-dragging the split event moves the whole of it and ticks its step');
+
+// Work (buffers): its tails are drawn; Level puts Bake B after the cool-down; longer buffers overlap again; two undos.
+await open('buffers');
+const tails = await page.$$eval('[data-demo-box] .tl-buf', (t) => t.length);
+await page.click('[data-control="level"]');
+check(tails === 2 && await tick(1), `Work (buffers): Bake A has its two hatched tails (${tails}), and levelling ticks its step`);
+await page.click('[data-control="bake-a-buffers"] [data-option="2 h + 3 h"]');
+check(await tick(2), 'Work (buffers): longer buffers overlap Bake B again and tick the step');
+await page.click('[data-control="undo"]');
+await page.click('[data-control="undo"]');
+check(await tick(3), 'Work (buffers): two undos tick the last step');
+
+// Engine (level-options): Level with priorities; undo, allow splits, level; undo, Lathe only, level.
+await open('level-options');
+await page.click('[data-control="level"]');
+const listed = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+check(await tick(1) && /Moved:/.test(listed) && !/Repair/.test(listed), `Engine (level-options): levelling with priorities lists what moved, Repair not among them, and ticks its step`);
+await page.click('[data-control="undo"]');
+await page.click('[data-control="allow-splits"]');
+await page.click('[data-control="level"]');
+check(await tick(2) && !!(await page.$('[data-demo-box] .bar.split')), 'Engine (level-options): with splits allowed, levelling splits Batch B around Repair and ticks its step');
+await page.click('[data-control="undo"]');
+await page.click('[data-control="resources"] [data-option="Lathe"]');
+await page.click('[data-control="level"]');
+check(await tick(3) && (await page.$$('[data-demo-box] .bar.conflict')).length >= 2, 'Engine (level-options): levelling the Lathe only leaves the Mill overlapping and ticks its step');
+
+// Rules (conflict-prompts): each broken rule opens the host's chooser; a fix is picked; undo takes edit and fix back.
+await open('conflict-prompts');
+const choose = async (label) => {
+  await page.waitForSelector('.g-popup .menu-item', { timeout: 3000 }).catch(() => {});
+  const items = await page.$$('.g-popup .menu-item');
+  for (const item of items) {
+    const text = (await item.textContent()).trim();
+    if (text.startsWith(label)) { await item.click(); await settle(); return text; }
+  }
+  return null;
+};
+const foundations0 = await bar('Foundations');
+await dragBar("Foundations", 220, { edge: true });
+const pinFix = await choose('Pin it');
+check(!!pinFix && await tick(1) && !!(await page.$('[data-demo-box] .bar-pin')), `Rules (conflict-prompts): stretching Foundations into Tuesday asks first; “${pinFix}” pins Frame and ticks its step`);
+await page.click('[data-control="undo"]');
+await settle();
+const foundations1 = await bar('Foundations');
+check(Math.abs(foundations1.right - foundations0.right) < 2 && !(await page.$('[data-demo-box] .bar-pin')), 'Rules (conflict-prompts): one undo takes the resize and its fix back');
+const loopFix = await dragDot('Inspect', 'f', 'Foundations', 's').then(() => choose('Drop'));
+check(!!loopFix && await tick(2), `Rules (conflict-prompts): linking Inspect to Foundations offers “${loopFix}” instead of refusing, and ticks its step`);
+const hoist = await bar('Hoist test');
+const roofBar = await bar('Lift roof');
+await page.mouse.move(hoist.x, hoist.y);
+await page.mouse.down();
+await page.mouse.move((hoist.x + roofBar.x) / 2, hoist.y, { steps: 5 });
+await page.mouse.move(roofBar.x, roofBar.y, { steps: 5 });
+await page.mouse.up();
+await settle();
+const levelFix = await choose('Level');
+check(!!levelFix && await tick(3) && (await page.$$('[data-demo-box] .bar.conflict')).length === 0, `Rules (conflict-prompts): Hoist test dropped on Lift roof offers “${levelFix}”; it leaves no overlap and ticks its step`);
+
 check(errors.length === 0, `the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
@@ -318,8 +471,10 @@ check(back.same && afterNext.search === '?demo=rename' && afterNext.bars > 0 && 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------
 const wasm = (await readdir(join(root, 'browser'))).find((f) => f.endsWith('.wasm'));
 const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
-// 0.6.0: 1,247 KB (43 demos, the 0.6 rules in the engine and the timeline), plus 2%.
-const GALLERY_BUDGET_KB = 1272;
+// 0.6.0: 1,247 KB (43 demos, the 0.6 rules in the engine and the timeline), plus 2%; 0.6.0 part 2: 1,292 KB at its
+// first step (45 demos, richer calendars, the server contract's calendars), plus 2%; 1,471 KB at its end (51 demos:
+// assignments, effort, splits, buffers, levelling options and conflict prompts), plus 2%.
+const GALLERY_BUDGET_KB = 1500;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

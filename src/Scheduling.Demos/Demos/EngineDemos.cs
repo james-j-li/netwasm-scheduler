@@ -16,11 +16,15 @@ internal static class EngineDemos
             new DemoStep("Hover each bar: the card shows 16 h of work and a different end", (m, p) => m.Hovered.Value is not null),
             new DemoStep("Drag one bar onto another crew's row: it takes that crew's hours", (m, p) => p.Reassigned > 0)),
 
+        .. CalendarDemos.All(),
+
         new("levelling", DemoCatalog.Engine, "Levelling",
             "Level delays events until nothing overlaps on any resource, keeping every dependency and calendar; it is one undo, and the list below says what moved.",
             Levelling,
             new DemoStep("Press Level: the overlaps are delayed apart", (m, p) => m.LastAction.Value.StartsWith("Levelled", StringComparison.Ordinal)),
             new DemoStep("Undo it in one step", (m, p) => p.Undos > 0 && m.Schedule.ConflictCount > 0)),
+
+        .. LevelDemos.All(),
 
         new("change-log", DemoCatalog.Engine, "The change log",
             "Schedule.Changed raises one ChangeSet per edit, undo, redo or batch: what was added, removed and rescheduled, ready to sync to a store or a server.",

@@ -18,7 +18,8 @@ public static class DemoProject
     /// </param>
     /// <param name="rules">
     /// Put every 0.6 rule in play: the links between steps take all four types (some with a lead), and some
-    /// steps get a deadline, a "finish no later than" or "must start on" date, a pin, or "as late as possible".
+    /// steps get a deadline, a "finish no later than" or "must start on" date, a pin, or "as late as possible"; 0.6 part 2
+    /// adds a second resource (half time, or full time and effort-driven), a split and buffers to some.
     /// </param>
     public static Schedule Create(int resources, int eventsPerResource, int weeks = 12, int seed = 1, DateTime? start = null, bool shifts = false, bool rules = false)
     {
@@ -77,6 +78,10 @@ public static class DemoProject
                         17 => inputs.WithPin(firstStart.AddDays(1)),
                         26 => inputs.WithConstraint(ConstraintType.MustStartOn, firstStart.AddDays(2)),
                         39 => inputs.WithConstraint(ConstraintType.AsLateAsPossible, null),
+                        5 when resources > 1 => inputs.WithAssignments(e.ResourceId, 1, [new Assignment((e.ResourceId + 1) % resources, 0.5)]),
+                        21 => inputs.WithSplits([new EventSplit(TimeSpan.FromHours(1), TimeSpan.FromHours(4))]),
+                        33 => inputs.WithBuffers(TimeSpan.FromHours(1), TimeSpan.FromHours(2)),
+                        47 when resources > 3 => inputs.WithAssignments(e.ResourceId, 1, [new Assignment((e.ResourceId + 3) % resources, 1)]).WithEffortDriven(true),
                         _ => inputs,
                     };
                     schedule.SetInputs(e.Id, inputs);

@@ -300,11 +300,23 @@ public sealed class Schedule
         _predecessors[eventId].Clear();
         // Fewer edges: the order stays valid, so it is kept.
 
-        _byResource[e.ResourceId].Remove(e);
+        var resources = new HashSet<int>();
+        AddRows(resources, e);
+        foreach (var r in resources)
+        {
+            _byResource[r].Remove(e);
+        }
+
         if (e.Conflict)
         {
             e.Conflict = false;
             ConflictCount--;
+        }
+
+        e.PrimaryConflict = false;
+        if (e.ExtraConflict is { } flags)
+        {
+            Array.Clear(flags, 0, flags.Length);
         }
 
         e.IsRemoved = true;
@@ -313,7 +325,6 @@ public sealed class Schedule
         _removedCount++;
 
         var changed = new HashSet<int> { eventId };
-        var resources = new HashSet<int> { e.ResourceId };
         // What waited for it may start earlier; what it waited for has one successor fewer, so its late
         // start may be later.
         Propagate(successors, changed, resources, predecessors);
@@ -355,7 +366,13 @@ public sealed class Schedule
 
         e.IsRemoved = false;
         _removedCount--;
-        _byResource[e.ResourceId].Add(e);
+        var resources = new HashSet<int>();
+        AddRows(resources, e);
+        foreach (var r in resources)
+        {
+            _byResource[r].Add(e);
+        }
+
         foreach (var d in dependencies)
         {
             _successors[d.From].Add(d);
@@ -369,7 +386,6 @@ public sealed class Schedule
         }
 
         var changed = new HashSet<int> { eventId };
-        var resources = new HashSet<int> { e.ResourceId };
         Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
         return changed;
     }
@@ -693,14 +709,17 @@ public sealed class Schedule
 
         var (p, s) = (_events[from], _events[to]);
         var calendar = CalendarOf(s);
-        var bound = Place(calendar, s, LinkStartBound(d, p.Start, p.End, calendar, s.Work));
+        var bound = Place(calendar, s, LinkStartBound(d, p.Start, p.End, calendar, s.Span));
         return bound > s.Start ? calendar.WorkBetween(s.Start, bound) : TimeSpan.Zero;
     }
 
     public IReadOnlyList<Dependency> SuccessorsOf(int eventId) => _successors[eventId];
 
-    /// <summary>The calendar an event's work is counted in: its resource's, else the schedule's.</summary>
-    public WorkCalendar CalendarOf(ScheduledEvent e) => _resources[e.ResourceId].Calendar ?? Calendar;
+    /// <summary>The calendar an event's work is counted in: its own, else its resource's, else the schedule's.</summary>
+    public WorkCalendar CalendarOf(ScheduledEvent e) => e.Calendar ?? _resources[e.ResourceId].Calendar ?? Calendar;
+
+    /// <summary>The calendar an event with these inputs would work on.</summary>
+    private WorkCalendar CalendarOf(EventInputs inputs) => inputs.Calendar ?? _resources[inputs.ResourceId].Calendar ?? Calendar;
 
     public IReadOnlyList<Dependency> PredecessorsOf(int eventId) => _predecessors[eventId];
 
@@ -768,6 +787,11 @@ public sealed class Schedule
         foreach (var e in _events)
         {
             e.Conflict = false;
+            e.PrimaryConflict = false;
+            if (e.ExtraConflict is { } flags)
+            {
+                Array.Clear(flags, 0, flags.Length);
+            }
         }
 
         for (var r = 0; r < _resources.Count; r++)
@@ -817,7 +841,9 @@ public sealed class Schedule
         BeginChanges();
         try
         {
-            return UpdateCore(eventId, Moved(_events[eventId], notBefore, resourceId, work));
+            var inputs = Moved(_events[eventId], notBefore, resourceId, work);
+            CheckInputs(inputs);
+            return UpdateCore(eventId, inputs);
         }
         finally
         {
@@ -826,9 +852,12 @@ public sealed class Schedule
     }
 
     /// <summary>What a move to <paramref name="notBefore"/> means for an event's inputs (see <see cref="Move"/>).</summary>
-    internal EventInputs Moved(ScheduledEvent e, DateTime? notBefore, int resourceId, TimeSpan work)
+    internal EventInputs Moved(ScheduledEvent e, DateTime? notBefore, int resourceId, TimeSpan work) =>
+        Moved(EventInputs.Of(e).With(resourceId, work), e, notBefore);
+
+    /// <summary><paramref name="inputs"/> (the event's, changed) with the event moved to <paramref name="notBefore"/>.</summary>
+    internal EventInputs Moved(EventInputs inputs, ScheduledEvent e, DateTime? notBefore)
     {
-        var inputs = EventInputs.Of(e).With(resourceId, work);
         if (notBefore == e.NotBefore)
         {
             return inputs;
@@ -894,6 +923,318 @@ public sealed class Schedule
         return ApplyInputs(eventId, EventInputs.Of(e).WithPin(start ?? (e.End == default ? ProjectStart : e.Start)));
     }
 
+    /// <summary>
+    /// Gives an event a calendar of its own (null: back to its resource's): its work and the lag before it are counted
+    /// in it, so a night job on a day crew's row runs at night. Reschedules it and what depends on it.
+    /// </summary>
+    /// <returns>Ids of the events that changed, as for <see cref="Move"/>.</returns>
+    public IReadOnlyCollection<int> SetCalendar(int eventId, WorkCalendar? calendar)
+    {
+        CheckLive(eventId);
+        return ApplyInputs(eventId, EventInputs.Of(_events[eventId]).WithCalendar(calendar));
+    }
+
+    /// <summary>
+    /// Assigns the event to another resource as well, with <paramref name="units"/> of it (1 is full time): it has a bar
+    /// on that row too and counts in its overlaps and load. Effort-driven, it gets shorter. Reschedules it and what depends on it.
+    /// </summary>
+    /// <returns>Ids of the events that changed, as for <see cref="Move"/>.</returns>
+    public IReadOnlyCollection<int> AddAssignment(int eventId, int resourceId, double units = 1)
+    {
+        CheckLive(eventId);
+        return ApplyInputs(eventId, WithAssignment(_events[eventId], resourceId, units));
+    }
+
+    /// <summary>
+    /// Takes the event off one of its resources. Off its primary one, the next assignment becomes the primary; its
+    /// only resource cannot be taken away (move it instead).
+    /// </summary>
+    public IReadOnlyCollection<int> RemoveAssignment(int eventId, int resourceId)
+    {
+        CheckLive(eventId);
+        return ApplyInputs(eventId, WithoutAssignment(_events[eventId], resourceId));
+    }
+
+    /// <summary>Changes how much of a resource the event takes there (it must be assigned to it).</summary>
+    public IReadOnlyCollection<int> SetUnits(int eventId, int resourceId, double units)
+    {
+        CheckLive(eventId);
+        return ApplyInputs(eventId, WithUnits(_events[eventId], resourceId, units));
+    }
+
+    /// <summary>
+    /// Moves one of the event's assignments from one resource to another (its units with it), the rest staying: what
+    /// dropping one of its bars on another row means.
+    /// </summary>
+    public IReadOnlyCollection<int> Reassign(int eventId, int fromResourceId, int toResourceId)
+    {
+        CheckLive(eventId);
+        return ApplyInputs(eventId, Reassigned(_events[eventId], fromResourceId, toResourceId));
+    }
+
+    /// <summary>Effort-driven or not (<see cref="ScheduledEvent.EffortDriven"/>): with it, more units make it shorter.</summary>
+    public IReadOnlyCollection<int> SetEffortDriven(int eventId, bool effortDriven)
+    {
+        CheckLive(eventId);
+        return ApplyInputs(eventId, EventInputs.Of(_events[eventId]).WithEffortDriven(effortDriven));
+    }
+
+    /// <summary>
+    /// Splits the event at <paramref name="at"/> (a time inside it): it stops there and goes on after
+    /// <paramref name="gap"/> of working time, and what follows it moves by as much. The pause is free time on its rows.
+    /// A time in an existing pause lengthens that pause.
+    /// </summary>
+    public IReadOnlyCollection<int> Split(int eventId, DateTime at, TimeSpan gap)
+    {
+        CheckLive(eventId);
+        return ApplyInputs(eventId, EventInputs.Of(_events[eventId]).WithSplits(SplitAt(_events[eventId], at, gap)));
+    }
+
+    /// <summary>Sets every pause of the event at once (null or empty: in one piece again). Offsets past its duration count for nothing.</summary>
+    public IReadOnlyCollection<int> SetSplits(int eventId, IReadOnlyList<EventSplit>? splits)
+    {
+        CheckLive(eventId);
+        return ApplyInputs(eventId, EventInputs.Of(_events[eventId]).WithSplits(NormalSplits(splits)));
+    }
+
+    /// <summary>
+    /// Working time kept free on its rows before and after it (set-up and clean-up): drawn as thin tails, counted for
+    /// overlaps and levelling, not for links.
+    /// </summary>
+    public IReadOnlyCollection<int> SetBuffers(int eventId, TimeSpan before, TimeSpan after)
+    {
+        CheckLive(eventId);
+        if (before < TimeSpan.Zero || after < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(before), "A buffer cannot be negative.");
+        }
+
+        return ApplyInputs(eventId, EventInputs.Of(_events[eventId]).WithBuffers(before, after));
+    }
+
+    /// <summary>Its priority, 0 to 1,000 (500 by default): levelling books the higher first. Nothing moves now.</summary>
+    public void SetPriority(int eventId, int priority)
+    {
+        CheckLive(eventId);
+        BeginChanges();
+        TouchEvent(eventId);
+        _events[eventId].Priority = CheckPriority(priority);
+        EndChanges();
+    }
+
+    internal static int CheckPriority(int priority) =>
+        priority is >= 0 and <= 1000 ? priority : throw new ArgumentOutOfRangeException(nameof(priority), "Priority is from 0 to 1,000.");
+
+    internal EventInputs WithAssignment(ScheduledEvent e, int resourceId, double units)
+    {
+        CheckResource(resourceId);
+        var add = new Assignment(resourceId, units);
+        if (e.IsAssignedTo(resourceId))
+        {
+            throw new InvalidOperationException(e.Name + " is already on resource " + resourceId + ".");
+        }
+
+        var was = e.Extra ?? Array.Empty<Assignment>();
+        var extra = new Assignment[was.Length + 1];
+        Array.Copy(was, extra, was.Length);
+        extra[was.Length] = add;
+        return EventInputs.Of(e).WithAssignments(e.ResourceId, e.Units, extra);
+    }
+
+    internal EventInputs WithoutAssignment(ScheduledEvent e, int resourceId)
+    {
+        var slot = e.SlotOn(resourceId);
+        if (slot == -2)
+        {
+            throw new InvalidOperationException(e.Name + " is not on resource " + resourceId + ".");
+        }
+
+        var was = e.Extra ?? Array.Empty<Assignment>();
+        if (slot == -1)
+        {
+            if (was.Length == 0)
+            {
+                throw new InvalidOperationException(e.Name + " has no other resource.");
+            }
+
+            return EventInputs.Of(e).WithAssignments(was[0].ResourceId, was[0].Units, Without(was, 0));
+        }
+
+        return EventInputs.Of(e).WithAssignments(e.ResourceId, e.Units, Without(was, slot));
+    }
+
+    internal EventInputs WithUnits(ScheduledEvent e, int resourceId, double units)
+    {
+        var slot = e.SlotOn(resourceId);
+        var a = new Assignment(resourceId, units);
+        if (slot == -2)
+        {
+            throw new InvalidOperationException(e.Name + " is not on resource " + resourceId + ".");
+        }
+
+        if (slot == -1)
+        {
+            return EventInputs.Of(e).WithAssignments(e.ResourceId, units, e.Extra);
+        }
+
+        var extra = (Assignment[])e.Extra!.Clone();
+        extra[slot] = a;
+        return EventInputs.Of(e).WithAssignments(e.ResourceId, e.Units, extra);
+    }
+
+    internal EventInputs Reassigned(ScheduledEvent e, int from, int to)
+    {
+        CheckResource(to);
+        var slot = e.SlotOn(from);
+        if (slot == -2)
+        {
+            throw new InvalidOperationException(e.Name + " is not on resource " + from + ".");
+        }
+
+        if (from == to)
+        {
+            return EventInputs.Of(e);
+        }
+
+        if (e.IsAssignedTo(to))
+        {
+            throw new InvalidOperationException(e.Name + " is already on resource " + to + ".");
+        }
+
+        if (slot == -1)
+        {
+            return EventInputs.Of(e).WithAssignments(to, e.Units, e.Extra);
+        }
+
+        var extra = (Assignment[])e.Extra!.Clone();
+        extra[slot] = new Assignment(to, extra[slot].Units);
+        return EventInputs.Of(e).WithAssignments(e.ResourceId, e.Units, extra);
+    }
+
+    private static Assignment[]? Without(Assignment[] list, int index)
+    {
+        if (list.Length <= 1)
+        {
+            return null;
+        }
+
+        var rest = new Assignment[list.Length - 1];
+        for (int i = 0, j = 0; i < list.Length; i++)
+        {
+            if (i != index)
+            {
+                rest[j++] = list[i];
+            }
+        }
+
+        return rest;
+    }
+
+    /// <summary>The event's pauses with one more at <paramref name="at"/> (or, inside a pause, that pause longer).</summary>
+    internal EventSplit[]? SplitAt(ScheduledEvent e, DateTime at, TimeSpan gap)
+    {
+        if (gap <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(gap), "A pause needs a length.");
+        }
+
+        if (e.IsMilestone || at <= e.Start || at >= e.End)
+        {
+            throw new ArgumentOutOfRangeException(nameof(at), "A split goes inside the event.");
+        }
+
+        // How much of its duration is done at that time: its work up to there, the pauses before it left out.
+        var calendar = CalendarOf(e);
+        var done = TimeSpan.Zero;
+        var parts = e.SegmentCount;
+        for (var k = 0; k < parts; k++)
+        {
+            var s = e.SegmentStart(k);
+            var t = e.SegmentEnd(k);
+            if (at <= s)
+            {
+                // In the pause before part k: that pause gets longer.
+                var list = (EventSplit[])e.SplitList!.Clone();
+                var index = IndexOfOffset(list, done);
+                list[index] = new EventSplit(list[index].Offset, list[index].Gap + gap);
+                return list;
+            }
+
+            if (at < t)
+            {
+                done += calendar.WorkBetween(s, at);
+                break;
+            }
+
+            done += calendar.WorkBetween(s, t);
+        }
+
+        if (done <= TimeSpan.Zero || done >= e.Duration)
+        {
+            throw new ArgumentOutOfRangeException(nameof(at), "A split goes inside the event's work.");
+        }
+
+        var was = e.SplitList ?? Array.Empty<EventSplit>();
+        var all = new EventSplit[was.Length + 1];
+        Array.Copy(was, all, was.Length);
+        all[was.Length] = new EventSplit(done, gap);
+        return NormalSplits(all);
+    }
+
+    private static int IndexOfOffset(EventSplit[] list, TimeSpan offset)
+    {
+        for (var i = 0; i < list.Length; i++)
+        {
+            if (list[i].Offset == offset)
+            {
+                return i;
+            }
+        }
+
+        return list.Length - 1;
+    }
+
+    /// <summary>Pauses in order of offset, empty and repeated ones merged; null for none.</summary>
+    internal static EventSplit[]? NormalSplits(IReadOnlyList<EventSplit>? splits)
+    {
+        var n = splits?.Count ?? 0;
+        var list = new EventSplit[n];
+        var count = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var s = splits![i];
+            if (s.Offset <= TimeSpan.Zero || s.Gap <= TimeSpan.Zero)
+            {
+                continue;
+            }
+
+            // In order of offset (by insertion: a few at most); one at an offset already there adds its pause to it.
+            var at = count;
+            while (at > 0 && list[at - 1].Offset > s.Offset)
+            {
+                at--;
+            }
+
+            if (at > 0 && list[at - 1].Offset == s.Offset)
+            {
+                list[at - 1] = new EventSplit(s.Offset, list[at - 1].Gap + s.Gap);
+                continue;
+            }
+
+            Array.Copy(list, at, list, at + 1, count - at);
+            list[at] = s;
+            count++;
+        }
+
+        if (count == 0)
+        {
+            return null;
+        }
+
+        Array.Resize(ref list, count);
+        return list;
+    }
+
     /// <summary>Lets a pinned event go: it is scheduled by its links and constraint again.</summary>
     public IReadOnlyCollection<int> Unpin(int eventId)
     {
@@ -905,7 +1246,7 @@ public sealed class Schedule
     internal IReadOnlyCollection<int> ApplyInputs(int eventId, EventInputs inputs)
     {
         CheckLive(eventId);
-        CheckResource(inputs.ResourceId);
+        CheckInputs(inputs);
         BeginChanges();
         try
         {
@@ -926,7 +1267,7 @@ public sealed class Schedule
         foreach (var (id, inputs) in updates)
         {
             CheckLive(id);
-            CheckResource(inputs.ResourceId);
+            CheckInputs(inputs);
             if (inputs.Work < TimeSpan.Zero)
             {
                 throw new ArgumentOutOfRangeException(nameof(updates), "Work cannot be negative.");
@@ -945,8 +1286,8 @@ public sealed class Schedule
                 var e = _events[id];
                 TouchEvent(id);
                 changed.Add(id);
-                resources.Add(e.ResourceId);
-                resources.Add(inputs.ResourceId);
+                AddRows(resources, e);
+                AddRows(resources, inputs);
                 if (LateInputsDiffer(e, inputs))
                 {
                     lateSeeds.Add(id);
@@ -969,12 +1310,41 @@ public sealed class Schedule
         }
     }
 
+    /// <summary>Every resource there, none twice.</summary>
+    private void CheckInputs(EventInputs inputs)
+    {
+        CheckResource(inputs.ResourceId);
+        if (inputs.Extra is not { } extra)
+        {
+            return;
+        }
+
+        for (var i = 0; i < extra.Length; i++)
+        {
+            CheckResource(extra[i].ResourceId);
+            if (extra[i].ResourceId == inputs.ResourceId)
+            {
+                throw new InvalidOperationException("Resource " + inputs.ResourceId + " is assigned twice.");
+            }
+
+            for (var j = 0; j < i; j++)
+            {
+                if (extra[j].ResourceId == extra[i].ResourceId)
+                {
+                    throw new InvalidOperationException("Resource " + extra[i].ResourceId + " is assigned twice.");
+                }
+            }
+        }
+    }
+
     private IReadOnlyCollection<int> UpdateCore(int eventId, EventInputs inputs)
     {
         var e = _events[eventId];
         TouchEvent(eventId);
         var changed = new HashSet<int> { eventId };
-        var resources = new HashSet<int> { e.ResourceId, inputs.ResourceId };
+        var resources = new HashSet<int>();
+        AddRows(resources, e);
+        AddRows(resources, inputs);
         // On another calendar the same work takes other hours, so late starts change as for a resize; so do
         // they for a new constraint or pin, which bound the late start.
         var late = LateInputsDiffer(e, inputs);
@@ -985,8 +1355,9 @@ public sealed class Schedule
 
     /// <summary>Whether new inputs change what the event's late start depends on (not only its place).</summary>
     private bool LateInputsDiffer(ScheduledEvent e, EventInputs inputs) =>
-        CalendarOf(e) != (_resources[inputs.ResourceId].Calendar ?? Calendar)
+        CalendarOf(e) != CalendarOf(inputs)
         || e.Work != inputs.Work
+        || e.Span != inputs.Span
         || e.Constraint != inputs.Constraint
         || e.ConstraintDate != inputs.ConstraintDate
         || e.PinnedStart != inputs.PinnedStart;
@@ -994,12 +1365,66 @@ public sealed class Schedule
     /// <summary>Sets an event's inputs (its resource list too), keeping the late and pinned counts. Nothing is rescheduled.</summary>
     private void SetInputsCore(ScheduledEvent e, EventInputs inputs)
     {
-        if (e.ResourceId != inputs.ResourceId)
+        if (e.ResourceId != inputs.ResourceId || e.Extra != inputs.Extra)
         {
-            _byResource[e.ResourceId].Remove(e);
-            _byResource[inputs.ResourceId].Add(e);
+            // Off the rows it leaves, onto the rows it joins; a row it keeps keeps it.
+            var live = !e.IsRemoved;
+            if (live)
+            {
+                if (!Has(inputs, e.ResourceId))
+                {
+                    _byResource[e.ResourceId].Remove(e);
+                }
+
+                if (e.Extra is { } was)
+                {
+                    foreach (var a in was)
+                    {
+                        if (!Has(inputs, a.ResourceId))
+                        {
+                            _byResource[a.ResourceId].Remove(e);
+                        }
+                    }
+                }
+
+                if (!e.IsAssignedTo(inputs.ResourceId))
+                {
+                    _byResource[inputs.ResourceId].Add(e);
+                }
+
+                if (inputs.Extra is { } now)
+                {
+                    foreach (var a in now)
+                    {
+                        if (!e.IsAssignedTo(a.ResourceId))
+                        {
+                            _byResource[a.ResourceId].Add(e);
+                        }
+                    }
+                }
+            }
+
+            // Its overlap flags start again from none on every row (the rows are recounted).
+            if (e.Conflict)
+            {
+                e.Conflict = false;
+                ConflictCount--;
+            }
+
+            e.PrimaryConflict = false;
             e.ResourceId = inputs.ResourceId;
+            e.Extra = inputs.Extra;
+            var n = inputs.Extra?.Length ?? 0;
+            e.ExtraLane = n == 0 ? null : new int[n];
+            e.ExtraConflict = n == 0 ? null : new bool[n];
         }
+
+        e.Units = inputs.Units;
+        e.EffortDriven = inputs.EffortDriven;
+        e.SplitList = inputs.Splits;
+        e.BufferBefore = inputs.BufferBefore;
+        e.BufferAfter = inputs.BufferAfter;
+        e.Priority = inputs.Priority;
 
         _alapCount += (inputs.Constraint == ConstraintType.AsLateAsPossible ? 1 : 0) - (e.Constraint == ConstraintType.AsLateAsPossible ? 1 : 0);
         _pinnedCount += (inputs.PinnedStart is null ? 0 : 1) - (e.PinnedStart is null ? 0 : 1);
@@ -1008,6 +1433,55 @@ public sealed class Schedule
         e.ConstraintDate = inputs.ConstraintDate;
         e.Deadline = inputs.Deadline;
         e.PinnedStart = inputs.PinnedStart;
+        e.Calendar = inputs.Calendar;
+        e.UpdateSpan();
+    }
+
+    private static bool Has(EventInputs inputs, int resourceId)
+    {
+        if (inputs.ResourceId == resourceId)
+        {
+            return true;
+        }
+
+        if (inputs.Extra is { } extra)
+        {
+            foreach (var a in extra)
+            {
+                if (a.ResourceId == resourceId)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Adds every row the event is on.</summary>
+    private static void AddRows(HashSet<int> into, ScheduledEvent e)
+    {
+        into.Add(e.ResourceId);
+        if (e.Extra is { } extra)
+        {
+            foreach (var a in extra)
+            {
+                into.Add(a.ResourceId);
+            }
+        }
+    }
+
+    /// <summary>Adds every row these inputs put an event on.</summary>
+    private static void AddRows(HashSet<int> into, EventInputs inputs)
+    {
+        into.Add(inputs.ResourceId);
+        if (inputs.Extra is { } extra)
+        {
+            foreach (var a in extra)
+            {
+                into.Add(a.ResourceId);
+            }
+        }
     }
 
     /// <summary>Changes how much work an event takes (what resizing a bar means), and reschedules.</summary>
@@ -1027,8 +1501,10 @@ public sealed class Schedule
         {
             TouchEvent(eventId);
             e.Work = work;
+            e.UpdateSpan();
             var changed = new HashSet<int> { eventId };
-            var resources = new HashSet<int> { e.ResourceId };
+            var resources = new HashSet<int>();
+            AddRows(resources, e);
             Propagate(new List<int> { eventId }, changed, resources, new List<int> { eventId });
             return changed;
         }
@@ -1126,26 +1602,34 @@ public sealed class Schedule
     /// deterministic; not optimal (no heuristic is, the problem is NP-hard).
     /// </remarks>
     /// <returns>Ids of the events it delayed.</returns>
-    public IReadOnlyList<int> Level()
+    public IReadOnlyList<int> Level() => Level(null).Delayed;
+
+    /// <summary>
+    /// <see cref="Level()"/> with options (<see cref="LevelOptions"/>): only some dates, resources or events may move;
+    /// higher <see cref="ScheduledEvent.Priority"/> is booked first; events may be split around what is in the way;
+    /// none is delayed more than a limit. Null options level as <see cref="Level()"/> does.
+    /// </summary>
+    /// <returns>What it delayed or split, and every event that moved and by how much.</returns>
+    public LevelResult Level(LevelOptions? options)
     {
         if (Direction == ScheduleDirection.Backward)
         {
             // Levelling delays events; a backward project has nowhere later to put them.
-            return Array.Empty<int>();
+            return new LevelResult(Array.Empty<int>(), Array.Empty<LevelMove>());
         }
 
         BeginChanges();
         try
         {
             var before = _tracker is null ? null : Results();
-            var delayed = LevelCore();
-            foreach (var id in delayed)
+            var result = LevelCore(options);
+            foreach (var id in result.Delayed)
             {
                 TouchEvent(id);
             }
 
             TouchChangedResults(before);
-            return delayed;
+            return result;
         }
         finally
         {
@@ -1153,25 +1637,48 @@ public sealed class Schedule
         }
     }
 
-    private IReadOnlyList<int> LevelCore()
+    // A stretch of a row's time and how much of the row is taken there (levelling's bookings: sorted, not overlapping).
+    private sealed class Use(DateTime start, DateTime end, double units)
+    {
+        public DateTime Start = start;
+        public DateTime End = end;
+        public double Units = units;
+    }
+
+    private static readonly TimeSpan MinPiece = TimeSpan.FromHours(1);
+
+    private LevelResult LevelCore(LevelOptions? options)
     {
         EnsureTopology();
         ComputeCriticalPath(); // slack for the tie-break
         var n = _events.Count;
-        var placedStart = new DateTime[n];
-        var placedEnd = new DateTime[n];
         var waiting = new int[n];
         var earliest = new DateTime[n];
-        var booked = new List<List<(DateTime Start, DateTime End)>>(_resources.Count);
-        for (var r = 0; r < _resources.Count; r++)
+        var wasStart = new DateTime[n];
+        var rows = new List<Use>[_resources.Count];
+        for (var r = 0; r < rows.Length; r++)
         {
-            booked.Add(new List<(DateTime, DateTime)>());
+            rows[r] = new List<Use>();
         }
 
-        // The next event to place: earliest first, then least slack, then the lower id.
+        HashSet<int>? onlyEvents = options?.Events is { } evs ? new HashSet<int>(evs) : null;
+        HashSet<int>? onlyRows = options?.Resources is { } rs ? new HashSet<int>(rs) : null;
+        var byPriority = options is { RespectPriority: true };
+
+        // The next event to place: (the higher priority first, with the option, then) earliest, least slack, lower id.
         var ready = new IntHeap((a, b) =>
         {
-            var c = earliest[a].CompareTo(earliest[b]);
+            int c;
+            if (byPriority)
+            {
+                c = _events[b].Priority.CompareTo(_events[a].Priority);
+                if (c != 0)
+                {
+                    return c;
+                }
+            }
+
+            c = earliest[a].CompareTo(earliest[b]);
             if (c == 0)
             {
                 c = _events[a].Slack.CompareTo(_events[b].Slack);
@@ -1181,6 +1688,7 @@ public sealed class Schedule
         });
         foreach (var e in _events)
         {
+            wasStart[e.Id] = e.Start;
             if (e.IsRemoved)
             {
                 continue;
@@ -1195,40 +1703,63 @@ public sealed class Schedule
         }
 
         var delayed = new List<int>();
+        var placed = new DateTime[n];
+        var splitBy = new Dictionary<int, EventSplit[]>();
+        var pieces = new List<DateTime>();
+
+        // What may not move is booked first, where it is, so what may move is fitted around it whatever the order.
+        var fixedNow = new bool[n];
+        foreach (var e in _events)
+        {
+            if (!e.IsRemoved && !e.IsMilestone && e.End != default && (e.PinnedStart is not null || !Movable(e, options, onlyEvents, onlyRows)))
+            {
+                fixedNow[e.Id] = true;
+                Book(e, CalendarOf(e), e.Start, e.Span, null, rows);
+            }
+        }
         while (ready.Count > 0)
         {
             var e = _events[ready.Pop()];
-            var nextEarliest = earliest[e.Id];
             var calendar = CalendarOf(e);
-            var start = Place(calendar, e, nextEarliest);
-            var end = calendar.AddWork(start, e.Work);
-            var slots = booked[e.ResourceId];
-            if (e.PinnedStart is not null)
+            var first = Place(calendar, e, earliest[e.Id]);
+            var start = first;
+            var span = e.Span;
+            EventSplit[]? split = null;
+            if (!e.IsMilestone && e.PinnedStart is null && !fixedNow[e.Id] && Movable(e, options, onlyEvents, onlyRows))
             {
-                // Pinned: it stays where it is, and the others are fitted around it.
-                if (end > start)
+                start = FirstFit(e, calendar, start, span, null, rows);
+                if (options is { MaxDelay: { } most } && calendar.WorkBetween(first, start) > most)
                 {
-                    slots.Insert(FirstEndingAfter(slots, start), (start, end));
+                    start = first; // too far: it stays, overlapping
+                }
+                else if (options is { AllowSplits: true } && start > first && e.SplitList is null
+                    && e.BufferBefore == TimeSpan.Zero && e.BufferAfter == TimeSpan.Zero
+                    && SplitFit(e, calendar, first, rows, pieces) is { } parts
+                    && parts.End < calendar.AddWork(start, span))
+                {
+                    start = parts.Start;
+                    split = parts.Splits;
+                    span = e.Duration;
+                    foreach (var g in split)
+                    {
+                        span += g.Gap;
+                    }
                 }
             }
-            else if (end > start)
-            {
-                // The first booking that ends after the candidate start; while it starts before the
-                // candidate ends, the candidate moves to its end and looks again.
-                var i = FirstEndingAfter(slots, start);
-                while (i < slots.Count && slots[i].Start < end)
-                {
-                    start = calendar.NextWorkingInstant(slots[i].End);
-                    end = calendar.AddWork(start, e.Work);
-                    i = FirstEndingAfter(slots, start);
-                }
 
-                slots.Insert(i, (start, end));
+            var end = e.IsMilestone ? start : calendar.AddWork(start, span);
+            if (!e.IsMilestone && !fixedNow[e.Id])
+            {
+                Book(e, calendar, start, span, split, rows);
             }
 
-            placedStart[e.Id] = start;
-            placedEnd[e.Id] = end;
-            if (!e.IsMilestone && e.PinnedStart is null && start > calendar.NextWorkingInstant(nextEarliest))
+            placed[e.Id] = start;
+            if (split is not null)
+            {
+                splitBy[e.Id] = split;
+            }
+
+            if (!e.IsMilestone && e.PinnedStart is null && (start > calendar.NextWorkingInstant(earliest[e.Id]) || split is not null))
             {
                 delayed.Add(e.Id);
             }
@@ -1236,7 +1767,7 @@ public sealed class Schedule
             foreach (var d in _successors[e.Id])
             {
                 var successor = _events[d.To];
-                var t = LinkStartBound(d, start, end, CalendarOf(successor), successor.Work);
+                var t = LinkStartBound(d, start, end, CalendarOf(successor), successor.Span);
                 if (t > earliest[d.To] && successor.PinnedStart is null)
                 {
                     earliest[d.To] = t;
@@ -1253,15 +1784,269 @@ public sealed class Schedule
         foreach (var id in delayed)
         {
             var e = _events[id];
-            SetInputsCore(e, EventInputs.Of(e).WithConstraint(ConstraintType.StartNoEarlierThan, placedStart[id]));
+            var inputs = EventInputs.Of(e).WithConstraint(ConstraintType.StartNoEarlierThan, placed[id]);
+            if (splitBy.TryGetValue(id, out var split))
+            {
+                inputs = inputs.WithSplits(split);
+            }
+
+            SetInputsCore(e, inputs);
         }
 
         ScheduleAllCore();
-        return delayed;
+        var moves = new List<LevelMove>();
+        foreach (var e in _events)
+        {
+            if (!e.IsRemoved && (e.Start != wasStart[e.Id] || splitBy.ContainsKey(e.Id)))
+            {
+                moves.Add(new LevelMove(e.Id, wasStart[e.Id], e.Start, splitBy.ContainsKey(e.Id)));
+            }
+        }
+
+        return new LevelResult(delayed, moves);
+    }
+
+    private static bool Movable(ScheduledEvent e, LevelOptions? options, HashSet<int>? onlyEvents, HashSet<int>? onlyRows)
+    {
+        if (options is null)
+        {
+            return true;
+        }
+
+        if (onlyEvents is not null && !onlyEvents.Contains(e.Id))
+        {
+            return false;
+        }
+
+        if (onlyRows is not null)
+        {
+            var any = onlyRows.Contains(e.ResourceId);
+            if (!any && e.Extra is { } extra)
+            {
+                foreach (var a in extra)
+                {
+                    any |= onlyRows.Contains(a.ResourceId);
+                }
+            }
+
+            if (!any)
+            {
+                return false;
+            }
+        }
+
+        return (options.From is not { } from || e.Start >= from) && (options.To is not { } to || e.Start < to);
+    }
+
+    /// <summary>
+    /// The busy pieces an event of <paramref name="span"/> starting at <paramref name="start"/> would have: its parts
+    /// (by <paramref name="splits"/>, else its own), the buffers on the first and last. In pairs into <paramref name="into"/>.
+    /// </summary>
+    private static void PiecesAt(ScheduledEvent e, WorkCalendar calendar, DateTime start, TimeSpan span, EventSplit[]? splits, List<DateTime> into)
+    {
+        into.Clear();
+        var end = calendar.AddWork(start, span);
+        splits ??= e.SplitList;
+        var t = start;
+        if (splits is not null)
+        {
+            var duration = e.Duration;
+            var done = TimeSpan.Zero;
+            foreach (var split in splits)
+            {
+                if (split.Offset <= done || split.Offset >= duration)
+                {
+                    continue;
+                }
+
+                var stop = calendar.AddWork(t, split.Offset - done);
+                into.Add(t);
+                into.Add(stop);
+                t = calendar.NextWorkingInstant(calendar.AddWork(stop, split.Gap));
+                done = split.Offset;
+            }
+        }
+
+        into.Add(t);
+        into.Add(end);
+        if (e.BufferBefore > TimeSpan.Zero)
+        {
+            into[0] = calendar.SubtractWork(start, e.BufferBefore);
+        }
+
+        if (e.BufferAfter > TimeSpan.Zero)
+        {
+            into[into.Count - 1] = calendar.AddWork(end, e.BufferAfter);
+        }
+    }
+
+    private readonly List<DateTime> _pieces = new();
+
+    /// <summary>The first start from <paramref name="start"/> at which every piece fits on every row of the event.</summary>
+    private DateTime FirstFit(ScheduledEvent e, WorkCalendar calendar, DateTime start, TimeSpan span, EventSplit[]? splits, List<Use>[] rows)
+    {
+        for (var guard = 0; guard < 100_000; guard++)
+        {
+            PiecesAt(e, calendar, start, span, splits, _pieces);
+            var shift = TimeSpan.Zero;
+            for (var k = -1; k < (e.Extra?.Length ?? 0) && shift == TimeSpan.Zero; k++)
+            {
+                var (row, units) = k < 0 ? (e.ResourceId, e.Units) : (e.Extra![k].ResourceId, e.Extra[k].Units);
+                for (var j = 0; j < _pieces.Count && shift == TimeSpan.Zero; j += 2)
+                {
+                    var blocked = Blocking(rows[row], _pieces[j], _pieces[j + 1], units);
+                    if (blocked is { } use)
+                    {
+                        // Far enough that this piece starts where what is in the way ends.
+                        shift = use.End - _pieces[j];
+                    }
+                }
+            }
+
+            if (shift == TimeSpan.Zero)
+            {
+                return start;
+            }
+
+            start = calendar.NextWorkingInstant(start + shift);
+        }
+
+        return start;
+    }
+
+    /// <summary>The first booking between two times that leaves too little of the row for <paramref name="units"/> more, or null.</summary>
+    private static Use? Blocking(List<Use> row, DateTime from, DateTime to, double units)
+    {
+        for (var i = FirstEndingAfter(row, from); i < row.Count && row[i].Start < to; i++)
+        {
+            if (row[i].Units > 0 && row[i].Units + units > 1 + 1e-9)
+            {
+                return row[i];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The event in parts from <paramref name="start"/>: as much work as fits before what is in the way (an hour
+    /// at least), then on again after it. Null when that gives one part only.
+    /// </summary>
+    private (DateTime Start, DateTime End, EventSplit[] Splits)? SplitFit(ScheduledEvent e, WorkCalendar calendar, DateTime start, List<Use>[] rows, List<DateTime> parts)
+    {
+        parts.Clear();
+        var duration = e.Duration;
+        var done = TimeSpan.Zero;
+        var t = start;
+        for (var guard = 0; guard < 1000 && done < duration; guard++)
+        {
+            // The first booking at or after t that leaves too little of one of its rows.
+            Use? block = null;
+            for (var k = -1; k < (e.Extra?.Length ?? 0); k++)
+            {
+                var (row, units) = k < 0 ? (e.ResourceId, e.Units) : (e.Extra![k].ResourceId, e.Extra[k].Units);
+                if (Blocking(rows[row], t, DateTime.MaxValue, units) is { } b && (block is null || b.Start < block.Start))
+                {
+                    block = b;
+                }
+            }
+
+            var left = duration - done;
+            var room = block is null ? TimeSpan.MaxValue : block.Start <= t ? TimeSpan.Zero : calendar.WorkBetween(t, block.Start);
+            if (room >= left)
+            {
+                parts.Add(t);
+                parts.Add(calendar.AddWork(t, left));
+                done = duration;
+                break;
+            }
+
+            if (room >= MinPiece && left - room >= MinPiece)
+            {
+                parts.Add(t);
+                parts.Add(calendar.AddWork(t, room));
+                done += room;
+            }
+
+            t = calendar.NextWorkingInstant(block!.End);
+        }
+
+        if (done < duration || parts.Count <= 2)
+        {
+            return null;
+        }
+
+        var splits = new EventSplit[parts.Count / 2 - 1];
+        var offset = TimeSpan.Zero;
+        for (var k = 0; k < splits.Length; k++)
+        {
+            offset += calendar.WorkBetween(parts[k * 2], parts[k * 2 + 1]);
+            splits[k] = new EventSplit(offset, calendar.WorkBetween(parts[k * 2 + 1], parts[k * 2 + 2]));
+        }
+
+        return (parts[0], parts[parts.Count - 1], splits);
+    }
+
+    /// <summary>Books the event's pieces on each of its rows.</summary>
+    private void Book(ScheduledEvent e, WorkCalendar calendar, DateTime start, TimeSpan span, EventSplit[]? splits, List<Use>[] rows)
+    {
+        PiecesAt(e, calendar, start, span, splits, _pieces);
+        for (var k = -1; k < (e.Extra?.Length ?? 0); k++)
+        {
+            var (row, units) = k < 0 ? (e.ResourceId, e.Units) : (e.Extra![k].ResourceId, e.Extra[k].Units);
+            for (var j = 0; j < _pieces.Count; j += 2)
+            {
+                if (_pieces[j + 1] > _pieces[j])
+                {
+                    Add(rows[row], _pieces[j], _pieces[j + 1], units);
+                }
+            }
+        }
+    }
+
+    /// <summary>Adds <paramref name="units"/> over [from, to) to a row's bookings, cutting bookings at the edges.</summary>
+    private static void Add(List<Use> row, DateTime from, DateTime to, double units)
+    {
+        var i = FirstEndingAfter(row, from);
+        var t = from;
+        while (t < to)
+        {
+            if (i >= row.Count || row[i].Start >= to)
+            {
+                row.Insert(i, new Use(t, to, units));
+                return;
+            }
+
+            var use = row[i];
+            if (use.Start > t)
+            {
+                row.Insert(i, new Use(t, use.Start, units));
+                i++;
+                t = use.Start;
+                continue;
+            }
+
+            if (use.Start < t)
+            {
+                row.Insert(i, new Use(use.Start, t, use.Units));
+                i++;
+                use.Start = t;
+            }
+
+            if (use.End > to)
+            {
+                row.Insert(i + 1, new Use(to, use.End, use.Units));
+                use.End = to;
+            }
+
+            use.Units += units;
+            t = use.End;
+            i++;
+        }
     }
 
     /// <summary>Index of the first booking (sorted, not overlapping) that ends after <paramref name="t"/>.</summary>
-    private static int FirstEndingAfter(List<(DateTime Start, DateTime End)> slots, DateTime t)
+    private static int FirstEndingAfter(List<Use> slots, DateTime t)
     {
         int lo = 0, hi = slots.Count;
         while (lo < hi)
@@ -1322,7 +2107,7 @@ public sealed class Schedule
         for (var i = lo; i < list.Count && list[i].Start < to; i++)
         {
             // A milestone is an instant: it is in the window if it is at or after the window's start.
-            if (list[i].End > from || (list[i].End == list[i].Start && list[i].Start >= from))
+            if (list[i].BufferEnd > from || (list[i].End == list[i].Start && list[i].Start >= from))
             {
                 into.Add(list[i]);
             }
@@ -1365,7 +2150,7 @@ public sealed class Schedule
             var e = list[i];
             if (e.End > from && e.End > e.Start)
             {
-                booked += calendar.WorkBetween(e.Start > from ? e.Start : from, e.End < to ? e.End : to);
+                booked += BookedIn(e, resourceId, from, to);
             }
         }
 
@@ -1512,17 +2297,53 @@ public sealed class Schedule
                 }
             }
 
+            var units = e.UnitsOn(resourceId);
+            var calendar2 = CalendarOf(e);
             for (var b = a; b < count && edges[b] < e.End; b++)
             {
-                var s = e.Start > edges[b] ? e.Start : edges[b];
-                var t = e.End < edges[b + 1] ? e.End : edges[b + 1];
-                if (t > s)
+                var work = WorkIn(e, calendar2, edges[b], edges[b + 1]);
+                if (work > TimeSpan.Zero)
                 {
-                    booked[b] += calendar.WorkBetween(s, t);
+                    booked[b] += Scale(work, units);
                 }
             }
         }
     }
+
+    /// <summary>The working time an event books on a row between two times: its parts there, times its units on the row.</summary>
+    private TimeSpan BookedIn(ScheduledEvent e, int resourceId, DateTime from, DateTime to) =>
+        Scale(WorkIn(e, CalendarOf(e), from, to), e.UnitsOn(resourceId));
+
+    /// <summary>The working time of an event's parts between two times (its pauses left out).</summary>
+    private static TimeSpan WorkIn(ScheduledEvent e, WorkCalendar calendar, DateTime from, DateTime to)
+    {
+        var work = TimeSpan.Zero;
+        var parts = e.SegmentCount;
+        for (var k = 0; k < parts; k++)
+        {
+            var s = e.SegmentStart(k);
+            var t = e.SegmentEnd(k);
+            if (s < from)
+            {
+                s = from;
+            }
+
+            if (t > to)
+            {
+                t = to;
+            }
+
+            if (t > s)
+            {
+                work += calendar.WorkBetween(s, t);
+            }
+        }
+
+        return work;
+    }
+
+    private static TimeSpan Scale(TimeSpan work, double units) =>
+        units == 1 ? work : TimeSpan.FromTicks((long)Math.Round(work.Ticks * units));
 
     // ---- internals --------------------------------------------------------------------------------
 
@@ -1536,10 +2357,10 @@ public sealed class Schedule
             case ConstraintType.MustStartOn:
                 return date;
             case ConstraintType.FinishNoEarlierThan:
-                var t = CalendarOf(e).SubtractWork(date, e.Work);
+                var t = CalendarOf(e).SubtractWork(date, e.Span);
                 return t > ProjectStart ? t : ProjectStart;
             case ConstraintType.MustFinishOn:
-                return CalendarOf(e).SubtractWork(date, e.Work);
+                return CalendarOf(e).SubtractWork(date, e.Span);
             default:
                 return ProjectStart;
         }
@@ -1565,7 +2386,7 @@ public sealed class Schedule
                     continue; // added and not scheduled yet: it is when it is
                 }
 
-                var t = LinkStartBound(d, p.EarlyStart, p.EarlyEnd, calendar, e.Work);
+                var t = LinkStartBound(d, p.EarlyStart, p.EarlyEnd, calendar, e.Span);
                 if (t > earliest)
                 {
                     earliest = t;
@@ -1574,7 +2395,7 @@ public sealed class Schedule
         }
 
         e.Start = e.EarlyStart = Place(calendar, e, earliest);
-        e.End = e.EarlyEnd = e.IsMilestone ? e.Start : calendar.AddWork(e.Start, e.Work);
+        e.End = e.EarlyEnd = e.IsMilestone ? e.Start : calendar.AddWork(e.Start, e.Span);
         e.ConstraintViolated = Broken(e, calendar);
     }
 
@@ -1594,12 +2415,12 @@ public sealed class Schedule
         {
             var links = LatestByLinks(e, calendar);
             var date = e.ConstraintDate ?? default;
-            var deadline = calendar.SubtractWork(ProjectDeadline!.Value, e.Work);
+            var deadline = calendar.SubtractWork(ProjectDeadline!.Value, e.Span);
             latest = e.Constraint switch
             {
                 ConstraintType.StartNoLaterThan or ConstraintType.MustStartOn => date,
-                ConstraintType.FinishNoLaterThan => Min(deadline, calendar.SubtractWork(date, e.Work)),
-                ConstraintType.MustFinishOn => calendar.SubtractWork(date, e.Work),
+                ConstraintType.FinishNoLaterThan => Min(deadline, calendar.SubtractWork(date, e.Span)),
+                ConstraintType.MustFinishOn => calendar.SubtractWork(date, e.Span),
                 _ => deadline,
             };
             if (links < latest)
@@ -1609,7 +2430,7 @@ public sealed class Schedule
         }
 
         e.Start = e.EarlyStart = Place(calendar, e, latest);
-        e.End = e.EarlyEnd = e.IsMilestone ? e.Start : calendar.AddWork(e.Start, e.Work);
+        e.End = e.EarlyEnd = e.IsMilestone ? e.Start : calendar.AddWork(e.Start, e.Span);
         e.ConstraintViolated = Broken(e, calendar);
     }
 
@@ -1625,7 +2446,7 @@ public sealed class Schedule
                 continue;
             }
 
-            var t = LatestStartFor(d, s.Start, s.End, CalendarOf(s), calendar, e.Work);
+            var t = LatestStartFor(d, s.Start, s.End, CalendarOf(s), calendar, e.Span);
             if (t < latest)
             {
                 latest = t;
@@ -1680,10 +2501,10 @@ public sealed class Schedule
         {
             ConstraintType.StartNoEarlierThan => e.Start < Place(calendar, e, date),
             ConstraintType.StartNoLaterThan => e.Start > Place(calendar, e, date),
-            ConstraintType.FinishNoEarlierThan => e.Start < Place(calendar, e, calendar.SubtractWork(date, e.Work)),
-            ConstraintType.FinishNoLaterThan => e.Start > Place(calendar, e, calendar.SubtractWork(date, e.Work)),
+            ConstraintType.FinishNoEarlierThan => e.Start < Place(calendar, e, calendar.SubtractWork(date, e.Span)),
+            ConstraintType.FinishNoLaterThan => e.Start > Place(calendar, e, calendar.SubtractWork(date, e.Span)),
             ConstraintType.MustStartOn => e.Start != Place(calendar, e, date),
-            ConstraintType.MustFinishOn => e.Start != Place(calendar, e, calendar.SubtractWork(date, e.Work)),
+            ConstraintType.MustFinishOn => e.Start != Place(calendar, e, calendar.SubtractWork(date, e.Span)),
             _ => false,
         };
     }
@@ -1699,7 +2520,7 @@ public sealed class Schedule
     private void PlaceLate(ScheduledEvent e)
     {
         var calendar = CalendarOf(e);
-        var latest = calendar.SubtractWork(ProjectEnd, e.Work);
+        var latest = calendar.SubtractWork(ProjectEnd, e.Span);
         var links = LatestByLinks(e, calendar);
         if (links < latest)
         {
@@ -1714,7 +2535,7 @@ public sealed class Schedule
         }
 
         e.Start = Place(calendar, e, latest);
-        e.End = e.IsMilestone ? e.Start : calendar.AddWork(e.Start, e.Work);
+        e.End = e.IsMilestone ? e.Start : calendar.AddWork(e.Start, e.Span);
     }
 
     private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
@@ -1856,7 +2677,7 @@ public sealed class Schedule
             if (e.Start != _wasStart[id] || e.End != _wasEnd[id])
             {
                 changed.Add(e.Id);
-                resources.Add(e.ResourceId);
+                AddRows(resources, e);
                 moved.Add(e.Id);
             }
         }
@@ -2023,12 +2844,12 @@ public sealed class Schedule
     private DateTime LateStartOf(ScheduledEvent e)
     {
         var calendar = CalendarOf(e);
-        var late = calendar.SubtractWork(ProjectEnd, e.Work);
+        var late = calendar.SubtractWork(ProjectEnd, e.Span);
         foreach (var d in _successors[e.Id])
         {
             var s = _events[d.To];
             var sc = CalendarOf(s);
-            var t = LatestStartFor(d, s.LateStart, s.IsMilestone ? s.LateStart : sc.AddWork(s.LateStart, s.Work), sc, calendar, e.Work);
+            var t = LatestStartFor(d, s.LateStart, s.IsMilestone ? s.LateStart : sc.AddWork(s.LateStart, s.Span), sc, calendar, e.Span);
             if (t < late)
             {
                 late = t;
@@ -2042,7 +2863,7 @@ public sealed class Schedule
         }
         else if (e.ConstraintDate is { } date && e.Constraint is ConstraintType.StartNoLaterThan or ConstraintType.FinishNoLaterThan)
         {
-            var t = e.Constraint == ConstraintType.StartNoLaterThan ? date : calendar.SubtractWork(date, e.Work);
+            var t = e.Constraint == ConstraintType.StartNoLaterThan ? date : calendar.SubtractWork(date, e.Span);
             if (t < late)
             {
                 late = t;
@@ -2069,7 +2890,7 @@ public sealed class Schedule
             foreach (var d in _predecessors[e.Id])
             {
                 var p = _events[d.From];
-                var t = LinkStartBound(d, p.EarlyStart, p.EarlyEnd, calendar, e.Work);
+                var t = LinkStartBound(d, p.EarlyStart, p.EarlyEnd, calendar, e.Span);
                 if (t > early)
                 {
                     early = t;
@@ -2078,7 +2899,7 @@ public sealed class Schedule
 
             if (e.ConstraintDate is { } date && e.Constraint is ConstraintType.StartNoEarlierThan or ConstraintType.FinishNoEarlierThan)
             {
-                var t = e.Constraint == ConstraintType.StartNoEarlierThan ? date : calendar.SubtractWork(date, e.Work);
+                var t = e.Constraint == ConstraintType.StartNoEarlierThan ? date : calendar.SubtractWork(date, e.Span);
                 if (t > early)
                 {
                     early = t;
@@ -2089,7 +2910,7 @@ public sealed class Schedule
         early = Place(calendar, e, early);
         // Never later than where it is: its slack is then zero (and a broken rule is the constraint's flag).
         e.EarlyStart = early < e.Start ? early : e.Start;
-        e.EarlyEnd = e.IsMilestone ? e.EarlyStart : calendar.AddWork(e.EarlyStart, e.Work);
+        e.EarlyEnd = e.IsMilestone ? e.EarlyStart : calendar.AddWork(e.EarlyStart, e.Span);
     }
 
     private static readonly TimeSpan CriticalTolerance = TimeSpan.FromMinutes(1);
@@ -2188,7 +3009,8 @@ public sealed class Schedule
         var longest = TimeSpan.Zero;
         foreach (var e in list)
         {
-            var span = e.End - e.Start;
+            Shape(e);
+            var span = e.BufferEnd - e.Start;
             if (span > longest)
             {
                 longest = span;
@@ -2198,29 +3020,196 @@ public sealed class Schedule
         _longestOnResource[r] = longest;
     }
 
+    /// <summary>Where its buffers start and end, and where its parts are if it is split (from its start, end and calendar).</summary>
+    private void Shape(ScheduledEvent e)
+    {
+        if (e.SplitList is null && e.BufferBefore == TimeSpan.Zero && e.BufferAfter == TimeSpan.Zero || e.IsMilestone || e.End == default)
+        {
+            e.BufferStart = e.Start;
+            e.BufferEnd = e.End;
+            e.Parts = null;
+            return;
+        }
+
+        var calendar = CalendarOf(e);
+        e.BufferStart = e.BufferBefore > TimeSpan.Zero ? calendar.SubtractWork(e.Start, e.BufferBefore) : e.Start;
+        e.BufferEnd = e.BufferAfter > TimeSpan.Zero ? calendar.AddWork(e.End, e.BufferAfter) : e.End;
+        e.Parts = null;
+        if (e.SplitList is not { } splits)
+        {
+            return;
+        }
+
+        var duration = e.Duration;
+        var parts = new DateTime[splits.Length * 2 + 2];
+        var n = 0;
+        var t = e.Start;
+        var done = TimeSpan.Zero;
+        foreach (var split in splits)
+        {
+            if (split.Offset <= done || split.Offset >= duration)
+            {
+                continue;
+            }
+
+            var end = calendar.AddWork(t, split.Offset - done);
+            parts[n++] = t;
+            parts[n++] = end;
+            t = calendar.NextWorkingInstant(calendar.AddWork(end, split.Gap));
+            done = split.Offset;
+        }
+
+        if (n > 0)
+        {
+            parts[n++] = t;
+            parts[n++] = e.End;
+            Array.Resize(ref parts, n);
+            e.Parts = parts;
+        }
+    }
+
     /// <summary>
-    /// One sweep in start order for conflicts and lanes. An event that starts before the furthest end so
-    /// far overlaps that event; it goes in the lowest lane whose last event has ended.
+    /// One sweep in start order for overlaps and lanes. Each event is busy over its parts (its buffers
+    /// with the first and last); while what is busy at once takes more than the row (its units added up above 1),
+    /// each of those events overlaps. Lanes go by the whole of each event, buffers and pauses included: an
+    /// event goes in the lowest lane whose last event has ended.
     /// </summary>
     private void RecomputeConflicts(int r, HashSet<int>? changed)
     {
         var list = _byResource[r];
-        var conflicts = 0;
-        var was = new bool[list.Count];
-        var wasLane = new int[list.Count];
-        for (var i = 0; i < list.Count; i++)
-        {
-            was[i] = list[i].Conflict;
-            wasLane[i] = list[i].Lane;
-            list[i].Conflict = false;
-        }
-
-        _laneEnds.Clear();
-        var furthestEnd = DateTime.MinValue;
-        var furthest = -1;
-        for (var i = 0; i < list.Count; i++)
+        var n = list.Count;
+        var slot = new int[n];
+        var wasLane = new int[n];
+        var wasFlag = new bool[n];
+        var simple = true;
+        var pieces = 0;
+        for (var i = 0; i < n; i++)
         {
             var e = list[i];
+            var k = e.SlotOn(r);
+            slot[i] = k;
+            if (k == -1)
+            {
+                wasLane[i] = e.Lane;
+                wasFlag[i] = e.PrimaryConflict;
+                e.PrimaryConflict = false;
+            }
+            else
+            {
+                wasLane[i] = e.ExtraLane![k];
+                wasFlag[i] = e.ExtraConflict![k];
+                e.ExtraConflict[k] = false;
+            }
+
+            if (e.Parts is not null || e.BufferStart != e.Start || e.BufferEnd != e.End)
+            {
+                simple = false;
+            }
+
+            pieces += e.Parts is null ? 1 : e.Parts.Length / 2;
+        }
+
+        // The busy pieces, in start order (the list's order unless buffers or parts change it).
+        var from = new DateTime[pieces];
+        var to = new DateTime[pieces];
+        var owner = new int[pieces];
+        var p = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var e = list[i];
+            if (e.IsMilestone)
+            {
+                continue;
+            }
+
+            if (e.Parts is not { } parts)
+            {
+                (from[p], to[p], owner[p]) = (e.BufferStart, e.BufferEnd, i);
+                p++;
+                continue;
+            }
+
+            for (var j = 0; j < parts.Length; j += 2)
+            {
+                from[p] = j == 0 ? e.BufferStart : parts[j];
+                to[p] = j == parts.Length - 2 ? e.BufferEnd : parts[j + 1];
+                owner[p] = i;
+                p++;
+            }
+        }
+
+        var order = new int[p];
+        for (var i = 0; i < p; i++)
+        {
+            order[i] = i;
+        }
+
+        if (!simple)
+        {
+            // Nearly in order already (the list is by start): an insertion sort, stable.
+            for (var i = 1; i < p; i++)
+            {
+                var q = order[i];
+                var j = i - 1;
+                for (; j >= 0 && from[order[j]] > from[q]; j--)
+                {
+                    order[j + 1] = order[j];
+                }
+
+                order[j + 1] = q;
+            }
+        }
+
+        // Overlaps: what is busy at each piece's start, units added up.
+        var flag = new bool[n];
+        _active.Clear();
+        var load = 0.0;
+        foreach (var q in order)
+        {
+            for (var a = _active.Count - 1; a >= 0; a--)
+            {
+                if (to[_active[a]] <= from[q])
+                {
+                    load -= UnitsAt(list[owner[_active[a]]], slot[owner[_active[a]]]);
+                    _active.RemoveAt(a);
+                }
+            }
+
+            _active.Add(q);
+            load += UnitsAt(list[owner[q]], slot[owner[q]]);
+            if (_active.Count > 1 && load > 1 + 1e-9)
+            {
+                foreach (var a in _active)
+                {
+                    flag[owner[a]] = true;
+                }
+            }
+        }
+
+        // Lanes: whole events, in the order their busy time starts (a job inside another's pause can share its lane).
+        _laneEnds.Clear();
+        int[]? byStart = null;
+        if (!simple)
+        {
+            byStart = new int[n];
+            for (var i = 0; i < n; i++)
+            {
+                var j = i - 1;
+                for (; j >= 0 && list[byStart[j]].BufferStart > list[i].BufferStart; j--)
+                {
+                    byStart[j + 1] = byStart[j];
+                }
+
+                byStart[j + 1] = i;
+            }
+        }
+
+        var conflicts = 0;
+        for (var o = 0; o < n; o++)
+        {
+            var i = byStart is null ? o : byStart[o];
+            var e = list[i];
+            int lane;
             if (e.IsMilestone)
             {
                 // An instant: it overlaps nothing and keeps no lane busy. It goes in the lowest lane free
@@ -2231,38 +3220,59 @@ public sealed class Schedule
                     free++;
                 }
 
-                e.Lane = free < _laneEnds.Count ? free : 0;
-                continue;
+                lane = free < _laneEnds.Count ? free : 0;
             }
-
-            if (e.Start < furthestEnd)
+            else if (simple)
             {
-                e.Conflict = true;
-                list[furthest].Conflict = true;
-            }
+                lane = 0;
+                while (lane < _laneEnds.Count && _laneEnds[lane] > e.BufferStart)
+                {
+                    lane++;
+                }
 
-            if (e.End > furthestEnd)
-            {
-                furthestEnd = e.End;
-                furthest = i;
-            }
-
-            var lane = 0;
-            while (lane < _laneEnds.Count && _laneEnds[lane] > e.Start)
-            {
-                lane++;
-            }
-
-            if (lane == _laneEnds.Count)
-            {
-                _laneEnds.Add(e.End);
+                if (lane == _laneEnds.Count)
+                {
+                    _laneEnds.Add(e.BufferEnd);
+                }
+                else
+                {
+                    _laneEnds[lane] = e.BufferEnd;
+                }
             }
             else
             {
-                _laneEnds[lane] = e.End;
+                lane = PausedLane(e);
             }
 
-            e.Lane = lane;
+            var k = slot[i];
+            if (k == -1)
+            {
+                e.Lane = lane;
+                e.PrimaryConflict = flag[i];
+            }
+            else
+            {
+                e.ExtraLane![k] = lane;
+                e.ExtraConflict![k] = flag[i];
+            }
+
+            if (flag[i])
+            {
+                conflicts++;
+            }
+
+            if (wasLane[i] != lane || wasFlag[i] != flag[i])
+            {
+                changed?.Add(e.Id);
+            }
+
+            var any = AnyConflict(e);
+            if (any != e.Conflict)
+            {
+                e.Conflict = any;
+                ConflictCount += any ? 1 : -1;
+                changed?.Add(e.Id);
+            }
         }
 
         var lanes = Math.Max(1, _laneEnds.Count);
@@ -2272,28 +3282,103 @@ public sealed class Schedule
             LayoutVersion++;
         }
 
-        for (var i = 0; i < list.Count; i++)
+        _resources[r].ConflictCount = conflicts;
+    }
+
+    private readonly List<int> _active = new();
+
+    // Per lane, while a row has split or buffered events: the events there that have not ended yet.
+    private readonly List<List<ScheduledEvent>> _laneOpen = new();
+
+    /// <summary>
+    /// The lowest lane for <paramref name="e"/> on a row with split events: one whose events have all ended, or whose
+    /// events still running leave a pause it fits in (a job in another's pause shares its lane).
+    /// </summary>
+    private int PausedLane(ScheduledEvent e)
+    {
+        var lane = 0;
+        for (; lane < _laneEnds.Count; lane++)
         {
-            if (wasLane[i] != list[i].Lane)
+            var open = _laneOpen[lane];
+            open.RemoveAll(x => x.BufferEnd <= e.BufferStart);
+            var fits = true;
+            foreach (var x in open)
             {
-                changed?.Add(list[i].Id);
+                fits &= !Overlap(x, e);
             }
 
-            if (list[i].Conflict)
+            if (fits)
             {
-                conflicts++;
+                break;
             }
-
-            if (was[i] == list[i].Conflict)
-            {
-                continue;
-            }
-
-            ConflictCount += list[i].Conflict ? 1 : -1;
-            changed?.Add(list[i].Id);
         }
 
-        _resources[r].ConflictCount = conflicts;
+        if (lane == _laneEnds.Count)
+        {
+            _laneEnds.Add(e.BufferEnd);
+            if (_laneOpen.Count <= lane)
+            {
+                _laneOpen.Add(new List<ScheduledEvent>());
+            }
+
+            _laneOpen[lane].Clear();
+        }
+        else if (e.BufferEnd > _laneEnds[lane])
+        {
+            _laneEnds[lane] = e.BufferEnd;
+        }
+
+        _laneOpen[lane].Add(e);
+        return lane;
+    }
+
+    /// <summary>Whether two events are busy at once: a part of one (its buffers with its first and last) over a part of the other.</summary>
+    private static bool Overlap(ScheduledEvent a, ScheduledEvent b)
+    {
+        int na = a.SegmentCount, nb = b.SegmentCount, i = 0, j = 0;
+        while (i < na && j < nb)
+        {
+            var (s1, e1) = (i == 0 ? a.BufferStart : a.SegmentStart(i), i == na - 1 ? a.BufferEnd : a.SegmentEnd(i));
+            var (s2, e2) = (j == 0 ? b.BufferStart : b.SegmentStart(j), j == nb - 1 ? b.BufferEnd : b.SegmentEnd(j));
+            if (s1 < e2 && s2 < e1)
+            {
+                return true;
+            }
+
+            if (e1 <= e2)
+            {
+                i++;
+            }
+            else
+            {
+                j++;
+            }
+        }
+
+        return false;
+    }
+
+    private static double UnitsAt(ScheduledEvent e, int slot) => slot == -1 ? e.Units : e.Extra![slot].Units;
+
+    private static bool AnyConflict(ScheduledEvent e)
+    {
+        if (e.PrimaryConflict)
+        {
+            return true;
+        }
+
+        if (e.ExtraConflict is { } flags)
+        {
+            foreach (var f in flags)
+            {
+                if (f)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private readonly List<DateTime> _laneEnds = new();

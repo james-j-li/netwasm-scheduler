@@ -267,7 +267,7 @@ public sealed partial class TimelineModel
                     continue;
                 }
 
-                var (y, height) = BarY(e.Lane, lanes, layout);
+                var (y, height) = BarY(e.LaneOn(r), lanes, layout);
                 var barTop = _rowTop[v] + y;
                 var x = X(e.Start);
                 var (l, rr) = e.IsMilestone ? (x - MilestoneHalf, x + MilestoneHalf) : (x, Math.Max(x + 3, X(e.End)));

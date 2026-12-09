@@ -51,6 +51,29 @@ time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>`
   places every event as late as what waits for it allows; the end marker becomes a start marker. In a
   forward project, `ConstraintType.AsLateAsPossible` places one event as late as its successors allow,
   without delaying anything.
+- **Richer calendars** (0.6): several working stretches a day (`new WorkCalendar(new[] { new WorkInterval(8h, 12h),
+  new WorkInterval(13h, 17h) }, days...)`: lunch is not working time), exceptions by date range
+  (`AddException(new CalendarException("Shutdown", first, last))`, or a worked Saturday with its own hours), and a
+  calendar per event (`SetCalendar(id, calendar)`: a night job on a day crew's row). Breaks are shaded, days off
+  hatched, worked days cleared; `RefreshCalendars()` after an exception changes.
+- **Several resources on one event** (0.6, `AddAssignment(id, resourceId, units)`, `RemoveAssignment`,
+  `SetUnits`, `Reassign`): the event has a bar on every row it is on (the others lighter, with their units), and
+  overlaps add up units, so two half-time jobs side by side do not conflict. Hovering one bar outlines its
+  siblings; dragging one along in time moves them all; dropping one on another row moves only that assignment.
+- **Effort-driven work** (0.6, `SetEffortDriven`): its duration is its work over its total units, so a second
+  person full time halves it. Off by default: work then is the duration on every row.
+- **Split events** (0.6, `Split(id, at, gap)`, `SetSplits`, `Join`): an event that stops and goes on later,
+  drawn as parts joined by a thin line; another job can sit in the pause. Drag a part to move it alone (its pause
+  grows or shrinks; dropped on the part before it, they join); Shift-drag moves the whole event.
+- **Buffers** (0.6, `SetBuffers(id, before, after)`): set-up and clean-up kept free on the event's rows, drawn
+  as hatched tails, counted for overlaps and levelling, not for links.
+- **Levelling options and priorities** (0.6, `Level(new LevelOptions { ... })`, `SetPriority(id, 0..1000)`):
+  level only a date range, some resources or some events; book higher priority first; allow splits around what is
+  in the way; cap the delay. The result lists every move (`LevelResult.Moves`: from, to, delay, split). One undo.
+- **Conflict prompts** (0.6, `TimelineOptions.OnConflict`): an edit that breaks a date rule, breaks a pinned
+  event's link, would close a loop, or makes a new overlap calls the host with what happened in a sentence and the
+  ways out (remove the constraint, pin it, drop the link, level the resource, cancel), each with its consequence.
+  The fix and the edit are one undo. A host that does not set it carries none of its code.
 - **Time ranges:** named stretches of time behind the bars. Across every row they are a faint band
   with a pill under the header (a range with no length is a deadline: a line with a flag); on one
   resource they are a hatched band inside its row. Four tones, each a set of `--tl-range-*` tokens.
@@ -146,7 +169,7 @@ time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>`
 
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 43 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 51 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them, the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -176,13 +199,21 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Pinned events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=pinned) | `pinned` |
 |  | [Backward scheduling](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=backward) | `backward` |
 |  | [As late as possible](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=alap) | `alap` |
+|  | [Conflict prompts](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=conflict-prompts) | `conflict-prompts` |
 | Rich events | [Time ranges and deadlines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=time-ranges) | `time-ranges` |
 |  | [Progress](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=progress) | `progress` |
 |  | [Milestones](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=milestones) | `milestones` |
 |  | [Several at once](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=multi-select) | `multi-select` |
 |  | [Copy, cut and paste](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=clipboard) | `clipboard` |
+| Work | [Several resources on one event](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assignments) | `assignments` |
+|  | [Effort-driven work](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=effort-driven) | `effort-driven` |
+|  | [Split events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=split-events) | `split-events` |
+|  | [Buffers](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=buffers) | `buffers` |
 | Engine | [Working calendars](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendars) | `calendars` |
+|  | [Working hours and breaks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=work-hours) | `work-hours` |
+|  | [Holidays and exceptions](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=holidays) | `holidays` |
 |  | [Levelling](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=levelling) | `levelling` |
+|  | [Levelling options](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=level-options) | `level-options` |
 |  | [The change log](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=change-log) | `change-log` |
 |  | [The same engine on a server](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=server) | `server` |
 | Grid | [Grid columns](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=columns) | `columns` |
@@ -208,12 +239,12 @@ them in Chromium on each CI run (see [Run it](#run-it)).
 |---|---|
 | `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays); the four dependency types with lag or lead; date constraints, deadlines and pinned events; and forward or backward scheduling. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
-| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 43 small demos in eight groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 51 small demos in nine groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
 | `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
 | `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask. |
-| `tests/` | 56 engine tests, 5 server tests and 42 demo catalog tests (see [Tests](#tests)). |
-| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 84 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
+| `tests/` | 105 engine tests, 11 server tests and 58 demo catalog tests (see [Tests](#tests)). |
+| `bench/timeline.mjs` | The browser benchmark (Playwright). It has 92 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down; and since 0.6: the four link types by the half of the target, an Alt-drag pin and its undo, bars on second resources, split events in parts and buffers, dragging a part and a second resource's bar, and a drop at 100,000 events with every rule in play (assignments, effort, splits and buffers included) under 16 ms. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
 
 ### How the timeline divides the work
 
@@ -405,6 +436,29 @@ timeline.AddRange(new TimeRange("ship", "Ship by", projectStart.AddDays(30), pro
 timeline.AddRange(new TimeRange("away", "Training", projectStart.AddDays(2), projectStart.AddDays(4), ResourceId: crew.Id));
 timeline.SelectMany([cut.Id, paint.Id]); timeline.Copy(); timeline.Paste(crew.Id, projectStart.AddDays(10));
 timeline.DeleteSelection();
+
+// 0.6: rules, calendars, assignments, splits, buffers, levelling options (each edit one undo).
+timeline.SetConstraint(paint.Id, ConstraintType.MustFinishOn, projectStart.AddDays(3).AddHours(9));
+timeline.SetDeadline(cut.Id, projectStart.AddDays(2)); timeline.Pin(cut.Id); timeline.Unpin(cut.Id);
+var evenings = new WorkCalendar([new WorkInterval(TimeSpan.FromHours(17), TimeSpan.FromHours(22))], DayOfWeek.Monday, DayOfWeek.Tuesday);
+evenings.AddException(new CalendarException("Shutdown", projectStart.AddDays(14), projectStart.AddDays(18)));
+timeline.SetCalendar(paint.Id, evenings);                 // its own calendar; null: its resource's again
+timeline.AddAssignment(paint.Id, crew.Id, units: 0.5);    // also on Crew 1, half time; SetUnits, Reassign, RemoveAssignment
+timeline.SetEffortDriven(paint.Id, true);                 // duration = work / total units
+timeline.Split(cut.Id, projectStart.AddHours(3), TimeSpan.FromHours(4));   // stops at 11:00 for 4 working hours; Join(id)
+timeline.SetBuffers(cut.Id, TimeSpan.FromHours(1), TimeSpan.FromHours(2)); // set-up and clean-up
+timeline.SetPriority(cut.Id, 900);                        // 0 to 1000 (500 by default): booked first by Level
+LevelResult? levelled = timeline.Level(new LevelOptions
+{
+    From = projectStart, To = projectStart.AddDays(14), Resources = [crew.Id], // null: everything may move
+    RespectPriority = true, AllowSplits = true, MaxDelay = TimeSpan.FromDays(5),
+});
+var conflict = new Signal<ConflictArgs?>(null);
+var asking = new TimelineModel(schedule, new TimelineOptions
+{
+    // An edit that breaks a rule asks first: a.Kind, a.Message, a.Fixes (Label, Consequence, Apply()), a.ClientX/Y.
+    OnConflict = a => conflict.Value = a,
+});
 ```
 
 The view fills its container: give it a parent with a height, as the demo's `.app` does.
@@ -433,6 +487,15 @@ whether it is violated, its deadline and whether it is missed, and whether it is
 its type, lag and `"slipHours"` (how far a pinned event breaks it); the project's first start and end;
 and which events levelling delayed. A dependency cycle is answered 422, naming its events.
 
+0.6 adds, by name: a calendar's `"hours"` (several `{ "start", "end" }` stretches a day) and `"exceptions"`
+(`{ "name", "first", "last", "working", "hours" }`), and an event's own `"calendar"`; an event's `"units"` on its
+resource, `"assignments"` (`{ "resource", "units" }` for each other resource), `"effortDriven"`, `"splits"`
+(`{ "offsetHours", "gapHours" }`), `"bufferBeforeHours"`, `"bufferAfterHours"` and `"priority"` (0 to 1000); the
+request's `"levelOptions"` (`from`, `to`, `resources`, `events`, `respectPriority`, `allowSplits`, `maxDelayHours`,
+with `"level": true`). The answer gives each event these back, with each assignment's `lane` and `conflict`, its
+`durationHours`, its `segments` (start and end of each part), `bufferStart` and `bufferEnd`; and `moves`, every event
+levelling moved (`id`, `from`, `to`, `delayHours`, `split`).
+
 ## Next
 
 1. **Time zones.** Times are wall-clock times of the place the work happens. A resource in another
@@ -440,15 +503,17 @@ and which events levelling delayed. A dependency cycle is answered 422, naming i
    the view converts.
 2. **A stable release.** The packages are published as prereleases (Actions > Publish > Run
    workflow, see [Releasing](#releasing)).
-3. **More rules:** editing a constraint or a deadline by dragging its mark, and constraints and deadlines
-   on the Weeks canvas (they are drawn on bar elements, at Days and Hours zoom).
-4. **Levelling options:** priorities, and levelling only a selection or a date range.
+3. **More rules:** editing a constraint or a deadline by dragging its mark. (The Weeks canvas marks a pin
+   with a dot, an unmet date rule on the bar's start edge and a missed deadline on its end edge, without the
+   brackets and flags of Days and Hours zoom.)
+4. **More levelling:** levelling a backward project, and splitting events that have buffers or splits already.
 5. **Ranges from the user:** drawing, moving and resizing time ranges in the timeline (they are set
    from code now), and ranges the engine schedules around.
 6. **Roll-ups:** a group's bars summarised into one bar on its header row, and a histogram per group.
 7. **The minimap's detail:** the critical path and the selection marked on it.
-8. **Size.** 931 KB in 0.6.0 (889 KB in 0.5.0; the 0.6 rules added about 21 KB to the engine and 13 KB
-   to the timeline; the gallery is its own app of 1,247 KB). The biggest parts left are the delegates behind lambdas (about 60 KB) and
+8. **Size.** 978 KB in 0.6.0 (889 KB in 0.5.0; the 0.6 rules added about 34 KB, the richer calendars,
+   assignments, effort, splits, buffers and levelling options about 47 KB more; the conflict prompts are left out
+   of an app that does not set `OnConflict`; the gallery is its own app of 1,471 KB). The biggest parts left are the delegates behind lambdas (about 60 KB) and
    generic collections (about 40 KB); fewer closures in the view would take some of that.
 
 ## Build with AI
@@ -526,6 +591,11 @@ The engine tests cover:
   then for each rule (link types, the six dated constraints, pins, backward, ALAP) 300 random edits
   against a full reschedule after every one, and 150 random edits undone back to the exact original
   (`RULES_RUNS=200` soaks 200 projects per rule);
+- 0.6 part 2: richer calendars (stretches, exceptions, a calendar per event) against a minute-by-minute count;
+  units, effort-driven durations, splits, buffers and levelling options by example; the same 300 edits against a
+  full reschedule and 150 undone for calendars, assignments, splits, buffers and levelling; the generated rules
+  project (`DemoProject.Create(rules: true)`) moved incrementally against a full pass; an edit and its fix joined
+  into one undo step at the history's limit (`JoinLast`);
 - a 20,000-event run.
 
 The demo catalog tests (`tests/Scheduling.Demos.Tests`) build every demo outside a browser: ids are

@@ -58,6 +58,13 @@ public sealed partial class TimelineModel
         }
 
         var cycle = Schedule.CycleIfLinked(from, to);
+        if (cycle.Length > 1 && Options.OnConflict is { } hook && _prompts is { } prompts && !ReadOnly.Peek())
+        {
+            // The host is asked: the link that closes the loop could go instead.
+            prompts.Loop(hook, from, to, lag, type, cycle);
+            return false;
+        }
+
         if (cycle.Length > 0)
         {
             var loop = new StringBuilder();
@@ -332,7 +339,8 @@ public sealed partial class TimelineModel
         var loop = new HashSet<int> { from };
         var queue = new Queue<int>();
         queue.Enqueue(from);
-        while (queue.Count > 0 && loop.Count < 100_000)
+        // With OnConflict set a loop is the host's to settle (drop the closing link), so only the event itself is refused.
+        while (Options.OnConflict is null && queue.Count > 0 && loop.Count < 100_000)
         {
             foreach (var d in Schedule.PredecessorsOf(queue.Dequeue()))
             {

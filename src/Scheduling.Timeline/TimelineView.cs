@@ -217,13 +217,18 @@ public sealed class TimelineView(TimelineModel model) : Component
         var parts = new List<Content>
         {
             Class(bar.Classes),
-            Attr("id", BarId(bar.Id)),
+            Attr("id", e.ResourceId == bar.Row || bar.Row < 0 ? BarId(bar.Id) : BarId(bar.Id) + "-r" + TimeText.Int(bar.Row)),
             Attr("role", "button"),
             Attr("aria-current", bar.Classes.Contains(" selected", StringComparison.Ordinal) ? "true" : "false"),
             Attr("data-id", TimeText.Int(bar.Id)),
             Attr("data-tip", Tip(e)),
             Attr("aria-label", e.Name),
         };
+        if (e.ResourceId != bar.Row && bar.Row >= 0)
+        {
+            parts.Add(Attr("data-row", TimeText.Int(bar.Row)));
+        }
+
         if (bar.IsMilestone)
         {
             // A diamond at its instant, the label beside it up to the next bar.
@@ -244,9 +249,33 @@ public sealed class TimelineView(TimelineModel model) : Component
             _ = bar.Moved.Value;
             return "left:" + TimelineModel.Fmt(bar.X) + "px;top:" + TimelineModel.Fmt(bar.Y) + "px;width:" + TimelineModel.Fmt(bar.Width) + "px" + height;
         }));
-        if (bar.Done > 0)
+        if (bar.Parts is { } pieces)
+        {
+            // A split event: its parts as bars of their own, a dotted line through the pauses.
+            parts.Add(Span(Class("tl-seg-line")));
+            for (var k = 0; k < pieces.Length; k++)
+            {
+                parts.Add(Span(Class("tl-seg"), Attr("data-seg", TimeText.Int(k)), Style(pieces[k])));
+            }
+        }
+        else if (bar.Done > 0)
         {
             parts.Add(Span(Class("bar-done"), Style($"width:{bar.Done}%")));
+        }
+
+        if (bar.BufferBefore is { } b)
+        {
+            parts.Add(Span(Class("tl-buf before"), Style(b)));
+        }
+
+        if (bar.BufferAfter is { } a)
+        {
+            parts.Add(Span(Class("tl-buf after"), Style(a)));
+        }
+
+        if (bar.Units != 100)
+        {
+            parts.Add(Span(Class("bar-units"), TimeText.Int(bar.Units) + "%"));
         }
 
         if (bar.Classes.Contains(" primary", StringComparison.Ordinal))
@@ -374,6 +403,19 @@ public sealed class TimelineView(TimelineModel model) : Component
             {
                 tip.Append(": missed by ").Append(Slack(s.CalendarOf(e).WorkBetween(deadline, e.End)));
             }
+        }
+
+        // Its other resources, effort, parts, buffers and priority: one line, for what it has.
+        var more = e.AssignmentCount > 1 ? "\nWith " + TimeText.Int(e.AssignmentCount - 1) + " more resource" + (e.AssignmentCount > 2 ? "s" : "") : "";
+        more += e.EffortDriven ? (more.Length > 0 ? ", effort-driven" : "\nEffort-driven") : "";
+        more += e.SegmentCount > 1 ? (more.Length > 0 ? ", " : "\n") + "in " + TimeText.Int(e.SegmentCount) + " parts" : "";
+        more += e.BufferStart != e.Start || e.BufferEnd != e.End ? (more.Length > 0 ? ", " : "\n") + "buffers" : "";
+        more += e.Priority != 500 ? (more.Length > 0 ? ", " : "\n") + "priority " + TimeText.Int(e.Priority) : "";
+        tip.Append(more);
+
+        if (e.Calendar is { } own)
+        {
+            tip.Append("\nIts own calendar: ").Append(TimeText.Clock(own.DayStart)).Append('–').Append(TimeText.Clock(own.DayEnd));
         }
 
         if (e.IsPinned)
@@ -676,7 +718,8 @@ public sealed class TimelineView(TimelineModel model) : Component
 
         var standardWeek = weekdays == 5 && !calendar.IsWorkingDayOfWeek(DayOfWeek.Saturday) && !calendar.IsWorkingDayOfWeek(DayOfWeek.Sunday);
         var extra = standardWeek ? "" : " · " + TimeText.Int(weekdays) + "d";
-        return Span(Class("tl-cal"), Attr("title", "Its own calendar: " + Full(calendar.DayStart) + "–" + Full(calendar.DayEnd) + ", " + TimeText.Int(weekdays) + " days a week"), hours + extra);
+        var breaks = calendar.Hours.Count > 1 ? " · breaks" : "";
+        return Span(Class("tl-cal"), Attr("title", "Its own calendar: " + Full(calendar.DayStart) + "–" + Full(calendar.DayEnd) + breaks + ", " + TimeText.Int(weekdays) + " days a week"), hours + breaks + extra);
     }
 
     /// <summary>A row across the body: its line, and its bars. It moves when a row above it grows; its bars do not change.</summary>
@@ -748,10 +791,19 @@ public sealed class TimelineView(TimelineModel model) : Component
         var size = ";background-size:" + f(7 * day) + "px 1px";
         if (day >= 60)
         {
-            var open = calendar.DayStart.TotalHours * pph;
-            var close = calendar.DayEnd.TotalHours * pph;
-            image.Append(",linear-gradient(to right,var(--tl-night) 0 ").Append(f(open)).Append("px,transparent ")
-                .Append(f(open)).Append("px ").Append(f(close)).Append("px,var(--tl-night) ").Append(f(close)).Append("px ").Append(f(day)).Append("px)");
+            // Outside the working stretches: the night, and any break between two stretches (lunch).
+            image.Append(",linear-gradient(to right");
+            var at = 0d;
+            foreach (var h in calendar.Hours)
+            {
+                var open = h.Start.TotalHours * pph;
+                var close = h.End.TotalHours * pph;
+                image.Append(",var(--tl-night) ").Append(f(at)).Append("px ").Append(f(open)).Append("px,transparent ")
+                    .Append(f(open)).Append("px ").Append(f(close)).Append("px");
+                at = close;
+            }
+
+            image.Append(",var(--tl-night) ").Append(f(at)).Append("px ").Append(f(day)).Append("px)");
             size += "," + f(day) + "px 1px";
         }
 
