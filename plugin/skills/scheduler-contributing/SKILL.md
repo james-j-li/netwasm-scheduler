@@ -14,6 +14,9 @@ description: Change the netwasm-scheduler repository itself - the engine, the ti
 | `src/Scheduling.Sources` | 0.7.0 part 2: `SourceLoader` (lazy loading by the time on screen, a slice a frame), `EventSource`/`FunctionSource`/`JsonFeedSource`/`IcsFeedSource`, `ExternalDrag` (items from a list, bars between timelines) with `sources.mjs` and `external.mjs`. |
 | `src/Scheduling.Ics` | 0.7.0 part 2: `Ics` (namespace `Scheduling`: inside a `Scheduling.*` namespace `Ics` would be a namespace) with `IcsReader.cs` (its own VTIMEZONE rules: `TimeZoneInfo.CreateCustomTimeZone` throws in NetWasm and any `TimeZoneInfo` use costs about 30 KB) and `IcsWriter.cs`. netstandard2.1, no dependencies. ASCII-only string helpers: culture-aware ones pull in Unicode tables. |
 | `src/Scheduling.Export` | 0.7.0 part 2: `TimelineExport` (`Csv.cs`, `Chart.cs`: the chart as drawing operations in integer CSS pixels with token colour names, `Print.cs`, `TimelineExport.cs`), `ExportJs.cs` and `export.mjs` (canvas, tiles, the print root and `@media print`). The picture's header uses `TimelineModel.TicksBetween`, not a second set of tick rules. |
+| `src/Scheduling.Recurrence` | 0.7.0 part 3: `RecurrenceRule`, `RecurringSeries`, `SeriesSet` (occurrences held near the screen, `OnRecurringEdit`). netstandard2.1, needs only the engine. `Scheduling.Ics` references it for repeats; `SeriesTimeline` lives in `Scheduling.Sources`. |
+| `src/Scheduling.TimeZones` | 0.7.0 part 3: `TimeZones.Find` (`TimeZoneInfo` where the runtime has zone data; the browser download has none, so `zones.mjs` asks `Intl.DateTimeFormat` for a year of offsets at a time). The engine has only `TimeZoneRules`; never use `TimeZoneInfo` in the engine or the timeline (about 30 KB). |
+| `src/Scheduling.Locales` | 0.7.0 part 3: `TimelineLocales`, one internal class per language (so an app carries only the ones it names), each a raw-string block of words split at runtime (cheaper than an array initializer). |
 | `src/Scheduling.Demos` | The feature demos: `DemoCatalog` (`All`, `Groups`, `Find`), `FeatureDemo`, `DemoStep`, `DemoContext`, `DemoInstance`, the host-neutral controls (`DemoControls.cs`), `DemoProbe` (counts what the user did, for the steps), and `Demos/*.cs`, one file per group. `DemoSnippets.targets` cuts each demo's code from its `// <snippet id>` block at build time. No page and no styles: the site and BlaizioNw each draw them. |
 | `src/Scheduling.Web` | The performance demo at `/` (`?resources=` and `?events=` size it). It does not reference `Scheduling.Demos`; its `index.html` sends an old `?demo=<id>` link on to `demos/`. |
 | `src/Scheduling.Gallery` | The feature demo gallery, its own app, published at `/demos/` of the Pages site (`?demo=<id>`): `Gallery.cs`, `GalleryJs.cs`/`gallery.interop.mjs`, `wwwroot/app.css`. `<base href="./" />`, so it works from any folder. |
@@ -34,7 +37,8 @@ dotnet test tests/Scheduling.Demos.Tests
 dotnet publish src/Scheduling.Web -c Release -o artifacts/web
 dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
 node bench/timeline.mjs artifacts/web 1000 20     # needs playwright; run before and after UI changes
-# (0.7.0: it also opens the gallery, artifacts/gallery by default, at ?bench=callbacks and ?bench=timeline&hidden=1)
+# (0.7.0: it also opens the gallery, artifacts/gallery by default, at ?bench=callbacks and ?bench=timeline&hidden=1;
+#  part 2 ?bench=sources and ?bench=drag; part 3 ?bench=repeats, ?bench=timeline&zone=Europe/Stockholm and &locale=ar)
 node bench/demos.mjs artifacts/gallery /tmp/shots artifacts/web   # every feature demo; look at the screenshots
 PHONE=1 node bench/demos.mjs artifacts/gallery /tmp/shots-phone    # the same at phone size, by touch
 ```
@@ -191,9 +195,25 @@ parser where integers do) before raising a budget, and raise it only to the meas
   (FLIP), with transforms and opacity. An edit made in C# calls `BeginEdit()` before the engine and
   goes through `AfterEdit` after it, which is what animates it. Honour `still()`.
 
+## Words, zones and direction (0.7.0 part 3)
+
+- No English literal in the timeline: every word goes through `TimelineText` and the model's `T(text)`, `F(text, a, b,
+  c, d)` (placeholders `{0}`..`{3}`, a hand-written filler: no `string.Format`, no interpolation in the performance
+  demo) or `Word(text)` in the view (reactive). A new word is appended at the end of `TimelineText` (the JS words
+  `DragNotBefore`..`MinimapLabel` keep their order: `timeline.mjs` reads them by index from `data-loc`), added to
+  English and to all ten languages; `LocaleTests` fail on a missing word, a placeholder that does not match, or English
+  left in another language.
+- `data-loc` on the viewport carries `zone|head|dir|lang|clock|` and the JS words; `timeline.mjs` and the CSS read it.
+  Right to left mirrors the viewport (`scaleX(-1)`) and turns text back; pointer handlers go through `W()` in
+  `timeline.mjs`, which mirrors coordinates and boxes back, and arrow keys through `sideKey`. A new element with text
+  in the viewport must be added to the CSS's un-mirror list.
+- With no locale, zone or direction set nothing may change: the default `TimeKind.Local` path converts nothing.
+- A calendar with a zone counts work in real time inside its wall-clock stretches (`WorkCalendar.Zoned*`); the
+  zone tests make random edits across the changes in Stockholm, New York and Sydney.
+
 ## Known next steps (README "Next")
 
-Time zones at the view edge; publishing packages (the owner's decision); dragging constraint and
+Plural forms by number in the languages; publishing packages (the owner's decision); dragging constraint and
 deadline marks (the Weeks canvas draws only a dot, a start edge and an end edge for them); levelling a backward
 project; ranges drawn by the user and ranges
 the engine schedules around; group roll-ups (a summary bar and a histogram per group); the critical

@@ -188,6 +188,18 @@ time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>`
     the same dates in every locale), a PNG of the chart drawn from the model (1x or 2x, in the theme's colours,
     tiled past a size), and a print layout (paper, orientation, N pages wide, the header and names on every page,
     title, date and page numbers) for the print dialog and so for a PDF. `OnExport` hears of every file first.
+- **Repeating events** (0.7.0 part 3, `Scheduling.Recurrence`): series by RRULE (daily, weekly, monthly, yearly,
+  ordinals, month days, counts and ends; `RecurrenceRule.Parse` never throws), exceptions and extra dates, series that
+  never end, held only near the screen (`SeriesSet`); an edit of one occurrence asks `OnRecurringEdit` (this one, this
+  and following, or all), each answer one undo; .ics files with RRULE, EXDATE, RDATE and RECURRENCE-ID in and out. See
+  [Repeating, time zones and languages](#repeating-time-zones-and-languages).
+- **Time zones** (0.7.0 part 3, `TimeKind.Utc` in the engine, zones from `Scheduling.TimeZones`): a schedule kept in
+  UTC instants and shown in any IANA zone, live (`SetDisplayTimeZone`); a second zone's row in the header; a daylight
+  saving day drawn 23 or 25 hours wide and marked; calendars that work their own zone's hours (`WorkCalendar.TimeZone`),
+  counting real hours; nothing placed in the hour the clocks skip.
+- **Languages** (0.7.0 part 3, `TimelineLocale`, ten languages in `Scheduling.Locales`): every word the timeline draws,
+  names of days and months, the first day of the week and a 12 or 24 hour clock; any word overridden by the host;
+  right to left (Arabic) everywhere, by mouse, finger and keyboard; `SetLocale` while it runs.
 
 ## Phones and touch
 
@@ -260,6 +272,7 @@ and the pointer ones carry `ClientX`/`ClientY` (moved where a 320 × 300 px popu
 | `OnVisibleRangeChanged` | `VisibleRangeArgs` | Once a scroll or zoom has rested 120 ms, and once after the first render: `Start`, `End`, `Scale`, `Preset`. | `Touch`: a swipe or pinch. |
 | `OnResourceAdded`, `OnResourceChanged`, `OnResourceRemoved` | `ResourceArgs` | `AddResource`, `RenameResource` (`OldName`), `RemoveResource`, and their undo. | From code, not a gesture. |
 | `OnEventLeave`, `OnEventReceive` (0.7.0 part 2, with `AllowEventTransfer` on both timelines) | `EventTransferArgs` | A bar was dragged from one timeline onto another: deleted on the one it left, made on the one it came to (each one undo); `From`, `To`, `OldEventId`, `NewEventId`, `Name`, `ResourceId`, `Start`, `Work`. | A long press and drag, `Touch`. |
+| `SeriesSetOptions.OnRecurringEdit` (0.7.0 part 3, `Scheduling.Recurrence`) | `RecurringEditArgs` | An occurrence of a series was moved, resized, renamed or deleted (`Kind`); the edit shows already. `Series`, `OccurrenceDate`, `EventId`, `Choices`; answer `Apply(ThisOne \| ThisAndFollowing \| All)` now or later (a dialog), or `Cancel()` to put it back. Each answer is one undo step with the edit. Not set: this one. | A long press and drag on an occurrence. |
 | `OnExport` (0.7.0 part 2) | `ExportArgs` | Before a file from `TimelineExport` (or a host's `.ics` through `TimelineExport.Save`) is saved: `Kind` (`Csv`, `Png`, `Print`, `Ics`), `FileName`, `MediaType`, `Text` or `DataUrl`. `Handled = true` keeps the browser from downloading it (to upload it instead). For a print, before the dialog. | From a button. |
 
 The order, for a mouse drag: `OnDragStart` on the first movement, `OnDragMove` up to once a frame, the drop (one undo),
@@ -365,9 +378,73 @@ New tokens (both themes; a host may set them):
 The picture and the print read the theme's own `--tl-*` colours (`--tl-surface`, `--tl-text`, `--tl-grid`, the
 `--tl-step-*` bar colours and so on) when they are drawn; a print always uses the light ones.
 
+## Repeating, time zones and languages
+
+0.7.0 part 3 adds three optional assemblies beside the timeline. A timeline that uses none of them carries none of
+their code: the performance demo references none, and with no locale, zone or direction set nothing changes.
+
+| Assembly | Public API |
+|---|---|
+| `Scheduling.Recurrence` (netstandard2.1, needs only the engine) | `RecurrenceRule` (`Frequency`, `Interval`, `ByDay` of `WeekdayRule(day, ordinal)`, `ByMonthDay`, `ByMonth`, `Count`, `Until`, `WeekStart`, `Ends`; `Weekly(days)`, `EveryNDays(n)`, `MonthlyOn(day)`, `EndingBefore`, `WithEnd`, `Parse(text, warnings)`, `TryParse`, `Expand(start, from, to)`, `FirstOnOrAfter`, `Occurs`, and `ToString()` as RRULE text). `RecurringSeries(id, name, resourceId, start, work, rule)`, immutable, with `WithName`, `WithResource`, `WithStart`, `WithWork`, `WithRule`, `WithException(s)`, `WithExtraDates`, `WithOverride(date, OccurrenceOverride)`, `WithSkipNonWorking`, `WithTag`, `OccurrencesIn`, `Exists`, `OccurrenceAt`. `SeriesSet(schedule, history, SeriesSetOptions { Margin, OnRecurringEdit })`: `AddSeries`, `UpdateSeries`, `RemoveSeries`, `Detach(eventId)`, `Find`, `SeriesOf`, `OccurrenceOf`, `EventOf`, `ShowRange`, `Held`, `LoadSeries`, `Changes()`, `MarkSaved()`, `SeriesChanged`; `RecurringEditArgs`, `RecurringEditChoice`, `RecurringEditKind`, `Occurrence`. |
+| `Scheduling.Sources` (part 2) | `SeriesTimeline.Attach(series, timeline)`: holds the occurrences near the screen as the user scrolls, a piece a frame, and marks them on the bars and the card. |
+| `Scheduling.Ics` (part 2) | `Ics.AddTo(schedule, result, resourceOf, series)` reads RRULE, EXDATE and RDATE into a series and RECURRENCE-ID into a changed occurrence; `Ics.Export(schedule, series, range, options)` writes them back. |
+| `Scheduling.TimeZones` | `TimeZones.Find(id)` (the runtime's `TimeZoneInfo` where it has zone data, else the browser's `Intl`, kept once found), `SourceOf(zone)`, `RuntimeHasZoneData`, `Common`, `LocalId()`, `Register(zone)`, `OffsetOfLocal(id)` (for `Ics`). |
+| `Scheduling.Engine` | `TimeKind` (`Local`, the default, or `Utc`), `Schedule.TimeKind`, `Schedule.DisplayTimeZone`, `ToDisplay`, `FromDisplay`; `TimeZoneRules` (`Id`, `OffsetAt`, `ToLocal`, `ToUtc`, `IsSkipped`, `DayLength`, `Fixed(offset)`, `Utc`); `WorkCalendar.TimeZone`. |
+| `Scheduling.Timeline` | `TimelineOptions.Locale`; `SetLocale`, `Locale`, `LocaleRevision`, `IsRtl`; `SetDisplayTimeZone`, `SetSecondaryTimeZone`, `DisplayZone`, `SecondaryTimeZone`, `ZoneNames`, `Shown(t)`, `When(t)`. `TimelineLocale` (`Name`, `NativeName`, `Days`, `ShortDays`, `Months`, `ShortMonths`, `FirstDayOfWeek`, `Clock24`, `AmPm`, `Direction`, the three date patterns, `Words` and `this[TimelineText]`, `With(text, word)`, `Copy(firstDay, clock24, direction)`, `English`, `Register`, `Find`, `All`), `TimelineText` (260 words), `TimelineDirection`. |
+| `Scheduling.Locales` | `TimelineLocales.German`, `French`, `Spanish`, `Italian`, `Portuguese`, `Dutch`, `Swedish`, `ChineseSimplified`, `Japanese`, `Arabic` (right to left), `All`, `RegisterAll()`. Each language is its own class, so an app that names one carries only that one. |
+
+Repeating events are normal events: a series holds the occurrences near the screen (the screen and a margin each
+side) as events with a dotted foot, so a series that never ends costs only what is shown, and every rule, link and
+drag works on them. An edit of one asks `OnRecurringEdit`; with no handler it applies to that one. Each answer is one
+undo step with the edit, and Cancel takes the edit back.
+
+A schedule with `TimeKind = TimeKind.Utc` keeps UTC instants: the timeline draws real elapsed time and shows it in
+`DisplayTimeZone` (the header, the cards, the drag pill, the exports). A calendar with a `TimeZone` works that zone's
+wall-clock hours (08:00 in Stockholm all year round) and counts the work in them in real time, so a round-the-clock
+day of 23 hours holds 23 hours of work. A time the clocks skip is read as after the change. The browser download has
+no zone data in `TimeZoneInfo`, so `TimeZones.Find` asks `Intl.DateTimeFormat` there (one year of offsets at a time,
+kept); on a server it uses `TimeZoneInfo`.
+
+Every word the timeline draws is a `TimelineText` entry: the header, the status line, the hover card, tooltips and
+aria labels, conflict messages and their fixes, refusals, link types and constraint names, touch action names, the
+drag pill, link handles, the rename box, the minimap, CSV headers, the print title and page footer, and the picture's
+text. A host changes one with `locale.With(TimelineText.Now, "Right now")`. In right to left the whole timeline is
+mirrored: time runs right to left, the names stand on the right, a drag to the left is later, ← and → swap, and the
+text reads the right way round. `SetLocale` changes all of it while the timeline runs, keeping the time in the
+middle of the screen.
+
+```csharp
+var series = new SeriesSet(schedule, timeline.History, new SeriesSetOptions { OnRecurringEdit = a => asking.Value = a });
+SeriesTimeline.Attach(series, timeline);
+series.AddSeries(new RecurringSeries("walk", "Site walk", crew, start, TimeSpan.FromHours(2),
+    RecurrenceRule.Parse("FREQ=WEEKLY;BYDAY=MO,WE,FR")));
+
+var stockholm = TimeZones.Find("Europe/Stockholm")!;
+var calendar = WorkCalendar.Standard();
+calendar.TimeZone = stockholm;
+var schedule = new Schedule(calendar, stockholm.ToUtc(monday)) { TimeKind = TimeKind.Utc, DisplayTimeZone = stockholm };
+timeline.SetDisplayTimeZone(TimeZones.Find("America/New_York"));     // live: nothing moves
+timeline.SetSecondaryTimeZone(TimeZones.Find("Asia/Tokyo"));         // a third header row
+
+var timeline = new TimelineModel(schedule, new TimelineOptions { Locale = TimelineLocales.German });
+timeline.SetLocale(TimelineLocales.Arabic);                          // right to left, live
+timeline.SetLocale(TimelineLocale.English.Copy(firstDay: DayOfWeek.Sunday, clock24: false).With(TimelineText.Now, "Right now"));
+```
+
+What a host brings: the chooser for `OnRecurringEdit` (the gallery shows three buttons and Cancel), a zone and a
+language picker, and its own page direction (`dir="rtl"` around the timeline is not needed: the locale mirrors it).
+
+New tokens (both themes; a host may set them):
+
+| Token | Light | Dark | For |
+|---|---|---|---|
+| `--tl-repeat` | `rgba(50, 40, 100, 0.55)` | `rgba(225, 220, 255, 0.6)` | The dotted foot of an occurrence of a repeating series. |
+| `--tl-dst` | `#fde7c2` | `#5a3d0c` | The tag on a daylight saving day in the header. |
+| `--tl-dst-text` | `#7a4a00` | `#ffd89a` | Its text. |
+
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 80 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 90 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them (worded for a finger on a touch screen), the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -477,9 +554,12 @@ them in Chromium on each CI run, on a desktop and on two phones by touch (see [R
 | `src/Scheduling.Engine` | The engine (package `NetWasmScheduler.Engine`). netstandard2.1 with no dependencies, so the same assembly runs in the browser and on any .NET server. It handles working-time calendars per resource (hours, days, holidays); the four dependency types with lag or lead; date constraints, deadlines and pinned events; and forward or backward scheduling. It reschedules incrementally after a move, a resize, an added or removed event. It also finds lanes and overlaps per resource, keeps the critical path current, levels resources (`Level`), and provides undo and redo (`EditHistory`). |
 | `src/Scheduling.Timeline` | The timeline component, for NetWasm.UI (package `NetWasmScheduler.Timeline`): `TimelineModel` and `TimelineView`, with `timeline.mjs` and `scheduler-timeline.css`. Its colours are `--tl-*` tokens that default to a Blaizio or shadcn-style theme (`--background`, `--border`, `--primary`, `--chart-1` and so on), so it takes the look of the page it is on. |
 | `src/Scheduling.Sources` | 0.7.0 part 2: `SourceLoader` and the sources (`FunctionSource`, `JsonFeedSource`, `IcsFeedSource`), with `sources.mjs`; `ExternalDrag`, with `external.mjs`. |
-| `src/Scheduling.Ics` | 0.7.0 part 2: iCalendar import and export (`Ics`), netstandard2.1 with no dependencies, its own VTIMEZONE rules (no `TimeZoneInfo` in a browser download). |
+| `src/Scheduling.Ics` | 0.7.0 part 2: iCalendar import and export (`Ics`), netstandard2.1 needing only the engine (and, since part 3, `Scheduling.Recurrence` for repeats), its own VTIMEZONE rules (no `TimeZoneInfo` in a browser download). |
 | `src/Scheduling.Export` | 0.7.0 part 2: `TimelineExport` (CSV, PNG, print), with `export.mjs`. |
-| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 80 small demos in fifteen groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Recurrence` | 0.7.0 part 3: repeating events (`RecurrenceRule`, `RecurringSeries`, `SeriesSet`, `OnRecurringEdit`), netstandard2.1 with no dependencies but the engine. |
+| `src/Scheduling.TimeZones` | 0.7.0 part 3: `TimeZones.Find`, IANA zones from `TimeZoneInfo` or, in a browser with no zone data, from `Intl` (`zones.mjs`). |
+| `src/Scheduling.Locales` | 0.7.0 part 3: `TimelineLocales`, ten languages for the timeline (de, fr, es, it, pt, nl, sv, zh-Hans, ja, ar). |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 90 small demos in seventeen groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
 | `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
 | `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask; since 0.7.0 part 2 it also serves an event feed of 100,000 events by range and takes the edits back. |
@@ -754,10 +834,8 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
 
 ## Next
 
-1. **Time zones.** Times are wall-clock times of the place the work happens. A resource in another
-   zone, and a viewer in a third, need conversion at the edges: the engine stays in local time, and
-   the view converts. (iCalendar files already convert at the edge: `Ics.Import` and `Ics.Export` take an offset
-   function.)
+1. **Plural forms.** A word with a number takes it as a placeholder ("{0} h of work") in one form; languages with
+   more plural forms (Arabic's dual and few, for one) could choose by the number.
 2. **A stable release.** The packages are published as prereleases (Actions > Publish > Run
    workflow, see [Releasing](#releasing)).
 3. **More rules:** editing a constraint or a deadline by dragging its mark. (The Weeks canvas marks a pin
@@ -889,6 +967,19 @@ write them (zones from their VTIMEZONE rules, all-day events, recurrence kept, e
 with its warnings by line, `AddTo` and an export read back; CSV quoting, the formula guard, separators, the byte order
 mark and the rows as shown; the picture's drawing in whole pixels and its tiles; the print's pages across and down; and
 `OnExport` before every file, `Handled` stopping the download. The server tests cover the feed's ranges and saving.
+
+Since 0.7.0 part 3: recurrence rules (ordinals, month ends and leap years, counts, ends and the week start, RRULE text
+round trips and warnings for bad parts, a windowed expansion against a full one), a `SeriesSet` holding only the range
+shown and a piece at a time the same as all at once, an edit of one occurrence for each choice (this one, this and
+following, all, none) and deleting one, each with its undo, Cancel and Detach, random edits of series undone back to
+the exact original, and loaded series counting as saved; .ics series with exclusions, extra dates and changed
+instances round-tripped; daylight saving days at their true length in Stockholm, New York and Sydney, skipped and
+repeated times, calendars in a zone across the change (a round-the-clock day of 23 or 25 hours holding that much
+work), nothing starting in the missing hour, random moves, resizes and links across each change in the three zones
+with every event on its calendar after each edit, the header's 23- and 25-hour days, another display zone keeping the
+middle and a second zone's row, and a local schedule untouched; and every shipped language complete with its
+placeholders, no English left in another language, a host's word used in the messages, the header and texts in the
+language, the first day and the 12-hour clock, and `SetLocale` keeping the middle.
 
 ## Releasing
 
