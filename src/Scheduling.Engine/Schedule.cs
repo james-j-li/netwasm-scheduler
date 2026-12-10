@@ -357,20 +357,63 @@ public sealed partial class Schedule
 
     private IReadOnlyCollection<int> RemoveEventCore(int eventId)
     {
+        var e = _events[eventId];
+        TouchEvent(eventId);
+        TouchDependenciesOf(eventId);
         var successors = new List<int>();
         var predecessors = new List<int>();
+        foreach (var d in _successors[eventId])
+        {
+            _predecessors[d.To].RemoveAll(p => p.From == eventId);
+            successors.Add(d.To);
+        }
+
+        foreach (var d in _predecessors[eventId])
+        {
+            _successors[d.From].RemoveAll(x => x.To == eventId);
+            predecessors.Add(d.From);
+        }
+
+        _dependencyCount -= _successors[eventId].Count + _predecessors[eventId].Count;
+        _successors[eventId].Clear();
+        _predecessors[eventId].Clear();
+        // Fewer edges: the order stays valid, so it is kept.
+
         var resources = new HashSet<int>();
-        var changed = new HashSet<int>();
-        Detach(eventId, successors, predecessors, resources, changed);
+        AddRows(resources, e);
+        foreach (var r in resources)
+        {
+            _byResource[r].Remove(e);
+        }
+
+        if (e.Conflict)
+        {
+            e.Conflict = false;
+            ConflictCount--;
+        }
+
+        e.PrimaryConflict = false;
+        if (e.ExtraConflict is { } flags)
+        {
+            Array.Clear(flags, 0, flags.Length);
+        }
+
+        e.IsRemoved = true;
+        e.Critical = false;
+        e.Lane = 0;
+        _removedCount++;
+
+        var changed = new HashSet<int> { eventId };
         // What waited for it may start earlier; what it waited for has one successor fewer, so its late
         // start may be later.
         Propagate(successors, changed, resources, predecessors);
         return changed;
     }
 
-    // An event out of the graph and its rows, marked removed; what it touched is added to the lists for one Propagate (0.9.1:
-    // Unload takes many out and places what is left once, not once an event, which re-sorted a row for each).
-    private void Detach(int eventId, List<int> successors, List<int> predecessors, HashSet<int> resources, HashSet<int> changed)
+    // 0.9.1: RemoveEventCore without its Propagate, for Unload: what the event touched is added to the lists, and Unload places
+    // what is left once, not once an event (which re-sorted a row for each). Kept in step with RemoveEventCore by hand: sharing
+    // it would grow every app that removes events (the performance demo by 154 bytes) for a loader's sake.
+    private void Detach(int eventId, List<int> successors, List<int> predecessors, HashSet<int> rows, HashSet<int> resources, HashSet<int> changed)
     {
         var e = _events[eventId];
         TouchEvent(eventId);
@@ -392,7 +435,7 @@ public sealed partial class Schedule
         _predecessors[eventId].Clear();
         // Fewer edges: the order stays valid, so it is kept.
 
-        var rows = new HashSet<int>();
+        rows.Clear();
         AddRows(rows, e);
         foreach (var r in rows)
         {
@@ -509,6 +552,7 @@ public sealed partial class Schedule
             var successors = new List<int>();
             var predecessors = new List<int>();
             var resources = new HashSet<int>();
+            var rows = new HashSet<int>();
             foreach (var id in eventIds)
             {
                 if ((uint)id >= (uint)_events.Count || _events[id].IsRemoved)
@@ -520,7 +564,7 @@ public sealed partial class Schedule
                 // it to be found again, once, when the load closes.
                 var e = _events[id];
                 _endsStale |= _loadDepth > 0 && (e.EarlyEnd >= ProjectEnd || e.EarlyStart <= FirstStart);
-                Detach(id, successors, predecessors, resources, changed);
+                Detach(id, successors, predecessors, rows, resources, changed);
                 _free.Add(id);
             }
 
