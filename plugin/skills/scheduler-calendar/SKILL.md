@@ -1,11 +1,12 @@
 ---
 name: scheduler-calendar
-description: Show and edit a NetWasm Scheduler schedule as a calendar - week, day and month views (CalendarModel, CalendarOptions and CalendarView, namespace Scheduling.Calendar, package NetWasmScheduler.Calendar) on the same TimelineModel as the timeline, so the selection, undo, hooks and edit rules are shared. Covers navigation (View, Date, Next, Previous, Today, GoTo, Title, VisibleRange, OnVisibleRangeChanged), the time grid (all-day strip and lanes, overlap columns, the now line, working-time shading, daylight saving days), the month (bars, lanes, dots, "+n more" and OnMoreClick, week numbers, day and week links and OnNavLink), drags, drawing, the keyboard, ARIA, phones (DaysOnPhone, swipes, long press, handles), per-resource calendars, a calendar beside the timeline, how work-based events map to blocks, the --cal-* tokens, the calendar's words in the eleven languages, and the bench page ?bench=calendar. Use when embedding a calendar view of a schedule in a NetWasm.UI app.
+description: Show and edit a NetWasm Scheduler schedule as a calendar - week, day, month, days, weeks, agenda list and year views (CalendarModel, CalendarOptions and CalendarView, namespace Scheduling.Calendar, package NetWasmScheduler.Calendar) on the same TimelineModel as the timeline, so the selection, undo, hooks and edit rules are shared. Covers resource columns, CalendarModel.Sync with a timeline, dragging events between a calendar and a timeline (DragWithTimeline, OnDragAcross, ExternalDrag), CalendarPrint (Scheduling.Export), navigation (View, Date, Next, Previous, Today, GoTo, Title, VisibleRange, OnVisibleRangeChanged), the time grid (all-day strip and lanes, overlap columns, the now line, working-time shading, daylight saving days), the month (bars, lanes, dots, "+n more" and OnMoreClick, week numbers, day and week links and OnNavLink), drags, drawing, the keyboard, ARIA, phones (DaysOnPhone, swipes, long press, handles), per-resource calendars, a calendar beside the timeline, how work-based events map to blocks, the --cal-* tokens, the calendar's words in the eleven languages, and the bench page ?bench=calendar. Use when embedding a calendar view of a schedule in a NetWasm.UI app.
 ---
 
 # The calendar views
 
-`Scheduling.Calendar` (package `NetWasmScheduler.Calendar`, 0.8.0) draws a schedule as a week, a day or a month. It
+`Scheduling.Calendar` (package `NetWasmScheduler.Calendar`, 0.8.0) draws a schedule as a week, a day or a month, and since
+0.8.0 part 2 as a span of days, a span of weeks, an agenda list or a year, with a column per resource if asked. It
 is not a second scheduler: a `CalendarModel` wraps a `TimelineModel` and edits through it, so there is one selection,
 one undo history, one set of hooks and one set of edit rules. Put a `TimelineView` of the same model beside it and
 the two stay in step. It depends on nothing but NetWasm.UI and the timeline; the performance demo does not reference
@@ -26,6 +27,14 @@ Working examples: the Calendar group of the feature demos (https://james-j-li.gi
 | `calendar-nav-links` | Week numbers (ISO) and day numbers as links, `OnNavLink` |
 | `calendar-per-resource` | One calendar per person (`Resources`), side by side on one model |
 | `calendar-and-timeline` | A day beside a timeline of the same model: select, move or undo in either and the other follows, one history |
+| `calendar-list` | The agenda list: sticky day headings, whole-day events first, `ListSpan` Day, Week or Month, `ShowEmptyDays` |
+| `calendar-year` | The year: twelve months tinted by hours or count (`YearScale`), a day or a month opens, a drag picks days |
+| `calendar-resources` | Resource columns in the day and days views: a drop in another column reassigns, a drawn range is that resource's |
+| `calendar-days` | `CalendarViewKind.Days` with `DayCount = 4` |
+| `calendar-weeks` | `CalendarViewKind.Weeks` with `WeekCount = 2` |
+| `calendar-sync` | `calendar.Sync(timeline)`: a week and a timeline on the same dates both ways |
+| `calendar-print` | `CalendarPrint.Print` and `Pages`: month, week, day or list on paper, previewed |
+| `calendar-timeline-drag` | `DragWithTimeline`: a bar into the calendar, a block onto a timeline row, refusals said, one undo each |
 
 ## Setting it up
 
@@ -35,7 +44,7 @@ using Scheduling.Calendar;
 var timeline = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
 var calendar = new CalendarModel(timeline, new CalendarOptions
 {
-    View = CalendarViewKind.Week,          // Day, Week, Month
+    View = CalendarViewKind.Week,          // Day, Week, Month; part 2: Days, Weeks, List, Year
     Date = DateTime.Today,                 // any day of the period to show
     SlotMinutes = 30, SnapMinutes = 15, HourHeight = 48, ScrollToHour = 7,
     WeekNumbers = WeekNumbering.Iso,       // None, Iso, Locale (the locale's first day)
@@ -66,6 +75,43 @@ and the editor (`TimelineOptions.OnEditRequest`, as in the timeline).
   the colours are the timeline's options and apply as they do there.
 - `Layout` is everything the view draws as plain data (columns, blocks, strip lanes, month weeks, bars, dots, more
   counts): read it in tests. `CalendarLayout.Columns` and `.Lanes` are the two layouts, public.
+
+## The part 2 views and options
+
+| Option | Default | What |
+|---|---|---|
+| `ListSpan` (`ListSpan.Day`, `.Week`, `.Month`, `.Days(n)`) | Week | The dates `CalendarViewKind.List` shows and steps by; `calendar.ListSpan` is the live signal. |
+| `ShowEmptyDays`, `NoEventsText` | false, the locale's | The list's days with no events; what an empty list says. |
+| `DayCount`, `WeekCount` | 4, 2 | `CalendarViewKind.Days` (2 to 14 day columns) and `Weeks` (2 to 8 weeks of cells). |
+| `YearScale` (`YearScale.Hours()`, `.Count()`, `.Custom(day => v, full)`) | null | What tints `CalendarViewKind.Year` in five steps. Null: no year (it shows the month) and none of its code in the app. `SetYearScale` changes it; `YearLoadOf(year)` gives the hours and counts a day. |
+| `ResourceColumns`, `ResourceColumnWidth` | false, 120 | A column per shown resource in the day and days views; `calendar.ResourceColumns` switches it live; `ColumnResourceIds()`. |
+| `DragWithTimeline`, `OnDragAcross` | false | Events dragged between this calendar and a `TimelineView` of the same model (below). |
+
+- **List**: rows under sticky day headings ("Today", "Tomorrow", the date), whole-day events first, an event over several
+  days under each ("Day 2 of 3"). Virtualized: only rows near the screen are drawn (`Layout.ListRowHeight`, `ListDays`,
+  `ListIds`). Click or tap selects, ↑↓ walk the rows, a swipe sideways changes the dates. No drags in a list.
+- **Year**: a day's tooltip ("10 June: 18 events, 93 h") on hover and on the keyboard's day; a click opens the day
+  (`OnNavLink` with `View = Day`), a month's name opens the month, a drag across days picks them (`OnSelect`). Phones: one
+  month a row, 44 px days. Tokens `--cal-load-1`..`--cal-load-5`, `--cal-load-ink`.
+- **Resource columns**: each day split into a column per resource under a sticky row of names. A drop in another column is
+  the timeline's own move (its own row) or reassign (another assignment): flags, `CanEdit`, `OnConflict`, one undo. A
+  drawn range is that column's resource's. A phone shows two columns; a swipe moves by resource, on into the next day.
+- **In step with a timeline**: `var link = calendar.Sync(timeline, new CalendarSync { CalendarFollows = true, TimelineFollows = true });`
+  keeps the time at the timeline's middle inside the calendar's dates, both ways, with no loop; `link.Dispose()` stops.
+- **Dragged across**: `DragWithTimeline = true` on the calendar, `AllowEventTransfer = true` on the timeline's options, and
+  `ExternalDrag.Connect(timeline)` (Scheduling.Sources carries the drag: mouse or pen at once, a finger after a long
+  press, a card, edge scrolling). A block carried 12 px out of the calendar lands on a timeline row and time; a bar
+  carried out of the timeline lands on a time slot, an all-day strip day (it becomes all day) or a month day (same time
+  of day); a resource column says whose it becomes. A ghost shows where; a place the flags, `CanEdit`, `ConstrainTo`,
+  the valid range or read-only refuse is drawn refused and `Status` says why. One move, one undo; `OnDragAcross`
+  (`DragAcrossArgs`: `EventId`, `Name`, `ToTimeline`, `Start`, `ResourceId`, `Touch`, `Moved`, `Refused`). The list and
+  the year take no drops. Under the hood `external.mjs` asks the surfaces in `globalThis.__tlSurfaces` (calendar.mjs adds
+  one per calendar) and `globalThis.__tlCarry` starts a carry from one.
+- **Printing** (`Scheduling.Export`): `CalendarPrint.Print(calendar, new CalendarPrintOptions { View, Date, Periods, Paper,
+  Orientation, Title, PrintedOn, Legend, LegendName, FirstHour, LastHour, PreviewInto, FileName })` lays out the month,
+  weeks, week, days, day or list (a list runs on over pages) with a title, the date, "Page n of m" and a key to the
+  colours, calls `OnExport` and opens the print dialog (or previews into an element); `CalendarPrint.Pages` lays it out
+  only.
 
 ## How work-based events become blocks
 
@@ -108,7 +154,7 @@ called with the calendar's gestures.
 
 ## Words, zones, direction
 
-The calendar's 22 words (`CalendarText`: "All day", "+{0} more", "Week {0}", "{0} to {1}" and so on) follow the
+The calendar's 36 words (`CalendarText`: "All day", "+{0} more", "Week {0}", "{0} to {1}" and so on) follow the
 timeline's in the ten shipped languages (`TimelineLocales.German` etc. carry both). For your own language use
 `CalendarWords.With(locale, lines)` after `TimelineLocale.With`. The first day of the week, the 12- or 24-hour
 clock, the date order and right to left all come from the `TimelineLocale`; the hours and days come from
@@ -129,10 +175,14 @@ Uses the timeline's `--tl-*` tokens and adds `--cal-*`, each with a light and a 
 | `--cal-draft`, `--cal-draft-edge` | the range being drawn |
 | `--cal-picked` | days being picked in the month or the strip |
 | `--cal-half` | the half-hour line |
+| `--cal-load-1` .. `--cal-load-5`, `--cal-load-ink` | the year's five steps of load, and a number on the two busiest |
 
 ## Performance
 
 The month lays out only its six weeks, the week only its days; both read the timeline's per-day index, so 20,000
 events cost what the visible ones cost. `bench/calendar.mjs` (in CI) opens the gallery's `?bench=calendar` page
-(`&view=month|week|day&events=N&allday=N&locale=xx&weeks=iso|locale`): a month of 20,000 events and a week with all-day
-events, paged forward and back and dragged with 0 frames over 33 ms, by mouse and by touch on a Pixel 7.
+(`&view=month|week|day|list|year&events=N&allday=N&locale=xx&weeks=iso|locale&resources=N&columns=resources`): a month of 20,000 events and a week with all-day
+events, paged forward and back and dragged with 0 frames over 33 ms, by mouse and by touch on a Pixel 7. Part 2 adds the
+list of 20,000 events scrolled top to bottom (about 50 rows drawn at a time), the year over 20,000 events paged four years
+on and back (each navigation under 16 ms), and a day of 40 resource columns over 2,000 events scrolled both ways and
+dragged into the next column, each by touch on a Pixel 7 too.

@@ -746,7 +746,7 @@ them in Chromium on each CI run, on a desktop and on two phones by touch (see [R
 | `src/Scheduling.Recurrence` | 0.7.0 part 3: repeating events (`RecurrenceRule`, `RecurringSeries`, `SeriesSet`, `OnRecurringEdit`), netstandard2.1 with no dependencies but the engine. |
 | `src/Scheduling.TimeZones` | 0.7.0 part 3: `TimeZones.Find`, IANA zones from `TimeZoneInfo` or, in a browser with no zone data, from `Intl` (`zones.mjs`). |
 | `src/Scheduling.Locales` | 0.7.0 part 3: `TimelineLocales`, ten languages for the timeline (de, fr, es, it, pt, nl, sv, zh-Hans, ja, ar), and since 0.8.0 the calendar's words in each. |
-| `src/Scheduling.Calendar` | 0.8.0: the calendar (package `NetWasmScheduler.Calendar`): `CalendarModel` and `CalendarView` (week, day and month) on a `TimelineModel`, with `calendar.mjs` and `scheduler-calendar.css`. |
+| `src/Scheduling.Calendar` | 0.8.0: the calendar (package `NetWasmScheduler.Calendar`): `CalendarModel` and `CalendarView` on a `TimelineModel` (week, day and month; since part 2 the list, the year, resource columns, days and weeks, `Sync` with a timeline and drags between them), with `calendar.mjs` and `scheduler-calendar.css`. `CalendarPrint` is in `Scheduling.Export`. |
 | `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 108 small demos in eighteen groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
 | `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
 | `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
@@ -1053,10 +1053,10 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
 
 ## Build with AI
 
-`plugin/` is a [Claude Code](https://claude.com/claude-code) plugin with four skills:
+`plugin/` is a [Claude Code](https://claude.com/claude-code) plugin with five skills:
 `scheduler-engine` (the engine and the server API), `scheduler-timeline` (embedding and customising
-the timeline), `scheduler-data` (sources, drag in, iCalendar and export) and `scheduler-contributing`
-(changing this repository, with its performance rules).
+the timeline), `scheduler-calendar` (the calendar views on the same model), `scheduler-data` (sources, drag in,
+iCalendar and export) and `scheduler-contributing` (changing this repository, with its performance rules).
 It is listed in the BlaizioNw marketplace:
 
 ```sh

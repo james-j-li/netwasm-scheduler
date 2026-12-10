@@ -17,6 +17,8 @@ description: Change the netwasm-scheduler repository itself - the engine, the ti
 | `src/Scheduling.Recurrence` | 0.7.0 part 3: `RecurrenceRule`, `RecurringSeries`, `SeriesSet` (occurrences held near the screen, `OnRecurringEdit`). netstandard2.1, needs only the engine. `Scheduling.Ics` references it for repeats; `SeriesTimeline` lives in `Scheduling.Sources`. |
 | `src/Scheduling.TimeZones` | 0.7.0 part 3: `TimeZones.Find` (`TimeZoneInfo` where the runtime has zone data; the browser download has none, so `zones.mjs` asks `Intl.DateTimeFormat` for a year of offsets at a time). The engine has only `TimeZoneRules`; never use `TimeZoneInfo` in the engine or the timeline (about 30 KB). |
 | `src/Scheduling.Locales` | 0.7.0 part 3: `TimelineLocales`, one internal class per language (so an app carries only the ones it names), each a raw-string block of words split at runtime (cheaper than an array initializer). |
+| `src/Scheduling.Calendar` | 0.8.0: the calendar on a `TimelineModel` (`CalendarModel` in partial files: `.Layout.cs` week and day, `.Month.cs`, `.Edit.cs` the commands and edits through the timeline's internal routes, `.Keys.cs`, part 2 `.List.cs`, `.Year.cs` (built only from a `YearScale`, so an app without a year carries none of it), `.Resources.cs`, `.Sync.cs`, `.Across.cs` (drags to and from a timeline)), `CalendarView*.cs`, `calendar.mjs` (per-frame work; a surface for `external.mjs`), `wwwroot/scheduler-calendar.css`. Its words are `CalendarText`, appended after the timeline's in each language. `CalendarPrint` lives in `Scheduling.Export`. |
+| `bench/calendar.mjs` | 0.8.0: the calendar's benchmark on the gallery's `?bench=calendar` page: a month of 20,000 events, a week of 2,000, part 2's list of 20,000, year of 20,000 and day of 40 resource columns over 2,000, each gesture's frames (0 over 33 ms locally; CI runs it with `FRAMES=warn`, which still asserts every gesture's outcome) and on a Pixel 7 by touch. |
 | `src/Scheduling.Demos` | The feature demos: `DemoCatalog` (`All`, `Groups`, `Find`), `FeatureDemo`, `DemoStep`, `DemoContext`, `DemoInstance`, the host-neutral controls (`DemoControls.cs`), `DemoProbe` (counts what the user did, for the steps), and `Demos/*.cs`, one file per group. `DemoSnippets.targets` cuts each demo's code from its `// <snippet id>` block at build time. No page and no styles: the site and BlaizioNw each draw them. |
 | `src/Scheduling.Web` | The performance demo at `/` (`?resources=` and `?events=` size it). It does not reference `Scheduling.Demos`; its `index.html` sends an old `?demo=<id>` link on to `demos/`. |
 | `src/Scheduling.Gallery` | The feature demo gallery, its own app, published at `/demos/` of the Pages site (`?demo=<id>`): `Gallery.cs`, `GalleryJs.cs`/`gallery.interop.mjs`, `wwwroot/app.css`. `<base href="./" />`, so it works from any folder. |
@@ -77,6 +79,12 @@ no sideways scroll at 360 px, its timeline on screen, and each step doable with 
    or a control worth playing (and to its phone pass, played by touch, when it is a new group or a new gesture),
    add it to the README's demo table, publish, and look at its screenshot from `bench/demos.mjs`, in light and dark,
    and from the phone pass.
+
+**Any weekday, any hour.** The demos open around `ctx.Today`, so a check that looks an event up by a name that exists on
+one weekday only, or assumes a column is a working day or has free room, passes on some days and fails on others (two
+0.8.0 part 1 checks passed only on a Wednesday). Derive what a check plays from the page (the first open bar or block on
+screen, a row found by its name, a free cell measured), and prove a new check by running it with the browser's clock fixed
+(`page.clock.setFixedTime(...)` before the page loads) to a Saturday, a Sunday and a Monday.
 
 Only a Timeline or Engine API that a demo proves necessary should be added for it, and small.
 
