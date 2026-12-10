@@ -94,7 +94,8 @@
 }
 .my-chip-new { background: var(--my-new-soft); color: var(--my-new); }
 .my-chip-moved { background: var(--my-moved-soft); color: var(--my-moved); }
-.my-chip-removed { background: var(--my-no-soft); color: var(--my-no); max-width: 60vw; overflow: hidden; text-overflow: ellipsis; }
+.my-chip-removed { background: var(--my-no-soft); color: var(--my-no); font-weight: 700; }
+.my-change.removed .my-change-name { color: var(--my-no); font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 .my-chip-wait { background: var(--my-wait-soft); color: var(--my-wait); }
 .my-chip-ok { background: var(--my-ok-soft); color: var(--my-ok); }
 .my-chip-no { background: var(--my-no-soft); color: var(--my-no); }

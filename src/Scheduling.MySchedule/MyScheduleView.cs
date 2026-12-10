@@ -191,7 +191,9 @@ public sealed class MyScheduleView(MyScheduleModel model) : Component
                     c.Kind == MyChangeKind.Removed
                         ? Div(
                             Class("my-change removed"),
-                            Span(Class("my-chip my-chip-removed"), Text(() => m.Word(MyText.Removed, c.Name))),
+                            // The chip is a sign (no word of its own); the sentence takes the name's place, as New and Moved rows have it.
+                            Span(Class("my-chip my-chip-removed"), Attr("aria-hidden", "true"), "\u2212"),
+                            Span(Class("my-change-name"), Text(() => m.Word(MyText.Removed, c.Name))),
                             Span(Class("my-change-was"), c.OldStart is { } s ? m.Locale.ShortDay(m.Schedule.ToDisplay(s)) + " " + m.Locale.Clock(m.Schedule.ToDisplay(s)) : ""),
                             Button(Type("button"), Class("my-btn my-btn-quiet"), OnClick(() => m.Forget(c.Key)), Text(() => m.Word(MyText.Acknowledge))))
                         : Button(
