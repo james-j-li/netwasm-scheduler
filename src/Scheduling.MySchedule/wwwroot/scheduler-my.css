@@ -26,6 +26,8 @@
   --my-scrim: rgba(20, 18, 34, 0.32);
   --my-raised: var(--tl-surface);
   --my-soft: rgba(90, 85, 140, 0.05);
+  /* The agenda's time column: wider for a 12-hour clock. */
+  --my-time-w: 6.6em;
   container-type: inline-size;
   position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; box-sizing: border-box;
   background: var(--tl-surface); color: var(--tl-text); border: 1px solid var(--tl-border); border-radius: 12px;
@@ -57,8 +59,9 @@
     --my-soft: rgba(255, 255, 255, 0.04);
   }
 }
+.my-root[data-clock="12"] { --my-time-w: 9.4em; }
 .my-root *, .my-root *::before, .my-root *::after { box-sizing: border-box; }
-.my-root button { font: inherit; color: inherit; }
+:where(.my-root) button { font: inherit; color: inherit; }
 
 /* ---- the header ------------------------------------------------------------------------------------------------------ */
 .my-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px 10px; border-bottom: 1px solid var(--tl-border); flex: none; }
@@ -171,7 +174,7 @@
 .my-agenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .my-item {
   --my-edge: var(--tl-step-0); --my-tint: var(--tl-step-0-soft);
-  position: relative; display: grid; grid-template-columns: 6.6em minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; width: 100%;
+  position: relative; display: grid; grid-template-columns: var(--my-time-w) minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; width: 100%;
   min-height: 52px; padding: 8px 12px 8px 14px; border: 1px solid var(--tl-border); border-radius: 10px; background: var(--tl-surface);
   text-align: start; cursor: pointer; overflow: hidden; touch-action: manipulation;
 }
@@ -181,7 +184,7 @@
 .my-item.past { opacity: 0.62; }
 .my-item.done .my-name { text-decoration: line-through; text-decoration-color: var(--tl-muted); }
 .my-item.marked { background: linear-gradient(90deg, var(--my-new-soft), transparent 40%); }
-.my-time { font-variant-numeric: tabular-nums; color: var(--tl-muted); font-size: 0.78rem; white-space: nowrap; }
+.my-time { font-variant-numeric: tabular-nums; color: var(--tl-muted); font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .my-main { display: flex; flex-direction: column; min-width: 0; }
 .my-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .my-detail, .my-was { color: var(--tl-muted); font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -200,7 +203,7 @@
 .my-item.step-6, .my-next.step-6, .my-sheet.step-6 { --my-edge: var(--tl-step-6); --my-tint: var(--tl-step-6-soft); }
 .my-item.step-7, .my-next.step-7, .my-sheet.step-7 { --my-edge: var(--tl-step-7); --my-tint: var(--tl-step-7-soft); }
 .my-free {
-  display: grid; grid-template-columns: 6.6em minmax(0, 1fr); gap: 10px; align-items: center; min-height: 34px; padding: 0 12px 0 14px;
+  display: grid; grid-template-columns: var(--my-time-w) minmax(0, 1fr); gap: 10px; align-items: center; min-height: 34px; padding: 0 12px 0 14px;
   border: 1px dashed var(--my-free); border-radius: 10px; color: var(--tl-muted); font-size: 0.8rem;
 }
 .my-free.past { opacity: 0.55; }
@@ -210,7 +213,7 @@
 .my-now-line::before { content: ""; position: absolute; inset-inline-start: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--my-now); }
 .my-empty { padding: 14px; border-radius: 10px; background: var(--my-soft); color: var(--tl-muted); text-align: center; }
 .my-offrow {
-  display: grid; grid-template-columns: 6.6em minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 48px; padding: 6px 12px 6px 14px;
+  display: grid; grid-template-columns: var(--my-time-w) minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 48px; padding: 6px 12px 6px 14px;
   border-radius: 10px; border: 1px solid var(--tl-border);
   background: repeating-linear-gradient(135deg, var(--my-off) 0 6px, var(--my-off-hatch) 6px 7px);
 }
@@ -279,6 +282,7 @@
 .my-sheet-detail { margin: -8px 0 0; color: var(--tl-muted); }
 .my-sheet-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .my-sheet-end { justify-content: flex-end; }
+.my-sheet-swap { padding-top: 10px; border-top: 1px solid var(--tl-border); }
 .my-sheet-mark { padding: 6px 6px 6px 10px; border-radius: 10px; background: var(--my-moved-soft); }
 .my-sheet-mark .my-change-was { flex: 1; }
 .my-sheet-block { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--tl-border); }

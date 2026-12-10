@@ -23,6 +23,7 @@ public sealed class MyScheduleView(MyScheduleModel model) : Component
             Class(() => "tl-tokens my-root" + (m.Timeline.ReadOnly.Value ? " my-readonly" : "")),
             Attr("data-my", _key),
             Attr("data-tab", () => TabName(m.Tab.Value)),
+            Attr("data-clock", () => { _ = m.Timeline.LocaleRevision.Value; return m.Locale.Clock24 ? "24" : "12"; }),
             Attr("dir", () => m.Rtl ? "rtl" : null),
             Attr("lang", () => { _ = m.Timeline.LocaleRevision.Value; return m.Locale.Name; }),
             Attr("role", "region"),
@@ -408,7 +409,6 @@ public sealed class MyScheduleView(MyScheduleModel model) : Component
 
         var e = m.Schedule.Events[id];
         var note = new NetWasm.UI.Reactive.Signal<string>(m.NoteOf(id));
-        var detail = m.Options.DetailOf?.Invoke(e) ?? "";
         Node Pct(double v, string label) => Button(
             Type("button"),
             Class(() => { _ = m.Timeline.Revision.Value; return Math.Abs(e.PercentDone - v) < 0.005 ? "my-seg active" : "my-seg"; }),
@@ -437,7 +437,7 @@ public sealed class MyScheduleView(MyScheduleModel model) : Component
                     El("h3", Class("my-sheet-title"), e.Name),
                     Button(Type("button"), Class("my-btn my-btn-quiet my-close"), Attr("data-my-action", "close"), Attr("aria-label", () => m.Word(MyText.Close)), OnClick(m.Close), "×")),
                 P(Class("my-sheet-when"), Text(() => { _ = m.Timeline.Revision.Value; return m.Locale.LongDay(m.Schedule.ToDisplay(e.Start)) + " · " + m.Calendar.TimeOf(e); })),
-                Each(() => { _ = m.Timeline.Revision.Value; var d = ItemDetail(e); return d.Length > 0 ? new[] { d } : Array.Empty<string>(); }, d => d, d => P(Class("my-sheet-detail"), d)),
+                Each(() => { _ = m.Timeline.Revision.Value; var d = m.Detail(e); return d.Length > 0 ? new[] { d } : Array.Empty<string>(); }, d => d, d => P(Class("my-sheet-detail"), d)),
                 Each(() => m.MarkOf(id) is { } c ? new[] { c } : Array.Empty<MyChange>(), c => c.Kind.ToString() + c.OldStart, c => Div(
                     Class("my-sheet-row my-sheet-mark"),
                     Span(Class(c.Kind == MyChangeKind.New ? "my-chip my-chip-new" : "my-chip my-chip-moved"), c.Kind == MyChangeKind.New ? m.Word(MyText.New) : m.Word(MyText.Moved)),
@@ -457,7 +457,7 @@ public sealed class MyScheduleView(MyScheduleModel model) : Component
                 m.Options.OnSwapRequest is null
                     ? Spread()
                     : Div(
-                        Class("my-sheet-row"),
+                        Class("my-sheet-row my-sheet-swap"),
                         Each(() => new[] { m.SwapState(id) }, s => s, s => s == MyRequestState.None
                             ? Button(Type("button"), Class("my-btn"), Attr("data-my-action", "swap"), OnClick(ev => m.AskSwap(id, note.Peek(), Touch(ev))), Text(() => m.Word(MyText.AskSwap)))
                             : Span(Class("my-chip my-chip-" + (s == MyRequestState.Approved ? "ok" : s == MyRequestState.Pending ? "wait" : "no")), Attr("data-swap", s.ToString().ToLowerInvariant()),
@@ -469,26 +469,6 @@ public sealed class MyScheduleView(MyScheduleModel model) : Component
                         El("label", Class("my-sheet-label"), Attr("for", _key + "-note"), Text(() => m.Word(MyText.Note))),
                         El("textarea", Class("my-input my-note"), Attr("id", _key + "-note"), Attr("rows", "2"), Value(() => note.Value), OnInput(ev => note.Value = ev.Value ?? "")),
                         Div(Class("my-sheet-row"), Button(Type("button"), Class("my-btn"), Attr("data-my-action", "save-note"), OnClick(ev => m.SaveNote(id, note.Peek(), Touch(ev))), Text(() => m.Word(MyText.Save)))))));
-    }
-
-    private string ItemDetail(ScheduledEvent e)
-    {
-        var m = model;
-        if (m.Options.DetailOf is { } of)
-        {
-            return of(e) ?? "";
-        }
-
-        var names = new List<string>();
-        foreach (var a in e.Assignments)
-        {
-            if (a.ResourceId != m.ResourceId && a.ResourceId < m.Schedule.Resources.Count)
-            {
-                names.Add(m.Schedule.Resources[a.ResourceId].Name);
-            }
-        }
-
-        return names.Count == 0 ? "" : m.Word(MyText.With, string.Join(", ", names));
     }
 
     // ---- the bottom panel: time off -------------------------------------------------------------------------------------------

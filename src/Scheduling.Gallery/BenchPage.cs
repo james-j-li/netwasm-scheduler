@@ -48,6 +48,11 @@ internal static class BenchPage
             return AssistantBench(search);
         }
 
+        if (name == "my")
+        {
+            return MyBench(search);
+        }
+
         var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
         var perResource = Math.Clamp(Number(search, "events", 20), 1, 200);
         var today = TimelineModel.LocalNow().Date;
@@ -328,6 +333,46 @@ internal static class BenchPage
             Div(Class("g-box"), Style("height:calc(100vh - 9rem);max-height:none"), new TimelineView(model).Render()),
             P(Id("bench-out"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => output.Value)),
             P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => model.LastAction.Value)));
+    }
+
+    // 0.9.0: ?bench=my&events=5000: My schedule for one person with &events= events (25 a day from 100 days back, so today
+    // and the weeks around it are full), for bench/assistant.mjs: the agenda scrolled, the week strip swiped, by touch.
+    private static Node MyBench(string search)
+    {
+        var count = Math.Clamp(Number(search, "events", 5000), 1, 50000);
+        var today = TimelineModel.LocalNow().Date;
+        var every = new WorkCalendar(TimeSpan.FromHours(6), TimeSpan.FromHours(22), DayOfWeek.Sunday, DayOfWeek.Monday, DayOfWeek.Tuesday,
+            DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday);
+        var perDay = 25;
+        var first = today.AddDays(-Math.Min(100, count / perDay / 2));
+        var schedule = new Schedule(every, first);
+        schedule.AddResource("Maya Lindqvist");
+        schedule.AddResource("Leo");
+        string[] names = ["Home visit", "Wound care", "Medication round", "Team huddle", "Care plan review", "Patient notes", "Phone call", "Training"];
+        for (var i = 0; i < count; i++)
+        {
+            var day = first.AddDays(i / perDay);
+            var slot = i % perDay;
+            var e = schedule.AddEvent(names[i % names.Length] + " " + TimeText.Int(i), 0, TimeSpan.FromMinutes(25 + (i * 7) % 20), day.AddHours(6).AddMinutes(slot * 38));
+            if (i % 9 == 0)
+            {
+                schedule.AddAssignment(e.Id, 1);
+            }
+        }
+
+        schedule.ScheduleAll();
+        var timeline = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.Id % 6 });
+        var my = new Scheduling.MySchedule.MyScheduleModel(timeline, new Scheduling.MySchedule.MyScheduleOptions
+        {
+            ResourceId = 0,
+            StartView = search.Contains("tab=week", StringComparison.Ordinal) ? Scheduling.MySchedule.MyScheduleTab.Week : Scheduling.MySchedule.MyScheduleTab.Today,
+        });
+        GalleryJs.SetTitle("Bench: My schedule");
+        return Div(
+            Class("gallery"),
+            Div(Class("g-box g-my-box"), Style("height:calc(100vh - 3rem);max-height:none"), new Scheduling.MySchedule.MyScheduleView(my).Render()),
+            P(Id("bench-out"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"),
+                Text(() => TimeText.Int(my.Count) + " events · " + TimeText.Iso(my.Day.Value) + " · " + TimeText.Int(my.EventsOn(my.Day.Value).Count) + " that day")));
     }
 
     private static ExternalDrag? _drag;

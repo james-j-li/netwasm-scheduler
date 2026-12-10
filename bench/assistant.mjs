@@ -8,7 +8,8 @@
 // is run once to warm up and then three times, timed inside WebAssembly; the best of the three must be under 16 ms. A
 // levelling proposal over the first 140 rows and three weeks (hundreds of events) is proposed, previewed as ghosts and
 // accepted, with every frame timed from the click on (the click's own frame of work included): none may be over 33 ms.
-// Then Undo puts every event back. On a Pixel 7 the same preview and accept by touch.
+// Then Undo puts every event back. On a Pixel 7 the same preview and accept by touch. Then My schedule (?bench=my) with
+// 5,000 events for one person on a Pixel 7: the agenda scrolled and the week strip swiped by touch, every frame timed.
 // Headless Chromium in a container is slower than a laptop: run a failing check again on its own before concluding. CI
 // runs it with FRAMES=warn: a slow frame or query is a WARN line there.
 import { createServer } from 'node:http';
@@ -145,6 +146,58 @@ const watch = (page) => {
   const b = row('Pixel 7: tap Accept', stats(t2));
   check(/^propose-level .* [1-9]\d*$/.test(s1) && /^accept .* [1-9]\d*$/.test(s2) && inTime(a.over33 + b.over33 === 0, `Pixel 7: ${a.over33 + b.over33} frames over 33 ms`),
     `Pixel 7 by touch: a tap proposes and previews the levelling (“${s1}”), a tap accepts it (“${s2}”); ${a.over33 + b.over33} frames from the taps on over 33 ms`);
+  await context.close();
+}
+
+// ---- My schedule with 5,000 events for one person, on a Pixel 7 by touch: the agenda scrolled, the week strip swiped -----
+{
+  const context = await browser.newContext({ ...devices['Pixel 7'] });
+  const page = await context.newPage();
+  watch(page);
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const swipe = async (x, y, dx, dy, steps = 10) => {
+    await touch('touchStart', [{ x, y, id: 1 }]);
+    for (let i = 1; i <= steps; i++) { await touch('touchMove', [{ x: x + (dx * i) / steps, y: y + (dy * i) / steps, id: 1 }]); await page.waitForTimeout(16); }
+    await touch('touchEnd', []);
+  };
+  const mid = (sel) => page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), h: r.height }; }, sel);
+  const t0 = Date.now();
+  await page.goto(`${base}?bench=my&events=5000`);
+  await page.waitForSelector('.my-item', { timeout: 120000 });
+  const out0 = await page.evaluate(() => document.querySelector('#bench-out').textContent);
+  lines.push(`My schedule, 5,000 events for one person: loaded in ${Date.now() - t0} ms (“${out0}”)`);
+  // The agenda: four swipes up, then two back.
+  const body = await mid('.my-body');
+  const top0 = await page.evaluate(() => document.querySelector('.my-body').scrollTop);
+  const scrollTimes = await record(page, async () => {
+    for (let i = 0; i < 4; i++) { await swipe(body.x, body.y + body.h / 3, 0, -Math.round(body.h / 2)); await page.waitForTimeout(120); }
+    for (let i = 0; i < 2; i++) { await swipe(body.x, body.y - body.h / 4, 0, Math.round(body.h / 3)); await page.waitForTimeout(120); }
+    for (let i = 0; i < 20; i++) await frame(page);
+  });
+  const top1 = await page.evaluate(() => document.querySelector('.my-body').scrollTop);
+  const items = await page.evaluate(() => document.querySelectorAll('.my-item').length);
+  const sc = row('Pixel 7: My schedule agenda scrolled', stats(scrollTimes));
+  check(top1 > top0 && items >= 25 && inTime(sc.over33 === 0, `My schedule agenda scroll: ${sc.over33} frames over 33 ms`),
+    `Pixel 7 by touch: the agenda of a day with ${items} events scrolls (${top0} to ${top1} px); ${sc.over33} of ${sc.n} frames over 33 ms (max ${ms(sc.max)})`);
+  // The week tab, then eight swipes to the next week and four back.
+  const tab = await mid('[data-my-tab="week"]');
+  await touch('touchStart', [{ x: tab.x, y: tab.y, id: 1 }]); await page.waitForTimeout(40); await touch('touchEnd', []);
+  await page.waitForSelector('.my-strip', { timeout: 10000 });
+  await frame(page);
+  const day0 = await page.evaluate(() => document.querySelector('#bench-out').textContent.split(' · ')[1]);
+  const strip = await mid('.my-strip');
+  const swipeTimes = await record(page, async () => {
+    for (let i = 0; i < 8; i++) { await swipe(strip.x + 120, strip.y, -240, 0, 8); await page.waitForTimeout(100); }
+    for (let i = 0; i < 4; i++) { await swipe(strip.x - 120, strip.y, 240, 0, 8); await page.waitForTimeout(100); }
+    for (let i = 0; i < 20; i++) await frame(page);
+  });
+  const day1 = await page.evaluate(() => document.querySelector('#bench-out').textContent.split(' · ')[1]);
+  const weeks = Math.round((Date.parse(day1) - Date.parse(day0)) / (7 * 864e5));
+  const chips = await page.evaluate(() => [...document.querySelectorAll('.my-chipday')].filter((c) => c.querySelector('.my-load .on')).length);
+  const sw = row('Pixel 7: My schedule week strip swiped', stats(swipeTimes));
+  check(weeks === 4 && chips === 7 && inTime(sw.over33 === 0, `My schedule week swipes: ${sw.over33} frames over 33 ms`),
+    `Pixel 7 by touch: eight swipes on the week strip and four back move ${weeks} weeks on (${day0} to ${day1}), every day with its load dots; ${sw.over33} of ${sw.n} frames over 33 ms (max ${ms(sw.max)})`);
   await context.close();
 }
 

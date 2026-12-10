@@ -936,11 +936,14 @@ public sealed class MyScheduleModel
         return day + " · " + Calendar.TimeOf(e);
     }
 
+    /// <summary>Where and with whom: the host's <see cref="MyScheduleOptions.DetailOf"/>, else the other people on the event ("With Leo, Sam").</summary>
+    public string Detail(ScheduledEvent e) => DetailOf(e);
+
     private string DetailOf(ScheduledEvent e)
     {
-        if (Options.DetailOf is { } of)
+        if (Options.DetailOf?.Invoke(e) is { } own)
         {
-            return of(e) ?? "";
+            return own;
         }
 
         var others = new List<string>();
