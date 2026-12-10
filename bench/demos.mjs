@@ -1044,8 +1044,8 @@ if (process.env.PHONE) {
     check(aqN > 0 && aqH >= 44 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
       `${tag} Assistant (assistant-ask): a tap on Ask lists ${aqN} results (${aqH} px high), a tap on one selects it, Another question asks again; each ticks its step`);
     await open('assistant-load');
-    await button('range', 'Next week');
-    await tapOn('.g-result.g-tone-warn:not([data-result^="l"])');
+    await button('range', 'This week');
+    await tapOn('.g-result[data-result^="c"]');
     await tapOn('[data-result^="l"]');
     check(await tick(1) && await tick(2) && await tick(3) && await wide() <= width, `${tag} Assistant (assistant-load): a range, a conflict and a person tapped tick the three steps`);
     await open('assistant-free');
