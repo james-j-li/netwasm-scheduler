@@ -66,7 +66,8 @@ jobs:
           set -o pipefail
           FRAMES=warn node bench/calendar.mjs artifacts/gallery 2>&1 | sed -u -e "s|^FAIL |::error title=calendar.mjs::FAIL |" -e "s|^WARN |::warning title=calendar.mjs::|"
       # 0.9.0: the assistant's benchmark (bench/assistant.mjs): each query over 20,000 events, and a levelling proposal over
-      # hundreds of them previewed, accepted and undone, by mouse and on a Pixel 7 by touch. A slow query or frame is a WARN
+      # hundreds of them previewed, accepted and undone, by mouse and on a Pixel 7 by touch; then My schedule with 5,000 events
+      # for one person on a Pixel 7 (?bench=my: the agenda scrolled, the week strip swiped by touch). A slow query or frame is a WARN
       # line here (FRAMES=warn); the answers, the ghosts, the accept and the undo still fail the step.
       - name: Assistant benchmark
         shell: bash
