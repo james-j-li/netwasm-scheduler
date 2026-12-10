@@ -107,7 +107,7 @@ IReadOnlyList<string> examples = QuickAsk.Suggestions(assistant);   // built fro
 
 It reads short English: late, at risk, done, in progress, conflicts, load, critical path, what changed, why is X, free
 time with people, a length and a day, move X to a day and time, give X to a person, make X n hours, remove X, add X for
-a person, level. `QuickAskWords` (with `Register`) adds a host's own phrasings or language. Tested on 40 and more phrasings.
+a person, level. `QuickAskWords` (with `Register`) adds a host's own phrasings or language. Tested on a table of 46 phrasings.
 
 ## Words
 
