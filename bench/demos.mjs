@@ -962,8 +962,11 @@ if (process.env.PHONE) {
     const syVp = await page.evaluate(() => { const r = document.querySelector('[data-demo-box2] .tl-viewport').getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.85), y: Math.round(r.top + Math.min(r.height / 2, 70)), l: Math.round(r.left + r.width * 0.15) }; });
     for (let i = 0; i < 4 && !(await syDone(1)); i++) { await drag(syVp, { x: syVp.l, y: syVp.y }); await wait(500); }
     const syNext = await tick(1);
+    // The swipe's fling ends first (until then the timeline still moves on, and the calendar with it, as it should).
+    const syStill = async () => { for (let i = 0, last = -1; i < 20; i++) { const l = await syL(); if (l === last) return; last = l; await wait(150); } };
+    await syStill();
     const syT1 = await calTitle(), syL1 = await syL();
-    for (let i = 0; i < 6 && !(await syDone(2)); i++) { const p = await at('.g-cal-prev'); if (p) await tap(p); await wait(400); }
+    for (let i = 0; i < 6 && !(await syDone(2)); i++) { const p = await at('.g-cal-prev'); if (p) await tap(p); await wait(400); await syStill(); }
     const syBack = await tick(2);
     const syT2 = await calTitle(), syL2 = await syL();
     const syWide = await page.evaluate(() => document.documentElement.scrollWidth);
