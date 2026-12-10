@@ -1,6 +1,7 @@
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
 using Scheduling.Calendar;
+using Scheduling.MySchedule;
 using Scheduling.Demos;
 using Scheduling.Timeline;
 using static NetWasm.UI.Html;
@@ -320,7 +321,15 @@ internal static class Gallery
                 : Spread(),
             run.Titles is { } titles ? El("h2", Class("g-box-title"), titles.First) : Spread(),
             run.Calendars.Count > 0 ? Calendars(demo, run) : Spread(),
-            demo.HasTimeline && run.Calendars.Count == 0
+            // 0.9.0: My schedule in the demo's box, in place of the timeline.
+            run.MySchedule is { } my
+                ? Div(
+                    Class("g-box g-my-box"),
+                    Attr("data-demo-box", ""),
+                    Style("height:" + TimeText.Int(demo.Height) + "px"),
+                    new MyScheduleView(my).Render())
+                : Spread(),
+            demo.HasTimeline && run.Calendars.Count == 0 && run.MySchedule is null
                 ? Div(
                     Class(() => "g-box " + (run.BoxClass?.Invoke() ?? "")),
                     Attr("data-demo-box", ""),

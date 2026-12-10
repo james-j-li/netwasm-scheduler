@@ -131,8 +131,8 @@ public class CatalogTests
         var s = run.Schedule;
         Assert.Same(s, run.Model.Schedule);
         Assert.InRange(s.Resources.Count, 1, 30);
-        // 0.7.0 part 2: a Sources demo starts empty: its events are loaded for the time on screen once it is shown.
-        var lazy = demo.Group == DemoCatalog.Sources;
+        // 0.7.0 part 2: a Sources demo starts empty: its events are loaded for the time on screen once it is shown (0.9.0: and My schedule's week strip, from a source).
+        var lazy = demo.Group == DemoCatalog.Sources || demo.Id == "my-week";
         Assert.InRange(s.EventCount, demo.HasTimeline && !lazy ? 1 : 0, 199);
         Assert.True(lazy || demo.HasTimeline == run.Model.Schedule.EventCount > 0, $"{id}: a demo with a timeline has events, the card has none.");
 

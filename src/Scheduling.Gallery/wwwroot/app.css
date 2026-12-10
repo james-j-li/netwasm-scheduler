@@ -180,6 +180,7 @@ html, body { margin: 0; height: 100%; }
 .g-cal-col { min-width: 0; display: flex; flex-direction: column; }
 .g-cal-col .g-box-title { margin-top: 0; }
 .g-cal-box .cal-viewport { border: 0; border-radius: 0; }
+.g-my-box .my-root { border: 0; border-radius: 0; }
 @media (max-width: 760px) {
   .g-cals-split, .g-cals-multi { grid-template-columns: 1fr; }
   .g-cal-title { flex: 1 1 100%; order: -1; margin: 0 0 0.2rem; }

@@ -179,6 +179,7 @@ public sealed class MyNext
 public sealed class MyScheduleModel
 {
     private readonly Signal<int> _host = new(0);
+    private readonly Signal<int> _changed = new(0);
     private readonly Signal<int> _seenRevision = new(0);
     private readonly HashSet<int> _told = new();
     private readonly Computed<Mine> _mine;
@@ -208,9 +209,13 @@ public sealed class MyScheduleModel
         DayView = new Signal<MyDayView>(options.DayView);
         Day = new Signal<DateTime>(today);
         Month = new Signal<DateTime>(new DateTime(today.Year, today.Month, 1));
+        // Every change of the schedule (an edit by anyone, an undo, events a source loaded) rebuilds the person's index when it
+        // is next read.
+        Schedule.Changed += _ => _changed.Value = _changed.Peek() + 1;
         _mine = new Computed<Mine>(() =>
         {
-            _ = Timeline.Revision.Value;
+            _ = _changed.Value;
+            _ = Timeline.LocaleRevision.Value;
             return Index();
         });
         _changes = new Computed<IReadOnlyList<MyChange>>(() =>

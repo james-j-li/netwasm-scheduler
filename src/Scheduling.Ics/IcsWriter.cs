@@ -12,6 +12,35 @@ public static partial class Ics
     /// and/or <see cref="ResourceProperty"/> (<see cref="IcsExportOptions.Resource"/>). Text is escaped and lines are folded at
     /// 75 octets, with CRLF line ends, as RFC 5545 asks.
     /// </summary>
+    /// <summary>
+    /// 0.9.0: one person's calendar file (My schedule's "add to my calendar"): the events of <paramref name="resourceId"/>, theirs
+    /// and those they are assigned to, that overlap <paramref name="range"/> (or all), named after them unless
+    /// <paramref name="options"/> names it. <paramref name="options"/>' own <see cref="IcsExportOptions.Include"/> filters further.
+    /// </summary>
+    public static string ExportPerson(Schedule schedule, int resourceId, IcsRange? range = null, IcsExportOptions? options = null)
+    {
+        if (schedule is null)
+        {
+            throw new ArgumentNullException(nameof(schedule));
+        }
+
+        var o = options ?? new IcsExportOptions();
+        var include = o.Include;
+        var name = resourceId >= 0 && resourceId < schedule.Resources.Count ? schedule.Resources[resourceId].Name : null;
+        return Export(schedule, range, new IcsExportOptions
+        {
+            CalendarName = o.CalendarName ?? name,
+            ProductId = o.ProductId,
+            UtcOffset = o.UtcOffset,
+            Resource = o.Resource,
+            UidOf = o.UidOf,
+            UidDomain = o.UidDomain,
+            Include = e => e.IsAssignedTo(resourceId) && (include is null || include(e)),
+            DescriptionOf = o.DescriptionOf,
+            Stamp = o.Stamp,
+        });
+    }
+
     public static string Export(Schedule schedule, IcsRange? range = null, IcsExportOptions? options = null)
     {
         if (schedule is null)

@@ -28,6 +28,8 @@
     <ProjectReference Include="../Scheduling.Calendar/Scheduling.Calendar.csproj" />
     <!-- 0.9.0: the assistant demos (questions, proposals, tools for a model). -->
     <ProjectReference Include="../Scheduling.Assistant/Scheduling.Assistant.csproj" />
+    <!-- 0.9.0: the My schedule demos (one person's own schedule on a phone). -->
+    <ProjectReference Include="../Scheduling.MySchedule/Scheduling.MySchedule.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The server demo runs the server sample's own contract and scheduler, locally. -->

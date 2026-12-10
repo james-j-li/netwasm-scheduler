@@ -1,5 +1,6 @@
 using NetWasm.UI.Reactive;
 using Scheduling.Calendar;
+using Scheduling.MySchedule;
 using Scheduling.Timeline;
 
 namespace Scheduling.Demos;
@@ -183,6 +184,9 @@ public sealed class DemoInstance(Schedule schedule, TimelineModel model)
 
     /// <summary>0.9.0: the result list's heading (reactive).</summary>
     public Func<string>? ResultsTitle { get; init; }
+
+    /// <summary>0.9.0: My schedule, drawn in the demo's box in place of the timeline (a phone-sized screen on a desktop).</summary>
+    public MyScheduleModel? MySchedule { get; init; }
 
     public IReadOnlyList<CalendarModel> Calendars { get; init; } = [];
 
