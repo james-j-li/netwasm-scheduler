@@ -306,5 +306,81 @@ internal static class SwedishWords
         Pilarna byter dag, Enter öppnar dagen, Page Up och Page Down byter år
         {0} dagar
         {0} veckor
+        Inga händelser matchar
+        En händelse: {0}
+        {0} händelser
+        Ingen ledig tid på {0} eller mer
+        En ledig tid: {0}
+        {0} lediga tider på {1} eller mer, den första {2}
+        {0} h bokade av {1} h ({2} %)
+        Överbelastade: {0} (upp till {1} dagar)
+        Ingen är överbelastad
+        Inga konflikter
+        {0} konflikter
+        ”{0}” och ”{1}” överlappar på {2}
+        ”{0}” börjar innan ”{1}” tillåter det, med {2}
+        ”{0}” slutar {1}, efter sin deadline {2}
+        ”{0}” kan inte hålla sin datumregel: {1}
+        ”{0}” ligger utanför tillåtna datum
+        ”{0}” ligger utanför sitt tillåtna område
+        {0} händelser på den kritiska linjen; projektet slutar {1}
+        Ingen kritisk linje
+        Inget har ändrats
+        {0} händelser ändrades
+        tillagd
+        borttagen
+        flyttad från {0}
+        slutar nu {0} (var {1})
+        flyttad från {0} till {1}
+        omdöpt från ”{0}”
+        ”{0}” pågår från {1} till {2}
+        Den får inte börja före {0}
+        Dess datumregel: {0}
+        Den är fäst vid {0}
+        Den väntar på ”{0}” ({1})
+        Den börjar när projektet börjar
+        Den väntar på arbetstid i {0}s kalender till {1}
+        Dess {0} arbete sträcker sig över {1} med ledig tid emellan
+        Den kan glida {0} innan projektets slut flyttas
+        Den ligger på den kritiska linjen: varje försening flyttar projektets slut
+        Den håller upp {0}
+        Den håller sin deadline {0}
+        Den missar sin deadline {0} med {1}
+        Konflikt: {0}
+        {0} % klart
+        inte påbörjad
+        pågår
+        klar
+        försenad
+        i riskzonen
+        Flytta ”{0}” till {1}
+        Ge ”{0}” till {1}
+        Låt ”{0}” ta {1}
+        Lägg till ”{0}” för {1} {2}
+        Ta bort ”{0}”
+        Jämna ut {0} händelser
+        Flytta ”{0}” till den lediga tiden {1}
+        {0} händelser till flyttas med
+        löser {0} konflikter
+        skapar {0} nya konflikter
+        Inte möjligt: {0}
+        schemat är skrivskyddat
+        ”{0}” är låst
+        ”{0}” kan inte flyttas i tid
+        ”{0}” stannar på {1}
+        längden på ”{0}” är fast
+        programmet tillåter det inte
+        det skulle hamna utanför tillåtna datum
+        det skulle sätta ”{0}” utanför sitt tillåtna område
+        ”{0}” får inte överlappa en annan händelse
+        Det finns ingen händelse {0}
+        Det finns ingen resurs {0}
+        Inget att jämna ut
+        Inget att lösa
+        Väntar på att personen godkänner
+        Godkänt: {0}
+        Avböjt: {0}
+        Det finns inget förslag att godkänna
+        Föreslaget
         """);
 }

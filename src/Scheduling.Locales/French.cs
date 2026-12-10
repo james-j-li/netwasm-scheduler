@@ -306,5 +306,81 @@ internal static class FrenchWords
         Les flèches changent de jour, Entrée ouvre le jour, Page préc. et Page suiv. changent d’année
         {0} jours
         {0} semaines
+        Aucun événement ne correspond
+        Un événement : {0}
+        {0} événements
+        Aucun temps libre de {0} ou plus
+        Un créneau libre : {0}
+        {0} créneaux libres de {1} ou plus, le premier {2}
+        {0} h réservées sur {1} h ({2} %)
+        En surcharge : {0} (jusqu’à {1} jours)
+        Personne n’est en surcharge
+        Aucun conflit
+        {0} conflits
+        « {0} » et « {1} » se chevauchent sur {2}
+        « {0} » commence avant que « {1} » le permette, de {2}
+        « {0} » finit {1}, après son échéance {2}
+        « {0} » ne peut pas respecter sa règle de date : {1}
+        « {0} » est hors des dates permises
+        « {0} » est hors de sa zone permise
+        {0} événements sur le chemin critique ; le projet finit {1}
+        Aucun chemin critique
+        Rien n’a changé
+        {0} événements ont changé
+        ajouté
+        supprimé
+        déplacé depuis {0}
+        finit maintenant {0} (avant {1})
+        déplacé de {0} vers {1}
+        renommé depuis « {0} »
+        « {0} » va de {1} à {2}
+        Il ne peut pas commencer avant {0}
+        Sa règle de date : {0}
+        Il est fixé au {0}
+        Il attend « {0} » ({1})
+        Il commence au début du projet
+        Il attend des heures ouvrées dans le calendrier de {0} jusqu’à {1}
+        Ses {0} de travail s’étalent sur {1} avec le temps libre entre
+        Il peut glisser de {0} avant que la fin du projet ne bouge
+        Il est sur le chemin critique : tout retard repousse la fin du projet
+        Il retient {0}
+        Il respecte son échéance {0}
+        Il manque son échéance {0} de {1}
+        Conflit : {0}
+        {0} % fait
+        pas commencé
+        en cours
+        terminé
+        en retard
+        à risque
+        Déplacer « {0} » au {1}
+        Confier « {0} » à {1}
+        Faire durer « {0} » {1}
+        Ajouter « {0} » pour {1} le {2}
+        Supprimer « {0} »
+        Niveler {0} événements
+        Déplacer « {0} » dans le temps libre du {1}
+        {0} autres événements bougent avec lui
+        résout {0} conflits
+        crée {0} nouveaux conflits
+        Impossible : {0}
+        le planning est en lecture seule
+        « {0} » est verrouillé
+        « {0} » ne peut pas bouger dans le temps
+        « {0} » reste sur {1}
+        la durée de « {0} » est fixe
+        l’application ne le permet pas
+        ce serait hors des dates permises
+        « {0} » serait hors de sa zone permise
+        « {0} » ne peut pas chevaucher un autre événement
+        Il n’y a pas d’événement {0}
+        Il n’y a pas de ressource {0}
+        Rien à niveler
+        Rien à résoudre
+        En attente de l’accord de la personne
+        Accepté : {0}
+        Refusé : {0}
+        Il n’y a pas de proposition à accepter
+        Proposé
         """);
 }

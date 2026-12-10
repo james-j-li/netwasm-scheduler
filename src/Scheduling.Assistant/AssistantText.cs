@@ -115,7 +115,7 @@ public static class AssistantWords
         One free slot: {0}
         {0} free slots of {1} or more, the first {2}
         {0} h booked of {1} h ({2}%)
-        {0} is over capacity on {1} days
+        Over capacity: {0} (up to {1} days)
         Nobody is over capacity
         No conflicts
         {0} conflicts

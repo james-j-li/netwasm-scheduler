@@ -1,10 +1,7 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
-
 namespace Scheduling.Assistant;
 
-// 0.9.0: what ScheduleTools.Invoke answers, as plain data that System.Text.Json writes through source generation (no
-// reflection, trimming safe). Names are snake_case; nulls are left out, so an answer is as short as it can be.
+// 0.9.0: what ScheduleTools.Invoke answers, as plain data that writes itself (JsonWriter: no reflection, trimming safe, a
+// few KB). Names are snake_case; nulls are left out, so an answer is as short as it can be.
 
 /// <summary>0.9.0: one tool for a model: its name, a plain description and the JSON Schema of its input.</summary>
 public sealed class ToolDefinition
@@ -30,22 +27,42 @@ public sealed class ToolDefinition
     public override string ToString() => Name;
 }
 
-internal sealed class ToolSpecDto
+internal sealed class ToolSpecDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("name", Name);
+        w.WriteString("description", Description);
+        w.WriteRaw("input_schema", InputSchema);
+    }
+
     public string Name { get; set; } = "";
 
     public string Description { get; set; } = "";
 
-    public JsonElement InputSchema { get; set; }
+    public string InputSchema { get; set; } = "{}";
 }
 
-internal sealed class ErrorDto
+internal sealed class ErrorDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.Obj("error", Error);
+    }
+
     public ErrorBody Error { get; set; } = new();
 }
 
-internal sealed class ErrorBody
+internal sealed class ErrorBody : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("code", Code);
+        w.WriteString("message", Message);
+        w.Opt("field", Field);
+        w.Strings("tools", Tools);
+    }
+
     public string Code { get; set; } = "";
 
     public string Message { get; set; } = "";
@@ -55,8 +72,21 @@ internal sealed class ErrorBody
     public string[]? Tools { get; set; }
 }
 
-internal sealed class EventDto
+internal sealed class EventDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteNumber("id", Id);
+        w.WriteString("name", Name);
+        w.WriteString("resource", Resource);
+        w.WriteString("start", Start);
+        w.WriteString("end", End);
+        w.WriteString("status", Status);
+        w.Opt("done", Done);
+        w.Opt("conflict", Conflict);
+        w.Opt("milestone", Milestone);
+    }
+
     public int Id { get; set; }
 
     public string Name { get; set; } = "";
@@ -76,8 +106,19 @@ internal sealed class EventDto
     public bool? Milestone { get; set; }
 }
 
-internal sealed class PageDto
+internal sealed class PageDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("summary", Summary);
+        w.WriteNumber("total", Total);
+        w.WriteNumber("offset", Offset);
+        w.Opt("next_offset", NextOffset);
+        w.Opt("truncated", Truncated);
+        w.List("events", Events);
+        w.List("conflicts", Conflicts);
+    }
+
     public string Summary { get; set; } = "";
 
     public int Total { get; set; }
@@ -93,8 +134,15 @@ internal sealed class PageDto
     public List<ConflictDto>? Conflicts { get; set; }
 }
 
-internal sealed class SlotDto
+internal sealed class SlotDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("start", Start);
+        w.WriteString("end", End);
+        w.WriteNumber("hours", Hours);
+    }
+
     public string Start { get; set; } = "";
 
     public string End { get; set; } = "";
@@ -102,8 +150,15 @@ internal sealed class SlotDto
     public double Hours { get; set; }
 }
 
-internal sealed class FreeDto
+internal sealed class FreeDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("summary", Summary);
+        w.Strings("resources", Resources);
+        w.List("slots", Slots);
+    }
+
     public string Summary { get; set; } = "";
 
     public string[] Resources { get; set; } = [];
@@ -111,8 +166,18 @@ internal sealed class FreeDto
     public List<SlotDto> Slots { get; set; } = new();
 }
 
-internal sealed class LoadLineDto
+internal sealed class LoadLineDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("resource", Resource);
+        w.WriteNumber("resource_id", ResourceId);
+        w.WriteNumber("booked_hours", BookedHours);
+        w.WriteNumber("capacity_hours", CapacityHours);
+        w.WriteNumber("percent", Percent);
+        w.Strings("overloaded_days", OverloadedDays);
+    }
+
     public string Resource { get; set; } = "";
 
     public int ResourceId { get; set; }
@@ -126,8 +191,22 @@ internal sealed class LoadLineDto
     public string[]? OverloadedDays { get; set; }
 }
 
-internal sealed class LoadDto
+internal sealed class LoadDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("summary", Summary);
+        w.WriteString("from", From);
+        w.WriteString("to", To);
+        w.WriteNumber("booked_hours", BookedHours);
+        w.WriteNumber("capacity_hours", CapacityHours);
+        w.WriteNumber("percent", Percent);
+        w.Opt("busiest", Busiest);
+        w.Opt("quietest", Quietest);
+        w.List("resources", Resources);
+        w.Opt("truncated", Truncated);
+    }
+
     public string Summary { get; set; } = "";
 
     public string From { get; set; } = "";
@@ -149,8 +228,19 @@ internal sealed class LoadDto
     public bool? Truncated { get; set; }
 }
 
-internal sealed class ConflictDto
+internal sealed class ConflictDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("key", Key);
+        w.WriteString("kind", Kind);
+        w.Ints("events", Events);
+        w.Opt("resource", Resource);
+        w.WriteString("start", Start);
+        w.WriteString("end", End);
+        w.WriteString("reason", Reason);
+    }
+
     public string Key { get; set; } = "";
 
     public string Kind { get; set; } = "";
@@ -166,8 +256,17 @@ internal sealed class ConflictDto
     public string Reason { get; set; } = "";
 }
 
-internal sealed class StepDto
+internal sealed class StepDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteNumber("id", Id);
+        w.WriteString("name", Name);
+        w.WriteString("start", Start);
+        w.WriteString("end", End);
+        w.WriteNumber("slack_hours", SlackHours);
+    }
+
     public int Id { get; set; }
 
     public string Name { get; set; } = "";
@@ -179,8 +278,17 @@ internal sealed class StepDto
     public double SlackHours { get; set; }
 }
 
-internal sealed class CriticalDto
+internal sealed class CriticalDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("summary", Summary);
+        w.WriteString("project_end", ProjectEnd);
+        w.List("chain", Chain);
+        w.List("nearly_critical", NearlyCritical);
+        w.Opt("truncated", Truncated);
+    }
+
     public string Summary { get; set; } = "";
 
     public string ProjectEnd { get; set; } = "";
@@ -192,8 +300,15 @@ internal sealed class CriticalDto
     public bool? Truncated { get; set; }
 }
 
-internal sealed class PlaceDto
+internal sealed class PlaceDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("resource", Resource);
+        w.WriteString("start", Start);
+        w.WriteString("end", End);
+    }
+
     public string Resource { get; set; } = "";
 
     public string Start { get; set; } = "";
@@ -201,8 +316,20 @@ internal sealed class PlaceDto
     public string End { get; set; } = "";
 }
 
-internal sealed class ChangeDto
+internal sealed class ChangeDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteNumber("id", Id);
+        w.WriteString("name", Name);
+        w.Strings("kinds", Kinds);
+        w.Opt("kind", Kind);
+        w.Opt("knock_on", KnockOn);
+        w.Opt("text", Text);
+        w.Obj("before", Before);
+        w.Obj("after", After);
+    }
+
     public int Id { get; set; }
 
     public string Name { get; set; } = "";
@@ -220,8 +347,16 @@ internal sealed class ChangeDto
     public PlaceDto? After { get; set; }
 }
 
-internal sealed class ChangesDto
+internal sealed class ChangesDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("summary", Summary);
+        w.WriteNumber("revision", Revision);
+        w.List("changes", Changes);
+        w.Opt("truncated", Truncated);
+    }
+
     public string Summary { get; set; } = "";
 
     public long Revision { get; set; }
@@ -231,8 +366,16 @@ internal sealed class ChangesDto
     public bool? Truncated { get; set; }
 }
 
-internal sealed class FactDto
+internal sealed class FactDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("kind", Kind);
+        w.WriteString("text", Text);
+        w.Opt("event", Event);
+        w.Opt("time", Time);
+    }
+
     public string Kind { get; set; } = "";
 
     public string Text { get; set; } = "";
@@ -242,8 +385,20 @@ internal sealed class FactDto
     public string? Time { get; set; }
 }
 
-internal sealed class ExplainDto
+internal sealed class ExplainDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("summary", Summary);
+        w.WriteNumber("id", Id);
+        w.WriteString("status", Status);
+        w.Opt("driven_by", DrivenBy);
+        w.WriteNumber("slack_hours", SlackHours);
+        w.WriteBoolean("critical", Critical);
+        w.Ints("blocks", Blocks);
+        w.List("facts", Facts);
+    }
+
     public string Summary { get; set; } = "";
 
     public int Id { get; set; }
@@ -261,8 +416,23 @@ internal sealed class ExplainDto
     public List<FactDto> Facts { get; set; } = new();
 }
 
-internal sealed class ProposalDto
+internal sealed class ProposalDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("proposal", Proposal);
+        w.WriteString("summary", Summary);
+        w.Opt("refused", Refused);
+        w.Opt("reason", Reason);
+        w.List("changes", Changes);
+        w.Opt("more_changes", MoreChanges);
+        w.Strings("clears", Clears);
+        w.Strings("makes", Makes);
+        w.Opt("project_end_before", ProjectEndBefore);
+        w.Opt("project_end_after", ProjectEndAfter);
+        w.Opt("next", Next);
+    }
+
     public string Proposal { get; set; } = "";
 
     public string Summary { get; set; } = "";
@@ -286,8 +456,17 @@ internal sealed class ProposalDto
     public string? Next { get; set; }
 }
 
-internal sealed class DoneDto
+internal sealed class DoneDto : IJsonWritable
 {
+    public void Write(JsonWriter w)
+    {
+        w.WriteString("summary", Summary);
+        w.WriteString("status", Status);
+        w.Opt("proposal", Proposal);
+        w.Ints("events", Events);
+        w.Opt("date", Date);
+    }
+
     public string Summary { get; set; } = "";
 
     public string Status { get; set; } = "";
@@ -297,19 +476,4 @@ internal sealed class DoneDto
     public int[]? Events { get; set; }
 
     public string? Date { get; set; }
-}
-
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
-[JsonSerializable(typeof(List<ToolSpecDto>))]
-[JsonSerializable(typeof(ErrorDto))]
-[JsonSerializable(typeof(PageDto))]
-[JsonSerializable(typeof(FreeDto))]
-[JsonSerializable(typeof(LoadDto))]
-[JsonSerializable(typeof(CriticalDto))]
-[JsonSerializable(typeof(ChangesDto))]
-[JsonSerializable(typeof(ExplainDto))]
-[JsonSerializable(typeof(ProposalDto))]
-[JsonSerializable(typeof(DoneDto))]
-internal sealed partial class ToolJsonContext : JsonSerializerContext
-{
 }

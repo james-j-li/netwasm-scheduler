@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Scheduling.Timeline;
 
 namespace Scheduling.Assistant;
@@ -188,9 +187,10 @@ public sealed partial class ScheduleTools
     private int Limit(Args a, int fallback) => Math.Min(a.Int("limit") ?? fallback, 200);
 
     // Serializes, dropping items from the end of the list until the answer fits MaxChars.
-    private string Fit<T>(T dto, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info, Func<T, int> count, Action<T> dropLast, Action<T> mark)
+    private string Fit<T>(T dto, Func<T, int> count, Action<T> dropLast, Action<T> mark)
+        where T : IJsonWritable
     {
-        var json = JsonSerializer.Serialize(dto, info);
+        var json = JsonWriter.Of(dto);
         var marked = false;
         while (json.Length > _o.MaxChars && count(dto) > 0)
         {
@@ -201,13 +201,13 @@ public sealed partial class ScheduleTools
                 marked = true;
             }
 
-            json = JsonSerializer.Serialize(dto, info);
+            json = JsonWriter.Of(dto);
         }
 
         return json;
     }
 
-    private string Page(PageDto dto, int offset) => Fit(dto, Json.PageDto,
+    private string Page(PageDto dto, int offset) => Fit(dto,
         d => d.Events?.Count ?? d.Conflicts?.Count ?? 0,
         d =>
         {
@@ -249,14 +249,14 @@ public sealed partial class ScheduleTools
             status |= StatusOf(s);
         }
 
-        var r = _a.FindEvents(new EventQuery
+        var r = Keep(_a.FindEvents(new EventQuery
         {
             Text = a.Str("text"), ResourceIds = a.Resources("resources"), From = a.Date("from"), To = a.Date("to"), Status = status,
             HasConflict = a.Bool("has_conflict"), IsCritical = a.Bool("is_critical"), IsMilestone = a.Bool("is_milestone"), Repeating = a.Bool("repeating"),
             MinDuration = a.Num("min_hours") is double mn ? TimeSpan.FromHours(mn) : null, MaxDuration = a.Num("max_hours") is double mx ? TimeSpan.FromHours(mx) : null,
             Sort = a.Str("sort") switch { "end" => EventSort.End, "name" => EventSort.Name, "duration" => EventSort.Duration, "slack" => EventSort.Slack, _ => EventSort.Start },
             Descending = a.Bool("descending") ?? false, Limit = limit, Offset = offset,
-        });
+        }));
         var dto = new PageDto
         {
             Summary = r.Summary, Total = r.Total, Offset = offset, Events = r.Events.Select(Event).ToList(),
@@ -281,17 +281,17 @@ public sealed partial class ScheduleTools
             hours = new HourRange(from, to);
         }
 
-        var r = _a.FindFreeTime(new FreeTimeQuery
+        var r = Keep(_a.FindFreeTime(new FreeTimeQuery
         {
             ResourceIds = ids, Duration = TimeSpan.FromHours(a.Num("hours")!.Value), From = a.Date("from"), To = a.Date("to"),
             WorkingTimeOnly = a.Bool("working_time_only") ?? true, Hours = hours, Limit = Math.Min(a.Int("limit") ?? 10, 100),
-        });
+        }));
         var dto = new FreeDto
         {
             Summary = r.Summary, Resources = ids.Select(_a.ResourceName).ToArray(),
             Slots = r.Slots.Select(s => new SlotDto { Start = Iso(s.Start), End = Iso(s.End), Hours = H(s.Length) }).ToList(),
         };
-        return Fit(dto, Json.FreeDto, d => d.Slots.Count, d => d.Slots.RemoveAt(d.Slots.Count - 1), _ => { });
+        return Fit(dto, d => d.Slots.Count, d => d.Slots.RemoveAt(d.Slots.Count - 1), _ => { });
     }
 
     private string LoadSummary(Args a)
@@ -308,7 +308,7 @@ public sealed partial class ScheduleTools
             throw new ToolError("bad_input", "The range may be at most 400 days.", "to");
         }
 
-        var r = _a.LoadSummary(from, to, a.Resources("resources"));
+        var r = Keep(_a.LoadSummary(from, to, a.Resources("resources")));
         var lines = r.Resources.OrderByDescending(l => l.Percent).ToList();
         var dto = new LoadDto
         {
@@ -325,7 +325,7 @@ public sealed partial class ScheduleTools
             dto.Truncated = true;
         }
 
-        return Fit(dto, Json.LoadDto, d => d.Resources.Count, d => d.Resources.RemoveAt(d.Resources.Count - 1), d => d.Truncated = true);
+        return Fit(dto, d => d.Resources.Count, d => d.Resources.RemoveAt(d.Resources.Count - 1), d => d.Truncated = true);
     }
 
     private ConflictDto Conflict(ScheduleConflict c) => new()
@@ -340,7 +340,7 @@ public sealed partial class ScheduleTools
 
     private string ListConflicts(Args a)
     {
-        var r = _a.Conflicts(a.Date("from"), a.Date("to"));
+        var r = Keep(_a.Conflicts(a.Date("from"), a.Date("to")));
         var offset = a.Int("offset") ?? 0;
         var limit = Limit(a, _o.MaxItems);
         var page = r.Conflicts.Skip(offset).Take(limit).Select(Conflict).ToList();
@@ -356,22 +356,22 @@ public sealed partial class ScheduleTools
 
     private string CriticalPath(Args a)
     {
-        var r = _a.CriticalPath();
+        var r = Keep(_a.CriticalPath());
         var limit = Limit(a, _o.MaxItems);
         var dto = new CriticalDto
         {
             Summary = r.Summary, ProjectEnd = Iso(r.ProjectEnd), Chain = r.Chain.Take(limit).Select(Step).ToList(),
             NearlyCritical = r.NearlyCritical.Take(5).Select(Step).ToList(), Truncated = r.Chain.Count > limit ? true : null,
         };
-        return Fit(dto, Json.CriticalDto, d => d.Chain.Count, d => d.Chain.RemoveAt(d.Chain.Count - 1), d => d.Truncated = true);
+        return Fit(dto, d => d.Chain.Count, d => d.Chain.RemoveAt(d.Chain.Count - 1), d => d.Truncated = true);
     }
 
     private PlaceDto Place(EventState s) => new() { Resource = _a.ResourceName(s.ResourceId), Start = Iso(s.Start), End = Iso(s.End) };
 
     private string WhatChanged(Args a)
     {
-        var r = a.Int("since_revision") is int rev ? _a.WhatChanged(rev) : a.Date("since_time") is DateTime t ? _a.WhatChanged(t)
-            : throw new ToolError("bad_input", "Give “since_revision” or “since_time”.", "since_time");
+        var r = Keep(a.Int("since_revision") is int rev ? _a.WhatChanged(rev) : a.Date("since_time") is DateTime t ? _a.WhatChanged(t)
+            : throw new ToolError("bad_input", "Give “since_revision” or “since_time”.", "since_time"));
         var dto = new ChangesDto
         {
             Summary = r.Summary, Revision = r.Revision,
@@ -383,7 +383,7 @@ public sealed partial class ScheduleTools
             }).ToList(),
             Truncated = r.Changes.Count > _o.MaxItems ? true : null,
         };
-        return Fit(dto, Json.ChangesDto, d => d.Changes.Count, d => d.Changes.RemoveAt(d.Changes.Count - 1), d => d.Truncated = true);
+        return Fit(dto, d => d.Changes.Count, d => d.Changes.RemoveAt(d.Changes.Count - 1), d => d.Truncated = true);
     }
 
     // Names written out (an enum's ToString needs type names, which the download leaves out).
@@ -408,7 +408,7 @@ public sealed partial class ScheduleTools
 
     private string Explain(Args a)
     {
-        var r = _a.Explain(a.Event());
+        var r = Keep(_a.Explain(a.Event()));
         var dto = new ExplainDto
         {
             Summary = r.Summary, Id = r.EventId, Status = StatusName(r.Status), DrivenBy = r.DrivenBy, SlackHours = H(r.Slack), Critical = r.Critical,
@@ -419,19 +419,27 @@ public sealed partial class ScheduleTools
                 Time = f.Time is DateTime t ? Iso(t) : null,
             }).ToList(),
         };
-        return Fit(dto, Json.ExplainDto, d => d.Facts.Count, d => d.Facts.RemoveAt(d.Facts.Count - 1), _ => { });
+        return Fit(dto, d => d.Facts.Count, d => d.Facts.RemoveAt(d.Facts.Count - 1), _ => { });
     }
 
     // ---- proposals --------------------------------------------------------------------------------------------------------------
 
+    private T Keep<T>(T result)
+        where T : AssistantResult
+    {
+        LastResult = result;
+        return result;
+    }
+
     private string Answer(Proposal p)
     {
+        Keep(p);
         var dto = new ProposalDto { Proposal = p.Id, Summary = p.Summary };
         if (p.Refused)
         {
             dto.Refused = true;
             dto.Reason = p.Reason;
-            return JsonSerializer.Serialize(dto, Json.ProposalDto);
+            return JsonWriter.Of(dto);
         }
 
         dto.Changes = p.Changes.Take(_o.MaxItems).Select(c => new ChangeDto
@@ -449,7 +457,7 @@ public sealed partial class ScheduleTools
         }
 
         dto.Next = "Nothing has changed yet. Show it to the person; accept_proposal with \"" + p.Id + "\" applies it" + (_o.RequireHumanAccept ? " once the person agrees." : ".");
-        return Fit(dto, Json.ProposalDto, d => d.Changes!.Count, d =>
+        return Fit(dto, d => d.Changes!.Count, d =>
         {
             d.Changes!.RemoveAt(d.Changes.Count - 1);
             d.MoreChanges = (d.MoreChanges ?? 0) + 1;
@@ -505,12 +513,12 @@ public sealed partial class ScheduleTools
         if (_o.RequireHumanAccept)
         {
             _o.OnAcceptRequested?.Invoke(new ProposalArgs(p, false));
-            return JsonSerializer.Serialize(new DoneDto { Summary = _a.W(AssistantText.WaitingForPerson), Status = "waiting_for_person", Proposal = p.Id }, Json.DoneDto);
+            return JsonWriter.Of(new DoneDto { Summary = _a.W(AssistantText.WaitingForPerson), Status = "waiting_for_person", Proposal = p.Id });
         }
 
         var done = ProposalPreview.Current is { } preview && preview.Proposal == p ? preview.Accept() : _a.Accept(p);
         return done
-            ? JsonSerializer.Serialize(new DoneDto { Summary = _a.F(AssistantText.Accepted, p.Label), Status = "accepted", Proposal = p.Id, Events = p.EventIds.ToArray() }, Json.DoneDto)
+            ? JsonWriter.Of(new DoneDto { Summary = _a.F(AssistantText.Accepted, p.Label), Status = "accepted", Proposal = p.Id, Events = p.EventIds.ToArray() })
             : throw new ToolError("refused", _a.W(AssistantText.RefusedReadOnly), "proposal");
     }
 
@@ -518,7 +526,7 @@ public sealed partial class ScheduleTools
     {
         var p = Proposal(a);
         _a.Reject(p);
-        return JsonSerializer.Serialize(new DoneDto { Summary = _a.F(AssistantText.Rejected, p.Label), Status = "rejected", Proposal = p.Id }, Json.DoneDto);
+        return JsonWriter.Of(new DoneDto { Summary = _a.F(AssistantText.Rejected, p.Label), Status = "rejected", Proposal = p.Id });
     }
 
     private string SelectEvents(Args a)
@@ -541,7 +549,7 @@ public sealed partial class ScheduleTools
         }
 
         _o.OnSelect?.Invoke(ids);
-        return JsonSerializer.Serialize(new DoneDto { Summary = _a.F(AssistantText.FoundMany, TimeText.Int(ids.Length)), Status = "selected", Events = ids }, Json.DoneDto);
+        return JsonWriter.Of(new DoneDto { Summary = _a.F(AssistantText.FoundMany, TimeText.Int(ids.Length)), Status = "selected", Events = ids });
     }
 
     private string GoToDate(Args a)
@@ -550,6 +558,6 @@ public sealed partial class ScheduleTools
         _a.Model?.GoTo(t);
         _o.Calendar?.GoTo(_a.Schedule.ToDisplay(t).Date);
         _o.OnGoToDate?.Invoke(t);
-        return JsonSerializer.Serialize(new DoneDto { Summary = _a.When(t), Status = "shown", Date = Iso(t) }, Json.DoneDto);
+        return JsonWriter.Of(new DoneDto { Summary = _a.When(t), Status = "shown", Date = Iso(t) });
     }
 }

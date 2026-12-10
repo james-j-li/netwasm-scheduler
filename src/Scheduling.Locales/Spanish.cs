@@ -306,5 +306,81 @@ internal static class SpanishWords
         Las flechas cambian de día, Intro abre el día, Re Pág y Av Pág cambian de año
         {0} días
         {0} semanas
+        Ningún evento coincide
+        Un evento: {0}
+        {0} eventos
+        No hay tiempo libre de {0} o más
+        Un hueco libre: {0}
+        {0} huecos libres de {1} o más, el primero {2}
+        {0} h reservadas de {1} h ({2} %)
+        Sobrecarga: {0} (hasta {1} días)
+        Nadie está sobrecargado
+        Sin conflictos
+        {0} conflictos
+        «{0}» y «{1}» se solapan en {2}
+        «{0}» empieza antes de lo que «{1}» permite, por {2}
+        «{0}» termina {1}, después de su plazo {2}
+        «{0}» no puede cumplir su regla de fecha: {1}
+        «{0}» está fuera de las fechas permitidas
+        «{0}» está fuera de su zona permitida
+        {0} eventos en la ruta crítica; el proyecto termina {1}
+        Sin ruta crítica
+        No ha cambiado nada
+        {0} eventos cambiaron
+        añadido
+        eliminado
+        movido desde {0}
+        ahora termina {0} (antes {1})
+        movido de {0} a {1}
+        renombrado desde «{0}»
+        «{0}» va de {1} a {2}
+        No puede empezar antes de {0}
+        Su regla de fecha: {0}
+        Está fijado en {0}
+        Espera a «{0}» ({1})
+        Empieza cuando empieza el proyecto
+        Espera horas laborables en el calendario de {0} hasta {1}
+        Sus {0} de trabajo abarcan {1} con el tiempo libre entre medias
+        Puede retrasarse {0} antes de que se mueva el fin del proyecto
+        Está en la ruta crítica: cualquier retraso mueve el fin del proyecto
+        Retiene {0}
+        Cumple su plazo {0}
+        Incumple su plazo {0} por {1}
+        Conflicto: {0}
+        {0} % hecho
+        sin empezar
+        en curso
+        hecho
+        retrasado
+        en riesgo
+        Mover «{0}» a {1}
+        Dar «{0}» a {1}
+        Hacer que «{0}» dure {1}
+        Añadir «{0}» para {1} el {2}
+        Eliminar «{0}»
+        Nivelar {0} eventos
+        Mover «{0}» al tiempo libre del {1}
+        {0} eventos más se mueven con él
+        resuelve {0} conflictos
+        crea {0} conflictos nuevos
+        No es posible: {0}
+        la planificación es de solo lectura
+        «{0}» está bloqueado
+        «{0}» no puede moverse en el tiempo
+        «{0}» se queda en {1}
+        la duración de «{0}» es fija
+        la aplicación no lo permite
+        quedaría fuera de las fechas permitidas
+        dejaría «{0}» fuera de su zona permitida
+        «{0}» no puede solaparse con otro evento
+        No existe el evento {0}
+        No existe el recurso {0}
+        Nada que nivelar
+        Nada que resolver
+        Esperando a que la persona acepte
+        Aceptado: {0}
+        Rechazado: {0}
+        No hay ninguna propuesta que aceptar
+        Propuesto
         """, dayMonth: "{d} {m}");
 }

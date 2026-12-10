@@ -142,3 +142,26 @@ public sealed class DemoLink(string label, string href) : DemoControl(label)
 {
     public string Href { get; } = href;
 }
+
+/// <summary>
+/// 0.9.0: one line of a demo's result list (<see cref="DemoInstance.Results"/>): a text, a quieter detail, whether it is the
+/// picked one, and what picking it does (select events, show a slot). The host draws the list with its own plain buttons.
+/// </summary>
+public sealed class DemoResult(string key, string text, string detail = "", Action? pick = null)
+{
+    public string Key { get; } = key;
+
+    public string Text { get; } = text;
+
+    public string Detail { get; } = detail;
+
+    public Action? Pick { get; } = pick;
+
+    /// <summary>Shown as picked (the host marks it).</summary>
+    public bool Picked { get; init; }
+
+    /// <summary>A tone for its mark: "" (plain), "warn" (a conflict, a late event) or "ok".</summary>
+    public string Tone { get; init; } = "";
+
+    public override string ToString() => Key;
+}

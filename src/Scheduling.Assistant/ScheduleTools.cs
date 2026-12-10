@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using Scheduling.Calendar;
 using Scheduling.Timeline;
 
@@ -59,56 +57,62 @@ public sealed partial class ScheduleTools
 
     public ScheduleToolsOptions Options => _o;
 
+    /// <summary>The typed answer of the last <see cref="Invoke"/> that ran a query or a proposal (null after an error): its ids, for a host to select or list.</summary>
+    public AssistantResult? LastResult { get; private set; }
+
     /// <summary>Every tool, in a stable order.</summary>
     public IReadOnlyList<ToolDefinition> Describe() => _tools.Select(t => t.Definition).ToArray();
 
     /// <summary>Every tool as a JSON array of <c>{"name", "description", "input_schema"}</c>, for a host to hand to its model (renaming the keys its API wants).</summary>
     public string DescribeJson()
     {
-        var list = new List<ToolSpecDto>();
+        var w = new JsonWriter();
+        w.WriteStartArray();
         foreach (var t in _tools)
         {
-            using var doc = JsonDocument.Parse(t.Definition.InputSchema);
-            list.Add(new ToolSpecDto { Name = t.Name, Description = t.Definition.Description, InputSchema = doc.RootElement.Clone() });
+            w.WriteStartObject();
+            new ToolSpecDto { Name = t.Name, Description = t.Definition.Description, InputSchema = t.Definition.InputSchema }.Write(w);
+            w.WriteEndObject();
         }
 
-        return JsonSerializer.Serialize(list, Json.ListToolSpecDto);
+        w.WriteEndArray();
+        return w.ToString();
     }
 
     /// <summary>Runs a tool with its input (a JSON object; empty or null: no arguments) and answers JSON. Never throws.</summary>
     public string Invoke(string name, string? jsonArguments)
     {
+        LastResult = null;
         var tool = _tools.FirstOrDefault(t => t.Name == name);
         if (tool is null)
         {
             return Error("unknown_tool", "There is no tool named “" + name + "”.", null, _tools.Select(t => t.Name).ToArray());
         }
 
-        JsonDocument doc;
+        JsonElement root;
         try
         {
-            doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(jsonArguments) ? "{}" : jsonArguments!);
+            root = JsonElement.Parse(string.IsNullOrWhiteSpace(jsonArguments) ? "{}" : jsonArguments!);
         }
         catch (JsonException ex)
         {
             return Error("bad_json", "The input is not JSON: " + ex.Message, null);
         }
 
-        using (doc)
         {
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            if (root.ValueKind != JsonValueKind.Object)
             {
                 return Error("bad_input", "The input must be a JSON object.", null);
             }
 
-            if (Validate(tool, doc.RootElement) is { } bad)
+            if (Validate(tool, root) is { } bad)
             {
                 return Error("bad_input", bad.Message, bad.Field);
             }
 
             try
             {
-                return tool.Run(new Args(this, doc.RootElement));
+                return tool.Run(new Args(this, root));
             }
             catch (ToolError e)
             {
@@ -122,15 +126,7 @@ public sealed partial class ScheduleTools
     }
 
     internal static string Error(string code, string message, string? field, string[]? tools = null) =>
-        JsonSerializer.Serialize(new ErrorDto { Error = new ErrorBody { Code = code, Message = message, Field = field, Tools = tools } }, Json.ErrorDto);
-
-    // Names and text as they are (not \u escapes, which a model reads as more tokens), snake_case, nulls left out.
-    internal static readonly ToolJsonContext Json = new(new JsonSerializerOptions
-    {
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-    });
+        JsonWriter.Of(new ErrorDto { Error = new ErrorBody { Code = code, Message = message, Field = field, Tools = tools } });
 
     // ---- the tools and their schemas -----------------------------------------------------------------------------------------
 
@@ -183,8 +179,7 @@ public sealed partial class ScheduleTools
 
     private static string Schema(Param[] ps)
     {
-        using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms))
+        var w = new JsonWriter();
         {
             w.WriteStartObject();
             w.WriteString("type", "object");
@@ -259,7 +254,7 @@ public sealed partial class ScheduleTools
             w.WriteEndObject();
         }
 
-        return Encoding.UTF8.GetString(ms.ToArray());
+        return w.ToString();
     }
 
     // The input against the tool's own parameters: no unknown property, each of its type (and enum, and range), the required ones there.

@@ -1,4 +1,8 @@
 using System.Text.Json;
+using JsonElement = System.Text.Json.JsonElement;
+using JsonValueKind = System.Text.Json.JsonValueKind;
+using JsonException = System.Text.Json.JsonException;
+using JsonProperty = System.Text.Json.JsonProperty;
 using Scheduling.Assistant;
 using Scheduling.Timeline;
 using static Scheduling.Demos.Tests.AssistantQueryTests;
@@ -91,6 +95,46 @@ public class AssistantToolTests
         if (schema.TryGetProperty("minimum", out var min) && value.GetDouble() < min.GetDouble()) return path + " below minimum";
         if (schema.TryGetProperty("maximum", out var max) && value.GetDouble() > max.GetDouble()) return path + " above maximum";
         return null;
+    }
+
+    [Fact]
+    public void The_own_json_reader_and_writer_agree_with_System_Text_Json()
+    {
+        // The assistant writes and reads JSON with its own small code (System.Text.Json costs 1.8 MB of WebAssembly): every
+        // answer and schema parses with System.Text.Json, and strings with quotes, escapes, control characters and non-Latin
+        // text come back the same.
+        var text = "Dóra \"Q\" \\ tab\t line\n \u0001 東京 مرحبا 😀";
+        var w = new Scheduling.Assistant.JsonWriter();
+        w.WriteStartObject();
+        w.WriteString("s", text);
+        w.WriteNumber("n", -12.25);
+        w.WriteNumber("i", 3);
+        w.WriteBoolean("b", true);
+        w.Ints("a", [1, 2]);
+        w.WriteRaw("r", "{\"x\":[]}");
+        w.WriteEndObject();
+        var json = w.ToString();
+        using var doc = JsonDocument.Parse(json);
+        Assert.Equal(text, doc.RootElement.GetProperty("s").GetString());
+        Assert.Equal(-12.25, doc.RootElement.GetProperty("n").GetDouble());
+        Assert.Equal(3, doc.RootElement.GetProperty("i").GetInt32());
+        Assert.Contains("東京", json);
+        var back = Scheduling.Assistant.JsonElement.Parse(json);
+        Assert.True(back.TryGetProperty("s", out var s));
+        Assert.Equal(text, s.GetString());
+        Assert.True(back.TryGetProperty("n", out var n));
+        Assert.Equal(-12.25, n.GetDouble());
+        Assert.True(back.TryGetProperty("a", out var a));
+        Assert.Equal([1, 2], a.EnumerateArray().Select(x => x.GetInt32()));
+        // \u escapes, with a surrogate pair, read back.
+        var esc = Scheduling.Assistant.JsonElement.Parse("[\"\\u00f3\\ud83d\\ude00\", 1e2, false, null, {}]");
+        var items = esc.EnumerateArray().ToList();
+        Assert.Equal("ó😀", items[0].GetString());
+        Assert.Equal(100, items[1].GetDouble());
+        foreach (var bad in new[] { "{", "[1,]", "{\"a\" 1}", "\"x", "tru", "01x", "{\"a\":1} x", "" })
+        {
+            Assert.Throws<Scheduling.Assistant.JsonException>(() => Scheduling.Assistant.JsonElement.Parse(bad));
+        }
     }
 
     [Fact]
@@ -339,7 +383,7 @@ public class AssistantToolTests
         Assert.False(r.Understood);
         Assert.Null(r.Tool);
         Assert.Equal("I could not read that. Try one of these:", r.Message);
-        Assert.Contains("What is Ana doing next week", r.Suggestions);
+        Assert.Contains("What is Ana doing this week", r.Suggestions);
         Assert.Contains("Free two hours for Ana and Ben this week", r.Suggestions);
         Assert.Contains(r.Suggestions, s => s.StartsWith("Why is Testing late", StringComparison.Ordinal));
         // Each suggestion reads.

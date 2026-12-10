@@ -22,7 +22,7 @@
   }
 }
 
-.asst-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 4; pointer-events: none; }
+.asst-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 3; pointer-events: none; }
 .asst-layer > * { position: absolute; box-sizing: border-box; }
 .asst-ghost {
   border: 2px dashed var(--tl-proposal); border-radius: 6px; background: var(--tl-proposal-fill);

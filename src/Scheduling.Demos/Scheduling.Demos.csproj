@@ -26,6 +26,8 @@
     <ProjectReference Include="../Scheduling.Export/Scheduling.Export.csproj" />
     <!-- 0.8.0: the calendar demos (week, day and month views). -->
     <ProjectReference Include="../Scheduling.Calendar/Scheduling.Calendar.csproj" />
+    <!-- 0.9.0: the assistant demos (questions, proposals, tools for a model). -->
+    <ProjectReference Include="../Scheduling.Assistant/Scheduling.Assistant.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The server demo runs the server sample's own contract and scheduler, locally. -->

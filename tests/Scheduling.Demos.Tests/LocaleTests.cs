@@ -1,3 +1,4 @@
+using Scheduling.Assistant;
 using Scheduling.Calendar;
 using Scheduling.Locales;
 using Scheduling.Timeline;
@@ -34,6 +35,8 @@ public class LocaleTests
         // live in Scheduling.Calendar, so the timeline alone does not carry them).
         var calendar = Enum.GetValues<CalendarText>().Length;
         Assert.Equal(calendar, CalendarWords.English.Length);
+        Assert.Equal(Enum.GetValues<AssistantText>().Length, AssistantWords.English.Length);
+        Assert.Equal(count + calendar, AssistantWords.Offset);
         Assert.Equal(count, CalendarWords.Offset);
         foreach (var l in TimelineLocales.All)
         {
@@ -42,7 +45,21 @@ public class LocaleTests
             Assert.Equal(12, l.Months.Length);
             Assert.Equal(12, l.ShortMonths.Length);
             Assert.Equal(2, l.AmPm.Length);
-            Assert.Equal(l.Name == "en" ? count : count + calendar, l.Words.Length);
+            // 0.9.0: and the assistant's words after the calendar's.
+            Assert.Equal(l.Name == "en" ? count : count + calendar + AssistantWords.English.Length, l.Words.Length);
+            Assert.True(l.Name == "en" || AssistantWords.Complete(l), l.Name + " lacks assistant words");
+            foreach (var t in Enum.GetValues<AssistantText>())
+            {
+                var w = AssistantWords.Of(l, t);
+                var en = AssistantWords.English[(int)t];
+                Assert.False(string.IsNullOrWhiteSpace(w), l.Name + " " + t + " is empty");
+                for (var i = 0; i < 4; i++)
+                {
+                    var p = "{" + i + "}";
+                    Assert.True(en.Contains(p) == w.Contains(p), l.Name + " " + t + ": " + p + " in \"" + w + "\"");
+                }
+            }
+
             Assert.True(l.Name == "en" || CalendarWords.Complete(l), l.Name + " lacks calendar words");
             foreach (var t in Enum.GetValues<CalendarText>())
             {
@@ -108,6 +125,25 @@ public class LocaleTests
                 foreach (var word in System.Text.RegularExpressions.Regex.Split(w.ToLowerInvariant(), @"[^\p{L}]+"))
                 {
                     Assert.False(tell.Contains(word) && !(word == "of" && l.Name == "nl") && !(word == "start" && l.Name == "sv"), l.Name + " " + t + " has English (" + word + "): " + w);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void No_english_is_left_in_the_assistant_words()
+    {
+        HashSet<string> tell = ["the", "of", "and", "to", "it", "its", "with", "this", "from", "event", "events", "moved", "added", "removed", "nothing", "free", "time", "conflicts", "waits", "work", "is", "no"];
+        foreach (var l in TimelineLocales.All.Where(l => l.Name != "en"))
+        {
+            foreach (var t in Enum.GetValues<AssistantText>())
+            {
+                var w = AssistantWords.Of(l, t);
+                Assert.False(w == AssistantWords.English[(int)t] && w != "Conflict: {0}", l.Name + " " + t + " is still English: " + w);
+                foreach (var word in System.Text.RegularExpressions.Regex.Split(w.ToLowerInvariant(), @"[^\p{L}]+"))
+                {
+                    Assert.False(tell.Contains(word) && !(word == "of" && l.Name == "nl") && !(word == "is" && l.Name == "nl") && !(word == "no" && l.Name is "es" or "it" or "pt"),
+                        l.Name + " " + t + " has English (" + word + "): " + w);
                 }
             }
         }

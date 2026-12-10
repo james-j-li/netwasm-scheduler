@@ -32,11 +32,12 @@ public static class DemoCatalog
     public const string Repeating = "Repeating";
     public const string TimeAndLanguage = "Time and language";
     public const string Calendars = "Calendar";
+    public const string Assistant = "Assistant";
 
     private static FeatureDemo[]? s_all;
 
     /// <summary>The groups, in order.</summary>
-    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation, Touch, Callbacks, Limits, Sources, ExternalDrag, ImportExport, Repeating, TimeAndLanguage, Calendars];
+    public static IReadOnlyList<string> Groups { get; } = [Editing, Look, Links, Rules, RichEvents, Work, Engine, Grid, Navigation, Touch, Callbacks, Limits, Sources, ExternalDrag, ImportExport, Repeating, TimeAndLanguage, Calendars, Assistant];
 
     /// <summary>Every demo, in order: by group, then as the group lists them.</summary>
     public static IReadOnlyList<FeatureDemo> All => s_all ??=
@@ -61,6 +62,7 @@ public static class DemoCatalog
         .. ZoneDemos.All(),
         .. LanguageDemos.All(),
         .. CalendarViewDemos.All(),
+        .. AssistantDemos.All(),
     ];
 
     /// <summary>The demo with this id, or null.</summary>
@@ -98,6 +100,7 @@ public static class DemoCatalog
         Repeating => "Events that repeat: weekly patterns that never end, rules with exclusions, an edit of one, the following or all, and calendar files with repeats.",
         TimeAndLanguage => "Schedules kept in UTC and shown in a time zone, two zones in the header, daylight saving days, languages, the week and the clock, and right to left.",
         Calendars => "Week, day and month views on the timeline's own model: one selection, one undo, the same rules and hooks; an all-day strip, events side by side, “+n more”, week numbers and phones.",
+        Assistant => "Questions and proposals over a schedule, with no model inside: find events, free time, load and conflicts, why an event sits where it does, a change previewed as ghosts and accepted as one undo step, and tools a host hands its own model.",
         _ => "",
     };
 

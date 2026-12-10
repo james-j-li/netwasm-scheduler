@@ -53,8 +53,8 @@ public sealed partial class ScheduleAssistant
         return result;
     }
 
-    // "Tue 8 Dec 10:00 to 12:00" (the end's day when it is another).
-    internal string Span(DateTime s, DateTime e)
+    /// <summary>A stretch of time in the locale's words ("Tue 8 Dec 10:00 to 12:00"; the end's day when it is another day).</summary>
+    public string Span(DateTime s, DateTime e)
     {
         var ds = Schedule.ToDisplay(s);
         var de = Schedule.ToDisplay(e);

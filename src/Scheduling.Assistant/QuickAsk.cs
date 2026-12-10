@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using Scheduling.Timeline;
 
 namespace Scheduling.Assistant;
@@ -103,7 +102,7 @@ public sealed class QuickAskWords
     /// <summary>The ready questions of <see cref="QuickAsk.Suggestions(ScheduleAssistant)"/>: {0} a person, {1} another, {2} an event, {3} a day.</summary>
     public string[] Examples { get; init; } =
     [
-        "What is {0} doing next week",
+        "What is {0} doing this week",
         "Free two hours for {0} and {1} this week",
         "Late tasks",
         "Conflicts today",
@@ -464,20 +463,16 @@ public static class QuickAsk
             return new QuickAskResult { Message = w.NotUnderstood, Suggestions = Suggestions(_a, w) };
         }
 
-        private static QuickAskResult Call(string tool, Action<Utf8JsonWriter> args)
+        private static QuickAskResult Call(string tool, Action<JsonWriter> args)
         {
-            using var ms = new MemoryStream();
-            using (var j = new Utf8JsonWriter(ms, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
-            {
-                j.WriteStartObject();
-                args(j);
-                j.WriteEndObject();
-            }
-
-            return new QuickAskResult { Understood = true, Tool = tool, Arguments = Encoding.UTF8.GetString(ms.ToArray()) };
+            var j = new JsonWriter();
+            j.WriteStartObject();
+            args(j);
+            j.WriteEndObject();
+            return new QuickAskResult { Understood = true, Tool = tool, Arguments = j.ToString() };
         }
 
-        private void Dates(Utf8JsonWriter j, DateTime? from, DateTime? to)
+        private void Dates(JsonWriter j, DateTime? from, DateTime? to)
         {
             if (from is DateTime f)
             {
@@ -490,7 +485,7 @@ public static class QuickAsk
             }
         }
 
-        private void Names(Utf8JsonWriter j, string name, List<int> resources)
+        private void Names(JsonWriter j, string name, List<int> resources)
         {
             if (resources.Count == 0)
             {
