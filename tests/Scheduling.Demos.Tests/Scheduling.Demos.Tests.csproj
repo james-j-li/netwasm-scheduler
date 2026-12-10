@@ -27,6 +27,7 @@
     <Compile Include="../../src/Scheduling.Export/*.cs" Exclude="../../src/Scheduling.Export/ExportJs.cs" Link="Export/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.TimeZones/*.cs" Exclude="../../src/Scheduling.TimeZones/ZonesJs.cs" Link="TimeZones/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Calendar/*.cs" Exclude="../../src/Scheduling.Calendar/CalendarView*.cs;../../src/Scheduling.Calendar/CalendarJs.cs" Link="Calendar/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Scheduling.Assistant/*.cs" Link="Assistant/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Locales/*.cs" Link="Locales/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Demos/*.cs" Link="Demos/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scheduling.Demos/Demos/*.cs" Link="Demos/Demos/%(Filename)%(Extension)" />
