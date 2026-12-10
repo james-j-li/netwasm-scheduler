@@ -187,6 +187,11 @@ public sealed class MyScheduleModel
     private Dictionary<string, Seen> _seen = new();
     private DateTime _lastLooked;
 
+    // The stretch of time the person had seen at their last look: an event outside it (days loaded later, a month not looked
+    // at) is not "new", and one gone from outside the days shown now is not "removed" (a source let it go).
+    private DateTime _seenFrom = DateTime.MaxValue;
+    private DateTime _seenTo = DateTime.MinValue;
+
     /// <summary>My schedule over the planner's timeline model (shared selection, undo, hooks and rules).</summary>
     public MyScheduleModel(TimelineModel timeline, MyScheduleOptions options)
     {
@@ -670,13 +675,7 @@ public sealed class MyScheduleModel
     /// <summary>Everything as it is now counts as seen (kept in the cache): the marks go.</summary>
     public void MarkSeen()
     {
-        _seen = new Dictionary<string, Seen>();
-        foreach (var e in _mine.Value.Events)
-        {
-            _seen[KeyOf(e)] = new Seen(e.Start, e.End, e.Name);
-        }
-
-        _lastLooked = NowTime();
+        SeeAll();
         SaveSeen();
         Status.Value = Word(MyText.AllSeen);
     }
@@ -1260,6 +1259,7 @@ public sealed class MyScheduleModel
     {
         var list = new List<MyChange>();
         var from = Back(Shown(NowTime()).Date);
+        var (shownFrom, shownTo) = ShownRange();
         var keys = new HashSet<string>();
         foreach (var e in mine.Events)
         {
@@ -1267,7 +1267,7 @@ public sealed class MyScheduleModel
             keys.Add(key);
             if (!_seen.TryGetValue(key, out var was))
             {
-                if (e.End >= from)
+                if (e.End >= from && e.Start >= _seenFrom && e.Start < _seenTo)
                 {
                     list.Add(new MyChange(MyChangeKind.New, e.Id, key, e.Name, null, null));
                 }
@@ -1280,7 +1280,7 @@ public sealed class MyScheduleModel
 
         foreach (var kv in _seen)
         {
-            if (!keys.Contains(kv.Key) && kv.Value.End >= from)
+            if (!keys.Contains(kv.Key) && kv.Value.End >= from && kv.Value.Start >= shownFrom && kv.Value.Start < shownTo)
             {
                 list.Add(new MyChange(MyChangeKind.Removed, -1, kv.Key, kv.Value.Name, kv.Value.Start, kv.Value.End));
             }
@@ -1292,7 +1292,23 @@ public sealed class MyScheduleModel
         DateTime Soonest(MyChange c) => c.EventId >= 0 ? Schedule.Events[c.EventId].Start : c.OldStart ?? DateTime.MaxValue;
     }
 
-    // ---- the cache: "v1\t<last looked ticks>" then "<key>\t<start ticks>\t<end ticks>\t<name>" a line --------------------------
+    // Everything known now counts as seen, over the stretch it covers.
+    private void SeeAll()
+    {
+        _seen = new Dictionary<string, Seen>();
+        _seenFrom = DateTime.MaxValue;
+        _seenTo = DateTime.MinValue;
+        foreach (var e in _mine.Value.Events)
+        {
+            _seen[KeyOf(e)] = new Seen(e.Start, e.End, e.Name);
+            _seenFrom = e.Start < _seenFrom ? e.Start : _seenFrom;
+            _seenTo = e.End > _seenTo ? e.End : _seenTo;
+        }
+
+        _lastLooked = NowTime();
+    }
+
+    // ---- the cache: "v1\t<last looked>\t<seen from>\t<seen to>" (ticks) then "<key>\t<start ticks>\t<end ticks>\t<name>" a line --------------------------
 
     private string CacheKey => Options.CacheKey + ":" + TimeText.Int(ResourceId);
 
@@ -1302,18 +1318,19 @@ public sealed class MyScheduleModel
         if (text is null || !text.StartsWith("v1\t", StringComparison.Ordinal))
         {
             // The first look: everything there is now counts as seen.
-            foreach (var e in _mine.Value.Events)
-            {
-                _seen[KeyOf(e)] = new Seen(e.Start, e.End, e.Name);
-            }
-
-            _lastLooked = NowTime();
+            SeeAll();
             SaveSeen();
             return;
         }
 
         var lines = text.Split('\n');
-        _lastLooked = new DateTime(ParseLong(lines[0].Substring(3)));
+        var head = lines[0].Split('\t');
+        _lastLooked = new DateTime(ParseLong(head[1]));
+        if (head.Length >= 4)
+        {
+            _seenFrom = new DateTime(ParseLong(head[2]));
+            _seenTo = new DateTime(ParseLong(head[3]));
+        }
         for (var i = 1; i < lines.Length; i++)
         {
             var p = lines[i].Split('\t');
@@ -1333,7 +1350,7 @@ public sealed class MyScheduleModel
         }
 
         var sb = new System.Text.StringBuilder();
-        sb.Append("v1\t").Append(TimeText.Int(_lastLooked.Ticks));
+        sb.Append("v1\t").Append(TimeText.Int(_lastLooked.Ticks)).Append('\t').Append(TimeText.Int(_seenFrom.Ticks)).Append('\t').Append(TimeText.Int(_seenTo.Ticks));
         foreach (var kv in _seen)
         {
             sb.Append('\n').Append(kv.Key).Append('\t').Append(TimeText.Int(kv.Value.Start.Ticks)).Append('\t')

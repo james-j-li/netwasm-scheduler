@@ -382,5 +382,64 @@ internal static class PortugueseWords
         Recusado: {0}
         Não há proposta para aceitar
         Proposto
+        Minha agenda
+        A seguir
+        Começa em {0}
+        Termina em {0}
+        Em andamento
+        Livre {0}
+        Nada marcado
+        Nada mais hoje
+        Nada neste dia
+        Dia de folga
+        Ausência
+        Aguardando resposta
+        Aprovado
+        Recusado
+        Começar
+        Concluído
+        “{0}” começado
+        “{0}” concluído
+        “{0}” com {1}% feito
+        Nota
+        Nota salva para “{0}”
+        Salvar
+        Cancelar
+        Fechar
+        Pedir troca
+        Troca pedida para “{0}”
+        Troca: {0}
+        Entendi
+        Visto: “{0}”
+        Novo
+        Movido
+        Antes {0}
+        Removido: “{0}”
+        1 mudança desde a sua última visita
+        {0} mudanças desde a sua última visita
+        Nenhuma mudança desde a sua última visita
+        Marcar tudo como visto
+        Todas as mudanças vistas
+        Pedir ausência
+        Motivo
+        Enviar
+        Ausência pedida: {0}
+        {0} ocupadas
+        Semana anterior
+        Próxima semana
+        Mês anterior
+        Próximo mês
+        Agenda
+        3 dias
+        Progresso
+        De
+        Até
+        “{0}” começa em {1}
+        Agora
+        Com {0}
+        Encerrado
+        {0}: {1}
+        Hoje, a semana e o mês. Deslize a faixa da semana para mudar de semana; toque num evento para ver o que pode fazer.
+        Não permitido: “{0}”
         """, dayMonth: "{d} de {m}");
 }

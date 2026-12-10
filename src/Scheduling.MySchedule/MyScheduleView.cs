@@ -51,7 +51,6 @@ public sealed class MyScheduleView(MyScheduleModel model) : Component
             MyJs.Attach(handle, _key, Command);
             MyJs.StartTimer(_key, _ => m.Tick());
             m.Tick();
-            MyJs.Reveal(_key, ".my-now");
         });
         OnCleanup(() =>
         {

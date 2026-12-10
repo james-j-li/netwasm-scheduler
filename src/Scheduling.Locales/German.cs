@@ -382,5 +382,64 @@ internal static class GermanWords
         Abgelehnt: {0}
         Es gibt keinen Vorschlag zum Annehmen
         Vorgeschlagen
+        Mein Plan
+        Als Nächstes
+        Beginnt in {0}
+        Endet in {0}
+        Läuft
+        Frei {0}
+        Nichts geplant
+        Heute nichts mehr
+        An diesem Tag nichts
+        Freier Tag
+        Urlaub
+        Wartet auf Antwort
+        Genehmigt
+        Abgelehnt
+        Beginnen
+        Erledigt
+        „{0}“ begonnen
+        „{0}“ erledigt
+        „{0}“ zu {1} % erledigt
+        Notiz
+        Notiz zu „{0}“ gespeichert
+        Speichern
+        Abbrechen
+        Schließen
+        Tausch anfragen
+        Tausch für „{0}“ angefragt
+        Tausch: {0}
+        Verstanden
+        Gesehen: „{0}“
+        Neu
+        Verschoben
+        Vorher {0}
+        Entfällt: „{0}“
+        1 Änderung seit deinem letzten Blick
+        {0} Änderungen seit deinem letzten Blick
+        Keine Änderungen seit deinem letzten Blick
+        Alle als gesehen markieren
+        Alle Änderungen gesehen
+        Urlaub beantragen
+        Grund
+        Senden
+        Urlaub beantragt: {0}
+        {0} verplant
+        Vorige Woche
+        Nächste Woche
+        Voriger Monat
+        Nächster Monat
+        Agenda
+        3 Tage
+        Fortschritt
+        Von
+        Bis
+        „{0}“ beginnt in {1}
+        Jetzt
+        Mit {0}
+        Vorbei
+        {0}: {1}
+        Heute, die Woche und der Monat. Wische über die Wochenleiste, um die Woche zu wechseln; tippe auf einen Termin, um zu sehen, was du tun kannst.
+        Nicht erlaubt: „{0}“
         """, dayMonth: "{d}. {m}", dayTick: "{w} {d}.");
 }

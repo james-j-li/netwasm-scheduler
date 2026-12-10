@@ -382,5 +382,64 @@ internal static class ItalianWords
         Rifiutato: {0}
         Non c’è nessuna proposta da accettare
         Proposto
+        La mia agenda
+        Prossimo
+        Inizia tra {0}
+        Finisce tra {0}
+        In corso
+        Libero {0}
+        Niente in programma
+        Nient’altro oggi
+        Niente in questo giorno
+        Giorno libero
+        Assenza
+        In attesa di risposta
+        Approvato
+        Rifiutato
+        Inizia
+        Fatto
+        «{0}» iniziato
+        «{0}» finito
+        «{0}» al {1}%
+        Nota
+        Nota salvata per «{0}»
+        Salva
+        Annulla
+        Chiudi
+        Chiedi uno scambio
+        Scambio chiesto per «{0}»
+        Scambio: {0}
+        Ho capito
+        Visto: «{0}»
+        Nuovo
+        Spostato
+        Prima {0}
+        Rimosso: «{0}»
+        1 modifica dall’ultima visita
+        {0} modifiche dall’ultima visita
+        Nessuna modifica dall’ultima visita
+        Segna tutto come visto
+        Tutte le modifiche viste
+        Chiedi un’assenza
+        Motivo
+        Invia
+        Assenza chiesta: {0}
+        {0} occupate
+        Settimana precedente
+        Settimana successiva
+        Mese precedente
+        Mese successivo
+        Agenda
+        3 giorni
+        Avanzamento
+        Dal
+        Al
+        «{0}» inizia tra {1}
+        Adesso
+        Con {0}
+        Passato
+        {0}: {1}
+        Oggi, la settimana e il mese. Scorri la striscia della settimana per cambiarla; tocca un evento per vedere cosa puoi fare.
+        Non consentito: «{0}»
         """);
 }

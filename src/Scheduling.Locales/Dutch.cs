@@ -382,5 +382,64 @@ internal static class DutchWords
         Afgewezen: {0}
         Er is geen voorstel om te aanvaarden
         Voorgesteld
+        Mijn rooster
+        Hierna
+        Begint over {0}
+        Eindigt over {0}
+        Bezig
+        Vrij {0}
+        Niets gepland
+        Vandaag niets meer
+        Niets op deze dag
+        Vrije dag
+        Verlof
+        Wacht op antwoord
+        Goedgekeurd
+        Afgewezen
+        Beginnen
+        Klaar
+        ‘{0}’ begonnen
+        ‘{0}’ klaar
+        ‘{0}’ voor {1}% klaar
+        Notitie
+        Notitie opgeslagen bij ‘{0}’
+        Opslaan
+        Annuleren
+        Sluiten
+        Ruil vragen
+        Ruil gevraagd voor ‘{0}’
+        Ruil: {0}
+        Begrepen
+        Gezien: ‘{0}’
+        Nieuw
+        Verplaatst
+        Eerst {0}
+        Vervallen: ‘{0}’
+        1 wijziging sinds je laatste bezoek
+        {0} wijzigingen sinds je laatste bezoek
+        Geen wijzigingen sinds je laatste bezoek
+        Alles als gezien markeren
+        Alle wijzigingen gezien
+        Verlof aanvragen
+        Reden
+        Versturen
+        Verlof aangevraagd: {0}
+        {0} ingepland
+        Vorige week
+        Volgende week
+        Vorige maand
+        Volgende maand
+        Agenda
+        3 dagen
+        Voortgang
+        Van
+        Tot
+        ‘{0}’ begint over {1}
+        Nu
+        Met {0}
+        Voorbij
+        {0}: {1}
+        Vandaag, de week en de maand. Veeg over de weekstrook om van week te wisselen; tik op een afspraak om te zien wat je kunt doen.
+        Niet toegestaan: ‘{0}’
         """);
 }

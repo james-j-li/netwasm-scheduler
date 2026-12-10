@@ -382,5 +382,64 @@ internal static class SwedishWords
         Avböjt: {0}
         Det finns inget förslag att godkänna
         Föreslaget
+        Mitt schema
+        Härnäst
+        Börjar om {0}
+        Slutar om {0}
+        Pågår
+        Ledig {0}
+        Inget inbokat
+        Inget mer i dag
+        Inget den här dagen
+        Ledig dag
+        Ledighet
+        Väntar på svar
+        Godkänd
+        Nekad
+        Börja
+        Klar
+        ”{0}” påbörjad
+        ”{0}” klar
+        ”{0}” är {1} % klar
+        Anteckning
+        Anteckning sparad för ”{0}”
+        Spara
+        Avbryt
+        Stäng
+        Be om byte
+        Bad om byte av ”{0}”
+        Byte: {0}
+        Uppfattat
+        Sett: ”{0}”
+        Ny
+        Flyttad
+        Förut {0}
+        Borttagen: ”{0}”
+        1 ändring sedan du tittade sist
+        {0} ändringar sedan du tittade sist
+        Inga ändringar sedan du tittade sist
+        Markera allt som sett
+        Alla ändringar sedda
+        Be om ledighet
+        Anledning
+        Skicka
+        Bad om ledighet: {0}
+        {0} inbokat
+        Förra veckan
+        Nästa vecka
+        Förra månaden
+        Nästa månad
+        Agenda
+        3 dagar
+        Framsteg
+        Från
+        Till
+        ”{0}” börjar om {1}
+        Nu
+        Med {0}
+        Slut
+        {0}: {1}
+        I dag, veckan och månaden. Svep över veckoremsan för att byta vecka; tryck på en händelse för att se vad du kan göra.
+        Inte tillåtet: ”{0}”
         """);
 }

@@ -382,5 +382,64 @@ internal static class FrenchWords
         Refusé : {0}
         Il n’y a pas de proposition à accepter
         Proposé
+        Mon planning
+        À suivre
+        Commence dans {0}
+        Se termine dans {0}
+        En cours
+        Libre {0}
+        Rien de prévu
+        Plus rien aujourd’hui
+        Rien ce jour-là
+        Jour de repos
+        Congé
+        En attente de réponse
+        Approuvé
+        Refusé
+        Commencer
+        Terminé
+        « {0} » commencé
+        « {0} » terminé
+        « {0} » fait à {1} %
+        Note
+        Note enregistrée pour « {0} »
+        Enregistrer
+        Annuler
+        Fermer
+        Demander un échange
+        Échange demandé pour « {0} »
+        Échange : {0}
+        Compris
+        Vu : « {0} »
+        Nouveau
+        Déplacé
+        Avant : {0}
+        Supprimé : « {0} »
+        1 changement depuis votre dernière visite
+        {0} changements depuis votre dernière visite
+        Aucun changement depuis votre dernière visite
+        Tout marquer comme vu
+        Tous les changements vus
+        Demander un congé
+        Motif
+        Envoyer
+        Congé demandé : {0}
+        {0} réservées
+        Semaine précédente
+        Semaine suivante
+        Mois précédent
+        Mois suivant
+        Agenda
+        3 jours
+        Avancement
+        Du
+        Au
+        « {0} » commence dans {1}
+        Maintenant
+        Avec {0}
+        Passé
+        {0} : {1}
+        Aujourd’hui, la semaine et le mois. Balayez la bande de la semaine pour changer de semaine ; touchez un événement pour voir ce que vous pouvez faire.
+        Non autorisé : « {0} »
         """);
 }

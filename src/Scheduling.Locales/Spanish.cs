@@ -382,5 +382,64 @@ internal static class SpanishWords
         Rechazado: {0}
         No hay ninguna propuesta que aceptar
         Propuesto
+        Mi agenda
+        A continuación
+        Empieza en {0}
+        Termina en {0}
+        En curso
+        Libre {0}
+        Nada previsto
+        Nada más hoy
+        Nada este día
+        Día libre
+        Ausencia
+        Esperando respuesta
+        Aprobado
+        Rechazado
+        Empezar
+        Hecho
+        «{0}» empezado
+        «{0}» terminado
+        «{0}» al {1} %
+        Nota
+        Nota guardada para «{0}»
+        Guardar
+        Cancelar
+        Cerrar
+        Pedir un cambio
+        Cambio pedido para «{0}»
+        Cambio: {0}
+        Entendido
+        Visto: «{0}»
+        Nuevo
+        Movido
+        Antes {0}
+        Eliminado: «{0}»
+        1 cambio desde tu última visita
+        {0} cambios desde tu última visita
+        Ningún cambio desde tu última visita
+        Marcar todo como visto
+        Todos los cambios vistos
+        Pedir una ausencia
+        Motivo
+        Enviar
+        Ausencia pedida: {0}
+        {0} ocupadas
+        Semana anterior
+        Semana siguiente
+        Mes anterior
+        Mes siguiente
+        Agenda
+        3 días
+        Progreso
+        Desde
+        Hasta
+        «{0}» empieza en {1}
+        Ahora
+        Con {0}
+        Pasado
+        {0}: {1}
+        Hoy, la semana y el mes. Desliza la franja de la semana para cambiar de semana; toca un evento para ver qué puedes hacer.
+        No permitido: «{0}»
         """, dayMonth: "{d} {m}");
 }
