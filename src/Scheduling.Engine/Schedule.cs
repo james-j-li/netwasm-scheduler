@@ -23,7 +23,7 @@ namespace Scheduling;
 /// <para>Not thread-safe. Pure .NET with no browser in it: the same class schedules in the
 /// WebAssembly timeline and on a server, with identical results.</para>
 /// </remarks>
-public sealed class Schedule
+public sealed partial class Schedule
 {
     private readonly List<Resource> _resources = new();
     private int _removedResources;

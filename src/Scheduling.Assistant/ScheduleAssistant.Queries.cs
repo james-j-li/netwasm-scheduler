@@ -351,12 +351,29 @@ public sealed partial class ScheduleAssistant
     // Every conflict, worked out once per revision (and language).
     private List<ScheduleConflict> AllConflicts()
     {
-        if (_conflicts is not null && _conflictRevision == Schedule.Revision && ReferenceEquals(_conflictLocale, Locale))
+        if (!ConflictsCurrent())
         {
-            return _conflicts;
+            foreach (var _ in ConflictSteps())
+            {
+            }
+        }
+
+        return _conflicts!;
+    }
+
+    private bool ConflictsCurrent() => _conflicts is not null && _conflictRevision == Schedule.Revision && ReferenceEquals(_conflictLocale, Locale);
+
+    // 0.9.1: AllConflicts a piece at a time (a proposal worked out a slice a frame), pausing every few hundred events.
+    internal IEnumerable<double> ConflictSteps()
+    {
+        if (ConflictsCurrent())
+        {
+            yield break;
         }
 
         var list = new List<ScheduleConflict>();
+        var rows = Schedule.Resources.Count;
+        var seen = 0;
 
         // Overlaps, per resource: a sweep over the busy pieces of the events on it.
         var found = new List<ScheduledEvent>();
@@ -369,6 +386,13 @@ public sealed partial class ScheduleAssistant
 
             found.Clear();
             var on = Schedule.EventsOn(r);
+            seen += on.Count;
+            if (seen >= 512)
+            {
+                seen = 0;
+                yield return 0.4 * r / rows;
+            }
+
             foreach (var e in on)
             {
                 if (!e.IsMilestone && e.ConflictOn(r))
@@ -394,8 +418,16 @@ public sealed partial class ScheduleAssistant
             }
         }
 
-        foreach (var e in Schedule.Events)
+        var events = Schedule.Events;
+        var count = events.Count;
+        for (var n = 0; n < count; n++)
         {
+            var e = events[n];
+            if (n % 512 == 511)
+            {
+                yield return 0.4 + 0.5 * n / count;
+            }
+
             if (e.IsRemoved)
             {
                 continue;
@@ -439,7 +471,6 @@ public sealed partial class ScheduleAssistant
         _conflicts = list;
         _conflictRevision = Schedule.Revision;
         _conflictLocale = Locale;
-        return list;
     }
 
     internal bool OutsideValid(DateTime s, DateTime e) =>

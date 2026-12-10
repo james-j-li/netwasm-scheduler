@@ -129,7 +129,9 @@ public sealed class ProposalPreview
             _ = m.Layout.Value;
             _ = m.Revision.Value;
             _ = m.RowList.Value;
-            AssistantJs.Draw("[data-tl=\"" + TimeText.Int(m.InstanceKey) + "\"]", ".tl-body", TimelineBoxes(m), false);
+            // 0.9.1: only the ghosts in the rendered window (the screen and a chunk around it, as the bars), so a proposal of
+            // hundreds of events draws a few dozen; a scroll into new chunks draws the ones there.
+            AssistantJs.Draw("[data-tl=\"" + TimeText.Int(m.InstanceKey) + "\"]", ".tl-body", TimelineBoxes(m, m.Rendered.Value), false);
         }
         else if (_calendar is { } c)
         {
@@ -175,11 +177,15 @@ public sealed class ProposalPreview
             .Append(TimeText.Num(h, 1)).Append('\u001f').Append(classes).Append('\u001f').Append(text.Replace('\n', ' ')).Append('\n');
     }
 
-    // The ghosts on the timeline: in body pixels, from the axis (X) and the rows (RowTop).
-    internal string TimelineBoxes(TimelineModel m)
+    // The ghosts on the timeline: in body pixels, from the axis (X) and the rows (RowTop). With a window (the timeline's
+    // rendered rows and x range), only those in it; without one (not on screen yet), all.
+    internal string TimelineBoxes(TimelineModel m, RenderWindow window = default)
     {
         var b = new StringBuilder();
         var d = m.Metrics;
+        var all = window.RowEnd <= window.RowStart || window.X1 <= window.X0;
+        bool In(int resourceId, double x0, double x1) =>
+            all || (m.RowOf(resourceId) is var row && row >= window.RowStart && row < window.RowEnd && x1 >= window.X0 && x0 <= window.X1);
         foreach (var c in Proposal.Changes)
         {
             var cls = c.KnockOn ? "asst-ghost knock" : "asst-ghost";
@@ -187,6 +193,13 @@ public sealed class ProposalPreview
             {
                 var x = m.X(a.Start);
                 var w = m.X(a.End) - x;
+                var left = c.Before is { } bw && bw.ResourceId == a.ResourceId ? Math.Min(x, m.X(bw.Start)) : x;
+                var right = c.Before is { } be && be.ResourceId == a.ResourceId ? Math.Max(x + Math.Max(6, w), m.X(be.End)) : x + Math.Max(6, w);
+                if (!In(a.ResourceId, left - d.Bar, right + d.Bar))
+                {
+                    continue;
+                }
+
                 var y = top + d.Padding;
                 if (a.End == a.Start)
                 {
@@ -213,6 +226,11 @@ public sealed class ProposalPreview
             else if (c.After is null && c.Before is { } gone && m.RowTop(gone.ResourceId) is var top0 and >= 0)
             {
                 var x = m.X(gone.Start);
+                if (!In(gone.ResourceId, x, Math.Max(x + 6, m.X(gone.End))))
+                {
+                    continue;
+                }
+
                 Box(b, x, top0 + d.Padding, Math.Max(6, m.X(gone.End) - x), d.Bar, "asst-ghost gone", c.Name);
             }
         }

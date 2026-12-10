@@ -12,42 +12,10 @@ public sealed partial class ScheduleAssistant
     public Proposal? FindProposal(string id) => _proposals.FirstOrDefault(p => p.Id == id);
 
     /// <summary>Moves an event to start at <paramref name="newStart"/> (its "not before"), on <paramref name="resourceId"/> if given.</summary>
-    public Proposal ProposeMove(int eventId, DateTime newStart, int? resourceId = null)
-    {
-        if (!Live(eventId))
-        {
-            return Nothing(ProposalKind.Move, F(AssistantText.NoSuchEvent, TimeText.Int(eventId)));
-        }
-
-        var e = Schedule.Events[eventId];
-        var res = resourceId ?? e.ResourceId;
-        if (!LiveResource(res))
-        {
-            return Nothing(ProposalKind.Move, F(AssistantText.NoSuchResource, TimeText.Int(res)));
-        }
-
-        var label = F(AssistantText.ProposeMove, e.Name, When(newStart));
-        return Work(ProposalKind.Move, label, new[] { eventId }, Check(EditKind.Move, e, newStart, res, e.Work), h => h.Move(eventId, newStart, res));
-    }
+    public Proposal ProposeMove(int eventId, DateTime newStart, int? resourceId = null) => Work(MoveAsk(eventId, newStart, resourceId));
 
     /// <summary>Gives an event to another resource, at the same time.</summary>
-    public Proposal ProposeReassign(int eventId, int resourceId)
-    {
-        if (!Live(eventId))
-        {
-            return Nothing(ProposalKind.Reassign, F(AssistantText.NoSuchEvent, TimeText.Int(eventId)));
-        }
-
-        if (!LiveResource(resourceId))
-        {
-            return Nothing(ProposalKind.Reassign, F(AssistantText.NoSuchResource, TimeText.Int(resourceId)));
-        }
-
-        var e = Schedule.Events[eventId];
-        var label = F(AssistantText.ProposeReassign, e.Name, ResourceName(resourceId));
-        var from = e.ResourceId;
-        return Work(ProposalKind.Reassign, label, new[] { eventId }, Check(EditKind.Move, e, e.Start, resourceId, e.Work), h => h.Reassign(eventId, from, resourceId));
-    }
+    public Proposal ProposeReassign(int eventId, int resourceId) => Work(ReassignAsk(eventId, resourceId));
 
     /// <summary>Changes how much work an event takes (its length in working time).</summary>
     public Proposal ProposeResize(int eventId, TimeSpan work)
@@ -60,7 +28,7 @@ public sealed partial class ScheduleAssistant
         var e = Schedule.Events[eventId];
         work = work < TimeSpan.Zero ? TimeSpan.Zero : work;
         var label = F(AssistantText.ProposeResize, e.Name, Len(work));
-        return Work(ProposalKind.Resize, label, new[] { eventId }, Check(EditKind.Resize, e, e.Start, e.ResourceId, work), h => h.SetWork(eventId, work));
+        return Work(new Ask(ProposalKind.Resize, label, new[] { eventId }, Check(EditKind.Resize, e, e.Start, e.ResourceId, work), h => h.SetWork(eventId, work)));
     }
 
     /// <summary>Adds an event of <paramref name="work"/> on a resource, not before <paramref name="start"/>.</summary>
@@ -77,7 +45,7 @@ public sealed partial class ScheduleAssistant
         var id = Schedule.Events.Count;
         string? refused = ReadOnlyNow() ? W(AssistantText.RefusedReadOnly)
             : _canEdit is { } can && !can(new EditRequest(EditKind.Create, null, resourceId, start, work, name)) ? W(AssistantText.RefusedHost) : null;
-        return Work(ProposalKind.Create, label, new[] { id }, refused, h => h.AddEvent(name, resourceId, work, start));
+        return Work(new Ask(ProposalKind.Create, label, new[] { id }, refused, h => h.AddEvent(name, resourceId, work, start)));
     }
 
     /// <summary>Removes an event (and its links; what waited for it is rescheduled).</summary>
@@ -90,26 +58,219 @@ public sealed partial class ScheduleAssistant
 
         var e = Schedule.Events[eventId];
         var label = F(AssistantText.ProposeRemove, e.Name);
-        return Work(ProposalKind.Remove, label, new[] { eventId }, Check(EditKind.Delete, e, e.Start, e.ResourceId, e.Work), h => h.RemoveEvent(eventId));
+        return Work(new Ask(ProposalKind.Remove, label, new[] { eventId }, Check(EditKind.Delete, e, e.Start, e.ResourceId, e.Work), h => h.RemoveEvent(eventId)));
     }
 
-    /// <summary>Levels the events that start in [from, to) on <paramref name="resources"/> (null: all): no overlaps, dependencies and calendars kept.</summary>
-    public Proposal ProposeLevel(DateTime? from = null, DateTime? to = null, IReadOnlyList<int>? resources = null)
-    {
-        var options = new LevelOptions { From = from, To = to, Resources = resources is { Count: > 0 } ? resources.ToArray() : null };
-        var p = Work(ProposalKind.Level, W(AssistantText.NothingToLevel), Array.Empty<int>(), ReadOnlyNow() ? W(AssistantText.RefusedReadOnly) : null,
-            h => h.Level(options), level: true);
-        return p;
-    }
+    /// <summary>
+    /// Levels the events that start in [from, to) on <paramref name="resources"/> (null: all): no overlaps, dependencies and calendars
+    /// kept. On hundreds of events in a schedule of thousands this is a few hundred milliseconds of work in WebAssembly: use
+    /// <see cref="ProposeLevelAsync"/> in a page, which gives the same proposal without holding up a frame.
+    /// </summary>
+    public Proposal ProposeLevel(DateTime? from = null, DateTime? to = null, IReadOnlyList<int>? resources = null) => Work(LevelAsk(from, to, resources));
+
+    /// <summary>
+    /// 0.9.1: <see cref="ProposeLevel"/> worked out a slice of about 8 ms a frame (the copy, the levelling, the comparison and the
+    /// conflicts before and after), so the page keeps drawing; <paramref name="progress"/> hears 0 to 1 after each slice. The
+    /// same proposal as the one-piece form. If the schedule changes while it works, it starts again from the new state;
+    /// <paramref name="cancel"/> stops it between two slices (the task is then cancelled, and nothing has changed).
+    /// </summary>
+    public Task<Proposal> ProposeLevelAsync(DateTime? from = null, DateTime? to = null, IReadOnlyList<int>? resources = null,
+        IProgress<double>? progress = null, CancellationToken cancel = default) =>
+        Sliced(box => WorkSteps(LevelAsk(from, to, resources), true, box), progress, cancel);
 
     /// <summary>
     /// The smallest change that clears <paramref name="conflict"/>: for an overlap, one of the two moved after the other or into
     /// free time; for a broken link or a date rule, the rule taken off; for a missed deadline, its "not before" taken off or
     /// another resource; for work outside the dates allowed, a move inside. Refused when nothing tried clears it.
     /// </summary>
-    public Proposal ProposeResolve(ScheduleConflict conflict)
+    public Proposal ProposeResolve(ScheduleConflict conflict) => Drain(box => ResolveSteps(conflict, false, box));
+
+    /// <summary>The smallest change that clears the conflict with this <see cref="ScheduleConflict.Key"/>, or a refusal.</summary>
+    public Proposal ProposeResolve(string conflictKey)
     {
-        var tries = new List<Proposal>();
+        var c = AllConflicts().FirstOrDefault(x => x.Key == conflictKey);
+        return c is null ? Nothing(ProposalKind.Resolve, W(AssistantText.NothingToResolve)) : ProposeResolve(c);
+    }
+
+    /// <summary>0.9.1: <see cref="ProposeResolve(ScheduleConflict)"/> a slice a frame (each try is a copy of the schedule); see <see cref="ProposeLevelAsync"/>.</summary>
+    public Task<Proposal> ProposeResolveAsync(ScheduleConflict conflict, IProgress<double>? progress = null, CancellationToken cancel = default) =>
+        Sliced(box => ResolveSteps(conflict, true, box), progress, cancel);
+
+    /// <summary>0.9.1: <see cref="ProposeResolve(string)"/> a slice a frame; see <see cref="ProposeLevelAsync"/>.</summary>
+    public Task<Proposal> ProposeResolveAsync(string conflictKey, IProgress<double>? progress = null, CancellationToken cancel = default) =>
+        Sliced(box => ResolveKeySteps(conflictKey, box), progress, cancel);
+
+    /// <summary>Moves an event into the best (soonest) free slot <paramref name="query"/> finds for it (long enough for its work; its own place counts as free).</summary>
+    public Proposal ProposeFit(int eventId, FreeTimeQuery query) => Drain(box => FitSteps(eventId, query, false, box, true));
+
+    /// <summary>0.9.1: <see cref="ProposeFit"/> a slice a frame; see <see cref="ProposeLevelAsync"/>.</summary>
+    public Task<Proposal> ProposeFitAsync(int eventId, FreeTimeQuery query, IProgress<double>? progress = null, CancellationToken cancel = default) =>
+        Sliced(box => FitSteps(eventId, query, true, box, true), progress, cancel);
+
+    // ---- what each proposal asks for ---------------------------------------------------------------------------------------
+
+    // A proposal before it is worked out: its edit (as inputs), or the refusal already given.
+    private sealed class Ask(ProposalKind kind, string label, int[] asked, string? refused, Action<EditHistory> step)
+    {
+        public ProposalKind Kind { get; } = kind;
+
+        public string Label { get; } = label;
+
+        public int[] Asked { get; } = asked;
+
+        public string? Refused { get; } = refused;
+
+        public Action<EditHistory> Step { get; } = step;
+
+        public LevelOptions? Level { get; init; }
+
+        public bool Relabel { get; init; }
+
+        public Proposal? Done { get; init; }
+    }
+
+    private Ask Answered(Proposal done) => new(done.Kind, done.Label, Array.Empty<int>(), null, _ => { }) { Done = done };
+
+    private Ask MoveAsk(int eventId, DateTime newStart, int? resourceId)
+    {
+        if (!Live(eventId))
+        {
+            return Answered(Nothing(ProposalKind.Move, F(AssistantText.NoSuchEvent, TimeText.Int(eventId))));
+        }
+
+        var e = Schedule.Events[eventId];
+        var res = resourceId ?? e.ResourceId;
+        if (!LiveResource(res))
+        {
+            return Answered(Nothing(ProposalKind.Move, F(AssistantText.NoSuchResource, TimeText.Int(res))));
+        }
+
+        var label = F(AssistantText.ProposeMove, e.Name, When(newStart));
+        return new Ask(ProposalKind.Move, label, new[] { eventId }, Check(EditKind.Move, e, newStart, res, e.Work), h => h.Move(eventId, newStart, res));
+    }
+
+    private Ask ReassignAsk(int eventId, int resourceId)
+    {
+        if (!Live(eventId))
+        {
+            return Answered(Nothing(ProposalKind.Reassign, F(AssistantText.NoSuchEvent, TimeText.Int(eventId))));
+        }
+
+        if (!LiveResource(resourceId))
+        {
+            return Answered(Nothing(ProposalKind.Reassign, F(AssistantText.NoSuchResource, TimeText.Int(resourceId))));
+        }
+
+        var e = Schedule.Events[eventId];
+        var label = F(AssistantText.ProposeReassign, e.Name, ResourceName(resourceId));
+        var from = e.ResourceId;
+        return new Ask(ProposalKind.Reassign, label, new[] { eventId }, Check(EditKind.Move, e, e.Start, resourceId, e.Work), h => h.Reassign(eventId, from, resourceId));
+    }
+
+    private Ask LevelAsk(DateTime? from, DateTime? to, IReadOnlyList<int>? resources)
+    {
+        var options = new LevelOptions { From = from, To = to, Resources = resources is { Count: > 0 } ? resources.ToArray() : null };
+        return new Ask(ProposalKind.Level, W(AssistantText.NothingToLevel), Array.Empty<int>(), ReadOnlyNow() ? W(AssistantText.RefusedReadOnly) : null,
+            h => h.Level(options)) { Level = options };
+    }
+
+    // Takes an event's pin and date rule off, so its links decide where it goes.
+    private Ask ReleaseAsk(int eventId)
+    {
+        var e = Schedule.Events[eventId];
+        var label = F(AssistantText.ProposeMove, e.Name, W(AssistantText.Proposed));
+        var pinned = e.IsPinned;
+        var ruled = e.Constraint != ConstraintType.AsSoonAsPossible;
+        return new Ask(ProposalKind.Move, label, new[] { eventId }, Check(EditKind.Move, e, e.Start, e.ResourceId, e.Work), h =>
+        {
+            if (pinned)
+            {
+                h.Unpin(eventId);
+            }
+
+            if (ruled)
+            {
+                h.SetConstraint(eventId, ConstraintType.AsSoonAsPossible);
+            }
+        }) { Relabel = true };
+    }
+
+    // Free time is looked for on a copy without the event (its own place counts as free); then it is moved there.
+    private IEnumerable<double> FitSteps(int eventId, FreeTimeQuery query, bool sliced, Stepped<Proposal> into, bool keep)
+    {
+        if (!Live(eventId))
+        {
+            into.Value = Nothing(ProposalKind.Fit, F(AssistantText.NoSuchEvent, TimeText.Int(eventId)));
+            yield break;
+        }
+
+        var e = Schedule.Events[eventId];
+        var resources = query.ResourceIds.Count > 0 ? query.ResourceIds : new[] { e.ResourceId };
+        Schedule copy;
+        if (sliced)
+        {
+            var made = new Stepped<Schedule>();
+            foreach (var f in Schedule.CopySteps(made))
+            {
+                yield return 0.4 * f;
+            }
+
+            copy = made.Value!;
+        }
+        else
+        {
+            copy = Schedule.Copy();
+        }
+
+        copy.RemoveEvent(eventId);
+        var probe = new ScheduleAssistant(copy, new AssistantOptions { Now = () => Now, Locale = Locale });
+        var free = probe.FindFreeTime(new FreeTimeQuery
+        {
+            ResourceIds = resources, From = query.From ?? Max(Now, Schedule.ProjectStart), To = query.To, WorkingTimeOnly = query.WorkingTimeOnly,
+            Hours = query.Hours, Duration = query.Duration > e.Duration ? query.Duration : e.Duration, Limit = 1,
+        });
+        if (free.Slots.Count == 0)
+        {
+            into.Value = Nothing(ProposalKind.Fit, free.Summary);
+            yield break;
+        }
+
+        yield return 0.4;
+        var slot = free.Slots[0];
+        var res = resources.Contains(e.ResourceId) ? e.ResourceId : resources[0];
+        var label = F(AssistantText.ProposeFit, e.Name, When(slot.Start));
+        var ask = new Ask(ProposalKind.Fit, label, new[] { eventId }, Check(EditKind.Move, e, slot.Start, res, e.Work), h => h.Move(eventId, slot.Start, res));
+        foreach (var f in WorkSteps(ask, sliced, into, keep))
+        {
+            yield return 0.4 + 0.6 * f;
+        }
+    }
+
+    private IEnumerable<double> ResolveKeySteps(string conflictKey, Stepped<Proposal> into)
+    {
+        foreach (var f in ConflictSteps())
+        {
+            yield return 0.1 * f;
+        }
+
+        var c = AllConflicts().FirstOrDefault(x => x.Key == conflictKey);
+        if (c is null)
+        {
+            into.Value = Nothing(ProposalKind.Resolve, W(AssistantText.NothingToResolve));
+            yield break;
+        }
+
+        foreach (var f in ResolveSteps(c, true, into))
+        {
+            yield return 0.1 + 0.9 * f;
+        }
+    }
+
+    // Each try worked out like any proposal (on its own copy), the cheapest that clears the conflict kept.
+    private IEnumerable<double> ResolveSteps(ScheduleConflict conflict, bool sliced, Stepped<Proposal> into)
+    {
+        var tries = new List<Func<Stepped<Proposal>, IEnumerable<double>>>();
+        IEnumerable<double> Try(Ask ask, Stepped<Proposal> box) => WorkSteps(ask, sliced, box, keep: false);
         var ids = conflict.EventIds.Where(Live).ToArray();
         switch (conflict.Kind)
         {
@@ -118,31 +279,44 @@ public sealed partial class ScheduleAssistant
                     var a = Schedule.Events[ids[0]];
                     var b = Schedule.Events[ids[1]];
                     var (first, later) = a.Start <= b.Start ? (a, b) : (b, a);
-                    tries.Add(ProposeMove(later.Id, Max(later.Start, first.BufferEnd + (later.Start - later.BufferStart))));
-                    tries.Add(ProposeMove(first.Id, later.BufferEnd + (first.Start - first.BufferStart)));
-                    tries.Add(ProposeFit(later.Id, new FreeTimeQuery { ResourceIds = new[] { later.ResourceId }, From = first.End, To = first.End.AddDays(28) }));
+                    var one = MoveAsk(later.Id, Max(later.Start, first.BufferEnd + (later.Start - later.BufferStart)), null);
+                    var two = MoveAsk(first.Id, later.BufferEnd + (first.Start - first.BufferStart), null);
+                    var fit = new FreeTimeQuery { ResourceIds = new[] { later.ResourceId }, From = first.End, To = first.End.AddDays(28) };
+                    tries.Add(box => Try(one, box));
+                    tries.Add(box => Try(two, box));
+                    tries.Add(box => FitSteps(later.Id, fit, sliced, box, keep: false));
                     break;
                 }
 
             case ScheduleConflictKind.BrokenLink when ids.Length == 2:
-                tries.Add(Release(ids[1]));
-                break;
+                {
+                    var ask = ReleaseAsk(ids[1]);
+                    tries.Add(box => Try(ask, box));
+                    break;
+                }
+
             case ScheduleConflictKind.Constraint when ids.Length == 1:
-                tries.Add(Release(ids[0]));
-                break;
+                {
+                    var ask = ReleaseAsk(ids[0]);
+                    tries.Add(box => Try(ask, box));
+                    break;
+                }
+
             case ScheduleConflictKind.MissedDeadline when ids.Length == 1:
                 {
                     var e = Schedule.Events[ids[0]];
                     if (e.Constraint != ConstraintType.AsSoonAsPossible || e.IsPinned)
                     {
-                        tries.Add(Release(e.Id));
+                        var ask = ReleaseAsk(e.Id);
+                        tries.Add(box => Try(ask, box));
                     }
 
                     for (var r = 0; r < Schedule.Resources.Count && tries.Count < 9; r++)
                     {
                         if (r != e.ResourceId && LiveResource(r) && !e.IsAssignedTo(r))
                         {
-                            tries.Add(ProposeReassign(e.Id, r));
+                            var ask = ReassignAsk(e.Id, r);
+                            tries.Add(box => Try(ask, box));
                         }
                     }
 
@@ -162,11 +336,13 @@ public sealed partial class ScheduleAssistant
 
                     if (lo is DateTime l && e.Start < l)
                     {
-                        tries.Add(ProposeMove(e.Id, cal.NextWorkingInstant(l)));
+                        var ask = MoveAsk(e.Id, cal.NextWorkingInstant(l), null);
+                        tries.Add(box => Try(ask, box));
                     }
                     else if (hi is DateTime h && e.End > h)
                     {
-                        tries.Add(ProposeMove(e.Id, cal.SubtractWork(h, e.Work)));
+                        var ask = MoveAsk(e.Id, cal.SubtractWork(h, e.Work), null);
+                        tries.Add(box => Try(ask, box));
                     }
 
                     break;
@@ -176,8 +352,15 @@ public sealed partial class ScheduleAssistant
         var key = conflict.Key;
         Proposal? best = null;
         double bestCost = double.MaxValue;
-        foreach (var t in tries)
+        for (var i = 0; i < tries.Count; i++)
         {
+            var box = new Stepped<Proposal>();
+            foreach (var f in tries[i](box))
+            {
+                yield return (i + f) / tries.Count;
+            }
+
+            var t = box.Value!;
             if (t.Refused || !t.Removes.Any(c => c.Key == key))
             {
                 continue;
@@ -192,77 +375,14 @@ public sealed partial class ScheduleAssistant
             }
         }
 
-        foreach (var t in tries)
-        {
-            if (t != best)
-            {
-                _proposals.Remove(t);
-            }
-        }
-
         if (best is null)
         {
-            return Nothing(ProposalKind.Resolve, W(AssistantText.NothingToResolve));
+            into.Value = Nothing(ProposalKind.Resolve, W(AssistantText.NothingToResolve));
+            yield break;
         }
 
-        return best;
-    }
-
-    /// <summary>The smallest change that clears the conflict with this <see cref="ScheduleConflict.Key"/>, or a refusal.</summary>
-    public Proposal ProposeResolve(string conflictKey)
-    {
-        var c = AllConflicts().FirstOrDefault(x => x.Key == conflictKey);
-        return c is null ? Nothing(ProposalKind.Resolve, W(AssistantText.NothingToResolve)) : ProposeResolve(c);
-    }
-
-    /// <summary>Moves an event into the best (soonest) free slot <paramref name="query"/> finds for it (long enough for its work; its own place counts as free).</summary>
-    public Proposal ProposeFit(int eventId, FreeTimeQuery query)
-    {
-        if (!Live(eventId))
-        {
-            return Nothing(ProposalKind.Fit, F(AssistantText.NoSuchEvent, TimeText.Int(eventId)));
-        }
-
-        var e = Schedule.Events[eventId];
-        var resources = query.ResourceIds.Count > 0 ? query.ResourceIds : new[] { e.ResourceId };
-        var copy = Schedule.Copy();
-        copy.RemoveEvent(eventId);
-        var probe = new ScheduleAssistant(copy, new AssistantOptions { Now = () => Now, Locale = Locale });
-        var free = probe.FindFreeTime(new FreeTimeQuery
-        {
-            ResourceIds = resources, From = query.From ?? Max(Now, Schedule.ProjectStart), To = query.To, WorkingTimeOnly = query.WorkingTimeOnly,
-            Hours = query.Hours, Duration = query.Duration > e.Duration ? query.Duration : e.Duration, Limit = 1,
-        });
-        if (free.Slots.Count == 0)
-        {
-            return Nothing(ProposalKind.Fit, free.Summary);
-        }
-
-        var slot = free.Slots[0];
-        var res = resources.Contains(e.ResourceId) ? e.ResourceId : resources[0];
-        var label = F(AssistantText.ProposeFit, e.Name, When(slot.Start));
-        return Work(ProposalKind.Fit, label, new[] { eventId }, Check(EditKind.Move, e, slot.Start, res, e.Work), h => h.Move(eventId, slot.Start, res));
-    }
-
-    // Takes an event's pin and date rule off, so its links decide where it goes.
-    private Proposal Release(int eventId)
-    {
-        var e = Schedule.Events[eventId];
-        var label = F(AssistantText.ProposeMove, e.Name, W(AssistantText.Proposed));
-        var pinned = e.IsPinned;
-        var ruled = e.Constraint != ConstraintType.AsSoonAsPossible;
-        return Work(ProposalKind.Move, label, new[] { eventId }, Check(EditKind.Move, e, e.Start, e.ResourceId, e.Work), h =>
-        {
-            if (pinned)
-            {
-                h.Unpin(eventId);
-            }
-
-            if (ruled)
-            {
-                h.SetConstraint(eventId, ConstraintType.AsSoonAsPossible);
-            }
-        }, relabel: true);
+        Keep(best);
+        into.Value = best;
     }
 
     // ---- accept and reject -------------------------------------------------------------------------------------------------
@@ -270,7 +390,9 @@ public sealed partial class ScheduleAssistant
     /// <summary>
     /// Applies a proposal as ONE undo step (its label the undo's name), through the timeline when there is one (animated, its
     /// status line updated). False for a refused one. A proposal made on an older revision is applied as its inputs say (an
-    /// event's new place, the levelling options), so it still does what it said, from where things are now.
+    /// event's new place, the levelling options), so it still does what it said, from where things are now. 0.9.1: a levelling
+    /// accepted on the revision it was worked out on sets the delays it found in one propagation (it does not level again), so
+    /// hundreds of events are accepted inside a frame.
     /// </summary>
     public bool Accept(Proposal proposal, bool touch = false)
     {
@@ -319,6 +441,12 @@ public sealed partial class ScheduleAssistant
     {
         using (h.Batch(p.Label))
         {
+            if (p.Levelled is { } done && !p.IsStale)
+            {
+                h.SetLevelled(done, p.Label);
+                return;
+            }
+
             foreach (var step in p.Steps)
             {
                 step(h);
@@ -376,35 +504,185 @@ public sealed partial class ScheduleAssistant
         return p;
     }
 
-    private Proposal Work(ProposalKind kind, string label, int[] asked, string? refused, Action<EditHistory> step, bool level = false, bool relabel = false)
+    private Proposal Work(Ask ask) => ask.Done ?? Drain(box => WorkSteps(ask, false, box));
+
+    // The one-piece forms run the same steps without stopping.
+    private static Proposal Drain(Func<Stepped<Proposal>, IEnumerable<double>> steps)
     {
-        if (refused is not null)
+        var box = new Stepped<Proposal>();
+        foreach (var _ in steps(box))
         {
-            var no = Nothing(kind, refused);
-            no.Label = label;
-            return no;
+        }
+
+        return box.Value!;
+    }
+
+    // How long a slice may run: about half a frame, less what the frame has spent already (never under 2 ms).
+    private const double SliceMs = 8;
+
+    // The asynchronous forms: the steps run until the slice's time is spent, then wait for the next frame. A change to the
+    // schedule between two slices starts the work again (what was read before it no longer holds).
+    private async Task<Proposal> Sliced(Func<Stepped<Proposal>, IEnumerable<double>> steps, IProgress<double>? progress, CancellationToken cancel)
+    {
+        while (true)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var box = new Stepped<Proposal>();
+            var revision = Schedule.Revision;
+            var changed = false;
+            using (var run = steps(box).GetEnumerator())
+            {
+                var t0 = Stopwatch.GetTimestamp();
+                var budget = (long)(SliceMs * Stopwatch.Frequency / 1000);
+                while (run.MoveNext())
+                {
+                    if (Stopwatch.GetTimestamp() - t0 < budget)
+                    {
+                        continue;
+                    }
+
+                    progress?.Report(run.Current);
+                    var spent = await AssistantFrames.Next();
+                    cancel.ThrowIfCancellationRequested();
+                    if (Schedule.Revision != revision)
+                    {
+                        changed = true;
+                        break;
+                    }
+
+                    t0 = Stopwatch.GetTimestamp();
+                    budget = (long)(Math.Max(2, SliceMs - spent) * Stopwatch.Frequency / 1000);
+                }
+            }
+
+            if (changed)
+            {
+                continue;
+            }
+
+            progress?.Report(1);
+            return box.Value!;
+        }
+    }
+
+    // A proposal worked out on a copy: the copy, the edit, every event compared, the rules on the result, the conflicts before
+    // and after. Pauses (a yield, with how much is done) every few hundred events; the one-piece form never stops at them.
+    private IEnumerable<double> WorkSteps(Ask ask, bool sliced, Stepped<Proposal> into, bool keep = true)
+    {
+        if (ask.Done is { } done)
+        {
+            into.Value = done;
+            yield break;
+        }
+
+        var kind = ask.Kind;
+        var label = ask.Label;
+        var level = ask.Level is not null;
+        if (ask.Refused is { } refused)
+        {
+            into.Value = Nothing(kind, refused, label);
+            yield break;
         }
 
         var p = new Proposal(this, kind, Schedule.Revision) { Id = "p" + TimeText.Int(++_proposalCount), Label = label };
-        p.Steps.Add(step);
-        var copy = Schedule.Copy();
-        var h = new EditHistory(copy);
-        try
+        p.Steps.Add(ask.Step);
+        Schedule copy;
+        if (sliced)
         {
-            step(h);
+            var made = new Stepped<Schedule>();
+            foreach (var f in Schedule.CopySteps(made))
+            {
+                yield return 0.3 * f;
+            }
+
+            copy = made.Value!;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        else
         {
-            return Nothing(kind, ex.Message);
+            copy = Schedule.Copy();
         }
+
+        LevelResult? levelled = null;
+        string? failed = null;
+        if (sliced && ask.Level is { } options)
+        {
+            var result = new Stepped<LevelResult>();
+            using var run = copy.LevelSteps(options, result).GetEnumerator();
+            while (true)
+            {
+                bool more;
+                try
+                {
+                    more = run.MoveNext();
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+                {
+                    failed = ex.Message;
+                    break;
+                }
+
+                if (!more)
+                {
+                    break;
+                }
+
+                yield return 0.3 + 0.4 * run.Current;
+            }
+
+            levelled = result.Value;
+        }
+        else
+        {
+            try
+            {
+                if (ask.Level is { } o)
+                {
+                    levelled = new EditHistory(copy).Level(o);
+                }
+                else
+                {
+                    ask.Step(new EditHistory(copy));
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+            {
+                failed = ex.Message;
+            }
+        }
+
+        if (failed is not null)
+        {
+            into.Value = Nothing(kind, failed);
+            yield break;
+        }
+
+        if (levelled is not null)
+        {
+            var afters = new (int, EventInputs)[levelled.Delayed.Count];
+            for (var i = 0; i < afters.Length; i++)
+            {
+                var id = levelled.Delayed[i];
+                afters[i] = (id, EventInputs.Of(copy.Events[id]));
+            }
+
+            p.Levelled = afters;
+        }
+
+        yield return 0.7;
 
         // Every event whose place, resource or name differs.
         var changes = new List<ProposalChange>();
         var knock = new List<ProposalChange>();
-        var mine = new HashSet<int>(asked);
-        var o = Model?.Options;
-        for (var id = 0; id < copy.Events.Count; id++)
+        var mine = new HashSet<int>(ask.Asked);
+        var opts = Model?.Options;
+        var count = copy.Events.Count;
+        for (var id = 0; id < count; id++)
         {
+            if (id % 1024 == 1023)
+            {
+                yield return 0.7 + 0.1 * id / count;
+            }
+
             var before = id < Schedule.Events.Count && !Schedule.Events[id].IsRemoved ? EventState.Of(Schedule.Events[id]) : (EventState?)null;
             var after = copy.Events[id].IsRemoved ? (EventState?)null : EventState.Of(copy.Events[id]);
             if (before is null && after is null)
@@ -442,22 +720,26 @@ public sealed partial class ScheduleAssistant
             var e = copy.Events[c.EventId];
             if (OutsideValid(a.Start, a.End) && !(c.Before is { } b0 && OutsideValid(b0.Start, b0.End)))
             {
-                return Nothing(kind, W(AssistantText.RefusedRange), label);
+                into.Value = Nothing(kind, W(AssistantText.RefusedRange), label);
+                yield break;
             }
 
             if (e.ConstrainTo is { } area && !area.Allows(a.Start, a.End, a.ResourceId))
             {
-                return Nothing(kind, F(AssistantText.RefusedArea, e.Name), label);
+                into.Value = Nothing(kind, F(AssistantText.RefusedArea, e.Name), label);
+                yield break;
             }
 
-            if (!Default(e.AllowOverlap, o?.AllowOverlap ?? true) && e.Conflict)
+            if (!Default(e.AllowOverlap, opts?.AllowOverlap ?? true) && e.Conflict)
             {
-                return Nothing(kind, F(AssistantText.RefusedOverlap, e.Name), label);
+                into.Value = Nothing(kind, F(AssistantText.RefusedOverlap, e.Name), label);
+                yield break;
             }
 
             if (level && Schedule.Events[c.EventId] is var orig && Check(EditKind.Move, orig, a.Start, a.ResourceId, orig.Work) is { } why)
             {
-                return Nothing(kind, why, label);
+                into.Value = Nothing(kind, why, label);
+                yield break;
             }
         }
 
@@ -465,20 +747,34 @@ public sealed partial class ScheduleAssistant
         {
             if (changes.Count == 0)
             {
-                return Nothing(kind, W(AssistantText.NothingToLevel));
+                into.Value = Nothing(kind, W(AssistantText.NothingToLevel));
+                yield break;
             }
 
             p.Label = F(AssistantText.ProposeLevel, TimeText.Thousands(changes.Count));
         }
 
-        if (relabel && changes.FirstOrDefault(c => !c.KnockOn) is { After: { } moved } first)
+        if (ask.Relabel && changes.FirstOrDefault(c => !c.KnockOn) is { After: { } moved } first)
         {
             p.Label = F(AssistantText.ProposeMove, first.Name, When(moved.Start));
         }
 
+        yield return 0.8;
+
         // The conflicts before and after.
+        foreach (var f in ConflictSteps())
+        {
+            yield return 0.8 + 0.05 * f;
+        }
+
         var before0 = AllConflicts();
-        var after0 = new ScheduleAssistant(copy, new AssistantOptions { Now = () => Now, Locale = Locale, ValidRange = _valid }).AllConflicts();
+        var probe = new ScheduleAssistant(copy, new AssistantOptions { Now = () => Now, Locale = Locale, ValidRange = _valid });
+        foreach (var f in probe.ConflictSteps())
+        {
+            yield return 0.85 + 0.15 * f;
+        }
+
+        var after0 = probe.AllConflicts();
         var keysBefore = new HashSet<string>(before0.Select(c => c.Key));
         var keysAfter = new HashSet<string>(after0.Select(c => c.Key));
         p.Removes = before0.Where(c => !keysAfter.Contains(c.Key)).ToArray();
@@ -503,8 +799,12 @@ public sealed partial class ScheduleAssistant
         }
 
         p.Summary = string.Join("; ", parts);
-        Keep(p);
-        return p;
+        if (keep)
+        {
+            Keep(p);
+        }
+
+        into.Value = p;
     }
 
     private Proposal Nothing(ProposalKind kind, string why, string label)
@@ -521,5 +821,16 @@ public sealed partial class ScheduleAssistant
         {
             _proposals.RemoveAt(0);
         }
+    }
+}
+
+/// <summary>0.9.1: the next frame, as a task (assistant.mjs: an animation frame, or a timer while the page is hidden); the work after it runs inside that frame.</summary>
+internal static class AssistantFrames
+{
+    public static Task<double> Next()
+    {
+        var done = new TaskCompletionSource<double>();
+        AssistantJs.NextFrame(ms => done.TrySetResult(ms));
+        return done.Task;
     }
 }

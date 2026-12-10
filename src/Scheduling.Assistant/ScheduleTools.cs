@@ -82,14 +82,72 @@ public sealed partial class ScheduleTools
     /// <summary>Runs a tool with its input (a JSON object; empty or null: no arguments) and answers JSON. Never throws.</summary>
     public string Invoke(string name, string? jsonArguments)
     {
+        if (Prepare(name, jsonArguments, out var tool, out var root) is { } error)
+        {
+            return error;
+        }
+
+        try
+        {
+            return tool!.Run(new Args(this, root));
+        }
+        catch (ToolError e)
+        {
+            return Error(e.Code, e.Message, e.Field);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or FormatException or OverflowException)
+        {
+            return Error("failed", e.Message, null);
+        }
+    }
+
+    /// <summary>
+    /// 0.9.1: <see cref="Invoke"/> without holding up the page: propose_level, propose_resolve and propose_fit are worked out a
+    /// slice a frame (<see cref="ScheduleAssistant.ProposeLevelAsync"/>); the other tools answer at once. The same answers as
+    /// <see cref="Invoke"/>. Never throws: a cancelled call answers <c>{"error":{"code":"cancelled",…}}</c>.
+    /// </summary>
+    public async Task<string> InvokeAsync(string name, string? jsonArguments, CancellationToken cancel = default)
+    {
+        if (Prepare(name, jsonArguments, out var tool, out var root) is { } error)
+        {
+            return error;
+        }
+
+        if (tool!.RunAsync is null)
+        {
+            return Invoke(name, jsonArguments);
+        }
+
+        try
+        {
+            cancel.ThrowIfCancellationRequested();
+            return await tool.RunAsync(new Args(this, root), cancel);
+        }
+        catch (ToolError e)
+        {
+            return Error(e.Code, e.Message, e.Field);
+        }
+        catch (OperationCanceledException)
+        {
+            return Error("cancelled", "The call was cancelled before it finished; nothing has changed.", null);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or FormatException or OverflowException)
+        {
+            return Error("failed", e.Message, null);
+        }
+    }
+
+    // The tool and its input, or the error to answer.
+    private string? Prepare(string name, string? jsonArguments, out Tool? tool, out JsonElement root)
+    {
         LastResult = null;
-        var tool = _tools.FirstOrDefault(t => t.Name == name);
+        root = null!;
+        tool = _tools.FirstOrDefault(t => t.Name == name);
         if (tool is null)
         {
             return Error("unknown_tool", "There is no tool named “" + name + "”.", null, _tools.Select(t => t.Name).ToArray());
         }
 
-        JsonElement root;
         try
         {
             root = JsonElement.Parse(string.IsNullOrWhiteSpace(jsonArguments) ? "{}" : jsonArguments!);
@@ -99,30 +157,12 @@ public sealed partial class ScheduleTools
             return Error("bad_json", "The input is not JSON: " + ex.Message, null);
         }
 
+        if (root.ValueKind != JsonValueKind.Object)
         {
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                return Error("bad_input", "The input must be a JSON object.", null);
-            }
-
-            if (Validate(tool, root) is { } bad)
-            {
-                return Error("bad_input", bad.Message, bad.Field);
-            }
-
-            try
-            {
-                return tool.Run(new Args(this, root));
-            }
-            catch (ToolError e)
-            {
-                return Error(e.Code, e.Message, e.Field);
-            }
-            catch (Exception e) when (e is InvalidOperationException or ArgumentException or FormatException or OverflowException)
-            {
-                return Error("failed", e.Message, null);
-            }
+            return Error("bad_input", "The input must be a JSON object.", null);
         }
+
+        return Validate(tool, root) is { } bad ? Error("bad_input", bad.Message, bad.Field) : null;
     }
 
     internal static string Error(string code, string message, string? field, string[]? tools = null) =>
@@ -173,6 +213,9 @@ public sealed partial class ScheduleTools
         public Param[] Params { get; }
 
         public Func<Args, string> Run { get; }
+
+        // 0.9.1: the asynchronous form, for a tool whose work can take more than a frame (InvokeAsync).
+        public Func<Args, CancellationToken, Task<string>>? RunAsync { get; init; }
 
         public ToolDefinition Definition { get; }
     }

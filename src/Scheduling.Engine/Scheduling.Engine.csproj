@@ -18,5 +18,7 @@
     <InternalsVisibleTo Include="Scheduling.Demos.Tests" />
     <!-- 0.7.0 part 3: a series marks its occurrences (SeriesId, OccurrenceDate). -->
     <InternalsVisibleTo Include="Scheduling.Recurrence" />
+    <!-- 0.9.1: the assistant works large proposals out a slice a frame (Schedule.Steps.cs) and accepts a levelling as its result. -->
+    <InternalsVisibleTo Include="Scheduling.Assistant" />
   </ItemGroup>
 </Project>
