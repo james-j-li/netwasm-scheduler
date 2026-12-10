@@ -5,6 +5,11 @@
 // make is drawn at the snapped time, both placed by C#. A bar dragged out of a timeline that allows transfer comes here too
 // (timeline.mjs calls globalThis.__tlTransfer) and goes on to another timeline the same way.
 //
+// 0.8.0 part 2: surfaces. Another component (a calendar, calendar.mjs) may take a carried event of a model it shows: it adds
+// { hit(x, y, info), over(info, hit, x, y), out(), drop(info, hit, x, y) } to globalThis.__tlSurfaces, and the carry asks it,
+// after the timelines, where the pointer is; that component draws its own place and tells its own C#. It may also start a
+// carry of one of its own events (globalThis.__tlCarry), which then goes over the timelines through its surface as well.
+//
 // To C# (one callback, words split by ":"): begin:<source>:<key>:<touch>:<label>, t:<fromKey>:<id>:<touch>:<label> (a
 // transfer), over:<timeline>:<body x>:<body y>, out, drop:<timeline>:<body x>:<body y>, cancel, kpick:<source>:<key>:<label>,
 // kmove:<dx>:<dy>, kdrop, kcancel.
@@ -15,6 +20,7 @@ let targets = []; // the data-tl keys a carried item may land on
 let carry = null; // { touch, keyboard, card, x, y, over, frame, scrolled }
 let live = null;
 let observer = null;
+const surfaces = (globalThis.__tlSurfaces ??= new Set());
 
 const viewportOf = (key) => document.querySelector(`.tl-viewport[data-tl="${key}"]`);
 const buzz = () => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); } catch { /* none */ } };
@@ -24,8 +30,19 @@ export function install(callback) {
   if (globalThis.__tlTransfer) return;
   globalThis.__tlTransfer = (info) => {
     begin(info.clientX, info.clientY, info.touch, info.name);
+    carry.info = { tl: String(info.key), id: info.id, name: info.name, touch: !!info.touch };
     send(`t:${info.key}:${info.id}:${info.touch ? 1 : 0}:${info.name}`);
     move(info.clientX, info.clientY);
+  };
+  // 0.8.0 part 2: an event of timeline model info.tl carried out of another component (a calendar): only surfaces take it.
+  globalThis.__tlCarry = (info) => {
+    if (carry) end();
+    pending = null;
+    targets = [];
+    begin(info.clientX, info.clientY, info.touch, info.name);
+    carry.info = { tl: String(info.tl), id: info.id, name: info.name, touch: !!info.touch };
+    move(info.clientX, info.clientY);
+    return true;
   };
   document.addEventListener("pointerdown", onDown, true);
   document.addEventListener("keydown", onKey, true);
@@ -171,12 +188,21 @@ function move(x, y) {
 // Once a frame: which timeline's chart is under the pointer, the body point there (C# places the preview), and edge scrolling.
 function step() {
   carry.frame = 0;
-  const hit = hitTest(carry.x, carry.y);
+  const hit = hitTest(carry.x, carry.y) ?? surfaceAt(carry.x, carry.y);
   if (!hit) {
-    if (carry.over) { carry.over = null; send("out"); }
+    leaveOver();
     carry.card.hidden = false;
     return;
   }
+  if (hit.surface) {
+    if (carry.surf?.id !== hit.id) leaveOver();
+    carry.surf = hit;
+    carry.card.hidden = true;
+    if (hit.vp && scrollEdge(hit)) carry.frame = requestAnimationFrame(step);
+    hit.surface.over(carry.info, hit, carry.x, carry.y);
+    return;
+  }
+  if (carry.surf) leaveOver();
   carry.over = hit.key;
   carry.card.hidden = true;
   if (scrollEdge(hit)) {
@@ -184,6 +210,22 @@ function step() {
   }
   const b = hit.body.getBoundingClientRect();
   send(`over:${hit.key}:${Math.round(carry.x - b.left - 10)}:${Math.round(carry.y - b.top)}`);
+}
+
+// Out of what the carry was over: a timeline hears "out", a surface clears its own place.
+function leaveOver() {
+  if (carry.over) { carry.over = null; send("out"); }
+  if (carry.surf) { const s = carry.surf; carry.surf = null; s.surface.out(); }
+}
+
+// 0.8.0 part 2: a surface (a calendar) under the pointer that takes the carried event.
+function surfaceAt(x, y) {
+  if (!carry?.info) return null;
+  for (const s of surfaces) {
+    const h = s.hit(x, y, carry.info);
+    if (h) return { ...h, surface: s };
+  }
+  return null;
 }
 
 function hitTest(x, y) {
@@ -216,8 +258,13 @@ function scrollEdge(h) {
 
 function finish() {
   if (carry.frame) { cancelAnimationFrame(carry.frame); carry.frame = 0; }
-  const hit = hitTest(carry.x, carry.y);
-  if (hit) {
+  const hit = hitTest(carry.x, carry.y) ?? surfaceAt(carry.x, carry.y);
+  if (hit?.surface) {
+    if (carry.surf && carry.surf.id !== hit.id) carry.surf.surface.out();
+    carry.surf = null;
+    hit.surface.drop(carry.info, hit, carry.x, carry.y);
+    send("cancel");
+  } else if (hit) {
     const b = hit.body.getBoundingClientRect();
     send(`drop:${hit.key}:${Math.round(carry.x - b.left - 10)}:${Math.round(carry.y - b.top)}`);
   } else {
@@ -229,6 +276,7 @@ function finish() {
 function end() {
   if (!carry) return;
   if (carry.frame) cancelAnimationFrame(carry.frame);
+  if (carry.surf) { const s = carry.surf; carry.surf = null; s.surface.out(); }
   carry.card.remove();
   carry.item?.classList.remove("carried");
   carry = null;

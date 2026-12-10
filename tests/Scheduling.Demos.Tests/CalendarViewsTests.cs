@@ -716,6 +716,167 @@ public class CalendarViewsTests
         Assert.Equal("15 March to 4 April 2027", hw.Title);
     }
 
+    // ---- dragged between the calendar and the timeline -------------------------------------------------------------------
+
+    [Fact]
+    public void Drops_across_between_calendar_and_timeline_are_the_timelines_moves_each_one_undo()
+    {
+        var a = Rooms(31, 5, 80, assignments: false);
+        var b = Rooms(31, 5, 80, assignments: false);
+        var original = Snapshot(a);
+        var heard = new List<DragAcrossArgs>();
+        var c = Calendar(a, new CalendarOptions { View = CalendarViewKind.Week, Date = new DateTime(2027, 3, 15), DragWithTimeline = true, OnDragAcross = heard.Add }, width: 1400);
+        const double width = 1400;
+        c.Timeline.OnScroll(0, 0, width, 600);
+        var twin = new TimelineModel(b);
+        var rnd = new Random(8);
+        var toTimeline = 0;
+        var toCalendar = 0;
+        for (var k = 0; k < 300; k++)
+        {
+            if (rnd.Next(8) == 0 && c.History.CanUndo)
+            {
+                c.Timeline.Undo();
+                twin.Undo();
+                Assert.Equal(Snapshot(b), Snapshot(a));
+                continue;
+            }
+
+            var id = rnd.Next(a.Events.Count);
+            var before = c.History.UndoCount;
+            var ex = b.Events[id];
+            if (rnd.Next(2) == 0)
+            {
+                // A block onto the timeline: the row under the pointer, the time snapped as a drag snaps.
+                var r = rnd.Next(a.Resources.Count);
+                var x = rnd.Next(0, (int)width);
+                var y = c.Timeline.RowBounds(r).Top + 2;
+                var start = c.Timeline.SnappedTimeAt(x);
+                c.Command("xq:t:" + id + ":" + x + ":" + y);
+                Assert.StartsWith("ok:", CalendarJs.LastSay, StringComparison.Ordinal);
+                Assert.Equal(5, CalendarJs.LastSay.Split(':').Length);
+                twin.MoveCore(id, start, r, true, "drop");
+                c.Command("xd:t:" + id + ":" + x + ":" + y + ":1");
+                Assert.True(heard[^1].ToTimeline && heard[^1].Touch && heard[^1].Moved && heard[^1].ResourceId == r);
+                toTimeline++;
+            }
+            else
+            {
+                // A bar into the week's grid: the slot under the pointer, on its own row.
+                var layout = c.Layout.Value;
+                var column = rnd.Next(layout.Columns.Count);
+                var minute = 15 * rnd.Next(0, 4 * 23);
+                var start = layout.Axis!.TimeAt(column, minute);
+                c.Command("xq:c:" + id + ":g:" + column + ":" + minute);
+                Assert.StartsWith("ok:", CalendarJs.LastSay, StringComparison.Ordinal);
+                twin.MoveCore(id, start, ex.ResourceId, true, "drop");
+                c.Command("xd:c:" + id + ":g:" + column + ":" + minute + ":0");
+                Assert.True(!heard[^1].ToTimeline && !heard[^1].Touch && heard[^1].Moved);
+                toCalendar++;
+            }
+
+            Assert.Equal(Snapshot(b), Snapshot(a));
+            Assert.Equal(before + 1, c.History.UndoCount);
+            Assert.Equal(twin.History.UndoCount, c.History.UndoCount);
+        }
+
+        Assert.InRange(toTimeline, 80, 200);
+        Assert.InRange(toCalendar, 80, 200);
+        while (c.History.CanUndo)
+        {
+            c.Timeline.Undo();
+        }
+
+        Assert.Equal(original, Snapshot(a));
+    }
+
+    [Fact]
+    public void A_drop_across_on_a_day_of_the_month_or_the_strip_keeps_the_time_or_makes_it_all_day()
+    {
+        var s = Rooms(5, 3, 30, assignments: false);
+        var month = Calendar(s, new CalendarOptions { View = CalendarViewKind.Month, Date = new DateTime(2027, 3, 15), DragWithTimeline = true });
+        var e = s.Events[4];
+        var time = month.Shown(e.Start).TimeOfDay;
+        var days = month.Layout.Value.Days;
+        var target = 20;
+        month.Command("xq:c:4:d:" + target + ":0");
+        Assert.StartsWith("ok:", CalendarJs.LastSay, StringComparison.Ordinal);
+        month.Command("xd:c:4:d:" + target + ":0:0");
+        Assert.Equal(days[target] + time, month.Shown(e.Start));
+
+        var week = Calendar(s, new CalendarOptions { View = CalendarViewKind.Week, Date = new DateTime(2027, 3, 15), DragWithTimeline = true });
+        var undo = week.History.UndoCount;
+        week.Command("xd:c:5:s:2:0:0");
+        Assert.True(week.IsAllDay(s.Events[5]));
+        Assert.Equal(week.Layout.Value.Columns[2].Date, week.Shown(s.Events[5].Start).Date);
+        Assert.Equal(undo + 1, week.History.UndoCount);
+    }
+
+    [Fact]
+    public void A_drop_across_is_refused_by_the_flags_CanEdit_the_area_and_the_valid_range_and_says_why()
+    {
+        var s = Rooms(9, 4, 40, assignments: false);
+        s.SetEditFlags(1, new EventEditFlags { Editable = false });
+        s.SetEditFlags(2, new EventEditFlags { ResourceEditable = false });
+        s.SetConstrainTo(3, new EventArea { ResourceIds = [s.Events[3].ResourceId] });
+        var heard = new List<DragAcrossArgs>();
+        var c = Calendar(s, new CalendarOptions { View = CalendarViewKind.Week, Date = new DateTime(2027, 3, 15), DragWithTimeline = true, OnDragAcross = heard.Add }, new TimelineOptions
+        {
+            // Nothing onto R3's row.
+            CanEdit = r => r.Kind != EditKind.Move || r.ResourceId != 3 || (r.EventId is int id && s.Events[id].ResourceId == 3),
+        }, width: 1400);
+        c.Timeline.OnScroll(0, 0, 1400, 600);
+        var before = Snapshot(s);
+        var undo = c.History.UndoCount;
+
+        string Ask(int id, int row, int x = 300)
+        {
+            c.Command("xq:t:" + id + ":" + x + ":" + (c.Timeline.RowBounds(row).Top + 2));
+            return CalendarJs.LastSay;
+        }
+
+        void Drop(int id, int row, int x = 300) => c.Command("xd:t:" + id + ":" + x + ":" + (c.Timeline.RowBounds(row).Top + 2) + ":0");
+
+        int Other(int id, int not) => Enumerable.Range(0, 3).First(r => r != s.Events[id].ResourceId && r != not);
+
+        // A locked event: nowhere.
+        Assert.StartsWith("no:", Ask(1, s.Events[1].ResourceId), StringComparison.Ordinal);
+        Assert.Contains(s.Events[1].Name, c.Status.Peek(), StringComparison.Ordinal);
+        Drop(1, s.Events[1].ResourceId);
+        Assert.False(heard[^1].Moved);
+        Assert.NotNull(heard[^1].Refused);
+
+        // Along its row only: another row is refused, its own is not.
+        Assert.StartsWith("no:", Ask(2, Other(2, 3)), StringComparison.Ordinal);
+        Assert.StartsWith("ok:", Ask(2, s.Events[2].ResourceId), StringComparison.Ordinal);
+
+        // Its area is its own row.
+        Assert.StartsWith("no:", Ask(3, Other(3, 3)), StringComparison.Ordinal);
+        Drop(3, Other(3, 3));
+
+        // CanEdit: nothing onto R3.
+        var mover = Enumerable.Range(4, 30).First(i => s.Events[i].ResourceId != 3 && s.Events[i].ConstrainTo is null);
+        Assert.StartsWith("no:", Ask(mover, 3), StringComparison.Ordinal);
+        Drop(mover, 3);
+        Assert.Equal(before, Snapshot(s));
+        Assert.Equal(undo, c.History.UndoCount);
+
+        // The valid range: a day outside it is refused, in the calendar as on the timeline.
+        c.Timeline.SetValidRange(new TimeWindow { Start = new DateTime(2027, 3, 16), End = new DateTime(2027, 3, 30) });
+        c.Command("xq:c:" + mover + ":g:0:600");
+        Assert.StartsWith("no:", CalendarJs.LastSay, StringComparison.Ordinal);
+        c.Command("xd:c:" + mover + ":g:0:600:0");
+        Assert.Equal(before, Snapshot(s));
+        c.Command("xd:c:" + mover + ":g:2:600:0");
+        Assert.True(heard[^1].Moved);
+        Assert.Equal(undo + 1, c.History.UndoCount);
+
+        // Read-only: nothing at all.
+        c.Timeline.ReadOnly.Value = true;
+        c.Command("xq:c:" + mover + ":g:3:600");
+        Assert.StartsWith("no:", CalendarJs.LastSay, StringComparison.Ordinal);
+    }
+
     // ---- the calendar and the timeline in step ------------------------------------------------------------------------
 
     // The browser's part: a scroll asked for is reported back, as many times as it takes to settle (once here).

@@ -172,6 +172,57 @@ public sealed class CalendarOptions
 
     /// <summary>The least width of a resource column in pixels (120 by default): past it the grid scrolls sideways.</summary>
     public int ResourceColumnWidth { get; init; } = 120;
+
+    /// <summary>
+    /// Events are dragged between this calendar and a <c>TimelineView</c> of its <see cref="CalendarModel.Timeline"/> on the
+    /// same page: a block carried out of the calendar drops on a row and a time of the timeline, a bar carried out of the
+    /// timeline drops on a day or a time slot here. Each drop is one move (one undo) through the timeline's routes, with
+    /// its flags, <c>CanEdit</c>, <c>ConstrainTo</c> and <c>ValidRange</c>; a place that would be refused is drawn refused
+    /// and the status line says why. The drag is carried by Scheduling.Sources: the timeline needs
+    /// <c>TimelineOptions.AllowEventTransfer</c> and <c>ExternalDrag.Connect(timeline)</c>. False by default.
+    /// </summary>
+    public bool DragWithTimeline { get; init; }
+
+    /// <summary>An event was dropped across (<see cref="DragWithTimeline"/>): moved, or refused and why.</summary>
+    public Action<DragAcrossArgs>? OnDragAcross { get; init; }
+}
+
+/// <summary>0.8.0 part 2: an event dragged between a calendar and a timeline of its model: <see cref="CalendarOptions.OnDragAcross"/>.</summary>
+public sealed class DragAcrossArgs
+{
+    internal DragAcrossArgs(int eventId, string name, bool toTimeline, DateTime start, int resourceId, bool touch, bool moved, string? refused)
+    {
+        EventId = eventId;
+        Name = name;
+        ToTimeline = toTimeline;
+        Start = start;
+        ResourceId = resourceId;
+        Touch = touch;
+        Moved = moved;
+        Refused = refused;
+    }
+
+    public int EventId { get; }
+
+    public string Name { get; }
+
+    /// <summary>True: from the calendar onto the timeline; false: from the timeline into the calendar.</summary>
+    public bool ToTimeline { get; }
+
+    /// <summary>Where it was dropped (its "not before": the engine starts it at the next working instant).</summary>
+    public DateTime Start { get; }
+
+    /// <summary>The resource it was dropped on (its own, unless a timeline row or a resource column said another).</summary>
+    public int ResourceId { get; }
+
+    /// <summary>A finger carried it.</summary>
+    public bool Touch { get; }
+
+    /// <summary>Whether it moved (one undo step).</summary>
+    public bool Moved { get; }
+
+    /// <summary>Why it may not go there (the flags, CanEdit, its ConstrainTo, the valid range), or null.</summary>
+    public string? Refused { get; }
 }
 
 /// <summary>0.8.0: "+n more" in a day: <see cref="CalendarOptions.OnMoreClick"/>.</summary>

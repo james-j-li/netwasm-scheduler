@@ -8,6 +8,8 @@
 
 const cals = new Map(); // key -> state
 let answer = "ok";
+// 0.8.0 part 2: what external.mjs (Scheduling.Sources) carries may be dropped here (see acrossSurface).
+const surfaces = (globalThis.__tlSurfaces ??= new Set());
 
 export function say(what) { answer = what; }
 
@@ -18,8 +20,12 @@ export function attach(root, send) {
   const key = root.getAttribute("data-cal");
   // A test may watch what is sent (window.__calLog = []).
   const command = (c) => { globalThis.__calLog?.push(c); send(c); };
-  const st = { root, command, drag: null, press: 0, hoverTimer: 0, swipe: null, offs: [] };
+  const st = { root, key, command, drag: null, press: 0, hoverTimer: 0, swipe: null, offs: [] };
   cals.set(key, st);
+  // 0.8.0 part 2: with a timeline of the same model (data-link), events are carried between them (external.mjs).
+  const surface = acrossSurface(st);
+  surfaces.add(surface);
+  st.offs.push(() => { acrossClear(st); surfaces.delete(surface); });
   const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); st.offs.push(() => target.removeEventListener(type, fn, opts)); };
 
   let lastW = -1, lastH = -1;
@@ -444,6 +450,7 @@ function move(st, e) {
     return;
   }
   d.moved = d.moved || dist >= 4;
+  if (d.id >= 0 && d.kind === "move" && handOff(st, d, e.clientX, e.clientY)) return;
   follow(st, e.clientX, e.clientY);
 }
 
@@ -646,6 +653,156 @@ function cancel(st) {
   const lifted = d.lifted;
   reset(st, d);
   if (lifted && d.id >= 0) st.command("de");
+}
+
+// ---- 0.8.0 part 2: between the calendar and a timeline of its model -------------------------------------------------
+//
+// A block lifted and carried more than 12 px out of the calendar goes on as external.mjs's carry (its card, a finger's
+// touch events, the timeline's edge scroll); over the linked timeline (data-link: its data-tl) and back over the calendar
+// this calendar's surface is asked where it is. A bar dragged out of that timeline (AllowEventTransfer) comes the same way.
+// C# answers each new place at once ("xq:..." -> "ok|no:..."), draws nothing itself, and makes the move on "xd:...".
+
+function handOff(st, d, x, y) {
+  const link = st.root.getAttribute("data-link");
+  if (!link || !globalThis.__tlCarry) return false;
+  const r = st.root.getBoundingClientRect();
+  if (x >= r.left - 12 && x <= r.right + 12 && y >= r.top - 12 && y <= r.bottom + 12) return false;
+  const name = d.el.querySelector(".cal-ev-name, .cal-bar-name")?.textContent ?? d.el.getAttribute("aria-label") ?? "";
+  const info = { tl: link, id: d.id, name: name.trim(), touch: d.touch, clientX: x, clientY: y };
+  reset(st, d);
+  st.drag = null;
+  if ((st.root.getAttribute("data-hooks") ?? "").includes("g")) st.command("de");
+  globalThis.__tlCarry(info);
+  return true;
+}
+
+const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+
+function acrossSurface(st) {
+  return {
+    hit(x, y, info) {
+      const link = st.root.getAttribute("data-link");
+      if (!link || String(info.tl) !== link) return null;
+      const r = st.root.getBoundingClientRect();
+      if (inside(r, x, y)) {
+        // The time grid and the month (and the weeks) take a drop; the list and the year do not.
+        const sc = st.root.querySelector(".cal-scroll");
+        if (!sc || !st.root.querySelector(".cal-grid, .cal-month")) return null;
+        const v = sc.getBoundingClientRect();
+        const head = st.root.querySelector(".cal-grid") ? Math.max(v.top, st.root.querySelector(".cal-head")?.getBoundingClientRect().bottom ?? v.top) : v.top;
+        return { id: `${st.key}:c`, where: "c", vp: sc, v, left: v.left, top: head };
+      }
+      const vp = document.querySelector(`.tl-viewport[data-tl="${link}"]`);
+      if (!vp) return null;
+      const v = vp.getBoundingClientRect();
+      if (!inside(v, x, y)) return null;
+      const labels = vp.querySelector(".tl-labels")?.getBoundingClientRect();
+      const header = vp.querySelector(".tl-header")?.getBoundingClientRect();
+      const left = labels ? (vp.__tlRtl ? v.left : labels.right) : v.left, top = header ? header.bottom : v.top;
+      const right = labels && vp.__tlRtl ? labels.left : v.right;
+      if (x < left || x > right || y < top) return null;
+      return { id: `${st.key}:t`, where: "t", vp, v, left, top, body: vp.querySelector(".tl-body") };
+    },
+    over(info, h, x, y) { acrossOver(st, info, h, x, y, false); },
+    out() { acrossClear(st); },
+    drop(info, h, x, y) { acrossOver(st, info, h, x, y, true); },
+  };
+}
+
+// The place under the pointer as C# reads it: "t:<id>:<body x>:<body y>" over the timeline, "c:<id>:g:<col>:<min>" over the
+// time grid, "c:<id>:s:<day>:0" over the all-day strip, "c:<id>:d:<day>:0" over the month; null where nothing may go.
+function acrossPlace(st, info, h, x, y) {
+  if (h.where === "t") {
+    if (!h.body) return null;
+    const b = h.body.getBoundingClientRect();
+    const bx = h.vp.__tlRtl ? b.right - x - 10 : x - b.left - 10;
+    return { q: `t:${info.id}:${Math.round(bx)}:${Math.round(y - b.top)}`, kind: "t" };
+  }
+  if (st.root.querySelector(".cal-month")) return { q: `c:${info.id}:d:${dayAt(st, x, y)}:0`, kind: "d", day: dayAt(st, x, y) };
+  if (overStrip(st, y)) { const day = dayAt(st, x, y); return { q: `c:${info.id}:s:${day}:0`, kind: "s", day }; }
+  if (y < h.top) return null;
+  const at = gridAt(st, x, y);
+  if (!at || !at.inside) return null;
+  return { q: `c:${info.id}:g:${at.col}:${at.min}`, kind: "g", at };
+}
+
+function acrossOver(st, info, h, x, y, dropping) {
+  const place = acrossPlace(st, info, h, x, y);
+  if (dropping) {
+    acrossClear(st);
+    if (place) st.command(`xd:${place.q}:${info.touch ? 1 : 0}`);
+    return;
+  }
+  if (!place) { acrossClear(st); return; }
+  if (st.across?.q === place.q) return;
+  answer = "";
+  st.command(`xq:${place.q}`);
+  const a = answer.split(":");
+  const no = a[0] !== "ok";
+  if (st.across?.kind !== place.kind) acrossClear(st);
+  st.across = { q: place.q, kind: place.kind };
+  if (place.kind === "t") {
+    if (a.length < 5) { acrossClear(st); return; }
+    tlShow(h.vp, +a[1], +a[2], +a[3], +a[4], no, info.name);
+    st.across.vp = h.vp;
+  } else if (place.kind === "g") {
+    const events = st.root.querySelector(".cal-events");
+    if (!events) return;
+    let g = st.ghost;
+    if (!g || !g.isConnected) {
+      g = st.ghost = document.createElement("div");
+      g.className = "cal-draft cal-ghost";
+      g.setAttribute("aria-hidden", "true");
+      events.append(g);
+    }
+    const { at } = place;
+    const mins = Math.max(at.sn, +a[1] || 60);
+    g.style[rtl(st) ? "right" : "left"] = `${at.col * at.w}px`;
+    g.style.width = `${at.w - 2}px`;
+    g.style.top = `${Math.round(at.min * at.px / 60)}px`;
+    g.style.height = `${Math.max(Math.round(mins * at.px / 60), 12)}px`;
+    g.classList.toggle("no", no);
+    if (g.textContent !== info.name) g.textContent = info.name;
+  } else {
+    for (const c of st.root.querySelectorAll(".cal-cell.picked, .cal-adcell.picked")) c.classList.remove("picked", "no");
+    const sel = place.kind === "d" ? `.cal-cell[data-day="${place.day}"]` : `.cal-adcell[data-col="${place.day}"]`;
+    const cell = st.root.querySelector(sel);
+    if (cell) { cell.classList.add("picked"); cell.classList.toggle("no", no); }
+  }
+}
+
+function acrossClear(st) {
+  if (!st.across && !st.ghost) return;
+  st.ghost?.remove();
+  st.ghost = null;
+  if (st.across?.vp) for (const el of st.across.vp.querySelectorAll(".tl-drop-row, .tl-drop-bar")) el.remove();
+  for (const c of st.root.querySelectorAll(".cal-cell.picked, .cal-adcell.picked")) c.classList.remove("picked", "no");
+  st.across = null;
+}
+
+// The place in the timeline: its row tinted, the bar it would be outlined (as external.mjs draws a drop there).
+function tlShow(vp, top, height, x, width, refused, label) {
+  const body = vp.querySelector(".tl-body");
+  if (!body) return;
+  let row = body.querySelector(":scope > .tl-drop-row");
+  let bar = body.querySelector(":scope > .tl-drop-bar");
+  if (!row || !bar) {
+    row?.remove();
+    bar?.remove();
+    row = document.createElement("div");
+    row.className = "tl-drop-row";
+    bar = document.createElement("div");
+    bar.className = "tl-drop-bar";
+    body.append(row, bar);
+  }
+  row.classList.toggle("refused", refused);
+  bar.classList.toggle("refused", refused);
+  row.style.top = `${top}px`;
+  row.style.height = `${height}px`;
+  const h = bar.offsetHeight || 24;
+  bar.style.transform = `translate(${x}px, ${top + Math.max(0, Math.round((height - h) / 2))}px)`;
+  bar.style.width = `${Math.max(8, width)}px`;
+  if (bar.textContent !== label) bar.textContent = label;
 }
 
 // ---- swipes (a phone) ------------------------------------------------------------------------------------------------

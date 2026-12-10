@@ -246,6 +246,13 @@
   background: var(--cal-draft); border: 1.5px solid var(--cal-draft-edge);
 }
 .cal-draft.no { background: var(--tl-disallowed); border-color: var(--tl-drop-refused); }
+/* 0.8.0 part 2: where a bar carried from the timeline would land; a refused place is struck through in the conflict colour. */
+.cal-ghost {
+  padding: 2px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 0.75rem; font-weight: 600; line-height: 1.3; color: var(--tl-text);
+}
+.cal-ghost.no { border: 1.5px dashed var(--tl-conflict); color: var(--tl-muted); text-decoration: line-through; }
+.cal-cell.picked.no, .cal-adcell.picked.no { background: var(--tl-drop-refused); box-shadow: inset 0 0 0 1.5px var(--tl-conflict); }
 .cal-ev.shake { animation: cal-shake 0.3s; }
 @keyframes cal-shake { 25% { translate: -4px 0; } 75% { translate: 4px 0; } }
 .cal-still .cal-ev.shake { animation: none; }

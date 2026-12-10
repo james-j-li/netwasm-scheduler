@@ -3,6 +3,7 @@ using NetWasm.UI.Reactive;
 using Scheduling.Calendar;
 using Scheduling.Export;
 using Scheduling.Locales;
+using Scheduling.Sources;
 using Scheduling.Timeline;
 
 namespace Scheduling.Demos;
@@ -151,6 +152,14 @@ internal static class CalendarViewDemos
             new DemoStep("Set Orientation to Portrait", (m, p) => p.Count("portrait") > 0),
             new DemoStep("Press Print or save as PDF", (m, p) => p.Count("printed") > 0))
         { Height = 420 },
+
+        new("calendar-timeline-drag", DemoCatalog.Calendars, "Drag between calendar and timeline",
+            "DragWithTimeline carries an event between a calendar and a timeline of the same model: a bar onto a time in the calendar, a block onto a row and a time in the timeline, each one move and one undo. A place the rules refuse is drawn refused, and the line under them says why.",
+            DragAcross,
+            new DemoStep("Drag a bar out of the timeline onto a time in the calendar", (m, p) => p.Count("to-cal") > 0) { Touch = "Hold a bar in the timeline until it lifts, then drag it onto a time in the calendar" },
+            new DemoStep("Drag a block out of the calendar onto a row of the timeline", (m, p) => p.Count("to-tl") > 0) { Touch = "Hold a block in the calendar until it lifts, then drag it onto a row of the timeline" },
+            new DemoStep("Undo: the event goes back in both", (m, p) => p.Count("across") > 0 && p.Undos > 0) { Touch = "Tap Undo: the event goes back in both" })
+        { Height = 520 },
     ];
 
     // The calendar of a demo's timeline, for the steps (a step reads the timeline).
@@ -688,6 +697,65 @@ internal static class CalendarViewDemos
             Calendars = [calendar],
             CalendarWithTimeline = true,
             Notes = () => calendar.Title,
+            Controls = [.. Kit.UndoRedo(timeline)],
+        };
+    }
+
+    // ---- dragged across ----------------------------------------------------------------------------------------------
+
+    private static DemoInstance DragAcross(DemoContext ctx)
+    {
+        var schedule = Office(ctx, ["Ana", "Ben", "Chen"], weeks: 2, firstWeek: 0);
+        // The standups are locked (no drop takes them anywhere).
+        foreach (var e in schedule.Events)
+        {
+            if (e.Name == "Standup")
+            {
+                schedule.SetEditFlags(e.Id, new EventEditFlags { Editable = false });
+            }
+        }
+
+        schedule.ScheduleAll();
+        var probe = ctx.Probe;
+
+        // <snippet calendar-timeline-drag>
+        var timeline = ctx.Model(schedule, new TimelineOptions
+        {
+            ColourOf = e => e.ResourceId,
+            HiddenDays = [DayOfWeek.Saturday, DayOfWeek.Sunday],
+            VisibleHours = new HourRange(7, 20),
+            AllowEventTransfer = true,                      // a bar may be carried out of the timeline
+            // Chen is away: nothing is moved onto Chen's row.
+            CanEdit = r => r.Kind != EditKind.Move || r.ResourceId != 2 || r.EventId is not int id || schedule.Events[id].ResourceId == 2,
+        });
+        var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
+        {                                                                                         // snippet-hide
+            View = CalendarViewKind.Days, DayCount = 3, Date = WorkingDay(ctx), ScrollToHour = 8, // snippet-hide
+            DragWithTimeline = true,                                                              // snippet-hide
+            OnDragAcross = a =>                                                                   // snippet-hide
+            {                                                                                     // snippet-hide
+                if (a.Moved) { probe.Mark(a.ToTimeline ? "to-tl" : "to-cal"); probe.Mark("across"); } // snippet-hide
+            },                                                                                    // snippet-hide
+        }));                                                                                      // snippet-hide
+        // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions
+        // snippet-show: {
+        // snippet-show:     View = CalendarViewKind.Days, DayCount = 3,
+        // snippet-show:     DragWithTimeline = true,                          // blocks out to the timeline, bars in from it
+        // snippet-show:     OnDragAcross = a => Log(a.Name, a.ToTimeline, a.Start, a.ResourceId, a.Moved, a.Refused),
+        // snippet-show: });
+        ExternalDrag.Connect(timeline);                     // Scheduling.Sources carries the drag (mouse, pen, a long press)
+        var sync = calendar.Sync(timeline);                 // and both show the same days
+        // </snippet>
+        timeline.SetScale(10);
+        Keep(calendar);
+        _ = sync;
+
+        return new DemoInstance(schedule, timeline)
+        {
+            Calendars = [calendar],
+            CalendarWithTimeline = true,
+            CalendarViews = [CalendarViewKind.Days, CalendarViewKind.Week, CalendarViewKind.Month],
+            Notes = () => calendar.Status.Value,
             Controls = [.. Kit.UndoRedo(timeline)],
         };
     }

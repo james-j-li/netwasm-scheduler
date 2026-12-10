@@ -26,6 +26,7 @@ public sealed partial class CalendarView(CalendarModel model) : Component
             Attr("data-press", () => TimeText.Int(m.Timeline.LongPressDelays.Event) + "," + TimeText.Int(m.Timeline.LongPressDelays.Select)),
             Attr("data-clock", () => { _ = m.Timeline.LocaleRevision.Value; return m.Locale.Clock24 ? "24" : "12|" + m.Locale.AmPm[0] + "|" + m.Locale.AmPm[1]; }),
             Attr("data-readonly", () => m.Timeline.ReadOnly.Value ? "true" : null),
+            Attr("data-link", () => m.Options.DragWithTimeline ? TimeText.Int(m.Timeline.InstanceKey) : null),
             Attr("dir", () => m.Rtl ? "rtl" : null),
             Attr("lang", () => { _ = m.Timeline.LocaleRevision.Value; return m.Locale.Name; }),
             Attr("role", "region"),

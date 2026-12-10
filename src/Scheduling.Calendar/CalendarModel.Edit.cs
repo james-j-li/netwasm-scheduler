@@ -201,7 +201,9 @@ public sealed partial class CalendarModel
     /// "drop:id:move|start|end|allday|timed|days:col:min:grabcol"; "mdrop:id:move|start|end:day"; "create:c0:m0:c1:m1:t";
     /// "createday:d0:d1:t"; "more:yyyy-mm-dd:l:t:w:h:t"; "nav:yyyy-mm-dd"; "navweek:yyyy-mm-dd"; "shift:n"; "phoneday:day[:l:t:w:h]";
     /// "key:key:mods"; "rename:id:name"; "hover:id:x:y:t"; "ds:id:mode:t", "dm:id:col:min", "de" (drags, for the
-    /// lifecycle callbacks); "sq:c0:m0:c1:m1" (may a range be drawn); "tick". Days and columns count from the view's first.
+    /// lifecycle callbacks); "sq:c0:m0:c1:m1" (may a range be drawn); "tick"; 0.8.0 part 2, an event carried between the
+    /// calendar and its timeline: "xq:place" (asked as it moves) and "xd:place:t" (dropped), the place "t:id:x:y" (timeline
+    /// body pixels) or "c:id:g|s|d:a:b" (a grid column and minute, a strip day, a month day). Days and columns count from the view's first.
     /// </summary>
     public void Command(string command)
     {
@@ -333,6 +335,12 @@ public sealed partial class CalendarModel
                 break;
             case "de":
                 DragEnd(false);
+                break;
+            case "xq" when p.Length >= 5:
+                CalendarJs.Say(AcrossAsk(layout, p));
+                break;
+            case "xd" when p.Length >= 6:
+                AcrossDrop(layout, p);
                 break;
             case "sq" when p.Length >= 5:
                 _resourceFor = layout.ColumnResources.Length > 0 ? ResourceOfColumn(layout, Int(p[1])) : -1;
