@@ -873,7 +873,7 @@ if (process.env.PHONE) {
     await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
     await wait(150);
     const rpNames0 = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .cal-resname')].map((x) => x.textContent));
-    const rpBlock = await page.evaluate(() => (() => {
+    const rpFind = () => page.evaluate(() => (() => {
       const g = document.querySelector('[data-demo-box] .cal-grid');
       const sc = g.closest('.cal-scroll').getBoundingClientRect(), w = +g.dataset.colW;
       const b = [...document.querySelectorAll('[data-demo-box] .cal-block')].find((x) => { const r = x.getBoundingClientRect(); return r.height >= 20 && r.top > Math.max(sc.top, 0) + 100 && r.top + 24 < Math.min(sc.bottom, innerHeight) - 10 && +x.dataset.col < +g.dataset.cols - 1 && r.left + r.width / 2 + w < Math.min(sc.right, innerWidth) - 4; });
@@ -881,6 +881,7 @@ if (process.env.PHONE) {
       const r = b.getBoundingClientRect();
       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(12, r.height / 2)), w, id: b.dataset.id, col: +b.dataset.col };
     })());
+    const rpBlock = await rpFind();
     if (rpBlock) await press(rpBlock, [[rpBlock.x + rpBlock.w, rpBlock.y]]);
     const rpMoved = await tick(1);
     const rpFree = await page.evaluate(() => (() => {
@@ -911,6 +912,21 @@ if (process.env.PHONE) {
     const rpWide = await page.evaluate(() => document.documentElement.scrollWidth);
     check(rpNames0.length === 2 && !!rpBlock && rpMoved && !!rpFree && rpDrawn && rpUndone && rpNames1[0] !== rpNames0[0] && rpWide <= width,
       `${tag} Calendar (calendar-resources): ${rpNames0.join(', ')}; a held drag into the other column, a held draw and Undo tick the steps; a swipe shows ${rpNames1.join(', ')}`);
+    // 0.9.1: at 316 px (a small phone, or a phone's split screen) two narrow columns still show (from 300 px), the names cut
+    // short, so that a held drag reaches the other person.
+    const rpSize = page.viewportSize();
+    await page.setViewportSize({ width: 316, height: rpSize.height });
+    await open('calendar-resources');
+    await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
+    await wait(200);
+    const rnNames = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .cal-resname')].map((x) => ({ t: x.textContent, cut: x.scrollWidth > x.clientWidth + 1 })));
+    const rnBlock = await rpFind();
+    if (rnBlock) await press(rnBlock, [[rnBlock.x + rnBlock.w, rnBlock.y]]);
+    const rnMoved = await tick(1);
+    const rnWide = await page.evaluate(() => document.documentElement.scrollWidth);
+    await page.setViewportSize(rpSize);
+    check(rnNames.length === 2 && !!rnBlock && rnBlock.w >= 120 && rnMoved && rnWide <= 316,
+      `${tag} Calendar (calendar-resources) at 316 px: two columns of ${rnBlock?.w} px (${rnNames.map((n) => n.t + (n.cut ? ', cut' : '')).join(' | ')}); a held drag moves an event into the other one and ticks the step`);
     await open('calendar-days');
     await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
     await wait(150);
@@ -1853,6 +1869,8 @@ for (let i = 0; i < 30 && !(await done(3)); i++) {
 // 0.9.1: back at the start, the far weeks are dropped in turn and the end flag comes back with them (it stayed at the
 // farthest point before).
 const flagX = () => page.evaluate(() => Number((document.querySelector('[data-demo-box] .tl-flag.end')?.style.transform.match(/translateX\((-?[\d.]+)px/) ?? [])[1] ?? NaN));
+// On far enough that the first weeks were let go whatever the step above needed (a return to the start must load them again).
+for (let i = 0; i < 12; i++) await scrollBy(2500, 250);
 const llFar = await flagX();
 let llBack = llFar;
 for (let i = 0; i < 40 && !(llBack < llFar); i++) {

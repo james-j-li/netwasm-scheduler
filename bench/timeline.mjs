@@ -4,6 +4,7 @@
 //   dotnet publish src/Scheduling.Web -c Release -o artifacts/web
 //   dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery   # 0.7.0: the callback pages
 //   node bench/timeline.mjs artifacts/web [resources=1000] [eventsPerResource=20] [gallery=artifacts/gallery]
+//   SECTION=sources node bench/timeline.mjs artifacts/web   # 0.9.1: one section alone (names below, at SECTION)
 //
 // 0.7.0's checks of the callbacks (?bench=callbacks) and the folded time (?bench=timeline&hidden=1) run on the gallery's bench
 // pages (src/Scheduling.Gallery/BenchPage.cs), served at /demos/: the performance demo sets no callback, so its
@@ -56,12 +57,23 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
+// SECTION=name[,name] runs only those sections: main (the performance demo: load, scrolls, drags, editing, the grid,
+// the phone; everything up to the gallery's pages), callbacks, hidden, sources, drag, repeats, zones, rtl. 0.9.1.
+const SECTION = process.env.SECTION ?? '';
+const want = (name) => !SECTION || SECTION.split(',').includes(name);
+const results = {};
+const lines0 = []; // extra report lines (minimap, summary, histograms)
+const checks = [];
+const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
+let load, wasmSize, weeksBars, criticalText, criticalMs, sortMs, foldFrames;
+// The main page's sections stay at the top level of the file (not indented) inside this block.
+if (want('main')) {
 // ---- load ---------------------------------------------------------------------------------------
 // The main runs use the timeline's defaults (0.4's one Name column: ?grid=0); the rich run and the grid
 // section below use the demo's grid of four columns.
 await page.goto(`${base}/?resources=${resources}&events=${perResource}&grid=0`);
 await page.waitForSelector('.bar', { timeout: 120000 });
-const load = await page.evaluate(() => {
+load = await page.evaluate(() => {
   const at = (name) => performance.getEntriesByName(name)[0]?.startTime;
   return { boot: at('sched:boot'), data: at('sched:data'), mounted: at('sched:mounted'), firstBar: performance.now(), perf: { ...window.__schedPerf } };
 });
@@ -86,7 +98,7 @@ const firstMenu = await (async () => {
   return { ok, selected, at: b.at };
 })();
 const wasmBytes = (await readdir(join(root, 'browser'))).filter((f) => f.endsWith('.wasm'));
-const wasmSize = (await stat(join(root, 'browser', wasmBytes[0]))).size;
+wasmSize = (await stat(join(root, 'browser', wasmBytes[0]))).size;
 
 // Records every frame while `act` runs in the page, plus long tasks and DOM churn in the bar layer.
 async function frames(act, args) {
@@ -130,8 +142,6 @@ const scrollAct = async ([dx, dy, n]) => {
   }
 };
 
-const results = {};
-const lines0 = []; // extra report lines (minimap, summary, histograms)
 async function scrollRun(name, dx, dy, n = 240, from = [0, 0]) {
   // Every run starts at a fixed place inside the data, not wherever the previous run stopped.
   await page.evaluate(([l, t]) => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = l; vp.scrollTop = t; }, from);
@@ -157,7 +167,7 @@ await zoom('Hours');
 await scrollRun('scroll right, Hours (120 px/frame)', 120, 0, 240, [0, 3000]);
 await zoom('Weeks');
 await scrollRun('scroll down, Weeks (60 px/frame)', 0, 60);
-const weeksBars = await page.evaluate(() => ({ dom: document.querySelectorAll('.bar').length, canvas: window.__schedPerf.overviewBars, drawMs: window.__schedPerf.overviewDrawMs, diamonds: window.__schedPerf.overviewDiamondsSeen ?? 0, done: window.__schedPerf.overviewDoneSeen ?? 0 }));
+weeksBars = await page.evaluate(() => ({ dom: document.querySelectorAll('.bar').length, canvas: window.__schedPerf.overviewBars, drawMs: window.__schedPerf.overviewDrawMs, diamonds: window.__schedPerf.overviewDiamondsSeen ?? 0, done: window.__schedPerf.overviewDoneSeen ?? 0 }));
 await zoom('Days');
 
 // ---- dragging -------------------------------------------------------------------------------------
@@ -218,8 +228,8 @@ await gesture('resize (drag right edge)', 160, 0, 'resize');
 // ---- critical path ---------------------------------------------------------------------------------
 await page.click('#toggle-critical');
 await page.waitForSelector('.bar.critical, .bar.noncritical');
-const criticalText = await page.textContent('.critical-note');
-const criticalMs = Number(/computed in ([\d.]+) ms/.exec(criticalText)?.[1]);
+criticalText = await page.textContent('.critical-note');
+criticalMs = Number(/computed in ([\d.]+) ms/.exec(criticalText)?.[1]);
 await gesture('drag with critical path shown', 220, 0, 'move', 4);
 
 /**
@@ -233,8 +243,6 @@ const arm = () => page.evaluate(() => {
 const scrolled = () => page.waitForFunction(() => window.__scrollEnded, null, { timeout: 4000 }).catch(() => {});
 
 // ---- correctness checks (the benchmark fails rather than measure a broken page) ----------------------
-const checks = [];
-const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
 await page.click('#toggle-critical');
 await zoom('Days');
 await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = 4000; vp.scrollTop = 3000; });
@@ -1332,7 +1340,7 @@ const sortedAsc = gridAsc.roles.every((r, i) => i === 0 || gridAsc.roles[i - 1].
 const sortedDesc = gridDesc.roles.every((r, i) => i === 0 || gridDesc.roles[i - 1].localeCompare(r, 'en', { sensitivity: 'base' }) >= 0);
 check(gridAsc.aria === 'ascending' && gridAsc.arrow === '↑' && sortedAsc && gridDesc.aria === 'descending' && gridDesc.arrow === '↓' && sortedDesc && gridOff.aria === 'none' && gridOff.arrow === '',
   `a header click sorts ascending, descending, then off, with the arrow and aria-sort (${gridAsc.roles.slice(0, 3).join(', ')} … / ${gridDesc.roles.slice(0, 3).join(', ')} …)`);
-const sortMs = Math.max(...sortRuns.filter((x) => typeof x === 'number'));
+sortMs = Math.max(...sortRuns.filter((x) => typeof x === 'number'));
 check(sortMs < 16, `sorting ${resources.toLocaleString('en')} rows takes ${sortMs.toFixed(1)} ms in C# (under 16)`);
 
 // Resizing a column by its header's edge, and the pane by its edge: CSS variables per frame, C# once.
@@ -1439,7 +1447,7 @@ await page.evaluate(() => { document.querySelector('.tl-viewport').scrollTop = 0
 await page.waitForTimeout(200);
 const groupsBefore = await visibleLabels();
 const gridHeader = groupsBefore[0];
-const foldFrames = await page.evaluate(async () => {
+foldFrames = await page.evaluate(async () => {
   const times = [];
   let last = performance.now(), running = true;
   const tick = (t) => { times.push(t - last); last = t; if (running) requestAnimationFrame(tick); };
@@ -1848,11 +1856,13 @@ check(bigDrop.dropToFrame.avg < 16 && bigDrop.over33 === 0, `${dropName}: drop t
   await phone.close();
 }
 
+} // the main page's sections (want('main'))
+
 // ---- 0.7.0: the callbacks (the gallery's ?bench=callbacks page: every callback set, each call logged) ---------------
 const hasGallery = await exists(join(galleryRoot, 'index.html'));
 if (!hasGallery) {
   check(false, `callbacks: no gallery at ${galleryRoot} (dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery)`);
-} else {
+} else if (want('callbacks')) {
   const cp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const cbErrors = [];
   cp.on('pageerror', (e) => cbErrors.push(String(e)));
@@ -2068,7 +2078,7 @@ if (!hasGallery) {
 }
 
 // ---- 0.7.0: the folded time (the gallery's ?bench=timeline&hidden=1 page: weekends hidden, 07-19 shown, weeks 2 to 9 valid) ----
-if (hasGallery) {
+if (hasGallery && want('hidden')) {
   const hp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const hErrors = [];
   hp.on('pageerror', (e) => hErrors.push(String(e)));
@@ -2214,7 +2224,7 @@ if (hasGallery) {
 }
 
 // ---- 0.7.0 part 2: lazy loading (the gallery's ?bench=sources page: a FunctionSource of 100,000 events over a year) ------
-if (hasGallery) {
+if (hasGallery && want('sources')) {
   const sp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const sErrors = [];
   sp.on('pageerror', (e) => sErrors.push(String(e)));
@@ -2265,7 +2275,7 @@ if (hasGallery) {
 }
 
 // ---- 0.7.0 part 2: external drag (the gallery's ?bench=drag page: a list beside 20,000 events, ExternalDrag onto it) ----
-if (hasGallery) {
+if (hasGallery && want('drag')) {
   const dp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const dErrors = [];
   dp.on('pageerror', (e) => dErrors.push(String(e)));
@@ -2358,7 +2368,7 @@ if (hasGallery) {
 }
 
 // ---- 0.7.0 part 3: repeating (the gallery's ?bench=repeats page: a daily series that never ends on each of 200 rows) ------
-if (hasGallery) {
+if (hasGallery && want('repeats')) {
   const rp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const rErrors = [];
   rp.on('pageerror', (e) => rErrors.push(String(e)));
@@ -2451,7 +2461,7 @@ const recStart = (p) => p.evaluate(() => {
   requestAnimationFrame((t) => { window.__rec.last = t; requestAnimationFrame(tick); });
 });
 const recStop = (p) => p.evaluate(() => { window.__rec.running = false; return window.__rec.times.slice(1); });
-if (hasGallery) {
+if (hasGallery && want('zones')) {
   const zp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const zErrors = [];
   zp.on('pageerror', (e) => zErrors.push(String(e)));
@@ -2527,7 +2537,7 @@ if (hasGallery) {
 }
 
 // ---- 0.7.0 part 3: right to left (the gallery's ?bench=timeline&locale=ar page: 20,000 events in Arabic, mirrored) ----
-if (hasGallery) {
+if (hasGallery && want('rtl')) {
   const ap = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const aErrors = [];
   ap.on('pageerror', (e) => aErrors.push(String(e)));
@@ -2630,14 +2640,16 @@ if (hasGallery) {
 // ---- report -----------------------------------------------------------------------------------------
 const cpu = os.cpus()[0]?.model ?? 'unknown';
 const lines = [];
-lines.push(`Timeline benchmark: ${load.perf.events.toLocaleString('en')} events, ${load.perf.dependencies.toLocaleString('en')} dependencies, ${resources.toLocaleString('en')} resources`);
+lines.push(load ? `Timeline benchmark: ${load.perf.events.toLocaleString('en')} events, ${load.perf.dependencies.toLocaleString('en')} dependencies, ${resources.toLocaleString('en')} resources` : `Timeline benchmark: SECTION=${SECTION}`);
 lines.push(`Machine: ${cpu}, ${os.cpus().length} cores; headless Chromium ${browser.version()}`);
 lines.push('');
+if (want('main')) {
 lines.push(`Download   .wasm ${(wasmSize / 1024).toFixed(0)} KB (uncompressed)`);
 lines.push(`Load       runtime started ${ms(load.boot)} ms · project generated + scheduled in C# ${ms(load.perf.createMs)} ms · timeline mounted ${ms(load.mounted)} ms · first bars ${ms(load.firstBar)} ms after navigation`);
 lines.push(`Critical   path computed in ${ms(criticalMs)} ms (${criticalText.trim()})`);
 lines.push(...lines0);
 lines.push(`Grid       sort of ${resources.toLocaleString('en')} rows ${ms(sortMs)} ms in C# (longest of three) · fold of a ${Math.ceil(resources / 8).toLocaleString('en')}-row group: rows rebuilt in ${ms(foldFrames.rowsMs)} ms, handler ${ms(foldFrames.handler)} ms`);
+}
 lines.push('');
 lines.push('Frame times (ms) while ...');
 for (const [name, s] of Object.entries(results)) {
@@ -2653,7 +2665,7 @@ for (const [name, s] of Object.entries(results)) {
   }
 }
 lines.push('');
-lines.push(`Weeks zoom: ${weeksBars.canvas} bars drawn on the canvas (last draw ${weeksBars.drawMs?.toFixed(2)} ms), ${weeksBars.dom} bar elements`);
+if (want('main')) lines.push(`Weeks zoom: ${weeksBars.canvas} bars drawn on the canvas (last draw ${weeksBars.drawMs?.toFixed(2)} ms), ${weeksBars.dom} bar elements`);
 lines.push('');
 lines.push(...checks);
 console.log(lines.join('\n'));
