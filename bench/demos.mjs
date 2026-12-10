@@ -1850,7 +1850,18 @@ for (let i = 0; i < 30 && !(await done(3)); i++) {
   await scrollBy(2500, 250);
   heldMax = Math.max(heldMax, await page.evaluate(() => Number((document.querySelector('#g-notes')?.textContent.match(/([\d,]+) events held/)?.[1] ?? '0').replace(/,/g, ''))));
 }
-check(shimmer > 0 && ll1 && ll2 && await tick(3) && heldMax <= 160, `Sources (lazy-loading): the header shimmers (${shimmer} bands), a slow load lands, far on the first weeks are dropped and at most ${heldMax} of 160 are held`);
+// 0.9.1: back at the start, the far weeks are dropped in turn and the end flag comes back with them (it stayed at the
+// farthest point before).
+const flagX = () => page.evaluate(() => Number((document.querySelector('[data-demo-box] .tl-flag.end')?.style.transform.match(/translateX\((-?[\d.]+)px/) ?? [])[1] ?? NaN));
+const llFar = await flagX();
+let llBack = llFar;
+for (let i = 0; i < 40 && !(llBack < llFar); i++) {
+  await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft = 0; });
+  await page.waitForTimeout(150);
+  llBack = await flagX();
+}
+check(shimmer > 0 && ll1 && ll2 && await tick(3) && heldMax <= 160 && llBack < llFar,
+  `Sources (lazy-loading): the header shimmers (${shimmer} bands), a slow load lands, far on the first weeks are dropped and at most ${heldMax} of 160 are held; back at the start the far weeks go and the end flag comes back (${llFar} to ${llBack} px)`);
 // Sources (load-retry): the server goes down after its first answer; a scroll fails; server on and Retry; a scroll loads.
 await open('load-retry');
 await scrollBy(2500, 600);

@@ -178,6 +178,65 @@ public class SourceLoaderTests
     }
 
     [Fact]
+    public void Letting_far_events_go_brings_the_end_flag_and_the_extent_back()
+    {
+        // 0.9.1: no End given, so the axis grows with what is loaded; scrolled on for months and back, the events far away are
+        // let go, and the project end (the flag) and the axis follow them back instead of staying at the farthest point.
+        var all = Year();
+        var (s, m) = Timeline();
+        var label = m.ProjectEndLabel;
+        using var flag = new NetWasm.UI.Reactive.Effect(() => label = m.ProjectEndLabel);   // as the view reads it
+        var loader = new SourceLoader(s, new SourceLoaderOptions { MaxEvents = 800 });
+        loader.Add(new FunctionSource("jobs", r => In(all, r)));
+        m.OnScroll(0, 0, 1220, 400);
+        loader.Attach(m);
+        SourcesJs.Pump();
+        for (var left = 0; left < 30000; left += 900)
+        {
+            m.OnScroll(left, 0, 1220, 400);
+            SourcesJs.Pump();
+        }
+
+        var farEnd = s.ProjectEnd;
+        var farHorizon = m.Horizon.Peek();
+        var farLabel = label;
+        Assert.True(farEnd > Start.AddDays(100), "loaded far: " + farEnd);
+        m.OnScroll(0, 0, 1220, 400);
+        for (var i = 0; i < 20; i++)
+        {
+            m.OnScroll(0, 0, 1220, 400);
+            SourcesJs.Pump();
+        }
+
+        var live = s.Events.Where(e => !e.IsRemoved).ToList();
+        Assert.True(loader.Holds("jobs", Start, Start.AddDays(3)));
+        Assert.False(loader.Holds("jobs", farEnd.AddDays(-3), farEnd));
+        Assert.Equal(live.Max(e => e.EarlyEnd), s.ProjectEnd);                 // the end is what is held now
+        Assert.True(s.ProjectEnd < farEnd, s.ProjectEnd + " after " + farEnd);
+        Assert.NotEqual(farLabel, label);                                       // the flag moved back
+        Assert.Equal(m.ProjectEndLabel, label);
+        Assert.True(m.Horizon.Peek() < farHorizon, m.Horizon.Peek() + " after " + farHorizon);
+        Assert.True(m.Horizon.Peek() >= m.RenderedTime.End.Date);               // never short of what is on screen
+        Assert.True(m.Horizon.Peek() > s.ProjectEnd);
+
+        // With an End, the axis keeps it.
+        var (s2, m2) = Timeline();
+        var loader2 = new SourceLoader(s2, new SourceLoaderOptions { End = Start.AddDays(364), MaxEvents = 800 });
+        loader2.Add(new FunctionSource("jobs", r => In(all, r)));
+        m2.OnScroll(0, 0, 1220, 400);
+        loader2.Attach(m2);
+        for (var left = 0; left < 30000; left += 900)
+        {
+            m2.OnScroll(left, 0, 1220, 400);
+            SourcesJs.Pump();
+        }
+
+        m2.OnScroll(0, 0, 1220, 400);
+        SourcesJs.Pump();
+        Assert.True(m2.Horizon.Peek() >= Start.AddDays(364));
+    }
+
+    [Fact]
     public void A_failed_fetch_is_reported_with_a_retry_that_loads_it()
     {
         var all = Year();

@@ -504,6 +504,10 @@ public sealed partial class Schedule
                     continue;
                 }
 
+                // 0.9.1: while loading, the end only grows (Propagate): letting go of the last event (or the first) leaves
+                // it to be found again, once, when the load closes.
+                var e = _events[id];
+                _endsStale |= _loadDepth > 0 && (e.EarlyEnd >= ProjectEnd || e.EarlyStart <= FirstStart);
                 changed.UnionWith(RemoveEventCore(id));
                 _free.Add(id);
             }
@@ -540,6 +544,12 @@ public sealed partial class Schedule
         {
             if (_loadDepth == 1)
             {
+                if (_endsStale)
+                {
+                    _endsStale = false;
+                    RecomputeProjectEnd();
+                }
+
                 // Still loading while the set is built, so it is marked as a load.
                 EndChanges();
             }
@@ -551,6 +561,7 @@ public sealed partial class Schedule
     }
 
     private int _loadDepth;
+    private bool _endsStale;
 
     /// <summary>0.7.0 part 2: whether a <see cref="BeginLoad"/> is open.</summary>
     public bool IsLoading => _loadDepth > 0;
