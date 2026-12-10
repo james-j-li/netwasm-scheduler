@@ -1030,6 +1030,53 @@ if (process.env.PHONE) {
     const xdWide = await page.evaluate(() => document.documentElement.scrollWidth);
     check(!!xdBar && xd1 && xdT1 !== xdT0 && !!xdBlock && xd2 && xdB1 !== xdB0 && await tick(3) && xdWide <= width,
       `${tag} Calendar (calendar-timeline-drag): a held bar dragged up into the calendar (${xdT0} to ${xdT1}), a held block dragged down onto its row of the timeline (${xdB0} to ${xdB1}), Undo; each ticks its step`);
+    // 0.9.0: the Assistant demos by touch: a tap asks, a tap on a result selects it; results are 44 px buttons; no sideways scroll.
+    const tapOn = async (sel) => { const p = await at(sel); if (p) await tap(p); await settle(); return !!p; };
+    const resultH = () => page.evaluate(() => Math.min(...[...document.querySelectorAll('.g-result')].map((r) => r.getBoundingClientRect().height)));
+    const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+    await open('assistant-ask');
+    await button('ask'); await settle();
+    const aqN = await page.evaluate(() => document.querySelectorAll('.g-result').length);
+    const aqH = await resultH();
+    await tapOn('.g-result');
+    await button('another-question');
+    check(aqN > 0 && aqH >= 44 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} Assistant (assistant-ask): a tap on Ask lists ${aqN} results (${aqH} px high), a tap on one selects it, Another question asks again; each ticks its step`);
+    await open('assistant-load');
+    await button('range', 'Next week');
+    await tapOn('.g-result.g-tone-warn:not([data-result^="l"])');
+    await tapOn('[data-result^="l"]');
+    check(await tick(1) && await tick(2) && await tick(3) && await wide() <= width, `${tag} Assistant (assistant-load): a range, a conflict and a person tapped tick the three steps`);
+    await open('assistant-free');
+    await button('ben'); await button('length', '1 h');
+    const afN = await page.evaluate(() => document.querySelectorAll('.g-result').length);
+    await tapOn('.g-result');
+    const afBand = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-range').length);
+    check(afN > 0 && afBand > 0 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} Assistant (assistant-free): two people and a length give ${afN} slots, a tap on one shows it as a band; each ticks its step`);
+    await open('assistant-explain');
+    const exBar = (await visible(1))[0];
+    if (exBar) await tap(exBar);
+    await settle();
+    const exN = await page.evaluate(() => document.querySelectorAll('.g-result').length);
+    await button('explain-testing');
+    await tapOn('.g-result:has(.g-result-detail)');
+    check(!!exBar && exN > 0 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} Assistant (assistant-explain): a tapped bar is explained in ${exN} facts, a tap on a fact that names another event goes to it; each ticks its step`);
+    await open('assistant-preview');
+    await button('propose-a-fix');
+    const pvG = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length);
+    await button('accept'); await settle();
+    const pvG2 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length);
+    await button('undo');
+    check(pvG > 0 && pvG2 === 0 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} Assistant (assistant-preview): Propose a fix draws ${pvG} ghosts, Accept applies them, Undo takes it back; each ticks its step`);
+    await open('assistant-tools');
+    await tapOn('[data-result="tpropose_move"]'); await button('run');
+    await tapOn('[data-result="taccept_proposal"]'); await button('run');
+    const tlLog = await page.evaluate(() => document.querySelector('#g-log').textContent);
+    check(/waiting_for_person/.test(tlLog) && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} Assistant (assistant-tools): propose_move then accept_proposal by touch answers “waiting_for_person”; each ticks its step`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -2641,6 +2688,70 @@ const xdB2 = xdB && await xdTip(xdB.id);
 check(!!xdBar && xdGhost && xd1 && xdT1 !== xdT0 && xdSeen === 'open' && xd2 && xdB1 !== xdB0 && xdNo === 'refused' && /Chen/.test(xdSaid) && xdC1 === xdC0 && xd3 && xdB2 === xdB0,
   `Calendar (calendar-timeline-drag): a bar dragged into the calendar with a ghost (${xdT0} to ${xdT1}), a block onto its row of the timeline (${xdB0} to ${xdB1}), one onto Chen's row refused (“${xdSaid}”), Undo puts it back; each ticks its step (${[!!xdBar, xdGhost, xd1, xdSeen, xd2, xdNo, xd3]})`);
 check(errors.length === 0, `the calendar demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
+// ---- 0.9.0: the assistant -------------------------------------------------------------------------------------------
+errors = [];
+await open('assistant-ask');
+const aqStart = await page.evaluate(() => document.querySelectorAll('.g-result').length);
+await page.fill('[data-control="question"] input', 'late tasks');
+await page.press('[data-control="question"] input', 'Enter'); await settle();
+const aqLate = await page.evaluate(() => ({ n: document.querySelectorAll('.g-result').length, notes: document.querySelector('#g-notes').textContent }));
+await page.click('.g-result'); await settle();
+const aqSel = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar.selected').length);
+await page.fill('[data-control="question"] input', 'move Support rota to Thursday 10:00');
+await page.press('[data-control="question"] input', 'Enter'); await settle();
+const aqGhost = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length);
+await page.click('[data-control="another-question"]'); await settle();
+const aqGone = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length);
+check(aqStart > 0 && aqLate.n > 0 && aqSel > 0 && aqGhost > 0 && aqGone === 0 && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-ask): ${aqStart} suggestions; “late tasks” lists ${aqLate.n} (“${aqLate.notes.slice(0, 50)}”), a click selects; a move question previews a ghost, the next question drops it; each ticks its step`);
+await open('assistant-load');
+const alNotes0 = await page.evaluate(() => document.querySelector('#g-notes').textContent);
+await page.click('[data-control="range"] [data-option="This week"]'); await settle();
+const alNotes1 = await page.evaluate(() => document.querySelector('#g-notes').textContent);
+await page.click('.g-result[data-result^="c"]'); await settle();
+const alSel = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar.selected').length);
+await page.click('.g-result[data-result^="l"]'); await settle();
+check(alNotes0 !== alNotes1 && alSel === 2 && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-load): “${alNotes1.slice(0, 70)}”; a conflict selects its ${alSel} events; each ticks its step`);
+await open('assistant-free');
+const afSlots = () => page.evaluate(() => [...document.querySelectorAll('.g-result-text')].map((r) => r.textContent));
+const af0 = await afSlots();
+await page.click('[data-control="ben"]'); await page.click('[data-control="chen"]'); await settle();
+const af1 = await afSlots();
+await page.click('[data-control="length"] [data-option="4 h"]'); await settle();
+await page.click('.g-result'); await settle();
+const afBand = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-range').length);
+check(af0.length > 0 && af1.join() !== af0.join() && afBand > 0 && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-free): Ana alone first ${af0[0]}, with Ben and Chen ${af1[0]}; a picked slot shows as a band; each ticks its step`);
+await open('assistant-explain');
+await page.click('[data-control="explain-testing"]'); await settle();
+const exFacts = await page.evaluate(() => [...document.querySelectorAll('.g-result-text')].map((r) => r.textContent));
+const exBuild = await bar('Build');
+if (exBuild) { await page.mouse.click(exBuild.x, exBuild.y); await settle(); }
+await page.click('.g-result:has(.g-result-detail)'); await settle();
+check(exFacts.some((f) => /waits for “Build”/.test(f)) && exFacts.some((f) => /deadline/.test(f)) && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-explain): Testing has ${exFacts.length} facts (“${exFacts[1]}”), another event and a fact's link tick the steps`);
+await open('assistant-preview');
+const pvBefore = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.style.left + b.style.top).join());
+await page.click('[data-control="propose-a-fix"]'); await settle();
+const pv = await page.evaluate(() => ({ ghosts: document.querySelectorAll('[data-demo-box] .asst-ghost').length, notes: document.querySelector('#g-notes').textContent, bars: [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.style.left + b.style.top).join() }));
+await page.click('[data-control="accept"]'); await settle();
+const pvAfter = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.style.left + b.style.top).join());
+await page.click('[data-control="undo"]'); await settle();
+const pvUndone = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.style.left + b.style.top).join());
+check(pv.ghosts > 0 && pv.bars === pvBefore && pvAfter !== pvBefore && pvUndone === pvBefore && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-preview): “${pv.notes.slice(0, 60)}”: ${pv.ghosts} ghosts and nothing moved; Accept moves, one Undo puts all back; each ticks its step`);
+await open('assistant-tools');
+const tlN = await page.evaluate(() => document.querySelectorAll('.g-result').length);
+await page.click('[data-result="tfind_events"]'); await page.click('[data-control="run"]'); await settle();
+const tlFind = await page.evaluate(() => document.querySelector('#g-log').textContent);
+await page.click('[data-result="tpropose_move"]'); await page.click('[data-control="run"]'); await settle();
+await page.click('[data-result="taccept_proposal"]'); await page.click('[data-control="run"]'); await settle();
+const tlAcc = await page.evaluate(() => ({ log: document.querySelector('#g-log').textContent, ghosts: document.querySelectorAll('[data-demo-box] .asst-ghost').length }));
+check(tlN === 19 && /"events"/.test(tlFind) && /waiting_for_person/.test(tlAcc.log) && tlAcc.ghosts > 0 && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-tools): ${tlN} tools; find_events answers JSON, propose_move then accept_proposal waits for the person with the proposal shown; each ticks its step`);
+check(errors.length === 0, `the assistant demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------
 const wasm = (await readdir(join(root, 'browser'))).find((f) => f.endsWith('.wasm'));

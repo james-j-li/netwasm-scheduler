@@ -254,4 +254,21 @@ public class AssistantProposalTests
         m.Undo();
         Assert.Equal(before, State(s));
     }
+
+    [Fact]
+    public void A_levelling_proposal_over_20000_events_touches_hundreds_and_undoes_exactly()
+    {
+        // The bench's case (bench/assistant.mjs): 1,000 rows of 20 events, levelled over the first rows in the first weeks.
+        var s = DemoProject.Create(1000, 20);
+        var a = new ScheduleAssistant(s, new AssistantOptions { Now = () => s.ProjectStart });
+        var before = State(s);
+        var p = a.ProposeLevel(s.ProjectStart, s.ProjectStart.AddDays(21), Enumerable.Range(0, 120).ToArray());
+        Assert.False(p.Refused, p.Reason);
+        Assert.InRange(p.Changes.Count, 300, 2000);
+        Assert.Equal(before, State(s));      // nothing changed yet
+        Assert.True(a.Accept(p));
+        Assert.NotEqual(before, State(s));
+        a.History!.Undo();
+        Assert.Equal(before, State(s));
+    }
 }

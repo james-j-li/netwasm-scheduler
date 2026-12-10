@@ -43,6 +43,11 @@ internal static class BenchPage
             return CalendarBench(search);
         }
 
+        if (name == "assistant")
+        {
+            return AssistantBench(search);
+        }
+
         var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
         var perResource = Math.Clamp(Number(search, "events", 20), 1, 200);
         var today = TimelineModel.LocalNow().Date;
@@ -269,6 +274,60 @@ internal static class BenchPage
                 El("h2", Class("g-cal-title"), Id("cal-title"), Text(() => calendar.Title))),
             Div(Class("g-box g-cal-box"), Style("height:calc(100vh - 6rem);max-height:none"), new CalendarView(calendar).Render()),
             P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => calendar.Status.Value)));
+    }
+
+    // 0.9.0: ?bench=assistant&resources=1000&events=20: the assistant over DemoProject's schedule (20,000 events), for
+    // bench/assistant.mjs. A button per query (#q-find, #q-late, #q-free, #q-load, #q-conflicts, #q-critical, #q-changed,
+    // #q-explain) runs it and writes "<name> <ms> ms <count>" into #bench-out, timed in WebAssembly; #propose-level proposes
+    // levelling the first &level=120 rows over three weeks and previews it as ghosts, #accept and #reject end it, #undo undoes.
+    private static Node AssistantBench(string search)
+    {
+        var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
+        var perResource = Math.Clamp(Number(search, "events", 20), 1, 200);
+        var schedule = DemoProject.Create(resources, perResource);
+        var start = schedule.ProjectStart;
+        var model = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.Id % 8, Now = () => start.AddDays(10) });
+        var assistant = new Scheduling.Assistant.ScheduleAssistant(model);
+        var revision = schedule.Revision;
+        var output = new Signal<string>("");
+        var rows = Math.Clamp(Number(search, "level", 120), 1, resources);
+        Scheduling.Assistant.Proposal? proposal = null;
+        void Time(string name, Func<int> run)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var count = run();
+            output.Value = name + " " + TimeText.Num(sw.Elapsed.TotalMilliseconds, 2) + " ms " + TimeText.Int(count);
+        }
+
+        Node Q(string id, string label, Func<int> run) => Button(Type("button"), Id(id), Class("btn"), OnClick(() => Time(id, run)), label);
+        GalleryJs.SetTitle("Bench: assistant");
+        return Div(
+            Class("gallery"),
+            Div(
+                Class("g-controls"),
+                Q("q-find", "Find “Paint”", () => assistant.FindEvents(new Scheduling.Assistant.EventQuery { Text = "paint 12", Limit = 50 }).Total),
+                Q("q-late", "Late", () => assistant.FindEvents(new Scheduling.Assistant.EventQuery { Status = Scheduling.Assistant.EventStatus.Late | Scheduling.Assistant.EventStatus.AtRisk, Limit = 50 }).Total),
+                Q("q-free", "Free 2 h for three", () => assistant.FindFreeTime(new Scheduling.Assistant.FreeTimeQuery
+                {
+                    ResourceIds = [0, 1, 2], Duration = TimeSpan.FromHours(2), From = start, To = start.AddDays(28), Limit = 20,
+                }).Slots.Count),
+                Q("q-load", "Load", () => assistant.LoadSummary(start, start.AddDays(28)).Resources.Count),
+                Q("q-conflicts", "Conflicts", () => assistant.Conflicts(start, start.AddDays(28)).Conflicts.Count),
+                Q("q-critical", "Critical path", () => assistant.CriticalPath().Chain.Count),
+                Q("q-changed", "What changed", () => assistant.WhatChanged(revision).Changes.Count),
+                Q("q-explain", "Explain", () => assistant.Explain(schedule.Events.Count / 2).Facts.Count),
+                Q("propose-level", "Propose levelling", () =>
+                {
+                    proposal = assistant.ProposeLevel(start, start.AddDays(21), Enumerable.Range(0, rows).ToArray());
+                    Scheduling.Assistant.ProposalPreviews.Preview(model, proposal);
+                    return proposal.Changes.Count;
+                }),
+                Q("accept", "Accept", () => Scheduling.Assistant.ProposalPreview.Current?.Accept() == true ? proposal?.Changes.Count ?? 0 : -1),
+                Q("reject", "Reject", () => { Scheduling.Assistant.ProposalPreview.Current?.Reject(); return 0; }),
+                Q("undo", "Undo", () => { model.Undo(); return 0; })),
+            Div(Class("g-box"), Style("height:calc(100vh - 9rem);max-height:none"), new TimelineView(model).Render()),
+            P(Id("bench-out"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => output.Value)),
+            P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => model.LastAction.Value)));
     }
 
     private static ExternalDrag? _drag;

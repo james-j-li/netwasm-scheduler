@@ -65,6 +65,14 @@ jobs:
         run: |
           set -o pipefail
           FRAMES=warn node bench/calendar.mjs artifacts/gallery 2>&1 | sed -u -e "s|^FAIL |::error title=calendar.mjs::FAIL |" -e "s|^WARN |::warning title=calendar.mjs::|"
+      # 0.9.0: the assistant's benchmark (bench/assistant.mjs): each query over 20,000 events, and a levelling proposal over
+      # hundreds of them previewed, accepted and undone, by mouse and on a Pixel 7 by touch. A slow query or frame is a WARN
+      # line here (FRAMES=warn); the answers, the ghosts, the accept and the undo still fail the step.
+      - name: Assistant benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          FRAMES=warn node bench/assistant.mjs artifacts/gallery 2>&1 | sed -u -e "s|^FAIL |::error title=assistant.mjs::FAIL |" -e "s|^WARN |::warning title=assistant.mjs::|"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
