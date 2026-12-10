@@ -1,0 +1,363 @@
+using Scheduling.Timeline;
+
+namespace Scheduling.Calendar;
+
+// 0.8.0: the keyboard. With an event selected, the timeline's editing keys: arrows move it (a snap step up and down, a day
+// left and right; a week up and down in the month), + and - (or Shift+Up and Shift+Down) change its length, Delete, F2,
+// Enter twice for the host's editor, Ctrl+Z, Ctrl+Y, Ctrl+C, Ctrl+X, Ctrl+V, Escape. With none, the arrows move the focused
+// slot or day, Enter opens the event there or adds one, Page Up and Page Down go back and on, Home goes to today.
+public sealed partial class CalendarModel
+{
+    private void Key(string key, int mods)
+    {
+        var ctrl = (mods & 2) != 0;
+        var shift = (mods & 1) != 0;
+        if (key != "Enter")
+        {
+            _enterArmed = -1;
+        }
+
+        var layout = PeekLayout();
+        var selected = Timeline.Selected.Peek() is int s && Live(s) ? s : -1;
+        if (ctrl)
+        {
+            switch (key.ToLowerInvariant())
+            {
+                case "z":
+                    if (shift)
+                    {
+                        Timeline.Redo();
+                    }
+                    else
+                    {
+                        Timeline.Undo();
+                    }
+
+                    break;
+                case "y":
+                    Timeline.Redo();
+                    break;
+                case "c":
+                    Timeline.Copy();
+                    break;
+                case "x":
+                    Timeline.CutCore(fromUi: true);
+                    break;
+                case "v":
+                    Timeline.PasteCore(DefaultResource, FocusTime(layout), fromUi: true);
+                    break;
+                case "a":
+                    var ids = new List<int>();
+                    foreach (var b in layout.Blocks)
+                    {
+                        ids.Add(b.Id);
+                    }
+
+                    foreach (var b in layout.View == CalendarViewKind.Month ? layout.Bars : layout.StripBars)
+                    {
+                        ids.Add(b.Id);
+                    }
+
+                    Timeline.SelectMany(ids);
+                    break;
+            }
+
+            return;
+        }
+
+        switch (key)
+        {
+            case "PageUp":
+                Previous();
+                break;
+            case "PageDown":
+                Next();
+                break;
+            case "Home":
+                Today();
+                FocusDay.Value = Date.Peek();
+                break;
+            case "Escape":
+                if (MoreDay.Peek() is not null)
+                {
+                    MoreDay.Value = null;
+                }
+                else if (_range is not null)
+                {
+                    ClearRange();
+                }
+                else
+                {
+                    Timeline.ClearSelection();
+                    PhoneDay.Value = null;
+                }
+
+                break;
+            case "Delete" or "Backspace" when selected >= 0:
+                Timeline.DeleteCore(selected, fromUi: true);
+                break;
+            case "F2" when selected >= 0:
+                if (!RequestEdit(selected))
+                {
+                    StartRename(selected);
+                }
+
+                break;
+            case "Enter":
+                if (selected >= 0)
+                {
+                    if ((shift || _enterArmed == selected) && RequestEdit(selected))
+                    {
+                        _enterArmed = -1;
+                    }
+                    else
+                    {
+                        _enterArmed = selected;
+                        Timeline.LastAction.Value = LabelOf(Schedule.Events[selected]);
+                    }
+                }
+                else if (EventAtFocus(layout) is int at)
+                {
+                    Timeline.SelectOnly(at);
+                    Timeline.LastAction.Value = LabelOf(Schedule.Events[at]);
+                }
+                else if (layout.View == CalendarViewKind.Month)
+                {
+                    var i = IndexOfDay(layout, FocusDay.Peek());
+                    if (i >= 0)
+                    {
+                        CreateDays(layout, i, i, false);
+                    }
+                }
+                else
+                {
+                    var start = FocusTime(layout);
+                    if (Report(start, start.AddMinutes(Options.SlotMinutes), false) == false)
+                    {
+                        CreateRange(start, start.AddMinutes(Math.Max(60, Options.SlotMinutes)), DefaultResource, null, fromUi: true);
+                    }
+                }
+
+                break;
+            case "+" or "=" when selected >= 0:
+                Lengthen(layout, selected, 1);
+                break;
+            case "-" when selected >= 0:
+                Lengthen(layout, selected, -1);
+                break;
+            case "ArrowUp" or "ArrowDown" or "ArrowLeft" or "ArrowRight":
+                var dx = key == "ArrowLeft" ? -1 : key == "ArrowRight" ? 1 : 0;
+                var dy = key == "ArrowUp" ? -1 : key == "ArrowDown" ? 1 : 0;
+                if (selected >= 0 && !Timeline.ReadOnly.Peek())
+                {
+                    if (shift && dy != 0)
+                    {
+                        Lengthen(layout, selected, dy);
+                    }
+                    else
+                    {
+                        Nudge(layout, selected, dx, dy);
+                    }
+                }
+                else
+                {
+                    MoveFocus(layout, dx, dy);
+                }
+
+                break;
+        }
+    }
+
+    // The instant of the focused slot (the month: the focused day's first working instant).
+    private DateTime FocusTime(CalendarLayoutResult layout)
+    {
+        var day = FocusDay.Peek();
+        if (layout.Axis is { } axis && layout.View != CalendarViewKind.Month)
+        {
+            var c = IndexOfDay(layout, day);
+            if (c >= 0)
+            {
+                return axis.TimeAt(c, FocusMinute.Peek());
+            }
+        }
+
+        var resource = DefaultResource;
+        var calendar = Schedule.Resources[resource].Calendar ?? Schedule.Calendar;
+        return Back(DayWork(calendar, day).First);
+    }
+
+    private static int IndexOfDay(CalendarLayoutResult layout, DateTime day)
+    {
+        for (var i = 0; i < layout.Days.Count; i++)
+        {
+            if (layout.Days[i] == day)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private int? EventAtFocus(CalendarLayoutResult layout)
+    {
+        var i = IndexOfDay(layout, FocusDay.Peek());
+        if (i < 0)
+        {
+            return null;
+        }
+
+        if (layout.View == CalendarViewKind.Month)
+        {
+            foreach (var b in layout.Bars)
+            {
+                if (b.Day0 <= i && i <= b.Day1)
+                {
+                    return b.Id;
+                }
+            }
+
+            return null;
+        }
+
+        var m = FocusMinute.Peek();
+        foreach (var b in layout.Blocks)
+        {
+            if (b.Column == i && b.TopMinutes <= m && m < b.TopMinutes + Math.Max(Options.SlotMinutes, b.Minutes))
+            {
+                return b.Id;
+            }
+        }
+
+        return null;
+    }
+
+    private void MoveFocus(CalendarLayoutResult layout, int dx, int dy)
+    {
+        var day = FocusDay.Peek();
+        if (layout.View == CalendarViewKind.Month)
+        {
+            var target = day.AddDays(dx + 7 * dy);
+            for (var guard = 0; guard < 7 && Hidden(target.DayOfWeek); guard++)
+            {
+                target = target.AddDays(dx != 0 ? dx : 1);
+            }
+
+            FocusDay.Value = target;
+            if (IndexOfDay(layout, target) < 0 || target.Month != Date.Peek().Month)
+            {
+                GoTo(target);
+            }
+
+            Reveal();
+            return;
+        }
+
+        if (dy != 0 && layout.Axis is { } axis)
+        {
+            var slot = Options.SlotMinutes;
+            FocusMinute.Value = Math.Max(0, Math.Min(axis.Minutes - slot, FocusMinute.Peek() + dy * slot));
+        }
+
+        if (dx != 0)
+        {
+            var target = day;
+            do
+            {
+                target = target.AddDays(dx);
+            }
+            while (Hidden(target.DayOfWeek));
+
+            FocusDay.Value = target;
+            if (IndexOfDay(layout, target) < 0)
+            {
+                // Off the days shown: the view follows (a day at a time on a phone and in the day view, a week otherwise).
+                if (View.Peek() == CalendarViewKind.Week && !Narrow.Peek())
+                {
+                    GoTo(target);
+                }
+                else
+                {
+                    Shift(dx);
+                }
+
+                FocusDay.Value = target;
+            }
+        }
+
+        Reveal();
+    }
+
+    private void Reveal()
+    {
+        if (!_mounted)
+        {
+            return;
+        }
+
+        var layout = PeekLayout();
+        var i = IndexOfDay(layout, FocusDay.Peek());
+        CalendarJs.Reveal(InstanceKey, layout.View == CalendarViewKind.Month ? CellId(i) : SlotId(i, FocusMinute.Peek() / Options.SlotMinutes));
+    }
+
+    internal string SlotId(int column, int slot) => InstanceKey + "-s" + TimeText.Int(column) + "-" + TimeText.Int(slot);
+
+    internal string CellId(int index) => InstanceKey + "-d" + TimeText.Int(index);
+
+    // An arrow on the selected event: a snap step up or down, a day left or right (the month: a day, or a week up and down).
+    private void Nudge(CalendarLayoutResult layout, int id, int dx, int dy)
+    {
+        var e = Schedule.Events[id];
+        var shown = Shown(e.Start);
+        DateTime target;
+        if (layout.View == CalendarViewKind.Month || dx != 0)
+        {
+            var days = dx + (layout.View == CalendarViewKind.Month ? 7 * dy : 0);
+            var day = shown.Date.AddDays(days);
+            for (var guard = 0; guard < 7 && Hidden(day.DayOfWeek); guard++)
+            {
+                day = day.AddDays(Math.Sign(days));
+            }
+
+            target = Back(day + shown.TimeOfDay);
+        }
+        else
+        {
+            target = Back(shown.AddMinutes(dy * Snap));
+        }
+
+        KeyStep(id, false, () => Move(id, target, fromUi: true));
+        FocusDay.Value = Shown(e.Start).Date;
+        if (IndexOfDay(PeekLayout(), FocusDay.Peek()) < 0)
+        {
+            GoTo(FocusDay.Peek());
+        }
+    }
+
+    // + and -: a snap step longer or shorter (the month: a day).
+    private void Lengthen(CalendarLayoutResult layout, int id, int by)
+    {
+        var e = Schedule.Events[id];
+        if (e.IsMilestone)
+        {
+            return;
+        }
+
+        var end = layout.View == CalendarViewKind.Month
+            ? Back(Shown(e.End).AddDays(by))
+            : e.End.AddMinutes(by * Snap);
+        KeyStep(id, true, () => Resize(id, end, fromUi: true));
+    }
+
+    // A new week or day opens at ScrollToHour. calendar.mjs places it on the grid as drawn (data-from: the visible hours
+    // may start later), a frame later when the grid is not drawn yet (a switch from the month).
+    internal void ScrollToStart()
+    {
+        if (!_mounted || View.Peek() == CalendarViewKind.Month)
+        {
+            return;
+        }
+
+        CalendarJs.ScrollTo(InstanceKey, Math.Max(0, Options.ScrollToHour * 60));
+    }
+}

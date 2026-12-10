@@ -17,6 +17,8 @@
   <ItemGroup>
     <PackageReference Include="NwUi.Browser" />
     <ProjectReference Include="../Scheduling.Engine/Scheduling.Engine.csproj" />
+    <!-- 0.8.0: the calendar (Scheduling.Calendar) edits through the same model: its edit routes are internal, not public. -->
+    <InternalsVisibleTo Include="Scheduling.Calendar" />
   </ItemGroup>
   <!-- TimelineModel.Version: the package version, written at build so an app can show it. -->
   <Target Name="WritePackageVersion" BeforeTargets="CoreCompile">

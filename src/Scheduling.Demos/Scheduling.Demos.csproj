@@ -24,6 +24,8 @@
     <ProjectReference Include="../Scheduling.Locales/Scheduling.Locales.csproj" />
     <ProjectReference Include="../Scheduling.Recurrence/Scheduling.Recurrence.csproj" />
     <ProjectReference Include="../Scheduling.Export/Scheduling.Export.csproj" />
+    <!-- 0.8.0: the calendar demos (week, day and month views). -->
+    <ProjectReference Include="../Scheduling.Calendar/Scheduling.Calendar.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The server demo runs the server sample's own contract and scheduler, locally. -->

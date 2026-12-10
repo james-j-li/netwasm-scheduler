@@ -270,5 +270,27 @@ internal static class FrenchWords
         Le planning en image, partie {0} sur {1}
         Nouvel événement
         Page {0} sur {1}
+        Toute la journée
+        +{0} autres
+        Semaine
+        Jour
+        Mois
+        Semaine {0}
+        Sem.
+        {0} au {1}
+        {0} {1}
+        {0}
+        Affichage : {0}
+        « {0} » commence maintenant {1}
+        « {0} » se termine maintenant {1}
+        « {0} » se termine {1} : la fin a été placée à la fin de son temps de travail
+        « {0} » dure maintenant toute la journée le {1}
+        {0} est en dehors des dates qui peuvent être affichées
+        Événements du {0}
+        Fermer
+        Aucun événement
+        {0} événements
+        calendrier
+        Les flèches changent de jour et d’heure, Entrée ajoute ou ouvre, Page précédente et Page suivante reculent et avancent
         """);
 }

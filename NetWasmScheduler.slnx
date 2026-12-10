@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Scheduling.Engine/Scheduling.Engine.csproj" />
     <Project Path="src/Scheduling.Timeline/Scheduling.Timeline.csproj" />
+    <Project Path="src/Scheduling.Calendar/Scheduling.Calendar.csproj" />
     <Project Path="src/Scheduling.Sources/Scheduling.Sources.csproj" />
     <Project Path="src/Scheduling.Ics/Scheduling.Ics.csproj" />
     <Project Path="src/Scheduling.Recurrence/Scheduling.Recurrence.csproj" />

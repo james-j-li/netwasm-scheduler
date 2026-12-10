@@ -1,5 +1,6 @@
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
+using Scheduling.Calendar;
 using Scheduling.Demos;
 using Scheduling.Timeline;
 using static NetWasm.UI.Html;
@@ -181,6 +182,74 @@ internal static class Gallery
             Div([.. groups]));
     }
 
+    // ---- 0.8.0: calendars ------------------------------------------------------------------------------
+
+    // The host's chrome around the calendars: the title, the arrows, Today and the view switcher (the calendar draws none of
+    // them), driving every calendar of the demo; then a box per calendar, and the timeline beside them when the demo asks.
+    private static Node Calendars(FeatureDemo demo, DemoInstance run)
+    {
+        var first = run.Calendars[0];
+        void All(Action<CalendarModel> act)
+        {
+            foreach (var c in run.Calendars)
+            {
+                act(c);
+            }
+        }
+
+        Node ViewButton(CalendarViewKind view, string label) => Button(
+            Type("button"),
+            Class("btn g-cal-view"),
+            Attr("data-cal-view", label.ToLowerInvariant()),
+            Attr("aria-pressed", () => first.View.Value == view ? "true" : "false"),
+            OnClick(() => All(c => c.SetView(view))),
+            Text(() => first.Word(view switch { CalendarViewKind.Day => CalendarText.Day, CalendarViewKind.Month => CalendarText.Month, _ => CalendarText.Week })));
+
+        var boxes = new List<Content> { Class(run.CalendarWithTimeline ? "g-cals g-cals-split" : run.Calendars.Count > 1 ? "g-cals g-cals-multi" : "g-cals") };
+        for (var i = 0; i < run.Calendars.Count; i++)
+        {
+            var cal = run.Calendars[i];
+            boxes.Add(Div(
+                Class("g-cal-col"),
+                run.CalendarTitles is { } titles && i < titles.Count ? El("h2", Class("g-box-title"), titles[i]) : Spread(),
+                Div(
+                    Class(() => "g-box g-cal-box " + (run.BoxClass?.Invoke() ?? "")),
+                    Attr(i == 0 ? "data-demo-box" : "data-demo-cal" + TimeText.Int(i), ""),
+                    Style(() => "height:" + TimeText.Int(demo.Height) + "px;" + (run.BoxStyle?.Invoke() ?? "")),
+                    new CalendarView(cal).Render())));
+        }
+
+        if (run.CalendarWithTimeline)
+        {
+            boxes.Add(Div(
+                Class("g-cal-col"),
+                Div(
+                    Class("g-box"),
+                    Attr("data-demo-box2", ""),
+                    Style(() => "height:" + TimeText.Int(demo.Height) + "px;"),
+                    new TimelineView(run.Model).Render())));
+        }
+
+        return Div(
+            Class("g-cal-wrap"),
+            Div(
+                Class("g-cal-bar"),
+                Attr("role", "toolbar"),
+                Attr("aria-label", () => first.Title),
+                Button(Type("button"), Class("btn g-cal-prev"), Attr("aria-label", "Previous"), OnClick(() => All(c => c.Previous())), Text(() => first.Rtl ? "›" : "‹")),
+                Button(Type("button"), Class("btn g-cal-today"), OnClick(() => All(c => c.Today())), Text(() => { _ = first.Timeline.LocaleRevision.Value; return first.Timeline.Locale[TimelineText.Now]; })),
+                Button(Type("button"), Class("btn g-cal-next"), Attr("aria-label", "Next"), OnClick(() => All(c => c.Next())), Text(() => first.Rtl ? "‹" : "›")),
+                El("h2", Class("g-cal-title"), Attr("aria-live", "polite"), Text(() => first.Title)),
+                Span(Class("g-spacer")),
+                Div(
+                    Class("g-cal-views"),
+                    Attr("role", "group"),
+                    ViewButton(CalendarViewKind.Day, "Day"),
+                    ViewButton(CalendarViewKind.Week, "Week"),
+                    ViewButton(CalendarViewKind.Month, "Month"))),
+            Div([.. boxes]));
+    }
+
     // ---- one demo ---------------------------------------------------------------------------------
 
     private static Node DemoPage(FeatureDemo demo, DateTime today, Signal<int> reset)
@@ -241,7 +310,8 @@ internal static class Gallery
                             i.Detail.Length > 0 ? Span(Class("g-item-detail"), i.Detail) : Spread()))))
                 : Spread(),
             run.Titles is { } titles ? El("h2", Class("g-box-title"), titles.First) : Spread(),
-            demo.HasTimeline
+            run.Calendars.Count > 0 ? Calendars(demo, run) : Spread(),
+            demo.HasTimeline && run.Calendars.Count == 0
                 ? Div(
                     Class(() => "g-box " + (run.BoxClass?.Invoke() ?? "")),
                     Attr("data-demo-box", ""),

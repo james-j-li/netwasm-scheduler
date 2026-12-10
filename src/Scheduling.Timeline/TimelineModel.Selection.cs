@@ -33,7 +33,7 @@ public sealed partial class TimelineModel
         return multi is not null && multi.Contains(id) ? multi : new[] { id };
     }
 
-    private bool IsSelected(int id)
+    internal bool IsSelected(int id)
     {
         if (Selected.Peek() is not int primary)
         {
@@ -85,7 +85,7 @@ public sealed partial class TimelineModel
     }
 
     /// <summary>Selects one event alone (or nothing).</summary>
-    private void SelectOnly(int? id)
+    internal void SelectOnly(int? id)
     {
         if (_multi.Peek() is not null)
         {
@@ -287,7 +287,7 @@ public sealed partial class TimelineModel
     }
 
     /// <summary>After an edit that removed events (a delete, an undone add): nothing removed stays selected, hovered or linked.</summary>
-    private void ForgetRemoved()
+    internal void ForgetRemoved()
     {
         var kept = new HashSet<int>();
         if (_multi.Peek() is { } multi)
@@ -510,7 +510,7 @@ public sealed partial class TimelineModel
     /// <summary><see cref="Copy"/>, then <see cref="DeleteSelection"/>. Returns how many were cut.</summary>
     public int Cut() => CutCore(fromUi: false);
 
-    private int CutCore(bool fromUi)
+    internal int CutCore(bool fromUi)
     {
         var count = Copy();
         if (count == 0)
@@ -584,7 +584,7 @@ public sealed partial class TimelineModel
         return Origin + TimeSpan.FromMinutes(Math.Round(x / _pph * 60 / snap) * snap);
     }
 
-    private IReadOnlyList<int> PasteCore(int resourceId, DateTime start, bool fromUi)
+    internal IReadOnlyList<int> PasteCore(int resourceId, DateTime start, bool fromUi)
     {
         if (_clipboard is not { } clip)
         {

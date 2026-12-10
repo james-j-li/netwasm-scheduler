@@ -270,5 +270,27 @@ internal static class PortugueseWords
         O cronograma como imagem, parte {0} de {1}
         Novo evento
         Página {0} de {1}
+        Dia inteiro
+        +{0} mais
+        Semana
+        Dia
+        Mês
+        Semana {0}
+        Sem.
+        {0} a {1}
+        {0} de {1}
+        {0}
+        Mostrando {0}
+        “{0}” começa agora {1}
+        “{0}” termina agora {1}
+        “{0}” termina {1}: o fim passou para onde termina o seu horário de trabalho
+        “{0}” ocupa agora o dia inteiro em {1}
+        {0} está fora das datas que podem ser mostradas
+        Eventos em {0}
+        Fechar
+        Sem eventos
+        {0} eventos
+        calendário
+        As setas mudam de dia e de hora, Enter adiciona ou abre, Page Up e Page Down recuam e avançam
         """, dayMonth: "{d} de {m}");
 }

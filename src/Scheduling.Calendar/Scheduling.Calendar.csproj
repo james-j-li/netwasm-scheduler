@@ -1,0 +1,25 @@
+<Project Sdk="NetWasm.Sdk">
+  <!--
+    0.8.0: the calendar (week, day and month views) on the same TimelineModel as the timeline: one selection, one undo
+    history, the same hooks, rules and colours. Its own assembly, so an app that shows only the timeline (the performance
+    demo) pays nothing for it. calendar.mjs does the per-frame work; scheduler-calendar.css styles it from the timeline tokens
+    and a few calendar tokens of its own.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Scheduling.Calendar</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageId>NetWasmScheduler.Calendar</PackageId>
+    <Description>Week, day and month calendar views for NetWasm.UI on the NetWasmScheduler timeline's model: drag, resize, draw, all-day strip, overlap layout, "+n more", week numbers, phones.</Description>
+    <PackageTags>netwasm;netwasm-ui;scheduler;calendar;week-view;month-view</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <NwUiAsset Include="calendar.mjs" Module="calendar" />
+    <NwUiAsset Include="wwwroot/scheduler-calendar.css" />
+  </ItemGroup>
+</Project>

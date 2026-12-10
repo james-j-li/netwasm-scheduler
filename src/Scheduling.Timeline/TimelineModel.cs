@@ -1013,7 +1013,7 @@ public sealed partial class TimelineModel
             : F(TimelineText.Today, When(now));
     }
 
-    private DateTime Now() => Options.Now?.Invoke() ?? LocalNow();
+    internal DateTime Now() => Options.Now?.Invoke() ?? LocalNow();
 
     /// <summary>
     /// The browser's local wall-clock time, as <c>DateTime.Now</c> gives it but read from the page: the
@@ -1914,7 +1914,7 @@ public sealed partial class TimelineModel
     /// Read-only refuses every edit, from anywhere. <see cref="TimelineOptions.CanEdit"/> is asked about
     /// edits from the timeline itself (<paramref name="fromUi"/>); a refusal shakes the bar and says so.
     /// </summary>
-    private bool Allowed(EditRequest request, bool fromUi)
+    internal bool Allowed(EditRequest request, bool fromUi)
     {
         if (ReadOnly.Peek())
         {
@@ -1965,7 +1965,7 @@ public sealed partial class TimelineModel
         };
     }
 
-    private bool Live(int eventId) => (uint)eventId < (uint)Schedule.Events.Count && !Schedule.Events[eventId].IsRemoved;
+    internal bool Live(int eventId) => (uint)eventId < (uint)Schedule.Events.Count && !Schedule.Events[eventId].IsRemoved;
 
     // ---- changing the schedule --------------------------------------------------------------------
 
@@ -2071,7 +2071,7 @@ public sealed partial class TimelineModel
     /// </summary>
     public void Move(int eventId, DateTime? notBefore, int resourceId) => MoveCore(eventId, notBefore, resourceId, fromUi: false, "edit");
 
-    private bool MoveCore(int eventId, DateTime? notBefore, int resourceId, bool fromUi, string kind)
+    internal bool MoveCore(int eventId, DateTime? notBefore, int resourceId, bool fromUi, string kind)
     {
         var e = Schedule.Events[eventId];
         if (!Live(eventId) || !Allowed(new EditRequest(EditKind.Move, eventId, resourceId, notBefore ?? e.Start, e.Work, e.Name), fromUi))
@@ -2206,7 +2206,7 @@ public sealed partial class TimelineModel
     /// <summary>Changes an event's work from code. Undoable, animated and shown like a resize.</summary>
     public void SetWork(int eventId, TimeSpan work) => SetWorkCore(eventId, work, fromUi: false, "edit", TimelineText.SetTo);
 
-    private bool SetWorkCore(int eventId, TimeSpan work, bool fromUi, string kind, TimelineText what)
+    internal bool SetWorkCore(int eventId, TimeSpan work, bool fromUi, string kind, TimelineText what)
     {
         var e = Schedule.Events[eventId];
         if (!Live(eventId) || !Allowed(new EditRequest(EditKind.Resize, eventId, e.ResourceId, e.Start, work, e.Name), fromUi))
@@ -2233,7 +2233,7 @@ public sealed partial class TimelineModel
     /// <returns>Whether it was changed (false while read-only).</returns>
     public bool SetStart(int eventId, DateTime start) => SetStartCore(eventId, start, fromUi: false, "edit");
 
-    private bool SetStartCore(int eventId, DateTime start, bool fromUi, string kind)
+    internal bool SetStartCore(int eventId, DateTime start, bool fromUi, string kind)
     {
         var e = Schedule.Events[eventId];
         if (!Live(eventId))
@@ -2263,7 +2263,7 @@ public sealed partial class TimelineModel
     public int? Create(int resourceId, DateTime start, TimeSpan work, string name = "New event") =>
         CreateCore(resourceId, start, work, name, fromUi: false);
 
-    private int? CreateCore(int resourceId, DateTime start, TimeSpan work, string name, bool fromUi)
+    internal int? CreateCore(int resourceId, DateTime start, TimeSpan work, string name, bool fromUi)
     {
         if (!Allowed(new EditRequest(EditKind.Create, null, resourceId, start, work, name), fromUi))
         {
@@ -2287,7 +2287,7 @@ public sealed partial class TimelineModel
     /// <returns>Whether it was deleted (false while read-only, or if it was already gone).</returns>
     public bool Delete(int eventId) => DeleteCore(eventId, fromUi: false);
 
-    private bool DeleteCore(int eventId, bool fromUi)
+    internal bool DeleteCore(int eventId, bool fromUi)
     {
         if (!Live(eventId))
         {
@@ -2313,7 +2313,7 @@ public sealed partial class TimelineModel
     /// <returns>Whether it was renamed (false while read-only, for an empty name, or the same one).</returns>
     public bool Rename(int eventId, string name) => RenameCore(eventId, name, fromUi: false);
 
-    private bool RenameCore(int eventId, string name, bool fromUi)
+    internal bool RenameCore(int eventId, string name, bool fromUi)
     {
         name = name.Trim();
         if (!Live(eventId) || name.Length == 0 || name == Schedule.Events[eventId].Name)
@@ -3026,7 +3026,7 @@ public sealed partial class TimelineModel
     /// <summary>Before an edit: timeline.mjs notes where every bar on screen is, to glide them from there.</summary>
     private readonly IConflictPrompts? _prompts;
 
-    private void BeginEdit()
+    internal void BeginEdit()
     {
         if (Animating)
         {
@@ -3041,7 +3041,7 @@ public sealed partial class TimelineModel
     /// and let the bars glide from where they were (<paramref name="kind"/>: drop, edit, undo or level;
     /// <paramref name="focus"/> is the event the edit was about, which lands with a spring).
     /// </summary>
-    private void AfterEdit(IReadOnlyCollection<int> changed, string what, Stopwatch sw, string kind = "edit", int focus = -1)
+    internal void AfterEdit(IReadOnlyCollection<int> changed, string what, Stopwatch sw, string kind = "edit", int focus = -1)
     {
         var refused = false;
         if (_checkRules)

@@ -1,0 +1,30 @@
+month, 20,000 events: loaded in 214 ms; 65 bars and items, 42 “+n more” for December 2026
+month: twelve months on (a click each)   avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/59
+  (frames over 33 ms at: none)
+month: twelve months back                avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/59
+month: a drag to the next day            avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/123
+week, 2,000 events: loaded in 453 ms; 1824 blocks, 4 all-day bars for 7 to 13 December 2026
+week: a scroll down and up the hours     avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/241
+week: a drag of a block a day on         avg   16.8  p50   16.7  p95   16.7  max   33.4  >33ms   0/126
+week: a resize by the bottom edge        avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/99
+week: a new event drawn                  avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/98
+Pixel 7: a swipe on a day                avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/88
+Pixel 7: a long press that draws         avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/89
+Pixel 7: a handle that resizes           avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/52
+Pixel 7: a long press that moves         avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/95
+
+ok   month: twelve months on over 20,000 events paint every frame in time (0 of 59 over 33 ms, max 16.8; January 2027 to December 2027)
+ok   month: twelve months back paint every frame in time and return to December 2026 (0 of 59 over 33 ms)
+ok   month: a drag of an event to the next day paints every frame in time and keeps its time of day (0 of 123 over 33 ms; ““Event 7619” now starts Wed 9 Dec 07:00”)
+ok   week: scrolling the hours of 2,000 events paints every frame in time (0 of 241 over 33 ms, max 16.8; 374 px down to 480 and up to 0)
+ok   week: a drag among 2,000 events paints every frame in time (0 of 126 over 33 ms, max 33.4; ““Event 1046” now starts Tue 8 Dec 09:45”)
+ok   week: a resize paints every frame in time (0 of 99 over 33 ms, max 16.8; ““Event 757” now ends Mon 7 Dec 11:45”)
+ok   week: drawing an event paints every frame in time (0 of 98 over 33 ms, max 16.8; “Added “New event” on Room 1, Thu 10 Dec 07:00, 1.25 h (F2 re”)
+ok   Pixel 7: three days (3), no sideways scroll (412 px), a swipe goes on (“9 to 11 December 2026” to “12 to 14 December 2026”) with every frame in time (0 of 88 over 33 ms)
+ok   Pixel 7: a long press on empty time draws an event (“Added “New event” on Room 1, Mon 14 Dec 09:15, 1.5”; 0 of 89 over 33 ms)
+ok   Pixel 7: the selected event's handle (44x44 px) resizes it (““New event” now ends Mon 14 Dec 11:45”; 0 of 52 over 33 ms)
+ok   Pixel 7: a long press lifts an event and a drag moves it (““Event 272” now starts Sat 12 Dec 15:15”; 0 of 95 over 33 ms)
+ok   Pixel 7: a tap on “+n more” opens a bottom panel of 60 events, 44 px rows
+ok   no errors
+
+13 of 13 calendar checks passed

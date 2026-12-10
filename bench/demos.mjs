@@ -110,7 +110,7 @@ if (process.env.PHONE) {
     const open = async (id) => {
       await page.goto(`${base}/?demo=${id}`);
       await page.waitForSelector(`[data-demo-page="${id}"]`, { timeout: 60000 });
-      if (!noTimeline.has(id)) await page.waitForSelector('[data-demo-box] .bar', { timeout: 10000 }).catch(() => {});
+      if (!noTimeline.has(id)) await page.waitForSelector('[data-demo-box] .bar, [data-demo-box] .cal-ev', { timeout: 10000 }).catch(() => {});
       await settle();
     };
     // The middle of an element, scrolled to the middle of the screen first.
@@ -226,10 +226,11 @@ if (process.env.PHONE) {
       await open(id);
       const w = await sideways();
       const box = noTimeline.has(id) ? null : await page.evaluate(() => {
-        const v = document.querySelector('[data-demo-box] .tl-viewport');
+        // 0.8.0: a calendar demo's box holds a calendar (.cal-viewport, its events .cal-ev) in place of the timeline.
+        const v = document.querySelector('[data-demo-box] .tl-viewport, [data-demo-box] .cal-viewport');
         if (!v) return null;
         const r = v.getBoundingClientRect();
-        return { left: r.left, right: r.right, height: r.height, bars: document.querySelectorAll('[data-demo-box] .bar').length };
+        return { left: r.left, right: r.right, height: r.height, bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .cal-dot').length };
       });
       const what = [];
       if (errors.length) what.push(`errors: ${errors.join(' | ')}`);
@@ -738,6 +739,101 @@ if (process.env.PHONE) {
     if (rtlTouch.length) await press(rtlTouch[0], [[rtlTouch[0].x - 70, rtlTouch[0].y]]);
     const rtlNamesRight = await page.evaluate(() => { const v = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect(); const l = document.querySelector('[data-demo-box] .tl-labels').getBoundingClientRect(); return l.left > v.left + v.width / 3; });
     check(rtlTouch.length === 1 && rtlNamesRight && await tick(1), `${tag} Time and language (right-to-left): mirrored (the names on the right), a held drag of a bar to the left is later and ticks its step`);
+    // 0.8.0, the calendar by touch: a swipe changes the days, a tap selects, a long press lifts and moves or draws, the
+    // round handles of a selected event resize, the month's day lists; 44 px targets and no sideways scroll at this width.
+    const calMid = async (sel, box = 'data-demo-box') => {
+      await page.evaluate((box) => document.querySelector(`[${box}]`)?.scrollIntoView({ block: 'start' }), box);
+      await wait(150);
+      return page.evaluate(([sel, box]) => {
+        const all = [...document.querySelectorAll(`[${box}] ${sel}`)].map((e) => e.getBoundingClientRect()).filter((r) => r.height >= 16 && r.top > 120 && r.bottom < innerHeight - 10 && r.left >= 0 && r.right <= innerWidth);
+        const r = all[0];
+        return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(r.height / 2, 12)), top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null;
+      }, [sel, box]);
+    };
+    const calTitle = () => page.evaluate(() => document.querySelector('.g-cal-title')?.textContent ?? '');
+    await open('calendar-week');
+    const cwDays = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-dayhead').length);
+    const cwT0 = await calTitle();
+    const cwGrid = await page.evaluate(() => !!document.querySelector('[data-demo-box] .cal-grid'));
+    // The calendar on screen first (on an iPhone 13 it starts below the fold, under the demo's controls).
+    await page.evaluate(() => document.querySelector('[data-demo-box]')?.scrollIntoView({ block: 'start' }));
+    await wait(150);
+    const cwBody = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .cal-scroll').getBoundingClientRect(); return { y: Math.round(Math.min(r.bottom, innerHeight) - 60) }; });
+    await drag({ x: width - 30, y: cwBody.y }, { x: Math.round(width / 2) - 40, y: cwBody.y });
+    await wait(400);
+    const cwT1 = await calTitle();
+    const cwSwiped = await tick(1);
+    const cwEv = await calMid('.cal-block');
+    if (cwEv) await tap(cwEv);
+    const cwSel = await tick(2);
+    const cwEv2 = await calMid('.cal-block:not(.selected)');
+    if (cwEv2) await press(cwEv2, [[cwEv2.x, cwEv2.y + 60]]);
+    const cwMoved = await tick(3);
+    check(cwDays === 3 && !!cwGrid && cwT0 !== cwT1 && cwSwiped && !!cwEv && cwSel && !!cwEv2 && cwMoved,
+      `${tag} Calendar (calendar-week): ${cwDays} days on a phone, a swipe goes on (“${cwT0}” to “${cwT1}”), a tap selects, a long press lifts and moves; each ticks its step (${[!!cwGrid, cwSwiped, !!cwEv, cwSel, !!cwEv2, cwMoved].map(Number).join('')})`);
+    await open('calendar-create-move');
+    const ccEmpty = await page.evaluate(() => {
+      document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' });
+      const g = document.querySelector('[data-demo-box] .cal-grid');
+      const r = g.getBoundingClientRect(), w = +g.dataset.colW;
+      // A working day's column (the three days start at today, so a weekend can be among them) and a half hour between
+      // 08:30 and 16:00 with an hour and a half free below it: room to draw 30 minutes and pull the end down 45 more.
+      const heads = [...document.querySelectorAll('[data-demo-box] .cal-dayhead')];
+      const evs = [...document.querySelectorAll('[data-demo-box] .cal-ev')].map((e) => e.getBoundingClientRect());
+      const hour = +g.dataset.hourPx;
+      const first = [...document.querySelectorAll('[data-demo-box] .cal-ev')].find((e) => /09:00/.test(e.getAttribute('aria-label') ?? ''))?.getBoundingClientRect().top;
+      if (first === undefined) return null; // every working day has a 09:00 standup
+      const nine = first;
+      for (let h = 8.5; h <= 16; h += 0.5) {
+        const y = nine + (h - 9) * hour;
+        if (y < 150 || y + 1.5 * hour > innerHeight - 90) continue;
+        for (let c = 0; c < +g.dataset.cols; c++) {
+          if (heads[c]?.classList.contains('off')) continue;
+          const left = r.left + c * w, right = left + w;
+          if (evs.every((e) => e.right <= left + 2 || e.left >= right - 2 || e.bottom <= y - 1 || e.top >= y + 1.5 * hour - 1)) return { x: Math.round(left + w / 2), y: Math.round(y + 3) };
+        }
+      }
+      return null;
+    });
+    if (ccEmpty) await press(ccEmpty, [[ccEmpty.x, ccEmpty.y + 24]]);
+    const ccDrawn = await tick(1);
+    const ccSelEv = await calMid('.cal-block.selected');
+    const ccHandle = await page.evaluate(() => { const h = document.querySelector('[data-demo-box] .cal-block.selected .cal-edge.bottom'); if (!h) return null; const r = h.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: r.width, h: r.height }; });
+    if (ccHandle) await drag(ccHandle, { x: ccHandle.x, y: ccHandle.y + 36 });
+    const ccResized = await tick(2);
+    await button('undo');
+    const ccUndone = await tick(3);
+    check(!!ccEmpty && ccDrawn && !!ccSelEv && !!ccHandle && ccHandle.w >= 44 && ccHandle.h >= 44 && ccResized && ccUndone,
+      `${tag} Calendar (calendar-create-move): a long press draws an event, its handle (${ccHandle?.w}x${ccHandle?.h} px) resizes it, Undo; each ticks its step (${[!!ccEmpty, ccDrawn, !!ccSelEv, !!ccHandle, ccResized, ccUndone].map(Number).join('')} at ${ccEmpty?.x},${ccEmpty?.y}; handle ${ccHandle?.x},${ccHandle?.y})`);
+    await open('calendar-month');
+    const cmDots = await page.evaluate(() => ({ dots: document.querySelectorAll('[data-demo-box] .cal-dots .cal-dot').length, bars: document.querySelectorAll('[data-demo-box] .cal-ev').length }));
+    const cmCell = await calMid('.cal-cell:not(.quiet):has(.cal-dot) .cal-daynum');
+    if (cmCell) await tap(cmCell);
+    const cmList = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-daylist .cal-pop-item').length);
+    const cmListed = await tick(2);
+    const cmT0 = await calTitle();
+    const cmBody = await calMid('.cal-cell.today, .cal-cell:not(.quiet)');
+    if (cmBody) await drag({ x: width - 30, y: cmBody.y }, { x: 40, y: cmBody.y });
+    await wait(400);
+    const cmT1 = await calTitle();
+    const cmSwiped = await tick(1);
+    check(cmDots.dots > 10 && cmDots.bars === 0 && cmT0 !== cmT1 && cmSwiped && cmListed && cmList > 0,
+      `${tag} Calendar (calendar-month): dots (${cmDots.dots}) for bars, a swipe changes the month (“${cmT0}” to “${cmT1}”), a tap lists the day (${cmList} events); each ticks its step`);
+    await open('calendar-more');
+    const mmCell = await page.evaluate(() => { const c = [...document.querySelectorAll('[data-demo-box] .cal-cell')].find((c) => c.querySelector('.cal-count')); if (!c) return null; c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: r.width, h: r.height }; });
+    if (mmCell) await tap(mmCell);
+    const mmSheet = await page.evaluate(() => { const s = document.querySelector('[data-demo-box] .cal-pop.cal-sheet'); if (!s) return null; const r = s.getBoundingClientRect(); const i = s.querySelector('.cal-pop-item')?.getBoundingClientRect(); return { bottom: Math.round(r.bottom), item: i ? Math.round(i.height) : 0 }; });
+    const mmOpen = await tick(1);
+    const mmItem = await page.evaluate(() => { const i = document.querySelector('[data-demo-box] .cal-sheet .cal-pop-item'); if (!i) return null; const r = i.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+    if (mmItem) await tap(mmItem);
+    const mmPicked = await tick(2);
+    check(!!mmCell && !!mmSheet && mmSheet.item >= 44 && mmOpen && mmPicked, `${tag} Calendar (calendar-more): a tap on a busy day opens a bottom panel (items ${mmSheet?.item} px high), a tap on an item picks it; each ticks its step`);
+    await open('calendar-and-timeline');
+    const ctStack = await page.evaluate(() => { const a = document.querySelector('[data-demo-box]').getBoundingClientRect(), b = document.querySelector('[data-demo-box2]').getBoundingClientRect(); return b.top >= a.bottom - 1 && Math.abs(a.width - b.width) < 2; });
+    const ctEv = await calMid('.cal-block');
+    if (ctEv) await tap(ctEv);
+    const ctSel = await tick(1);
+    check(ctStack && !!ctEv && ctSel, `${tag} Calendar (calendar-and-timeline): the calendar and the timeline stack, a tap in the calendar selects in both`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -764,7 +860,7 @@ const settle = async () => {
 const open = async (id) => {
   await page.goto(`${base}/?demo=${id}`);
   await page.waitForSelector(`[data-demo-page="${id}"]`, { timeout: 60000 });
-  if (!noTimeline.has(id)) await page.waitForSelector('[data-demo-box] .bar', { timeout: 10000 }).catch(() => {});
+  if (!noTimeline.has(id)) await page.waitForSelector('[data-demo-box] .bar, [data-demo-box] .cal-ev', { timeout: 10000 }).catch(() => {});
   await settle();
 };
 const done = (n) => page.evaluate((n) => document.querySelector(`.g-step[data-step="${n}"]`)?.classList.contains('done') ?? false, n);
@@ -809,7 +905,7 @@ for (const { id } of catalog) {
     return {
       title: document.title,
       h1: document.querySelector('.g-demo h1')?.textContent ?? '',
-      bars: document.querySelectorAll('[data-demo-box] .bar').length,
+      bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev').length,
       box: !!document.querySelector('[data-demo-box]'),
       controls: document.querySelectorAll('.g-demo [data-control]').length,
       expected: Number(pageEl?.getAttribute('data-controls') ?? -1),
@@ -1913,6 +2009,213 @@ const back = await page.evaluate(() => ({ search: location.search, bars: documen
 check(back.same && afterNext.search === '?demo=rename' && afterNext.bars > 0 && /Rename/.test(afterNext.title) && level2 > 0 && levelTicks && back.search === '?demo=rename' && back.bars > 0 && errors.length === 0,
   `Next, a rail link and Back move between demos without a reload, each timeline live (${afterNext.search}, ${level2} bars on levelling, back to ${back.search})${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
+// ---- 0.8.0: the calendar -------------------------------------------------------------------------------
+// Each calendar demo played by mouse and keyboard: the host's arrows, a click, drags of blocks, bars and edges, drawing,
+// the month's drags and "+n more", the links and week numbers, several calendars on one model, and the timeline beside one.
+errors = [];
+// An event of the calendar by the start of its name (aria-label is "Name, date..."), its middle on screen; in box n.
+const calEv = (name, box = 'data-demo-box', nth = 0) => page.evaluate(([name, box, nth]) => {
+  const all = [...document.querySelectorAll(`[${box}] .cal-ev`)].filter((e) => (e.getAttribute('aria-label') ?? '').startsWith(name));
+  const e = all[nth];
+  if (!e) return null;
+  e.scrollIntoView({ block: 'nearest' });
+  const r = e.getBoundingClientRect();
+  return { id: e.dataset.id, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(r.height / 2, 10)), top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height };
+}, [name, box, nth]);
+const calDrag = async (from, to, steps = 12) => {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps });
+  await page.mouse.up();
+  await settle();
+};
+// The grid of the first calendar: a client point for a day column and an hour (scrolling the hour into view first).
+const calAt = (col, hour, box = 'data-demo-box') => page.evaluate(([col, hour, box]) => {
+  const g = document.querySelector(`[${box}] .cal-grid`);
+  const sc = g.closest('.cal-scroll');
+  const px = +g.dataset.hourPx, w = +g.dataset.colW, from = +g.dataset.from;
+  const head = sc.querySelector('.cal-head').offsetHeight + sc.querySelector('.cal-allday').offsetHeight;
+  sc.scrollTop = Math.max(0, (hour * 60 - from) * px / 60 - head - 40);
+  const r = g.getBoundingClientRect();
+  const rtl = g.closest('[dir="rtl"]');
+  return { x: Math.round(rtl ? r.right - (col + 0.5) * w : r.left + (col + 0.5) * w), y: Math.round(r.top + (hour * 60 - from) * px / 60) };
+}, [col, hour, box]);
+const calStatus = () => page.evaluate(() => document.querySelector('#g-notes')?.textContent ?? '');
+
+// Week view: the host's › goes on a week; a click selects; a drag moves to another day.
+await open('calendar-week');
+const wkTitle0 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+await page.click('.g-cal-next');
+const wkTitle1 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+const wkNext = await tick(1);
+await page.click('.g-cal-prev');
+const wkDesign = await calEv('Design review');
+await page.mouse.click(wkDesign.x, wkDesign.y);
+const wkSel = await tick(2) && await page.evaluate(() => !!document.querySelector('[data-demo-box] .cal-ev.selected[aria-pressed="true"]'));
+const wkTo = { x: wkDesign.x + Math.round(wkDesign.right - wkDesign.left) + 8, y: wkDesign.y + 48 };
+await calDrag({ x: wkDesign.x, y: wkDesign.y }, wkTo);
+const wkMoved = await tick(3);
+const wkSays = await calStatus();
+check(wkTitle0 !== wkTitle1 && wkNext && wkSel && wkMoved && /now starts/.test(wkSays),
+  `Calendar (calendar-week): › goes on a week (“${wkTitle0}” to “${wkTitle1}”), a click selects, a drag moves (“${wkSays.slice(0, 60)}”), each ticks its step`);
+// The keyboard: arrows move the focused slot (aria-activedescendant), Escape lets the selection go.
+await page.focus('[data-demo-box] .cal-grid');
+await page.keyboard.press('Escape');
+const kb0 = await page.evaluate(() => document.querySelector('[data-demo-box] .cal-grid').getAttribute('aria-activedescendant'));
+await page.keyboard.press('ArrowRight');
+await page.keyboard.press('ArrowDown');
+const kb1 = await page.evaluate(() => document.querySelector('[data-demo-box] .cal-grid').getAttribute('aria-activedescendant'));
+const kbCell = await page.evaluate((id) => document.getElementById(id)?.getAttribute('role'), kb1);
+check(kb0 && kb1 && kb0 !== kb1 && kbCell === 'gridcell', `Calendar (calendar-week): the arrows move the grid's active cell (${kb0} to ${kb1}, a ${kbCell})`);
+const wkGrid = await page.evaluate(() => ({ rows: document.querySelectorAll('[data-demo-box] .cal-grid [role="row"]').length, cols: document.querySelector('[data-demo-box] .cal-grid').getAttribute('aria-colcount'), heads: document.querySelectorAll('[data-demo-box] [role="columnheader"]').length, live: !!document.querySelector('[data-demo-box] .cal-live[aria-live="polite"]') }));
+check(wkGrid.rows >= 24 && wkGrid.cols === '7' && wkGrid.heads === 7 && wkGrid.live, `Calendar (calendar-week): a grid of ${wkGrid.rows} rows by ${wkGrid.cols} columns, ${wkGrid.heads} column headers and a live region`);
+
+// Day view: a day's number opens it; a bottom edge lengthens; 12 hours.
+await open('calendar-day');
+await page.click('[data-demo-box] .cal-dayhead:nth-child(2) .cal-daynum');
+await settle();
+const dayView = await page.evaluate(() => document.querySelector('[data-demo-box] .cal-viewport').dataset.view);
+const dayOpen = await tick(1);
+const dayEv = await page.evaluate(() => { const e = [...document.querySelectorAll('[data-demo-box] .cal-block')].find((b) => b.getBoundingClientRect().height > 40); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 2) }; });
+if (dayEv) await calDrag(dayEv, { x: dayEv.x, y: dayEv.y + 48 });
+const dayLonger = await tick(2);
+await page.click('[data-control="clock"] [data-option="12 hours"]');
+const dayClock = await tick(3) && await page.evaluate(() => /AM|PM/.test(document.querySelector('[data-demo-box] .cal-gutter').textContent));
+check(dayView === 'day' && dayOpen && !!dayEv && dayLonger && dayClock, `Calendar (calendar-day): a day's number opens the day (${dayView}), a bottom edge lengthens, the clock reads AM and PM; each ticks its step`);
+
+// All-day strip: Site visit up into the strip, Offsite down into the hours, Conference's end a day on.
+await open('calendar-all-day');
+const adSite = await calEv('Site visit');
+const adStrip = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .cal-strip').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+if (adSite) await calDrag(adSite, { x: adSite.x, y: Math.round((adStrip.top + adStrip.bottom) / 2) }, 16);
+const siteUp = await tick(1);
+const adOff = await calEv('Offsite');
+const offTo = await calAt(1, 14);
+if (adOff) await calDrag(adOff, { x: adOff.x, y: offTo.y }, 16);
+const offDown = await tick(2);
+const adConf = await page.evaluate(() => { const e = [...document.querySelectorAll('[data-demo-box] .cal-bar')].find((b) => (b.getAttribute('aria-label') ?? '').startsWith('Conference')); const end = e?.querySelector('.cal-edge.end'); if (!end) return null; const r = end.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: +document.querySelector('[data-demo-box] .cal-grid').dataset.colW }; });
+if (adConf) await calDrag(adConf, { x: adConf.x + adConf.w, y: adConf.y });
+const confLonger = await tick(3);
+check(!!adSite && siteUp && !!adOff && offDown && !!adConf && confLonger, `Calendar (calendar-all-day): a block up into the strip, a bar down into the hours and a bar's end a day on tick all three steps`);
+
+// Overlapping events: no two blocks of a day overlap on screen; the 15-minute Check-in is tall enough to grab; Room A.
+await open('calendar-overlap');
+const ovStats = await page.evaluate(() => {
+  const bs = [...document.querySelectorAll('[data-demo-box] .cal-block')].map((b) => b.getBoundingClientRect());
+  let n = 0;
+  for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
+    const a = bs[i], b = bs[j];
+    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) n++;
+  }
+  return { n, blocks: bs.length };
+});
+const check15 = await calEv('Check-in');
+if (check15) await page.mouse.click(check15.x, check15.y);
+const ovSel = await tick(2);
+await page.click('[data-control="rooms"] [data-option="Room A"]');
+const ovRoom = await tick(3) && await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .cal-block')].every((b) => /^Planning/.test(b.getAttribute('aria-label'))));
+check(ovStats.blocks > 20 && ovStats.n === 0 && !!check15 && check15.h >= 20 && ovSel && ovRoom, `Calendar (calendar-overlap): ${ovStats.blocks} blocks, ${ovStats.n} overlapping on screen; the 15-minute Check-in is ${check15?.h.toFixed(0)} px high and selects; Room A shows only its own`);
+
+// Create and move: draw, an edge, Escape cancels a drag, Ctrl+Z.
+await open('calendar-create-move');
+const cm0 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-ev').length);
+const cmA = await calAt(0, 11.75);
+await calDrag(cmA, { x: cmA.x, y: cmA.y + 72 });
+const cmDrawn = await tick(1);
+const cmNew = await calEv('New event');
+const cmEdge = cmNew && { x: cmNew.x, y: Math.round(cmNew.bottom - 2) };
+if (cmEdge) await calDrag(cmEdge, { x: cmEdge.x, y: cmEdge.y + 24 });
+const cmEdged = await tick(2);
+const cmBefore = await calEv('New event');
+await page.mouse.move(cmBefore.x, cmBefore.y);
+await page.mouse.down();
+await page.mouse.move(cmBefore.x + 150, cmBefore.y + 100, { steps: 8 });
+await page.keyboard.press('Escape');
+await page.mouse.up();
+await settle();
+const cmAfter = await calEv('New event');
+const cmCancelled = !!cmAfter && Math.abs(cmAfter.top - cmBefore.top) < 2 && Math.abs(cmAfter.left - cmBefore.left) < 2;
+await page.keyboard.press('Control+z');
+const cmUndone = await tick(3);
+check(cmDrawn && cmEdged && cmCancelled && cmUndone, `Calendar (calendar-create-move): a drawn event (${cm0} before), its edge, Escape cancelling a drag and Ctrl+Z tick the steps (${[cmDrawn, cmEdged, cmCancelled, cmUndone]})`);
+
+// Month: ›, a timed item a day on (the same time of day), days drawn across.
+await open('calendar-month');
+await page.click('.g-cal-next');
+const moNext = await tick(1);
+await page.click('.g-cal-prev');
+await settle();
+const moItem = await page.evaluate(() => { const e = [...document.querySelectorAll('[data-demo-box] .cal-item')].find((b) => /^Design review/.test(b.getAttribute('aria-label'))); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.left + 30), y: Math.round(r.top + r.height / 2), label: e.getAttribute('aria-label'), w: +document.querySelector('[data-demo-box] .cal-month').dataset.cellW }; });
+if (moItem) await calDrag(moItem, { x: moItem.x + moItem.w, y: moItem.y });
+const moSays = await calStatus();
+const moMoved = await tick(2);
+const moTime = moItem && (moItem.label.match(/\d\d:\d\d/) ?? [''])[0];
+const moWeekend = await page.evaluate(() => { const cs = [...document.querySelectorAll('[data-demo-box] .cal-cell.off:not(.quiet)')].slice(0, 2).map((c) => c.getBoundingClientRect()); return cs.length === 2 ? cs.map((r) => ({ x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 10) })) : null; });
+if (moWeekend) await calDrag(moWeekend[0], moWeekend[1]);
+const moDays = await tick(3);
+check(moNext && !!moItem && moMoved && moSays.includes(moTime) && !!moWeekend && moDays, `Calendar (calendar-month): ›, an item a day on at the same time (“${moSays.slice(0, 50)}”) and empty days drawn across tick all three steps`);
+
+// "+n more": the calendar's list, a pick, then the host's.
+await open('calendar-more');
+await page.click('[data-demo-box] .cal-more');
+const mrList = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-pop .cal-pop-item').length);
+const mrOpen = await tick(1);
+await page.click('[data-demo-box] .cal-pop .cal-pop-item');
+const mrPick = await tick(2);
+await page.click('[data-control="list"] [data-option="Host\'s"]');
+await page.click('[data-demo-box] .cal-more');
+const mrHost = await tick(3) && await page.evaluate(() => !document.querySelector('[data-demo-box] .cal-pop'));
+check(mrList > 3 && mrOpen && mrPick && mrHost, `Calendar (calendar-more): “+n more” lists ${mrList} events, a pick selects, and with the host's list the calendar draws none; each ticks its step`);
+
+// Day links and week numbers.
+await open('calendar-nav-links');
+const nlWk = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-wknum').length);
+await page.click('[data-demo-box] .cal-wknum');
+const nlWeek = await tick(1) && await page.evaluate(() => document.querySelector('[data-demo-box] .cal-viewport').dataset.view === 'week');
+await page.click('[data-cal-view="month"]');
+await settle();
+await page.click('[data-demo-box] .cal-cell:not(.quiet) .cal-daynum');
+const nlDay = await tick(2) && await page.evaluate(() => document.querySelector('[data-demo-box] .cal-viewport').dataset.view === 'day');
+await page.click('[data-cal-view="month"]');
+await page.click('[data-control="weeks"] [data-option="Locale"]');
+const nlLocale = await tick(3);
+check(nlWk === 6 && nlWeek && nlDay && nlLocale, `Calendar (calendar-nav-links): ${nlWk} week numbers; a week's number opens the week, a day's the day, and Locale ticks its step`);
+
+// One calendar per resource: drawn in Ben's, a click, Undo.
+await open('calendar-per-resource');
+const prA = await calAt(0, 16.25, 'data-demo-cal1');
+await calDrag(prA, { x: prA.x, y: prA.y + 48 });
+const prBen = await tick(1);
+const prEv = await calEv('Standup', 'data-demo-box');
+if (prEv) await page.mouse.click(prEv.x, prEv.y);
+const prSel = await tick(2) && await page.evaluate(() => document.querySelectorAll('.cal-ev.selected').length === 1);
+await page.click('[data-control="undo"]', { timeout: 3000 }).catch(() => {});
+const prUndo = await tick(3);
+check(prBen && !!prEv && prSel && prUndo, `Calendar (calendar-per-resource): an event drawn in Ben's calendar is Ben's, one selection across three calendars, Undo; each ticks its step (${[prBen, !!prEv, prSel, prUndo]})`);
+
+// The calendar and the timeline on one model.
+await open('calendar-and-timeline');
+// The demo opens on today (Monday after a weekend), so the meeting played is that weekday's.
+const ctName = await page.evaluate(() => ['Design review', 'Design review', 'Workshop', 'Sprint planning', 'Roadmap', 'Focus time', 'Design review'][new Date().getDay()]);
+const ctEv = await calEv(ctName);
+if (ctEv) await page.mouse.click(ctEv.x, ctEv.y);
+const ctTicked = await tick(1);
+// The timeline scrolls to the calendar's day once it has its size (a smooth scroll): wait for the selected bar to be on screen.
+const ctFind = (name) => { const v = document.querySelector('[data-demo-box2] .tl-viewport')?.getBoundingClientRect(); const b = (document.querySelector('[data-demo-box2] .bar.selected') ?? [...document.querySelectorAll('[data-demo-box2] .bar')].find((b) => (b.getAttribute('aria-label') ?? '').startsWith(name)))?.getBoundingClientRect(); return v && b && b.left > v.left + 180 && b.right < v.right - 40 ? { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) } : null; };
+await page.waitForFunction(ctFind, ctName, { timeout: 4000 }).catch(() => {});
+await settle();
+const ctSel = ctTicked && await page.evaluate(() => !!document.querySelector('[data-demo-box2] .bar.selected'));
+const ctBar = await page.evaluate(ctFind, ctName);
+const ctTop0 = (await calEv(ctName))?.top;
+if (ctBar) await calDrag(ctBar, { x: ctBar.x + 30, y: ctBar.y }, 8);
+const ctMoved = await tick(2);
+const ctTop1 = (await calEv(ctName))?.top;
+await page.click('[data-control="undo"]', { timeout: 3000 }).catch(() => {});
+const ctUndo = await tick(3);
+const ctTop2 = (await calEv(ctName))?.top;
+check(ctSel && !!ctBar && ctMoved && ctTop1 !== ctTop0 && ctUndo && Math.abs(ctTop2 - ctTop0) < 2, `Calendar (calendar-and-timeline): a click on ${ctName} in the calendar selects the bar, a drag of the bar moves the block (${ctTop0?.toFixed(0)} to ${ctTop1?.toFixed(0)} px), Undo puts it back (${[ctSel, !!ctBar, ctMoved, ctUndo, ctTop2?.toFixed(0)]})`);
+check(errors.length === 0, `the calendar demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
 // ---- the gallery's own download, and the performance demo's links -------------------------------------
 const wasm = (await readdir(join(root, 'browser'))).find((f) => f.endsWith('.wasm'));
 const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
@@ -1935,7 +2238,10 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // 0.7.0 part 3, step 1: 2,368 KB (84 demos: Scheduling.Recurrence, its rules, series set and windowed expansion, the ics
 // RRULE/EXDATE/RDATE/RECURRENCE-ID reader and writer, series in Scheduling.Sources, the four Repeating demos and the
 // ?bench=repeats page), plus 1%.
-const GALLERY_BUDGET_KB = 2680;
+// 0.8.0 part 1: 3,035 KB (100 demos: Scheduling.Calendar, about 187 KB of its own code (the week, day and month layouts,
+// edits, keys and view), its words in ten languages, the ten Calendar demos, the gallery's calendar title bar and view
+// switcher, and the ?bench=calendar page), plus 1%.
+const GALLERY_BUDGET_KB = 3065;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

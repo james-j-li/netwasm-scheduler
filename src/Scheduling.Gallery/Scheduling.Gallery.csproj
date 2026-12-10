@@ -21,6 +21,7 @@
     <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
     <ProjectReference Include="../Scheduling.Demos/Scheduling.Demos.csproj" />
     <ProjectReference Include="../Scheduling.Sources/Scheduling.Sources.csproj" />
+    <ProjectReference Include="../Scheduling.Calendar/Scheduling.Calendar.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="wwwroot/**" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />

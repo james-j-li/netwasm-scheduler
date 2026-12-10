@@ -270,5 +270,27 @@ internal static class SpanishWords
         El cronograma como imagen, parte {0} de {1}
         Nuevo evento
         Página {0} de {1}
+        Todo el día
+        +{0} más
+        Semana
+        Día
+        Mes
+        Semana {0}
+        Sem.
+        {0} al {1}
+        {0} {1}
+        {0}
+        Mostrando {0}
+        «{0}» ahora empieza {1}
+        «{0}» ahora termina {1}
+        «{0}» termina {1}: el final se movió a donde termina su horario de trabajo
+        «{0}» ahora dura todo el día el {1}
+        {0} está fuera de las fechas que se pueden mostrar
+        Eventos del {0}
+        Cerrar
+        Sin eventos
+        {0} eventos
+        calendario
+        Las flechas cambian de día y de hora, Intro añade o abre, Re Pág y Av Pág retroceden y avanzan
         """, dayMonth: "{d} {m}");
 }

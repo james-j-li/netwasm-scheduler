@@ -270,5 +270,27 @@ internal static class ItalianWords
         Il cronoprogramma come immagine, parte {0} di {1}
         Nuovo evento
         Pagina {0} di {1}
+        Tutto il giorno
+        +{0} altri
+        Settimana
+        Giorno
+        Mese
+        Settimana {0}
+        Sett.
+        {0} – {1}
+        {0} {1}
+        {0}
+        Visualizzato: {0}
+        «{0}» ora inizia {1}
+        «{0}» ora finisce {1}
+        «{0}» finisce {1}: la fine è stata spostata dove termina il suo orario di lavoro
+        «{0}» ora dura tutto il giorno il {1}
+        {0} è fuori dalle date che si possono mostrare
+        Eventi del {0}
+        Chiudi
+        Nessun evento
+        {0} eventi
+        calendario
+        Le frecce cambiano giorno e ora, Invio aggiunge o apre, Pagina su e Pagina giù vanno indietro e avanti
         """);
 }

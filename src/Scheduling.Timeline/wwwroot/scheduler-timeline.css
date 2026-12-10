@@ -19,7 +19,8 @@
   --tl-row-height and --tl-bar-height are set on the viewport by the component from its density, and the
   component positions rows and bars from the same numbers: read them, do not override them.
 */
-.tl-viewport {
+/* 0.8.0: .tl-tokens carries the same tokens for the calendar views, so one theme styles both views. */
+.tl-viewport, .tl-tokens {
   --tl-surface: var(--background, #ffffff);
   --tl-text: var(--foreground, #1c1b29);
   --tl-muted: var(--muted-foreground, #6b6a80);
@@ -156,7 +157,8 @@
 
 /* Dark: the same tokens, for a dark page. Two copies of one block, because CSS cannot share it between a
    selector and a media query. Keep them equal. */
-.dark .tl-viewport, [data-theme="dark"] .tl-viewport, .tl-viewport.tl-dark {
+.dark .tl-viewport, [data-theme="dark"] .tl-viewport, .tl-viewport.tl-dark,
+.dark .tl-tokens, [data-theme="dark"] .tl-tokens, .tl-tokens.tl-dark {
   --tl-surface: var(--background, #14131b);
   --tl-text: var(--foreground, #ecebf3);
   --tl-muted: var(--muted-foreground, #a3a2b8);
@@ -241,7 +243,7 @@
   --tl-dst-text: #ffd89a;
 }
 @media (prefers-color-scheme: dark) {
-  .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport) {
+  .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport), .tl-system-theme:not(.light) .tl-tokens:not(.light .tl-tokens) {
     --tl-surface: var(--background, #14131b);
     --tl-text: var(--foreground, #ecebf3);
     --tl-muted: var(--muted-foreground, #a3a2b8);
