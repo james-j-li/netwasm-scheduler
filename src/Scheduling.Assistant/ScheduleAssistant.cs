@@ -25,6 +25,15 @@ public sealed class AssistantOptions
 
     /// <summary>The most events an answer lists when the query names no limit. Default 50.</summary>
     public int MaxResults { get; init; } = 50;
+
+    /// <summary>A proposal is shown as ghosts (<c>timeline.Preview(proposal)</c>).</summary>
+    public Action<ProposalArgs>? OnProposalPreview { get; init; }
+
+    /// <summary>A proposal was accepted and applied (one undo step).</summary>
+    public Action<ProposalArgs>? OnProposalAccepted { get; init; }
+
+    /// <summary>A proposal was rejected (or its preview cleared by an edit).</summary>
+    public Action<ProposalArgs>? OnProposalRejected { get; init; }
 }
 
 /// <summary>

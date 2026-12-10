@@ -1,1 +1,48 @@
-/* 0.9.0: the assistant's proposal preview. */
+/*
+  NetWasm Scheduler 0.9.0: the assistant's proposal preview. Ghost bars and blocks where a proposal would put events, drawn
+  in a layer of their own over the timeline's bars or the calendar's blocks (assistant.mjs). One token, --tl-proposal, with
+  a light and a dark value, and a quieter tint for the knock-on changes. No colour mixing: plain values.
+*/
+.tl-viewport, .tl-tokens {
+  --tl-proposal: #0f766e;
+  --tl-proposal-fill: rgba(15, 118, 110, 0.14);
+  --tl-proposal-quiet: rgba(15, 118, 110, 0.07);
+}
+.dark .tl-viewport, [data-theme="dark"] .tl-viewport, .tl-viewport.tl-dark,
+.dark .tl-tokens, [data-theme="dark"] .tl-tokens, .tl-tokens.tl-dark {
+  --tl-proposal: #5eead4;
+  --tl-proposal-fill: rgba(94, 234, 212, 0.16);
+  --tl-proposal-quiet: rgba(94, 234, 212, 0.08);
+}
+@media (prefers-color-scheme: dark) {
+  .tl-system-theme:not(.light) .tl-viewport:not(.light .tl-viewport), .tl-system-theme:not(.light) .tl-tokens:not(.light .tl-tokens) {
+    --tl-proposal: #5eead4;
+    --tl-proposal-fill: rgba(94, 234, 212, 0.16);
+    --tl-proposal-quiet: rgba(94, 234, 212, 0.08);
+  }
+}
+
+.asst-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 4; pointer-events: none; }
+.asst-layer > * { position: absolute; box-sizing: border-box; }
+.asst-ghost {
+  border: 2px dashed var(--tl-proposal); border-radius: 6px; background: var(--tl-proposal-fill);
+  display: flex; align-items: center; overflow: hidden; animation: asst-in 0.24s ease-out;
+}
+.asst-ghost > span {
+  padding: 0 6px; font-size: 0.72rem; font-weight: 600; color: var(--tl-proposal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.asst-ghost.knock { border-style: dotted; border-width: 1.5px; background: var(--tl-proposal-quiet); }
+.asst-ghost.ms { border-radius: 3px; rotate: 45deg; }
+.asst-ghost.gone { border-color: var(--tl-conflict, #dc2626); background: transparent;
+  background-image: linear-gradient(to bottom right, transparent calc(50% - 1px), var(--tl-conflict, #dc2626) 50%, transparent calc(50% + 1px)); }
+.asst-ghost.cal { align-items: flex-start; padding-top: 2px; }
+.asst-ghost.cal > span { white-space: normal; }
+.asst-was { border: 1.5px solid var(--tl-proposal); border-radius: 6px; opacity: 0.55; }
+.asst-link { height: 0 !important; border-top: 2px dotted var(--tl-proposal); }
+.asst-link::after {
+  content: ""; position: absolute; inset-inline-end: -1px; top: -5px; border: 4px solid transparent; border-inline-start: 6px solid var(--tl-proposal);
+}
+/* The timeline mirrors itself for right to left: turn the names back. */
+.tl-viewport[data-loc*="|rtl|"] .asst-ghost > span { scale: -1 1; direction: rtl; unicode-bidi: plaintext; }
+@keyframes asst-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .asst-ghost { animation: none; } }

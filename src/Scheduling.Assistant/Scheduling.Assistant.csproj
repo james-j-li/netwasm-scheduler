@@ -21,6 +21,7 @@
     <ProjectReference Include="../Scheduling.Calendar/Scheduling.Calendar.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <NwUiAsset Include="assistant.mjs" Module="assistant" />
     <NwUiAsset Include="wwwroot/scheduler-assistant.css" />
   </ItemGroup>
 </Project>
