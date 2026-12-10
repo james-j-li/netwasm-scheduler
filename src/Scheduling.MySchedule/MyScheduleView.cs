@@ -135,7 +135,8 @@ public sealed class MyScheduleView(MyScheduleModel model) : Component
             Attr("data-my-tab", TabName(t)),
             Attr("aria-selected", () => m.Tab.Value == t ? "true" : "false"),
             Attr("aria-controls", _key + "-panel"),
-            OnClick(() => m.SetTab(t)),
+            // Another tab starts at its top, not at the scroll the last one was left at.
+            OnClick(() => { m.SetTab(t); MyJs.Reveal(_key, ".my-page"); }),
             Span(Class("my-tab-icon my-icon-" + TabName(t)), Attr("aria-hidden", "true")),
             Span(Class("my-tab-text"), Text(() => TabWord(t))));
         return El(
