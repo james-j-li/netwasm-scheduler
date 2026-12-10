@@ -2186,22 +2186,25 @@ check(prBen && !!prEv && prSel && prUndo, `Calendar (calendar-per-resource): an 
 
 // The calendar and the timeline on one model.
 await open('calendar-and-timeline');
-const ctEv = await calEv('Sprint planning');
+// The demo opens on today (Monday after a weekend), so the meeting played is that weekday's.
+const ctName = await page.evaluate(() => ['Design review', 'Design review', 'Workshop', 'Sprint planning', 'Roadmap', 'Focus time', 'Design review'][new Date().getDay()]);
+const ctEv = await calEv(ctName);
 if (ctEv) await page.mouse.click(ctEv.x, ctEv.y);
 const ctTicked = await tick(1);
-// The timeline scrolls to the calendar's day once it has its size (a smooth scroll): wait for the bar to be on screen.
-await page.waitForFunction(() => { const v = document.querySelector('[data-demo-box2] .tl-viewport')?.getBoundingClientRect(); const b = [...document.querySelectorAll('[data-demo-box2] .bar')].find((b) => /^Sprint planning/.test(b.getAttribute('aria-label') ?? ''))?.getBoundingClientRect(); return v && b && b.left > v.left + 180 && b.right < v.right - 40; }, null, { timeout: 4000 }).catch(() => {});
+// The timeline scrolls to the calendar's day once it has its size (a smooth scroll): wait for the selected bar to be on screen.
+const ctFind = (name) => { const v = document.querySelector('[data-demo-box2] .tl-viewport')?.getBoundingClientRect(); const b = (document.querySelector('[data-demo-box2] .bar.selected') ?? [...document.querySelectorAll('[data-demo-box2] .bar')].find((b) => (b.getAttribute('aria-label') ?? '').startsWith(name)))?.getBoundingClientRect(); return v && b && b.left > v.left + 180 && b.right < v.right - 40 ? { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) } : null; };
+await page.waitForFunction(ctFind, ctName, { timeout: 4000 }).catch(() => {});
 await settle();
 const ctSel = ctTicked && await page.evaluate(() => !!document.querySelector('[data-demo-box2] .bar.selected'));
-const ctBar = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-demo-box2] .bar')].find((b) => /^Sprint planning/.test(b.getAttribute('aria-label') ?? '')); if (!b) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
-const ctTop0 = (await calEv('Sprint planning'))?.top;
+const ctBar = await page.evaluate(ctFind, ctName);
+const ctTop0 = (await calEv(ctName))?.top;
 if (ctBar) await calDrag(ctBar, { x: ctBar.x + 30, y: ctBar.y }, 8);
 const ctMoved = await tick(2);
-const ctTop1 = (await calEv('Sprint planning'))?.top;
+const ctTop1 = (await calEv(ctName))?.top;
 await page.click('[data-control="undo"]', { timeout: 3000 }).catch(() => {});
 const ctUndo = await tick(3);
-const ctTop2 = (await calEv('Sprint planning'))?.top;
-check(ctSel && !!ctBar && ctMoved && ctTop1 !== ctTop0 && ctUndo && Math.abs(ctTop2 - ctTop0) < 2, `Calendar (calendar-and-timeline): a click in the calendar selects the bar, a drag of the bar moves the block (${ctTop0?.toFixed(0)} to ${ctTop1?.toFixed(0)} px), Undo puts it back (${[ctSel, !!ctBar, ctMoved, ctUndo, ctTop2?.toFixed(0)]})`);
+const ctTop2 = (await calEv(ctName))?.top;
+check(ctSel && !!ctBar && ctMoved && ctTop1 !== ctTop0 && ctUndo && Math.abs(ctTop2 - ctTop0) < 2, `Calendar (calendar-and-timeline): a click on ${ctName} in the calendar selects the bar, a drag of the bar moves the block (${ctTop0?.toFixed(0)} to ${ctTop1?.toFixed(0)} px), Undo puts it back (${[ctSel, !!ctBar, ctMoved, ctUndo, ctTop2?.toFixed(0)]})`);
 check(errors.length === 0, `the calendar demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------
