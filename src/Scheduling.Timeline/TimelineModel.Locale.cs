@@ -78,8 +78,7 @@ public sealed partial class TimelineModel
             sb.Append('|').Append(Locale[t]);
         }
 
-        // export.mjs: the picture's alternative text.
-        return sb.Append('|').Append(Locale[TimelineText.ChartPicture]).Append('|').Append(Locale[TimelineText.ChartPicturePart])
-            .Append('|').Append(Locale[TimelineText.PageOf]).ToString();
+        // (0.9.1: export.mjs is given its words by TimelineExport, from the model as it is then; it reads none here.)
+        return sb.ToString();
     }
 }
