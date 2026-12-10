@@ -292,5 +292,19 @@ internal static class ChineseSimplifiedWords
         {0} 个事件
         日历
         方向键切换日期和时间，Enter 添加或打开，Page Up 和 Page Down 向前或向后翻页
+        列表
+        今天
+        明天
+        第 {0} 天，共 {1} 天
+        {0} 起
+        至 {0}
+        上下键在事件间移动，回车打开，Page Up 和 Page Down 前后翻页
+        年
+        {0}：{1}，{2}
+        少
+        多
+        方向键切换日期，回车打开当天，Page Up 和 Page Down 切换年份
+        {0} 天
+        {0} 周
         """, dayMonth: "{m}{d}日", monthYear: "{y}年{m}", dayTick: "{d}日 {w}");
 }

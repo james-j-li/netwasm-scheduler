@@ -76,7 +76,7 @@ public class LocaleTests
     // Words that may read the same as English: symbols, units, key names and words those languages share with English.
     private static readonly HashSet<string> SameAsEnglish =
     [
-        "{0} h", "{0} min", "Q", "W", ".", "{0}", "{0} {1}", "“{0}”", "“{0}”: {1}", "Histogram (H)", "Start", "Deadline", "Buffers", "buffers", "Planning",
+        "{0} h", "{0} min", "Q", "W", ".", "{0}", "{0} {1}", "{0}: {1}, {2}", "“{0}”", "“{0}”: {1}", "Histogram (H)", "Start", "Deadline", "Buffers", "buffers", "Planning",
     ];
 
     [Fact]

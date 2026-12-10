@@ -292,5 +292,19 @@ internal static class DutchWords
         {0} afspraken
         agenda
         Pijltjestoetsen wisselen van dag en tijd, Enter voegt toe of opent, Page Up en Page Down gaan terug en verder
+        Lijst
+        Vandaag
+        Morgen
+        Dag {0} van {1}
+        Vanaf {0}
+        Tot {0}
+        Omhoog en omlaag gaan van afspraak naar afspraak, Enter opent er een, Page Up en Page Down gaan terug en verder
+        Jaar
+        {0}: {1}, {2}
+        Minder
+        Meer
+        Pijltjes wisselen van dag, Enter opent de dag, Page Up en Page Down wisselen van jaar
+        {0} dagen
+        {0} weken
         """);
 }

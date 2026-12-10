@@ -13,6 +13,61 @@ public enum CalendarViewKind
 
     /// <summary>Six weeks of day cells around a month.</summary>
     Month,
+
+    /// <summary>0.8.0 part 2: an agenda: the events of <see cref="CalendarOptions.ListSpan"/> as rows under day headings.</summary>
+    List,
+
+    /// <summary>
+    /// 0.8.0 part 2: twelve small months, each day tinted by its load. Needs <c>CalendarOptions.YearScale</c> (an app that
+    /// never names a <c>YearScale</c> carries none of the year's code); without it the month shows.
+    /// </summary>
+    Year,
+
+    /// <summary>0.8.0 part 2: <see cref="CalendarOptions.DayCount"/> days (2 to 14) as columns of hours.</summary>
+    Days,
+
+    /// <summary>0.8.0 part 2: <see cref="CalendarOptions.WeekCount"/> weeks (2 to 8) of day cells, as the month draws them.</summary>
+    Weeks,
+}
+
+/// <summary>0.8.0 part 2: the dates the list view shows (<see cref="CalendarOptions.ListSpan"/>).</summary>
+public readonly struct ListSpan : IEquatable<ListSpan>
+{
+    private ListSpan(int kind, int days)
+    {
+        Kind = kind;
+        Count = days;
+    }
+
+    // 0 a day, 1 a week, 2 a month, 3 a number of days.
+    internal int Kind { get; }
+
+    /// <summary>The number of days of <see cref="Days"/> (1 for a day, 7 for a week, 0 for a month).</summary>
+    public int Count { get; }
+
+    /// <summary>The day of the calendar's date.</summary>
+    public static ListSpan Day => new(0, 1);
+
+    /// <summary>The week holding the date, from the locale's first day (the default).</summary>
+    public static ListSpan Week => new(1, 7);
+
+    /// <summary>The month holding the date.</summary>
+    public static ListSpan Month => new(2, 0);
+
+    /// <summary><paramref name="days"/> days (1 to 62) from the date.</summary>
+    public static ListSpan Days(int days) => new(3, Math.Max(1, Math.Min(62, days)));
+
+    public bool Equals(ListSpan other) => Kind == other.Kind && Count == other.Count;
+
+    public override bool Equals(object? obj) => obj is ListSpan o && Equals(o);
+
+    public override int GetHashCode() => Kind * 100 + Count;
+
+    public static bool operator ==(ListSpan a, ListSpan b) => a.Equals(b);
+
+    public static bool operator !=(ListSpan a, ListSpan b) => !a.Equals(b);
+
+    public override string ToString() => Kind switch { 0 => "Day", 1 => "Week", 2 => "Month", _ => "Days(" + TimeText.Int(Count) + ")" };
 }
 
 /// <summary>0.8.0: how weeks are numbered in the month view (<see cref="CalendarOptions.WeekNumbers"/>).</summary>
@@ -84,6 +139,23 @@ public sealed class CalendarOptions
 
     /// <summary>Milestones show in the all-day strip of the time grid (true by default).</summary>
     public bool MilestonesAllDay { get; init; } = true;
+
+    // ---- 0.8.0 part 2 ----
+
+    /// <summary>The dates the list view shows (a week by default); Next and Previous move by as much.</summary>
+    public ListSpan ListSpan { get; init; } = ListSpan.Week;
+
+    /// <summary>The list shows days that have no events too (false: they are left out).</summary>
+    public bool ShowEmptyDays { get; init; }
+
+    /// <summary>What the list says when its dates have no events (null: the locale's "No events").</summary>
+    public string? NoEventsText { get; init; }
+
+    /// <summary>The days <see cref="CalendarViewKind.Days"/> shows side by side (2 to 14; 4 by default).</summary>
+    public int DayCount { get; init; } = 4;
+
+    /// <summary>The weeks <see cref="CalendarViewKind.Weeks"/> shows (2 to 8; 2 by default).</summary>
+    public int WeekCount { get; init; } = 2;
 }
 
 /// <summary>0.8.0: "+n more" in a day: <see cref="CalendarOptions.OnMoreClick"/>.</summary>

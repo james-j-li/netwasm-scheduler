@@ -231,6 +231,17 @@ public sealed partial class CalendarModel
             case "tick":
                 Tick();
                 break;
+            case "lfocus" when p.Length >= 2:
+                ListFocus.Value = Int(p[1]);
+                break;
+            case "lscroll" when p.Length >= 2:
+                var chunk = Int(p[1]);
+                if (ListChunkAt.Peek() != chunk)
+                {
+                    ListChunkAt.Value = chunk;
+                }
+
+                break;
             case "sel" when p.Length >= 6:
                 SelectClick(Int(p[1]), Int(p[2]), Num(p[3]), Num(p[4]), p[5] == "1");
                 break;

@@ -47,7 +47,7 @@ public sealed partial class CalendarModel
                     Timeline.PasteCore(DefaultResource, FocusTime(layout), fromUi: true);
                     break;
                 case "a":
-                    var ids = new List<int>();
+                    var ids = new List<int>(layout.ListIds);
                     foreach (var b in layout.Blocks)
                     {
                         ids.Add(b.Id);
@@ -62,6 +62,11 @@ public sealed partial class CalendarModel
                     break;
             }
 
+            return;
+        }
+
+        if (layout.View == CalendarViewKind.List && ListKey(layout, key, selected))
+        {
             return;
         }
 
@@ -166,6 +171,45 @@ public sealed partial class CalendarModel
 
                 break;
         }
+    }
+
+    // The list's own keys: up and down between rows, Enter opens the selected event (the host's editor, else a rename),
+    // left and right go back and on. The rest (Delete, F2, Escape, Page Up and Down, Home) are the calendar's.
+    private bool ListKey(CalendarLayoutResult layout, string key, int selected)
+    {
+        switch (key)
+        {
+            case "ArrowUp":
+                ListStep(layout, -1);
+                return true;
+            case "ArrowDown":
+                ListStep(layout, 1);
+                return true;
+            case "ArrowLeft":
+                Previous();
+                return true;
+            case "ArrowRight":
+                Next();
+                return true;
+            case "Home":
+                Today();
+                ListFocus.Value = -1;
+                return true;
+            case "Enter" when selected >= 0:
+                if (!RequestEdit(selected))
+                {
+                    StartRename(selected);
+                }
+
+                return true;
+            case "Enter":
+                ListStep(layout, 0);
+                return true;
+            case "+" or "=" or "-":
+                return true;
+        }
+
+        return false;
     }
 
     // The instant of the focused slot (the month: the focused day's first working instant).
@@ -304,6 +348,8 @@ public sealed partial class CalendarModel
 
     internal string CellId(int index) => InstanceKey + "-d" + TimeText.Int(index);
 
+    internal string ListRowId(int index) => InstanceKey + "-r" + TimeText.Int(index);
+
     // An arrow on the selected event: a snap step up or down, a day left or right (the month: a day, or a week up and down).
     private void Nudge(CalendarLayoutResult layout, int id, int dx, int dy)
     {
@@ -355,6 +401,14 @@ public sealed partial class CalendarModel
     {
         if (!_mounted || View.Peek() == CalendarViewKind.Month)
         {
+            return;
+        }
+
+        if (View.Peek() == CalendarViewKind.List)
+        {
+            // The list opens at today's heading when today is listed, else at its top (calendar.mjs looks, once it is drawn).
+            ListFocus.Value = -1;
+            CalendarJs.ListReveal(InstanceKey, -1, 0);
             return;
         }
 

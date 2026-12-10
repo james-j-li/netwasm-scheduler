@@ -292,5 +292,19 @@ internal static class JapaneseWords
         {0} 件の予定
         カレンダー
         矢印キーで日と時刻を移動、Enter で追加または開く、Page Up と Page Down で前後に移動
+        リスト
+        今日
+        明日
+        {1} 日間の {0} 日目
+        {0} から
+        {0} まで
+        上下キーで予定を移動、Enter で開く、Page Up と Page Down で前後へ
+        年
+        {0}：{1}、{2}
+        少ない
+        多い
+        矢印キーで日を移動、Enter でその日を開く、Page Up と Page Down で年を切り替え
+        {0} 日間
+        {0} 週間
         """, dayMonth: "{m}{d}日", monthYear: "{y}年{m}", dayTick: "{d}日({w})");
 }

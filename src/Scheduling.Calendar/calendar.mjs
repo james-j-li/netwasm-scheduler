@@ -39,7 +39,7 @@ export function attach(root, send) {
   on(root, "pointerup", (e) => up(st, e, false));
   on(root, "pointercancel", (e) => up(st, e, true));
   on(root, "dblclick", (e) => {
-    const ev = e.target.closest?.(".cal-ev");
+    const ev = e.target.closest?.(".cal-ev, .cal-lrow");
     if (ev) command(`dbl:${ev.dataset.id}:${e.clientX | 0}:${e.clientY | 0}:0`);
   });
   on(root, "contextmenu", (e) => menu(st, e));
@@ -50,6 +50,15 @@ export function attach(root, send) {
   // Once something is lifted, a finger moving must not scroll the page.
   on(root, "touchmove", (e) => { if (st.drag?.lifted || st.swipe?.on) e.preventDefault(); }, { passive: false });
   on(window, "keydown", (e) => { if (e.key === "Escape" && st.drag) { e.preventDefault(); cancel(st); } }, true);
+  // 0.8.0 part 2: the list draws the rows near the screen; C# hears when its scroll crosses a chunk (data-chunk px).
+  st.chunk = 0;
+  on(root, "scroll", (e) => {
+    const sc = e.target;
+    if (!sc.classList?.contains("cal-list-scroll")) return;
+    const size = num(sc.firstElementChild, "data-chunk", 400);
+    const c = Math.floor(sc.scrollTop / size);
+    if (c !== st.chunk) { st.chunk = c; command(`lscroll:${c}`); }
+  }, { capture: true, passive: true });
 }
 
 export function detach(key) {
@@ -62,7 +71,7 @@ export function detach(key) {
 
 function rootOf(key) { return cals.get(key)?.root; }
 
-const evOf = (root, id) => root?.querySelector(`.cal-ev[data-id="${id}"]`);
+const evOf = (root, id) => root?.querySelector(`.cal-ev[data-id="${id}"], .cal-lrow[data-id="${id}"]`);
 
 export function shake(key, id) {
   const el = evOf(rootOf(key), id);
@@ -108,6 +117,21 @@ export function reveal(key, id) {
   else if (r.right > s.right) sc.scrollLeft = sx + (r.right - s.right);
 }
 
+// 0.8.0 part 2: the list scrolled so that [top, top + height) shows under the sticky day heading (top -1: today's heading,
+// or the top, a frame later once the new dates are drawn).
+export function listReveal(key, top, height) {
+  let tries = 0;
+  const go = () => {
+    const sc = rootOf(key)?.querySelector(".cal-list-scroll");
+    if (!sc) { if (++tries < 30) requestAnimationFrame(go); return; }
+    if (top < 0) { sc.scrollTop = sc.querySelector(".cal-lday.today")?.offsetTop ?? 0; return; }
+    const head = sc.querySelector(".cal-lhead")?.offsetHeight ?? 36;
+    if (top - head < sc.scrollTop) sc.scrollTop = Math.max(0, top - head - 4);
+    else if (top + height > sc.scrollTop + sc.clientHeight) sc.scrollTop = top + height - sc.clientHeight + 4;
+  };
+  if (top < 0) requestAnimationFrame(go); else go();
+}
+
 export function renameStart(key, id, name) {
   const st = cals.get(key);
   if (!st) return;
@@ -150,7 +174,7 @@ export function renameStart(key, id, name) {
 
 // Only when the focus is elsewhere: a focus() call right after C# redrew forces the style and layout of every block at once.
 function focusGrid(st) {
-  const g = st.root.querySelector(".cal-grid, .cal-month");
+  const g = st.root.querySelector(".cal-grid, .cal-month, .cal-list, .cal-year");
   if (g && document.activeElement !== g) g.focus({ preventScroll: true });
 }
 
@@ -223,6 +247,14 @@ function down(st, e) {
   if (st.drag) return;
   const touch = e.pointerType !== "mouse";
   const readonly = st.root.hasAttribute("data-readonly");
+  // 0.8.0 part 2: the list: a click or a tap selects a row, a swipe sideways changes the dates; nothing is dragged.
+  if (e.target.closest?.(".cal-list")) {
+    const row = e.target.closest(".cal-lrow");
+    if (!touch) e.preventDefault();
+    st.drag = { id: row ? +row.dataset.id : -1, row: row ? +row.dataset.row : -1, el: row, kind: "list", touch, x: e.clientX, y: e.clientY, pid: e.pointerId, lifted: false, moved: false, keys: keysOf(e) };
+    if (touch) st.swipe = { x: e.clientX, y: e.clientY, on: false, dx: 0 };
+    return;
+  }
   const ev = e.target.closest?.(".cal-ev");
   const edge = e.target.closest?.(".cal-edge");
   const month = !!st.root.querySelector(".cal-month");
@@ -312,6 +344,7 @@ function move(st, e) {
     }
     if (dist < 4) return;
     d.moved = true;
+    if (d.kind === "list") return;
     lift(st, e);
     return;
   }
@@ -438,6 +471,11 @@ function up(st, e, cancelled) {
     if (d.moved && d.touch) return; // a scroll
     // A tap or a click.
     const t = d.touch ? 1 : 0;
+    if (d.kind === "list") {
+      if (d.id >= 0 && !d.moved) { st.command(`lfocus:${d.row}`); st.command(`sel:${d.id}:${d.keys}:${e.clientX | 0}:${e.clientY | 0}:${t}`); }
+      focusGrid(st);
+      return;
+    }
     if (d.id >= 0) {
       st.command(`sel:${d.id}:${d.keys}:${e.clientX | 0}:${e.clientY | 0}:${t}`);
       focusGrid(st);
@@ -515,7 +553,7 @@ function cancel(st) {
 // ---- swipes (a phone) ------------------------------------------------------------------------------------------------
 
 function swipeLayers(st) {
-  return st.root.querySelectorAll(".cal-heads, .cal-strip, .cal-grid, .cal-month");
+  return st.root.querySelectorAll(".cal-heads, .cal-strip, .cal-grid, .cal-month, .cal-list");
 }
 
 function swipeMove(st, dx) {
@@ -525,7 +563,7 @@ function swipeMove(st, dx) {
 }
 
 function swipeEnd(st, dx) {
-  const month = !!st.root.querySelector(".cal-month");
+  const month = !!st.root.querySelector(".cal-month, .cal-list");
   const w = month ? st.root.clientWidth : num(st.root.querySelector(".cal-grid"), "data-col-w", 100);
   let n = Math.round(-dx / w);
   if (n === 0 && Math.abs(dx) > Math.min(60, w / 3)) n = dx < 0 ? 1 : -1;
@@ -565,7 +603,7 @@ function click(st, e) {
 
 function menu(st, e) {
   if (st.root.getAttribute("data-menu") !== "true") return;
-  const ev = e.target.closest?.(".cal-ev");
+  const ev = e.target.closest?.(".cal-ev, .cal-lrow");
   const at = st.root.querySelector(".cal-grid") ? gridAt(st, e.clientX, e.clientY) : null;
   const day = at ? at.col : dayAt(st, e.clientX, e.clientY);
   e.preventDefault();
@@ -576,7 +614,7 @@ function menu(st, e) {
 function hoverIn(st, e) {
   if (e.pointerType !== "mouse" || st.drag) return;
   if (!(st.root.getAttribute("data-hooks") ?? "").includes("h")) return;
-  const ev = e.target.closest?.(".cal-ev");
+  const ev = e.target.closest?.(".cal-ev, .cal-lrow");
   clearTimeout(st.hoverTimer);
   if (!ev || ev === st.hovered) { if (!ev) st.hovered = null; return; }
   st.hovered = ev;
@@ -590,7 +628,7 @@ function keydown(st, e) {
     if (e.key === "Escape" && e.target.closest?.(".cal-pop")) { e.preventDefault(); st.command("key:Escape:0"); focusGrid(st); }
     return;
   }
-  if (!e.target.closest?.(".cal-grid, .cal-month")) return;
+  if (!e.target.closest?.(".cal-grid, .cal-month, .cal-list, .cal-year")) return;
   if (e.key === "Escape" && st.drag) { e.preventDefault(); cancel(st); return; }
   const ctrl = e.ctrlKey || e.metaKey;
   const letter = ctrl && /^[zyxcva]$/i.test(e.key);

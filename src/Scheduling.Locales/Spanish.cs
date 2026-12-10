@@ -292,5 +292,19 @@ internal static class SpanishWords
         {0} eventos
         calendario
         Las flechas cambian de día y de hora, Intro añade o abre, Re Pág y Av Pág retroceden y avanzan
+        Lista
+        Hoy
+        Mañana
+        Día {0} de {1}
+        Desde las {0}
+        Hasta las {0}
+        Arriba y abajo pasan de una cita a otra, Intro abre una, Re Pág y Av Pág retroceden y avanzan
+        Año
+        {0}: {1}, {2}
+        Menos
+        Más
+        Las flechas cambian de día, Intro abre el día, Re Pág y Av Pág cambian de año
+        {0} días
+        {0} semanas
         """, dayMonth: "{d} {m}");
 }

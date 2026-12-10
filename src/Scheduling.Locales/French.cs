@@ -292,5 +292,19 @@ internal static class FrenchWords
         {0} événements
         calendrier
         Les flèches changent de jour et d’heure, Entrée ajoute ou ouvre, Page précédente et Page suivante reculent et avancent
+        Liste
+        Aujourd’hui
+        Demain
+        Jour {0} sur {1}
+        Dès {0}
+        Jusqu’à {0}
+        Haut et bas passent d’un rendez-vous à l’autre, Entrée en ouvre un, Page préc. et Page suiv. reculent et avancent
+        Année
+        {0} : {1}, {2}
+        Moins
+        Plus
+        Les flèches changent de jour, Entrée ouvre le jour, Page préc. et Page suiv. changent d’année
+        {0} jours
+        {0} semaines
         """);
 }

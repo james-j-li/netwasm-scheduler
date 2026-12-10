@@ -76,6 +76,20 @@ public sealed class CalendarLayoutResult
 
     /// <summary>The days shown, in order (the month: its cells' dates).</summary>
     public IReadOnlyList<DateTime> Days { get; init; } = [];
+
+    // ---- 0.8.0 part 2: the list ----
+
+    /// <summary>The list's days that have rows (or every day, with <see cref="CalendarOptions.ShowEmptyDays"/>), in order.</summary>
+    public IReadOnlyList<ListDay> ListDays { get; init; } = [];
+
+    /// <summary>The list's rows as event ids, in order over every day (an event over several days once a day).</summary>
+    public int[] ListIds { get; init; } = [];
+
+    /// <summary>For each row of <see cref="ListIds"/>, its day's place in <see cref="ListDays"/>.</summary>
+    public int[] ListRowDay { get; init; } = [];
+
+    /// <summary>A list row's height in pixels.</summary>
+    public int ListRowHeight { get; init; }
 }
 
 public sealed partial class CalendarModel
@@ -102,9 +116,15 @@ public sealed partial class CalendarModel
 
     private CalendarLayoutResult BuildLayout()
     {
+        var view = View.Value;
         _ = Timeline.Revision.Value;
-        _ = Timeline.Selected.Value;
-        _ = Timeline.Selection.Value;
+        if (view != CalendarViewKind.List)
+        {
+            // The list's rows read the selection themselves (only those on screen): a click does not lay out 20,000 rows.
+            _ = Timeline.Selected.Value;
+            _ = Timeline.Selection.Value;
+        }
+
         _ = Timeline.LocaleRevision.Value;
         _ = Timeline.ZoneRevision.Value;
         _ = Timeline.AxisRevision.Value;
@@ -115,12 +135,16 @@ public sealed partial class CalendarModel
         _ = _nowTick.Value;
         _ = WeekNumbers.Value;
         var size = Size.Value;
-        var view = View.Value;
         var date = Date.Value;
         var narrow = Narrow.Value;
         _dayWork.Clear();
         var days = DaysOf(view, date, narrow);
-        return view == CalendarViewKind.Month ? BuildMonth(days, date, size, narrow) : BuildGrid(view, days, size, narrow);
+        return view switch
+        {
+            CalendarViewKind.Month => BuildMonth(days, date, size, narrow),
+            CalendarViewKind.List => BuildList(days, size, narrow),
+            _ => BuildGrid(view, days, size, narrow),
+        };
     }
 
     // ---- events in a range --------------------------------------------------------------------------------------------

@@ -196,14 +196,19 @@ internal static class BenchPage
     // numbers, &allday=N all-day events a day in the week (the strip's "+n more"). Its own arrows (#cal-prev, #cal-next).
     private static Node CalendarBench(string search)
     {
-        var view = Word(search, "view") switch { "month" => CalendarViewKind.Month, "day" => CalendarViewKind.Day, _ => CalendarViewKind.Week };
-        var count = Math.Clamp(Number(search, "events", view == CalendarViewKind.Month ? 20000 : 2000), 1, 200000);
+        var view = Word(search, "view") switch
+        {
+            "month" => CalendarViewKind.Month, "day" => CalendarViewKind.Day, "list" => CalendarViewKind.List, _ => CalendarViewKind.Week,
+        };
+        var list = view == CalendarViewKind.List;
+        var count = Math.Clamp(Number(search, "events", view == CalendarViewKind.Month || list ? 20000 : 2000), 1, 200000);
         var allDay = Math.Clamp(Number(search, "allday", 0), 0, 20);
         var today = TimelineModel.LocalNow().Date;
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
         // Working 07:00 to 21:00 every day, so the events stay where they are put.
         var hours = new WorkCalendar(TimeSpan.FromHours(7), TimeSpan.FromHours(21), Enum.GetValues<DayOfWeek>());
-        var start = view == CalendarViewKind.Month ? new DateTime(monday.Year, monday.Month, 1).AddDays(-7) : monday;
+        // The list: all of them in this month (20,000 rows to scroll through).
+        var start = view == CalendarViewKind.Month ? new DateTime(monday.Year, monday.Month, 1).AddDays(-7) : list ? new DateTime(today.Year, today.Month, 1) : monday;
         var schedule = new Schedule(hours, start);
         var rows = Math.Max(1, Math.Min(400, count / 50));
         for (var r = 0; r < rows; r++)
@@ -212,7 +217,7 @@ internal static class BenchPage
         }
 
         var rnd = new Random(1);
-        var days = view == CalendarViewKind.Month ? 380 : 7;
+        var days = view == CalendarViewKind.Month ? 380 : list ? DateTime.DaysInMonth(today.Year, today.Month) : 7;
         for (var i = 0; i < count; i++)
         {
             var day = start.AddDays(rnd.Next(days));
@@ -235,7 +240,10 @@ internal static class BenchPage
         var locale = Word(search, "locale") is { Length: > 0 } ln ? TimelineLocales.All.FirstOrDefault(l => l.Name == ln) : null;
         var model = new TimelineModel(schedule, new TimelineOptions { ColourOf = e => e.Id % 8, Now = TimelineModel.LocalNow, Locale = locale });
         var weeks = Word(search, "weeks") switch { "iso" => WeekNumbering.Iso, "locale" => WeekNumbering.Locale, _ => WeekNumbering.None };
-        var calendar = new CalendarModel(model, new CalendarOptions { View = view, Date = view == CalendarViewKind.Month ? today : monday.AddDays(2), WeekNumbers = weeks, ScrollToHour = 8 });
+        var calendar = new CalendarModel(model, new CalendarOptions
+        {
+            View = view, Date = view == CalendarViewKind.Month || list ? today : monday.AddDays(2), WeekNumbers = weeks, ScrollToHour = 8, ListSpan = ListSpan.Month,
+        });
         model.Schedule.Changed += set =>
         {
             foreach (var id in set.EventsAdded)

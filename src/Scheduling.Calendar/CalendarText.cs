@@ -31,6 +31,22 @@ public enum CalendarText
     EventsCount,
     RoleDescription,
     Help,
+
+    // 0.8.0 part 2: the list, the year and the spans.
+    List,
+    Today,
+    Tomorrow,
+    DayOfDays,
+    FromTime,
+    UntilTime,
+    ListHelp,
+    Year,
+    YearTip,
+    LoadLess,
+    LoadMore,
+    YearHelp,
+    DaysCount,
+    WeeksCount,
 }
 
 /// <summary>0.8.0: the calendar's words in a <see cref="TimelineLocale"/>: <see cref="Of"/>, and English.</summary>
@@ -101,5 +117,19 @@ public static class CalendarWords
         {0} events
         calendar
         Arrows move between days and times, Enter adds or opens, Page Up and Page Down go back and on
+        List
+        Today
+        Tomorrow
+        Day {0} of {1}
+        From {0}
+        Until {0}
+        Up and down move between events, Enter opens one, Page Up and Page Down go back and on
+        Year
+        {0}: {1}, {2}
+        Less
+        More
+        Arrows move between days, Enter opens the day, Page Up and Page Down change the year
+        {0} days
+        {0} weeks
         """);
 }

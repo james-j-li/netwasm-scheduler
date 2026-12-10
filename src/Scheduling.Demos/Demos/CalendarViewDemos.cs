@@ -93,6 +93,16 @@ internal static class CalendarViewDemos
             new DemoStep("Drag an event in the timeline: the calendar moves it too", (m, p) => p.Moved > 0) { Touch = "Hold a bar in the timeline until it lifts and drag it: the calendar moves it too" },
             new DemoStep("Undo", (m, p) => p.Undos > 0))
         { Height = 520 },
+
+        // ---- 0.8.0 part 2 ----
+
+        new("calendar-list", DemoCatalog.Calendars, "Agenda list",
+            "CalendarViewKind.List lists a week's events under sticky day headings, the whole-day ones first; an event over several days is under each of them, and only the rows near the screen are drawn.",
+            Agenda,
+            new DemoStep("Click an event: it is selected", (m, p) => m.Selected.Value is not null) { Touch = "Tap an event: it is selected" },
+            new DemoStep("Go on to the next week with ›", (m, p) => p.Count("next") > 0) { Touch = "Swipe the list to the left, or tap ›" },
+            new DemoStep("Set Span to Month", (m, p) => p.Count("month") > 0))
+        { Height = 560 },
     ];
 
     // The calendar of a demo's timeline, for the steps (a step reads the timeline).
@@ -176,6 +186,8 @@ internal static class CalendarViewDemos
             SlotMinutes = options.SlotMinutes, SnapMinutes = options.SnapMinutes, HourHeight = options.HourHeight, ScrollToHour = options.ScrollToHour,
             WeekNumbers = options.WeekNumbers, MaxEventsPerDay = options.MaxEventsPerDay, OnMoreClick = options.OnMoreClick, OnNavLink = options.OnNavLink,
             DaysOnPhone = options.DaysOnPhone, NarrowBelow = options.NarrowBelow, MilestonesAllDay = options.MilestonesAllDay,
+            ListSpan = options.ListSpan, ShowEmptyDays = options.ShowEmptyDays, NoEventsText = options.NoEventsText, DayCount = options.DayCount,
+            WeekCount = options.WeekCount,
             OnVisibleRangeChanged = r =>
             {
                 if (r.End - r.Start != span)
@@ -592,6 +604,52 @@ internal static class CalendarViewDemos
             CalendarWithTimeline = true,
             Notes = () => timeline.LastAction.Value,
             Controls = [.. Kit.UndoRedo(timeline)],
+        };
+    }
+
+    // ---- the list ---------------------------------------------------------------------------------------------------------
+
+    private static DemoInstance Agenda(DemoContext ctx)
+    {
+        var monday = ThisMonday(ctx);
+        var schedule = Office(ctx, ["Ana", "Ben", "Chen"], weeks: 5);
+        var team = schedule.AddResource("Team").Id;
+        // Three working days at a conference (whole days), and a deploy that runs on into the next morning, every week.
+        for (var w = -1; w < 5; w++)
+        {
+            schedule.AddEvent("Conference", team, TimeSpan.FromHours(30), monday.AddDays(7 * w + 2).AddHours(8));
+            schedule.AddEvent("Late deploy", 1, TimeSpan.FromHours(3), monday.AddDays(7 * w).AddHours(16.5));
+        }
+
+        schedule.ScheduleAll();
+        var probe = ctx.Probe;
+
+        // <snippet calendar-list>
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
+        var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
+        {                                                                                         // snippet-hide
+            View = CalendarViewKind.List, Date = ctx.Today, ListSpan = ListSpan.Week,             // snippet-hide
+        }));                                                                                      // snippet-hide
+        // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { View = CalendarViewKind.List, ListSpan = ListSpan.Week });
+        // While it runs: calendar.ListSpan.Value = ListSpan.Month; calendar.ShowEmptyDays.Value = true;
+        // </snippet>
+        Keep(calendar);
+
+        return new DemoInstance(schedule, timeline)
+        {
+            Calendars = [calendar],
+            CalendarViews = [CalendarViewKind.List, CalendarViewKind.Week, CalendarViewKind.Month],
+            Notes = () => calendar.Status.Value,
+            Controls =
+            [
+                Kit.Choice("Span", [("Day", 0), ("Week", 1), ("Month", 2)], () => calendar.ListSpan.Value == ListSpan.Day ? 0 : calendar.ListSpan.Value == ListSpan.Month ? 2 : 1, v =>
+                {
+                    calendar.ListSpan.Value = v switch { 0 => ListSpan.Day, 2 => ListSpan.Month, _ => ListSpan.Week };
+                    if (v == 2) probe.Mark("month");
+                }),
+                Kit.Choice("Empty days", [("Left out", false), ("Shown", true)], () => calendar.ShowEmptyDays.Value, v => calendar.ShowEmptyDays.Value = v),
+                .. Kit.UndoRedo(timeline),
+            ],
         };
     }
 }

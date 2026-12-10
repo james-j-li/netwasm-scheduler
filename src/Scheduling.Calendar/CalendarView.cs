@@ -12,7 +12,7 @@ namespace Scheduling.Calendar;
 /// calendar.mjs does the per-frame work (drags, drawing, swipes, the keyboard); C# hears about a gesture once, when it ends.
 /// It draws no toolbar: the title (<see cref="CalendarModel.Title"/>), the view switcher and the arrows are the host's.
 /// </summary>
-public sealed class CalendarView(CalendarModel model) : Component
+public sealed partial class CalendarView(CalendarModel model) : Component
 {
     protected override Node Build()
     {
@@ -20,7 +20,7 @@ public sealed class CalendarView(CalendarModel model) : Component
         var root = Div(
             Class(() => RootClasses(m)),
             Attr("data-cal", m.InstanceKey),
-            Attr("data-view", () => m.View.Value switch { CalendarViewKind.Month => "month", CalendarViewKind.Day => "day", _ => "week" }),
+            Attr("data-view", () => ViewName(m.View.Value)),
             Attr("data-hooks", m.HookFlags),
             Attr("data-menu", m.Timeline.Options.OnContextMenu is null ? "false" : "true"),
             Attr("data-press", () => TimeText.Int(m.Timeline.LongPressDelays.Event) + "," + TimeText.Int(m.Timeline.LongPressDelays.Select)),
@@ -31,7 +31,7 @@ public sealed class CalendarView(CalendarModel model) : Component
             Attr("role", "region"),
             Attr("aria-roledescription", () => m.Word(CalendarText.RoleDescription)),
             Attr("aria-label", () => m.Title),
-            Each(() => new[] { m.View.Value == CalendarViewKind.Month ? "month" : "grid" }, k => k, k => k == "month" ? Month() : Grid()),
+            Each(() => new[] { Kind(m.View.Value) }, k => k, k => k switch { "month" => Month(), "list" => List(), _ => Grid() }),
             Each(() => m.MoreDay.Value is { } d ? [d] : Array.Empty<DateTime>(), d => d, MorePopup),
             P(Class("cal-live"), Attr("role", "status"), Attr("aria-live", "polite"), Text(() => m.Status.Value)));
 
@@ -59,6 +59,18 @@ public sealed class CalendarView(CalendarModel model) : Component
         });
         return root;
     }
+
+    private static string ViewName(CalendarViewKind view) => view switch
+    {
+        CalendarViewKind.Month => "month", CalendarViewKind.Day => "day", CalendarViewKind.List => "list", CalendarViewKind.Year => "year",
+        CalendarViewKind.Days => "days", CalendarViewKind.Weeks => "weeks", _ => "week",
+    };
+
+    // Which layout draws the view: the time grid, the month's cells or the list.
+    private static string Kind(CalendarViewKind view) => view switch
+    {
+        CalendarViewKind.Month or CalendarViewKind.Weeks => "month", CalendarViewKind.List => "list", _ => "grid",
+    };
 
     private static string RootClasses(CalendarModel m)
     {

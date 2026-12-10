@@ -197,13 +197,27 @@ internal static class Gallery
             }
         }
 
-        Node ViewButton(CalendarViewKind view, string label) => Button(
+        Node ViewButton(CalendarViewKind view) => Button(
             Type("button"),
             Class("btn g-cal-view"),
-            Attr("data-cal-view", label.ToLowerInvariant()),
+            Attr("data-cal-view", view.ToString().ToLowerInvariant()),
             Attr("aria-pressed", () => first.View.Value == view ? "true" : "false"),
             OnClick(() => All(c => c.SetView(view))),
-            Text(() => first.Word(view switch { CalendarViewKind.Day => CalendarText.Day, CalendarViewKind.Month => CalendarText.Month, _ => CalendarText.Week })));
+            Text(() => view switch
+            {
+                CalendarViewKind.Day => first.Word(CalendarText.Day),
+                CalendarViewKind.Month => first.Word(CalendarText.Month),
+                CalendarViewKind.List => first.Word(CalendarText.List),
+                CalendarViewKind.Year => first.Word(CalendarText.Year),
+                CalendarViewKind.Days => TimelineLocale.Fill(first.Word(CalendarText.DaysCount), TimeText.Int(first.Options.DayCount)),
+                CalendarViewKind.Weeks => TimelineLocale.Fill(first.Word(CalendarText.WeeksCount), TimeText.Int(first.Options.WeekCount)),
+                _ => first.Word(CalendarText.Week),
+            }));
+        var views = new List<Content> { Class("g-cal-views"), Attr("role", "group") };
+        foreach (var v in run.CalendarViews ?? [CalendarViewKind.Day, CalendarViewKind.Week, CalendarViewKind.Month])
+        {
+            views.Add(ViewButton(v));
+        }
 
         var boxes = new List<Content> { Class(run.CalendarWithTimeline ? "g-cals g-cals-split" : run.Calendars.Count > 1 ? "g-cals g-cals-multi" : "g-cals") };
         for (var i = 0; i < run.Calendars.Count; i++)
@@ -241,12 +255,7 @@ internal static class Gallery
                 Button(Type("button"), Class("btn g-cal-next"), Attr("aria-label", "Next"), OnClick(() => All(c => c.Next())), Text(() => first.Rtl ? "‹" : "›")),
                 El("h2", Class("g-cal-title"), Attr("aria-live", "polite"), Text(() => first.Title)),
                 Span(Class("g-spacer")),
-                Div(
-                    Class("g-cal-views"),
-                    Attr("role", "group"),
-                    ViewButton(CalendarViewKind.Day, "Day"),
-                    ViewButton(CalendarViewKind.Week, "Week"),
-                    ViewButton(CalendarViewKind.Month, "Month"))),
+                Div([.. views])),
             Div([.. boxes]));
     }
 
