@@ -200,6 +200,7 @@ public sealed partial class Schedule
         }
 
         ConflictCount = 0;
+        yield return 0.5;
         foreach (var e in _events)
         {
             e.Conflict = false;
@@ -354,6 +355,11 @@ public sealed partial class Schedule
         var live = 0;
         foreach (var e in _events)
         {
+            if (e.Id % StepEvery == StepEvery - 1)
+            {
+                yield return 0.25 + 0.02 * e.Id / n;
+            }
+
             wasStart[e.Id] = e.Start;
             if (e.IsRemoved)
             {
@@ -377,6 +383,11 @@ public sealed partial class Schedule
         var fixedNow = new bool[n];
         foreach (var e in _events)
         {
+            if (e.Id % StepEvery == StepEvery - 1)
+            {
+                yield return 0.27 + 0.03 * e.Id / n;
+            }
+
             if (!e.IsRemoved && !e.IsMilestone && e.End != default && (e.PinnedStart is not null || !Movable(e, options, onlyEvents, onlyRows)))
             {
                 fixedNow[e.Id] = true;
@@ -474,6 +485,11 @@ public sealed partial class Schedule
         var moves = new List<LevelMove>();
         foreach (var e in _events)
         {
+            if (e.Id % 2048 == 2047)
+            {
+                yield return 1;
+            }
+
             if (!e.IsRemoved && (e.Start != wasStart[e.Id] || splitBy.ContainsKey(e.Id)))
             {
                 moves.Add(new LevelMove(e.Id, wasStart[e.Id], e.Start, splitBy.ContainsKey(e.Id)));

@@ -629,6 +629,7 @@ public sealed partial class ScheduleAssistant
                 yield return 0.3 + 0.4 * run.Current;
             }
 
+            yield return 0.7;
             levelled = result.Value;
         }
         else
@@ -774,14 +775,18 @@ public sealed partial class ScheduleAssistant
             yield return 0.85 + 0.15 * f;
         }
 
+        yield return 0.99;
         var after0 = probe.AllConflicts();
         var keysBefore = new HashSet<string>(before0.Select(c => c.Key));
         var keysAfter = new HashSet<string>(after0.Select(c => c.Key));
+        yield return 0.99;
         p.Removes = before0.Where(c => !keysAfter.Contains(c.Key)).ToArray();
         p.Creates = after0.Where(c => !keysBefore.Contains(c.Key)).ToArray();
 
+        yield return 0.99;
         p.EventIds = changes.Select(c => c.EventId).ToArray();
         p.ResourceIds = changes.SelectMany(c => new[] { c.Before?.ResourceId, c.After?.ResourceId }).Where(r => r is not null).Select(r => r!.Value).Distinct().ToArray();
+        yield return 0.99;
         var parts = new List<string> { p.Label };
         if (knock.Count > 0)
         {

@@ -105,7 +105,7 @@ const watch = (page) => {
   const propTimes = await record(page, async () => { proposed = await result(page, 'propose-level'); for (let i = 0; i < 20; i++) await frame(page); });
   const ghosts = await page.evaluate(() => document.querySelectorAll('.asst-ghost').length);
   const prop = row(`propose + preview levelling (${proposed?.count} events)`, stats(propTimes));
-  lines.push(`  propose_level: ${ms(proposed?.ms ?? NaN)} ms in WebAssembly for ${proposed?.count} changed events; ${ghosts} ghosts drawn`);
+  lines.push(`  propose_level (ProposeLevelAsync, a slice a frame): ${ms(proposed?.ms ?? NaN)} ms from the click to the answer for ${proposed?.count} changed events; ${ghosts} ghosts drawn (those near the screen)`);
   const before = await page.evaluate(() => [...document.querySelectorAll('.g-box .bar')].slice(0, 400).map((b) => b.dataset.id + '@' + b.style.left).join('|'));
   let accepted = null;
   const accTimes = await record(page, async () => { accepted = await result(page, 'accept'); for (let i = 0; i < 20; i++) await frame(page); });

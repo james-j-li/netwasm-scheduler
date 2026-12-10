@@ -284,7 +284,8 @@ internal static class BenchPage
     // 0.9.0: ?bench=assistant&resources=1000&events=20: the assistant over DemoProject's schedule (20,000 events), for
     // bench/assistant.mjs. A button per query (#q-find, #q-late, #q-free, #q-load, #q-conflicts, #q-critical, #q-changed,
     // #q-explain) runs it and writes "<name> <ms> ms <count>" into #bench-out, timed in WebAssembly; #propose-level proposes
-    // levelling the first &level=140 rows over three weeks and previews it as ghosts, #accept and #reject end it, #undo undoes.
+    // levelling the first &level=140 rows over three weeks and previews it as ghosts (0.9.1: ProposeLevelAsync, a slice a frame;
+    // #propose-level-sync the one-piece form, for comparison), #accept and #reject end it, #undo undoes.
     private static Node AssistantBench(string search)
     {
         var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
@@ -305,6 +306,14 @@ internal static class BenchPage
         }
 
         Node Q(string id, string label, Func<int> run) => Button(Type("button"), Id(id), Class("btn"), OnClick(() => Time(id, run)), label);
+
+        // 0.9.1: an asynchronous one (a slice a frame): the time from the click to the answer, frames included.
+        async void TimeAsync(string name, Func<Task<int>> run)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var count = await run();
+            output.Value = name + " " + TimeText.Num(sw.Elapsed.TotalMilliseconds, 2) + " ms " + TimeText.Int(count);
+        }
         GalleryJs.SetTitle("Bench: assistant");
         return Div(
             Class("gallery"),
@@ -321,7 +330,13 @@ internal static class BenchPage
                 Q("q-critical", "Critical path", () => assistant.CriticalPath().Chain.Count),
                 Q("q-changed", "What changed", () => assistant.WhatChanged(revision).Changes.Count),
                 Q("q-explain", "Explain", () => assistant.Explain(schedule.Events.Count / 2).Facts.Count),
-                Q("propose-level", "Propose levelling", () =>
+                Button(Type("button"), Id("propose-level"), Class("btn"), OnClick(() => TimeAsync("propose-level", async () =>
+                {
+                    proposal = await assistant.ProposeLevelAsync(start, start.AddDays(21), Enumerable.Range(0, rows).ToArray());
+                    Scheduling.Assistant.ProposalPreviews.Preview(model, proposal);
+                    return proposal.Changes.Count;
+                })), "Propose levelling"),
+                Q("propose-level-sync", "Propose levelling (one piece)", () =>
                 {
                     proposal = assistant.ProposeLevel(start, start.AddDays(21), Enumerable.Range(0, rows).ToArray());
                     Scheduling.Assistant.ProposalPreviews.Preview(model, proposal);

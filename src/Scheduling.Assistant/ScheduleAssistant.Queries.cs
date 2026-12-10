@@ -374,6 +374,7 @@ public sealed partial class ScheduleAssistant
         var list = new List<ScheduleConflict>();
         var rows = Schedule.Resources.Count;
         var seen = 0;
+        var listed = 0;
 
         // Overlaps, per resource: a sweep over the busy pieces of the events on it.
         var found = new List<ScheduledEvent>();
@@ -386,7 +387,9 @@ public sealed partial class ScheduleAssistant
 
             found.Clear();
             var on = Schedule.EventsOn(r);
-            seen += on.Count;
+            // Each conflict found costs its sentence (names, times): counted as eight events.
+            seen += on.Count + 8 * (list.Count - listed);
+            listed = list.Count;
             if (seen >= 512)
             {
                 seen = 0;
@@ -423,8 +426,11 @@ public sealed partial class ScheduleAssistant
         for (var n = 0; n < count; n++)
         {
             var e = events[n];
-            if (n % 512 == 511)
+            seen += 1 + 8 * (list.Count - listed);
+            listed = list.Count;
+            if (seen >= 512)
             {
+                seen = 0;
                 yield return 0.4 + 0.5 * n / count;
             }
 
@@ -467,7 +473,9 @@ public sealed partial class ScheduleAssistant
             }
         }
 
+        yield return 0.9;
         list.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : string.CompareOrdinal(a.Key, b.Key));
+        yield return 0.95;
         _conflicts = list;
         _conflictRevision = Schedule.Revision;
         _conflictLocale = Locale;
