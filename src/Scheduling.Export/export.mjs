@@ -63,15 +63,7 @@ function palette(key, light) {
   return { colour, font };
 }
 
-// Draws Chart.cs's operations: R(ect), T(ext), D(iamond), C(lip), U(nclip); fields by tabs, one a line.
-// The timeline's data-loc (TimelineModel.LocAttr): its direction, and its last three words (the picture's text, a page's number).
-function locOfKey(key) {
-  const host = document.querySelector(`[data-tl="${key}"]`);
-  const loc = (host?.closest(".tl-viewport") ?? host?.querySelector(".tl-viewport") ?? document.querySelector(".tl-viewport"))?.dataset.loc?.split("|") ?? [];
-  return { rtl: loc[2] === "rtl", words: loc.length > 3 ? loc.slice(-3) : ["The chart as a picture", "The chart as a picture, part {0} of {1}", "Page {0} of {1}"] };
-}
-
-// Draws the operations; mirror > 0 (the picture's width) draws them right to left, as a right-to-left timeline shows them,
+// Draws Chart.cs's operations: R(ect), T(ext), D(iamond), C(lip), U(nclip); fields by tabs, one a line. mirror > 0 (the picture's width) draws them right to left, as a right-to-left timeline shows them,
 // the text still reading (right-aligned at its mirrored start).
 function paint(ctx, ops, pal, mirror = 0) {
   ctx.textBaseline = "middle";
@@ -131,7 +123,7 @@ function canvas(width, height, scale) {
   return c;
 }
 
-export function drawPng(key, width, height, scale, tile, ops, preview, done) {
+export function drawPng(key, width, height, scale, tile, ops, preview, done, rtl, alt, altPart) {
   const pal = palette(key, false);
   const cols = Math.ceil(width / tile), rows = Math.ceil(height / tile), count = cols * rows;
   // In a preview the tiles are laid edge to edge, each its share of the width, so that they read as one picture.
@@ -142,8 +134,8 @@ export function drawPng(key, width, height, scale, tile, ops, preview, done) {
     into.style.cssText = `display:flex;flex-wrap:wrap;max-width:${width}px`;
     box.replaceChildren(into);
   }
-  // The alternative text in the timeline's language; right to left as the timeline is.
-  const { rtl, words } = locOfKey(key);
+  // The alternative text in the timeline's language; right to left as the timeline is (both from the model, 0.9.1).
+  const words = [alt, altPart];
   let index = 0;
   // A tile a task, so that a big picture does not hold the page up in one go.
   const next = () => {
@@ -217,15 +209,14 @@ export function print(key, pageCss, width, height, chartHeight, title, date, pag
   root.replaceChildren();
   root.style.setProperty("--tl-print-font", pal.font);
   const list = pages.split("\f");
-  const loc = locOfKey(key);
   list.forEach((page, i) => {
     const nl = page.indexOf("\n");
-    // "width\theight", and for a calendar's page (0.8.0 part 2) its own title, page words and direction.
+    // "width\theight\ttitle\tpage words\trtl": a calendar's page (0.8.0 part 2), and a timeline's since 0.9.1.
     const head0 = page.slice(0, nl).split("\t");
     const [w, h] = head0.map(Number);
-    const rtl = head0.length > 4 ? head0[4] === "1" : loc.rtl;
-    const pageOf = (i) => (head0.length > 3 ? head0[3] : loc.words[2]).replace("{0}", String(i + 1)).replace("{1}", String(list.length));
-    const title1 = head0.length > 2 ? head0[2] : title;
+    const rtl = head0[4] === "1";
+    const pageOf = (i) => head0[3].replace("{0}", String(i + 1)).replace("{1}", String(list.length));
+    const title1 = head0[2] || title;
     const section = document.createElement("section");
     section.className = "tl-print-page";
     section.setAttribute("aria-label", pageOf(i));

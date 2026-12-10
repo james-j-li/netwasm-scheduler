@@ -2087,6 +2087,44 @@ if (shots) {
 check(printOne === 1 && printTwo.length === 2 && printTwo[1] === 'Page 2 of 2' && pp1 && pp2 && /portrait/.test(printLog) && printed.calls === 1 && printed.pages >= 2 && printed.style && await tick(3),
   `Import and export (print-pdf): 1 page, then 2 wide (${printTwo.join(', ')}), Portrait (“${printLog.split(';')[0]}”), Print lays ${printed.pages} pages out and opens the dialog`);
 
+// 0.9.1: right to left out of the timeline: the minimap's word, the PNG and the print pages in Arabic. The picture is
+// mirrored (the names column, blank in the header row, on the right; the time header on the left), its alternative text
+// and the page words are Arabic, read from the model as it is the moment SetLocale returns (no wait for the page).
+await page.click('[data-control="language"] [data-option="العربية"]').catch(() => {});
+await settle();
+const printAr = await page.evaluate(() => { const p = document.querySelector('#demo-preview .tl-print-page'); return { dir: p?.dir, foot: p?.querySelector('.tl-print-foot')?.textContent ?? '', title: p?.querySelector('.tl-print-title')?.getBoundingClientRect(), strong: p?.querySelector('.tl-print-title strong')?.getBoundingClientRect() }; });
+await open('export-png');
+await page.click('[data-control="range"] [data-option="On screen"]').catch(() => {});
+await page.click('[data-control="scale"] [data-option="1x"]').catch(() => {});
+await page.click('[data-control="language"] [data-option="العربية"]').catch(() => {});
+await page.waitForTimeout(400);
+const pngAr = await page.evaluate(async () => {
+  const img = document.querySelector('#demo-preview img');
+  if (!img) return null;
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  // Dark pixels (text) in the header band's first and last 100 pixels.
+  const ink = (x) => { const d = ctx.getImageData(x, 4, 100, 36).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 300) n++; return n; };
+  return { alt: img.alt, n: document.querySelectorAll('#demo-preview img').length, left: ink(0), right: ink(c.width - 100) };
+});
+await open('minimap');
+await page.click('[data-control="language"] [data-option="العربية"]').catch(() => {});
+await settle();
+const mmAr = await page.evaluate(() => {
+  const corner = [...document.querySelectorAll('[data-demo-box] .tl-minimap-row .tl-foot-corner')][0];
+  if (!corner) return null;
+  const range = document.createRange(); range.selectNodeContents(corner);
+  const t = range.getBoundingClientRect(), b = corner.getBoundingClientRect(), box = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect();
+  return { mid: Math.abs((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2), toEdge: box.right - t.right, word: corner.textContent };
+});
+check(printAr.dir === 'rtl' && /^الصفحة/.test(printAr.foot) && printAr.strong && printAr.strong.right > printAr.title.right - 4
+  && pngAr && pngAr.n === 1 && !/[A-Za-z]/.test(pngAr.alt) && pngAr.right === 0 && pngAr.left > 20
+  && mmAr && mmAr.mid < 4 && mmAr.toEdge < 40,
+  `0.9.1 right to left: print pages in Arabic (dir ${printAr.dir}, “${printAr.foot}”, the title on the right), the PNG mirrored (header ink ${pngAr?.left} left, ${pngAr?.right} right, alt “${pngAr?.alt}”), the minimap's “${mmAr?.word}” centred (${mmAr?.mid?.toFixed(1)} px off) by the right edge (${mmAr?.toEdge?.toFixed(0)} px)`);
+
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
 // ---- 0.7.0 part 3: repeating ------------------------------------------------------------------------------------
 const repLog = () => page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');

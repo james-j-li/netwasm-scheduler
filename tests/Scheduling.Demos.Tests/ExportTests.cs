@@ -182,4 +182,27 @@ public class ExportTests
         Assert.Single(seen);
         Assert.Equal("#demo-preview", ExportJs.LastPrint!.Value.Preview);
     }
+
+    [Fact]
+    public void Right_to_left_reaches_the_picture_and_the_pages_the_moment_the_locale_changes()
+    {
+        var m = Model();
+        m.SetLocale(Scheduling.Locales.TimelineLocales.Arabic);
+        TimelineExport.Png(m, new PngOptions { Download = false });
+        var words = ExportJs.LastPngWords!.Value;
+        Assert.True(words.Rtl);
+        Assert.Equal(m.Locale[TimelineText.ChartPicture], words.Alt);
+        Assert.Equal(m.Locale[TimelineText.ChartPicturePart], words.AltPart);
+
+        TimelineExport.Print(m, new PrintOptions { Title = "خطة", PreviewInto = "#p" });
+        var head = ExportJs.LastPrint!.Value.Pages.Split('\f')[0].Split('\n')[0].Split('\t');
+        Assert.Equal(["خطة", m.Locale[TimelineText.PageOf], "1"], head[2..]);
+
+        m.SetLocale(TimelineLocale.English);
+        TimelineExport.Png(m, new PngOptions { Download = false });
+        Assert.False(ExportJs.LastPngWords!.Value.Rtl);
+        TimelineExport.Print(m, new PrintOptions { Title = "A\tplan", PreviewInto = "#p" });
+        head = ExportJs.LastPrint!.Value.Pages.Split('\f')[0].Split('\n')[0].Split('\t');
+        Assert.Equal(["A plan", "Page {0} of {1}", "0"], head[2..]);
+    }
 }

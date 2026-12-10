@@ -772,7 +772,7 @@ public sealed partial class ScheduleAssistant
         var probe = new ScheduleAssistant(copy, new AssistantOptions { Now = () => Now, Locale = Locale, ValidRange = _valid });
         foreach (var f in probe.ConflictSteps())
         {
-            yield return 0.85 + 0.15 * f;
+            yield return 0.85 + 0.14 * f;                                                     // to 0.98: the steps after report 0.99
         }
 
         yield return 0.99;

@@ -1049,6 +1049,9 @@
 .tl-viewport[data-loc*="|rtl|"] :is(.tl-tick > span, .tl-row-name, .tl-group-name, .tl-col-title, .tl-count, .tl-group-count, .tl-cal, .tl-chip, .tl-avatar-text, .tl-avatar-detail, .tl-row-range-label, .tl-range-label > span, .tl-zone-names, .tl-flag, .tl-conflicts, .tl-lanes, .tl-load-pct, .tl-foot-corner, .tl-dep-chip) {
   display: inline-block; scale: -1 1;
 }
+/* 0.9.1: the foot's corner (the minimap's and the summary's names) stays a full-width box with its word in the middle of its
+   height; turned back as a whole, its word is put at its end and its edge on its other side to land where they belong. */
+.tl-viewport[data-loc*="|rtl|"] .tl-foot-row > .tl-foot-corner { display: flex; justify-content: flex-end; border-right: 0; border-left: 1px solid var(--tl-border); }
 .tl-viewport[data-loc*="|rtl|"] :is(.bar-label, .bar-text, .bar-badge, .tl-card, .tl-pill, .tl-cell:not(:has(*))) { scale: -1 1; }
 .tl-viewport[data-loc*="|rtl|"] .bar-label { text-align: left; }
 .tl-viewport[data-loc*="|rtl|"] :is(.tl-card, .tl-pill, .tl-row-name, .bar-label) { direction: rtl; }

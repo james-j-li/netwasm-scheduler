@@ -143,7 +143,7 @@ internal static class NavigationDemos
         return new DemoInstance(schedule, timeline)
         {
             Notes = () => "The strip's height is how many events run at each moment; overlaps are in the conflict colour.",
-            Controls = [new DemoToggle("Minimap", () => timeline.ShowMinimap.Value, timeline.SetMinimap)],
+            Controls = [new DemoToggle("Minimap", () => timeline.ShowMinimap.Value, timeline.SetMinimap), Kit.Language(timeline)],
         };
     }
 
