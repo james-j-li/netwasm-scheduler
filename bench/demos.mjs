@@ -723,6 +723,12 @@ if (process.env.PHONE) {
     await open('languages');
     await button('language', 'Deutsch');
     check(await tick(1), `${tag} Time and language (languages): Deutsch ticks its step`);
+    await open('plural-forms');
+    await button('count', '1');
+    const pfP1 = await tick(1);
+    await button('language', 'العربية');
+    await button('count', '2');
+    check(pfP1 && await tick(2), `${tag} Time and language (plural-forms): 1 and then Arabic's 2 tapped tick their steps`);
     await open('first-day-and-clock');
     await button('week-starts', 'Sunday');
     check(await tick(1), `${tag} Time and language (first-day-and-clock): Sunday ticks its step`);
@@ -2313,6 +2319,24 @@ if (lgBar) { await page.mouse.move(lgBar.x, lgBar.y); await page.waitForTimeout(
 const lgCard = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-card')?.innerText ?? '');
 check(lg1 && /Mo \d+\./.test(lgDe.head) && /RESSOURCE|Ressource/i.test(lgDe.corner) && /Zeilen/.test(lgDe.corner) && lg2 && /\d+日\(月\)/.test(lgJa) && /作業 .* 時間|マイルストーン/.test(lgCard) && await tick(3),
   `Time and language (languages): Deutsch (${lgDe.head.split(',').slice(0, 2).join(', ')}), 日本語 (${lgJa.split(',').slice(0, 2).join(', ')}) and a card in Japanese (“${lgCard.split('\n').slice(-1)[0]}”)`);
+// 0.9.1: Plural forms (plural-forms): 1 in the singular; Arabic's form for two, and another for eleven; the log's seven counts.
+await open('plural-forms');
+await page.click('[data-control="count"] [data-option="1"]').catch(() => {});
+await settle();
+const pf1 = await tick(1);
+const pfOne = await notesText();
+await page.click('[data-control="language"] [data-option="العربية"]').catch(() => {});
+await page.click('[data-control="count"] [data-option="2"]').catch(() => {});
+await settle();
+const pf2 = await tick(2);
+const pfTwo = await notesText();
+await page.click('[data-control="count"] [data-option="11"]').catch(() => {});
+await settle();
+const pf3 = await tick(3);
+const pfLog = (await logText()).split('\n');
+const pfForms = new Set(pfLog.slice(1).map((l) => l.replace(/[\d٠-٩,.]+/g, '#')));
+check(pf1 && pfOne === '1 row · 1 day' && pf2 && pf3 && !/[A-Za-z]/.test(pfTwo) && pfLog.length === 8 && pfForms.size >= 4,
+  `Time and language (plural-forms): “${pfOne}”; in Arabic “${pfTwo}”; the seven counts take ${pfForms.size} forms (${pfLog.slice(1, 4).join(' / ')} ...)`);
 // First day and clock (first-day-and-clock): Sunday starts the weeks; 12 hours; the card reads AM and PM.
 await open('first-day-and-clock');
 await page.click('[data-control="week-starts"] [data-option="Sunday"]').catch(() => {});
