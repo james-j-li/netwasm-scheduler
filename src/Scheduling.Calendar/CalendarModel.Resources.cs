@@ -112,7 +112,7 @@ public sealed partial class CalendarModel
         }
         else
         {
-            ok = Timeline.ReassignCore(id, from, to, start == e.Start ? null : start, fromUi: true);
+            ok = Timeline.ReassignCore(id, from, to, start == e.Start ? null : start);
         }
 
         Said(id, ok, () => Timeline.F(TimelineText.MovedTo, e.Name, Schedule.Resources[to].Name));

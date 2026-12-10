@@ -543,7 +543,7 @@ public class CalendarViewsTests
             }
             else
             {
-                twin.ReassignCore(e.Id, from, to, start == ex.Start ? null : start, true);
+                twin.ReassignCore(e.Id, from, to, start == ex.Start ? null : start);
             }
 
             c.Command("drop:" + e.Id + ":move:" + column + ":" + minute + ":" + grab);
