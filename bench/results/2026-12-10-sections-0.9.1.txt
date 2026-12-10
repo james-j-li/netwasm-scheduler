@@ -1,0 +1,64 @@
+# 0.9.1, the noisy sections of bench/timeline.mjs run alone (SECTION=sources, repeats, rtl), three times each, before the Unload change.
+== sources run 1
+sources: lazy loading through a year (100,000 events) avg   16.8  p50   16.7  p95   16.7  max   33.4  >33ms   3/1330
+FAIL sources: scrolling through a year of 100,000 events while they load paints every frame in time (3 of 1330 over 33 ms, max 33.4; 1270 steps to 30480 of 30472 px)
+ok   sources: the events held never pass the cap (49,526 at most of 50,000, 115 loads)
+ok   sources: no request for time already held (115 requests, 0 overlapping)
+ok   sources: no page errors
+== sources run 2
+sources: lazy loading through a year (100,000 events) avg   16.7  p50   16.7  p95   16.7  max   33.5  >33ms   2/1329
+FAIL sources: scrolling through a year of 100,000 events while they load paints every frame in time (2 of 1329 over 33 ms, max 33.5; 1270 steps to 30480 of 30472 px)
+ok   sources: the events held never pass the cap (49,910 at most of 50,000, 116 loads)
+ok   sources: no request for time already held (116 requests, 0 overlapping)
+ok   sources: no page errors
+== sources run 3
+sources: lazy loading through a year (100,000 events) avg   16.7  p50   16.7  p95   16.8  max   33.4  >33ms   0/1329
+ok   sources: scrolling through a year of 100,000 events while they load paints every frame in time (0 of 1329 over 33 ms, max 33.4; 1270 steps to 30480 of 30472 px)
+ok   sources: the events held never pass the cap (49,832 at most of 50,000, 116 loads)
+ok   sources: no request for time already held (116 requests, 0 overlapping)
+ok   sources: no page errors
+== repeats run 1
+repeats: five years of 200 never-ending daily series avg   17.2  p50   16.7  p95   16.8  max   66.7  >33ms  33/3346
+FAIL repeats: scrolling five years of a daily series on each of 200 rows paints every frame in time (33 of 3346 over 33 ms, max 66.7; 3287 steps to 157776 of 157763 px, last tick Wed 10)
+ok   repeats: the occurrences held stay bounded (15,000 at most of 17,859 for 16 days on screen, 696 changes; 14400 held at the end)
+ok   repeats: no page errors
+ok   repeats, touch (Pixel 7): a long press and a drag on an occurrence asks (ask Resize ThisOne,All), This one tapped answers it (answer ThisOne; 1600 held)
+== repeats run 2
+repeats: five years of 200 never-ending daily series avg   17.5  p50   16.7  p95   16.8  max  100.0  >33ms  60/3346
+FAIL repeats: scrolling five years of a daily series on each of 200 rows paints every frame in time (60 of 3346 over 33 ms, max 100.0; 3287 steps to 157776 of 157763 px, last tick Wed 10)
+ok   repeats: the occurrences held stay bounded (15,000 at most of 17,859 for 16 days on screen, 769 changes; 14400 held at the end)
+ok   repeats: no page errors
+ok   repeats, touch (Pixel 7): a long press and a drag on an occurrence asks (ask Resize ThisOne,All), This one tapped answers it (answer ThisOne; 1600 held)
+== repeats run 3
+repeats: five years of 200 never-ending daily series avg   17.0  p50   16.7  p95   16.8  max   66.7  >33ms  15/3346
+FAIL repeats: scrolling five years of a daily series on each of 200 rows paints every frame in time (15 of 3346 over 33 ms, max 66.7; 3287 steps to 157776 of 157763 px, last tick Wed 10)
+ok   repeats: the occurrences held stay bounded (15,000 at most of 17,859 for 16 days on screen, 666 changes; 14400 held at the end)
+ok   repeats: no page errors
+ok   repeats, touch (Pixel 7): a long press and a drag on an occurrence asks (ask Resize ThisOne,All), This one tapped answers it (answer ThisOne; 1600 held)
+== rtl run 1
+right to left: scroll              avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/599
+right to left: drag to the left (later) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/244
+right to left, touch (Pixel 7): drag and swipe avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/189
+ok   right to left (ar): the names stand on the right (rtl) and a scroll paints every frame in time (0 of 599 over 33 ms, max 16.8)
+ok   right to left (ar): 6 drags to the left move their bars left, which is later (-180, -419, -180, -425, -277, -180 px), every frame in time (0 of 244 over 33 ms, max 16.8)
+ok   right to left: no page errors
+ok   right to left, touch (Pixel 7): a long press and a drag to the left moves the bar later (-131 px), a swipe to the right scrolls on (300 → 510), every frame in time (0 of 189 over 33 ms)
+== rtl run 2
+right to left: scroll              avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/599
+right to left: drag to the left (later) avg   17.0  p50   16.7  p95   16.8  max   50.1  >33ms   2/274
+right to left, touch (Pixel 7): drag and swipe avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/190
+ok   right to left (ar): the names stand on the right (rtl) and a scroll paints every frame in time (0 of 599 over 33 ms, max 16.8)
+FAIL right to left (ar): 6 drags to the left move their bars left, which is later (-180, -419, -180, -425, -277, -180 px), every frame in time (2 of 274 over 33 ms, max 50.1)
+ok   right to left: no page errors
+ok   right to left, touch (Pixel 7): a long press and a drag to the left moves the bar later (-131 px), a swipe to the right scrolls on (300 → 495), every frame in time (0 of 190 over 33 ms)
+== rtl run 3
+right to left: scroll              avg   16.9  p50   16.7  p95   16.8  max   50.1  >33ms   4/599
+right to left: drag to the left (later) avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/246
+right to left, touch (Pixel 7): drag and swipe avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/190
+FAIL right to left (ar): the names stand on the right (rtl) and a scroll paints every frame in time (4 of 599 over 33 ms, max 50.1)
+ok   right to left (ar): 6 drags to the left move their bars left, which is later (-180, -419, -180, -425, -275, -180 px), every frame in time (0 of 246 over 33 ms, max 16.8)
+ok   right to left: no page errors
+ok   right to left, touch (Pixel 7): a long press and a drag to the left moves the bar later (-131 px), a swipe to the right scrolls on (300 → 503), every frame in time (0 of 190 over 33 ms)
+
+### repeats after Schedule.Unload places what is left once (three runs): 0, 28 and 3 of 3,346 frames over 33 ms (max 16.8, 83.3, 33.4); with a drop piece of 400 as well: 11, 47 and 3 (max 50.0, 83.4, 50.0), another agent compiling on the machine at the time.
+### CPU profile of the repeats sweep (bench/sections.mjs-like, 1,500 frames, the gallery built with NetWasmDebugInfo): inclusive SeriesSet.DropFar 1,308 ms -> 408 ms, Schedule.Unload 1,193 ms -> 290 ms, RecomputeConflicts 681 ms -> 141 ms, SortResource 436 ms -> 185 ms; frames over 33.4 ms in that sweep 42 -> 5.

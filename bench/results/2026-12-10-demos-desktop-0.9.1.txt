@@ -194,7 +194,7 @@ ok   Import and export (export-ics): a dragged job changes the preview, X- prope
 ok   Import and export (export-csv): events with a quoted name, Rows as shown, a dragged job's line changes, Download saves jobs.csv (1834 bytes, BOM, CRLF)
 ok   Import and export (export-png): the preview is drawn again after a drag, 1x (2614 × 288 in 1 tile), Download saves crew-plan.png (64125 bytes)
 ok   Import and export (print-pdf): 1 page, then 2 wide (Page 1 of 2, Page 2 of 2), Portrait (“2 pages, 2 across and 1 down, A4 portrait”), Print lays 2 pages out and opens the dialog
-ok   0.9.1 right to left: print pages in Arabic (dir rtl, “الصفحة 1 من 2”, the title on the right), the PNG mirrored (header ink 136 left, 0 right, alt “المخطط كصورة”), the minimap's “نظرة عامة” centred (0.0 px off) by the right edge (12 px)
+ok   0.9.1 right to left: print pages in Arabic (dir rtl, “الصفحة 1 من 2”, the title on the right), the PNG mirrored (header ink 341 left, 0 right, alt “المخطط كصورة”), the minimap's “نظرة عامة” centred (0.0 px off) by the right edge (12 px)
 ok   Repeating (weekly-pattern): 4 repeating bars at first and 4 weeks ahead (6 → 18 held), Tue and Thu moves every walk (Thu), a hover card says “Repeats: Site walk”
 ok   Repeating (rules-and-exclusions): Last Friday lists Fridays, BYDAY=MO,XX runs as Mondays and warns (“! Left out BYDAY “XX”.”), a skipped and an extra day
 ok   Repeating (edit-one-or-all): a dragged stand-up asks, This one keeps one change, This and following splits the series (3 series), Undo takes the split back in one step
@@ -247,8 +247,8 @@ ok   My schedule (my-time-off): a request from 2026-12-10 (“1 waiting · 1 app
 ok   My schedule (my-changes): “3 changes since you last looked” (Moved, New, −); Got it on a moved one (“Was Thu 13:30”) leaves “2 changes since you last looked”; the planner's move makes “3 changes since you last looked”; Mark all seen; each ticks its step
 ok   the My schedule demos raise no errors
 ok   the gallery's WebAssembly download is within its budget (4386 KB of 4430 KB)
-ok   the performance demo has a Feature demos link to the gallery (http://127.0.0.1:38559/demos/)
-ok   an old /?demo=link-drag link lands on the gallery's page (http://127.0.0.1:38559/demos/?demo=link-drag)
-ok   the gallery's Performance demo link goes back to the performance demo (http://127.0.0.1:38559/)
+ok   the performance demo has a Feature demos link to the gallery (http://127.0.0.1:34487/demos/)
+ok   an old /?demo=link-drag link lands on the gallery's page (http://127.0.0.1:34487/demos/?demo=link-drag)
+ok   the gallery's Performance demo link goes back to the performance demo (http://127.0.0.1:34487/)
 
 252 of 252 checks passed (121 demos)
