@@ -1072,6 +1072,14 @@ if (process.env.PHONE) {
     await button('undo');
     check(pvG > 0 && pvG2 === 0 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
       `${tag} Assistant (assistant-preview): Propose a fix draws ${pvG} ghosts, Accept applies them, Undo takes it back; each ticks its step`);
+    // 0.9.1: by touch, a year of work added and the whole plan levelled a slice a frame, then accepted.
+    await button('add-a-year-of-work'); await settle();
+    await button('level-the-whole-plan');
+    const lwG = await page.waitForFunction(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => 0);
+    await button('accept'); await settle();
+    const lwG2 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length);
+    check(lwG > 0 && lwG2 === 0 && await wide() <= width,
+      `${tag} Assistant (assistant-preview, 0.9.1): taps add a year of work and level the whole plan (${lwG} ghosts near the screen); a tap on Accept applies it`);
     await open('assistant-tools');
     await tapOn('[data-result="tpropose_move"]'); await button('run');
     await tapOn('[data-result="taccept_proposal"]'); await button('run');
@@ -2798,6 +2806,40 @@ await page.click('[data-control="undo"]'); await settle();
 const pvUndone = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.style.left + b.style.top).join());
 check(pv.ghosts > 0 && pv.bars === pvBefore && pvAfter !== pvBefore && pvUndone === pvBefore && await tick(1) && await tick(2) && await tick(3),
   `Assistant (assistant-preview): “${pv.notes.slice(0, 60)}”: ${pv.ghosts} ghosts and nothing moved; Accept moves, one Undo puts all back; each ticks its step`);
+// 0.9.1: a large proposal a slice a frame (ProposeLevelAsync): a year of work added (2,000 events); Level the whole plan
+// cancelled a frame after it starts leaves nothing drawn or changed; run to the end it shows a thin progress line on the way
+// and ends in ghosts; Accept moves the bars, one Undo puts them back.
+await page.click('[data-control="add-a-year-of-work"]'); await settle();
+const lwBefore = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.dataset.id + b.style.left + b.style.top).join());
+const lwCancel = await page.evaluate(() => new Promise((done) => {
+  document.querySelector('[data-control="level-the-whole-plan"]').click();
+  requestAnimationFrame(() => {
+    const c = document.querySelector('[data-control="cancel"]');
+    const enabled = !!c && !c.disabled;
+    c?.click();
+    setTimeout(() => done({ enabled, ghosts: document.querySelectorAll('[data-demo-box] .asst-ghost').length, level: !document.querySelector('[data-control="level-the-whole-plan"]').disabled }), 400);
+  });
+}));
+const lw = await page.evaluate(() => new Promise((done) => {
+  const box = document.querySelector('[data-demo-box]');
+  let line = 0, frames = 0;
+  document.querySelector('[data-control="level-the-whole-plan"]').click();
+  const look = () => {
+    frames++;
+    if ((parseFloat(getComputedStyle(box, '::after').width) || 0) > 0) line++;
+    const ghosts = document.querySelectorAll('[data-demo-box] .asst-ghost').length;
+    if (ghosts > 0 || frames > 900) done({ line, frames, ghosts, notes: document.querySelector('#g-notes').textContent });
+    else requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}));
+await settle();
+await page.click('[data-control="accept"]'); await settle();
+const lwAfter = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.dataset.id + b.style.left + b.style.top).join());
+await page.click('[data-control="undo"]'); await settle();
+const lwUndone = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.dataset.id + b.style.left + b.style.top).join());
+check(lwCancel.enabled && lwCancel.ghosts === 0 && lwCancel.level && lw.line > 0 && lw.ghosts > 0 && /^Level/.test(lw.notes) && lwAfter !== lwBefore && lwUndone === lwBefore,
+  `Assistant (assistant-preview, 0.9.1): with a year of work added, Level the whole plan cancelled a frame in draws nothing; run to the end it shows its progress line in ${lw.line} of ${lw.frames} frames and ends in ${lw.ghosts} ghosts (“${lw.notes.slice(0, 50)}”); Accept moves the bars, one Undo puts them back`);
 await open('assistant-tools');
 const tlN = await page.evaluate(() => document.querySelectorAll('.g-result').length);
 await page.click('[data-result="tfind_events"]'); await page.click('[data-control="run"]'); await settle();

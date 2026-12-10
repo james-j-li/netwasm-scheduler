@@ -4,11 +4,13 @@ using static Scheduling.Demos.Tests.AssistantQueryTests;
 
 namespace Scheduling.Demos.Tests;
 
+// The 20,000-event runs here are timed (queries) or heavy (proposals): not side by side.
 /// <summary>
 /// 0.9.1: the asynchronous proposals (a slice a frame) give the same proposal as the one-piece forms; the engine's stepped
 /// passes (copy, full reschedule, critical path, levelling) give the same schedule as theirs; cancel, restart, InvokeAsync,
 /// a levelling accepted as its result, and ghosts drawn only near the screen.
 /// </summary>
+[Collection("assistant 20,000")]
 public class AssistantAsyncTests
 {
     // Slack only where both sides worked the critical path out (it is not kept current otherwise).
