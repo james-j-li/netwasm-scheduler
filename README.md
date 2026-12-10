@@ -797,6 +797,7 @@ one machine.
 | Critical path, first computation | 21 ms | 112 ms |
 | Level everything (engine; until the glide starts) | 68 ms; 189 ms (10,285 overlaps) | 440 ms; 596 ms (51,443 overlaps) |
 | 0.8.0 part 1, the calendar (`*-calendar-0.8.0-part1.txt`, `bench/calendar.mjs`): a month of 20,000 events, twelve months on and back and a drag; a week of 2,000 (1,824 blocks), a scroll, a drag, a resize and a drawn event; on a Pixel 7 by touch, a swipe, a long press that draws, a handle, a long press that moves and "+n more": frames over 33 ms | 0 of 241; 0 of 564; 0 of 324 | - |
+| 0.8.0 part 2, the calendar's new views (`*-calendar-0.8.0-part2.txt`): a list of 20,000 events in a month scrolled top to bottom (at most 51 rows drawn); a year of 20,000 events over five years, four years on and back and a drag across five days; a resource day of 40 columns over 2,000 events scrolled both ways and a drag to the next column; on a Pixel 7 the list, a day of the year and a long press into the next column: frames over 33 ms; the year's navigation (C# + patch) | 0 of 504; 0 of 31, 10.5 ms at most; 0 of 504; 0 of 222 | - |
 
 Native .NET, for comparison (the 20,000-event test):
 
@@ -1036,7 +1037,9 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
    from code now), and ranges the engine schedules around.
 6. **Roll-ups:** a group's bars summarised into one bar on its header row, and a histogram per group.
 7. **The minimap's detail:** the critical path and the selection marked on it.
-8. **Size.** 986 KB after 0.7.0 part 3 (1,009,831 bytes against a 992 KB budget, 1,015,808 bytes: the three new
+8. **Size.** 986 KB after 0.8.0 part 2 (1,009,863 bytes against a 992 KB budget: the calendar is not in the performance
+   demo; the timeline's hooks for it, a scroll report and a shared reassign, cost 32 bytes). The gallery is 3,336,896
+   bytes (3,259 KB) against 3,292 KB with the 108 demos. 986 KB after 0.7.0 part 3 (1,009,831 bytes against a 992 KB budget, 1,015,808 bytes: the three new
    assemblies are not in the performance demo, and putting every word in `TimelineLocale.Words`, with English as one
    string split at runtime and no interpolation, made it 13 KB smaller than with the words as properties). The
    gallery is 2,722,090 bytes (2,658 KB) against 2,680 KB, with the ten part-3 demos, the ten languages and the
