@@ -979,6 +979,54 @@ if (process.env.PHONE) {
     await button('print-or-save-as-pdf');
     const cprWide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && !!window.__printed);
     check(cpr1 && cpr2 && cprWide && await tick(3), `${tag} Calendar (calendar-print): Week, Portrait, Print tick all three, the page preview fits the screen`);
+    // 0.8.0 part 2: drag between the calendar and the timeline by touch: a held bar of the timeline up onto the calendar's
+    // grid, a held block of the calendar down onto its own row of the timeline, Undo. Whatever the weekday: the bar and the
+    // block are the first open ones on screen, the rows are found by their names.
+    await open('calendar-timeline-drag');
+    await page.evaluate(() => { const r = document.querySelector('[data-demo-box2]').getBoundingClientRect(); scrollBy(0, r.top + 160 - innerHeight); });
+    await wait(400);
+    const xdTip = (id) => page.evaluate((id) => document.querySelector(`[data-demo-box2] .bar[data-id="${id}"]`)?.dataset.tip?.split('\n')[2] ?? null, id);
+    const xdBar = await page.evaluate(() => {
+      const v = document.querySelector('[data-demo-box2] .tl-viewport'), vr = v.getBoundingClientRect();
+      const lo = v.querySelector('.tl-labels').getBoundingClientRect().right + 4, hi = Math.min(vr.right, innerWidth) - 4;
+      for (const b of document.querySelectorAll('[data-demo-box2] .bar:not(.locked)')) {
+        const r = b.getBoundingClientRect(), l = Math.max(r.left, lo), rr = Math.min(r.right, hi);
+        if (rr - l >= 12 && r.top > vr.top && r.bottom < Math.min(vr.bottom, innerHeight)) return { id: b.dataset.id, x: Math.round((l + rr) / 2), y: Math.round(r.top + r.height / 2) };
+      }
+      return null;
+    });
+    const xdCal = await page.evaluate(() => {
+      const sc = document.querySelector('[data-demo-box] .cal-scroll'), s = sc.getBoundingClientRect();
+      const top = Math.max(sc.querySelector('.cal-head').getBoundingClientRect().bottom, s.top, 0) + 20, bottom = Math.min(s.bottom, innerHeight) - 20;
+      const g = document.querySelector('[data-demo-box] .cal-grid').getBoundingClientRect();
+      return { x: Math.round(g.left + g.width / 2), y: Math.round((top + bottom) / 2) };
+    });
+    const xdT0 = xdBar && await xdTip(xdBar.id);
+    if (xdBar) await press(xdBar, [[xdBar.x, xdBar.y - 60], [xdCal.x, xdCal.y]]);
+    const xd1 = await tick(1);
+    const xdT1 = xdBar && await xdTip(xdBar.id);
+    const xdBlock = await page.evaluate(() => {
+      const s = document.querySelector('[data-demo-box] .cal-scroll').getBoundingClientRect();
+      const head = document.querySelector('[data-demo-box] .cal-head').getBoundingClientRect().bottom;
+      const v = document.querySelector('[data-demo-box2] .tl-viewport'), vr = v.getBoundingClientRect(), lo = v.querySelector('.tl-labels').getBoundingClientRect().right;
+      for (const b of document.querySelectorAll('[data-demo-box] .cal-ev:not(.locked)')) {
+        const r = b.getBoundingClientRect(), bar = document.querySelector(`[data-demo-box2] .bar[data-id="${b.dataset.id}"]`);
+        if (!bar || r.top < Math.max(head, 0) + 2 || r.top + 16 > Math.min(s.bottom, innerHeight)) continue;
+        const who = bar.dataset.tip.split('\n')[1];
+        const l = [...document.querySelectorAll('[data-demo-box2] .tl-row-label')].find((l) => l.textContent.trim() === who)?.getBoundingClientRect();
+        if (!l || l.bottom > innerHeight) continue;
+        return { id: b.dataset.id, x: Math.round(r.left + Math.min(r.width / 2, 60)), y: Math.round(r.top + 10), tx: Math.round((lo + Math.min(vr.right, innerWidth)) / 2), ty: Math.round(l.top + l.height / 2) };
+      }
+      return null;
+    });
+    const xdB0 = xdBlock && await xdTip(xdBlock.id);
+    if (xdBlock) await press(xdBlock, [[xdBlock.x, xdBlock.y + 40], [xdBlock.tx, xdBlock.ty]]);
+    const xd2 = await tick(2);
+    const xdB1 = xdBlock && await xdTip(xdBlock.id);
+    await button('undo');
+    const xdWide = await page.evaluate(() => document.documentElement.scrollWidth);
+    check(!!xdBar && xd1 && xdT1 !== xdT0 && !!xdBlock && xd2 && xdB1 !== xdB0 && await tick(3) && xdWide <= width,
+      `${tag} Calendar (calendar-timeline-drag): a held bar dragged up into the calendar (${xdT0} to ${xdT1}), a held block dragged down onto its row of the timeline (${xdB0} to ${xdB1}), Undo; each ticks its step`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -2518,6 +2566,77 @@ if (shots) {
 }
 check(cpMonth.pages === 1 && /^Team calendar · /.test(cpMonth.title) && cpMonth.foot === 'Page 1 of 1' && cp1 && cpWeek !== cpMonth.title && cp2 && /portrait/.test(cpLog) && cpPrinted.calls === 1 && cpPrinted.pages === 1 && await tick(3),
   `Calendar (calendar-print): “${cpMonth.title}” on ${cpMonth.pages} page (${cpMonth.foot}), Week prints “${cpWeek}”, Portrait (“${cpLog.split(':')[0]}”), Print lays ${cpPrinted.pages} page out and opens the dialog`);
+// 0.8.0 part 2: drag between the calendar and the timeline: a bar out of the timeline onto the calendar's grid (a ghost
+// where it lands), a block out of the calendar onto its own row of the timeline (the timeline's drop bar), a block onto
+// Chen's row refused (drawn refused, the line says why, nothing moves), Undo. The bar and blocks are the first open ones on
+// screen and the rows are found by their names, so it holds on any weekday.
+await open('calendar-timeline-drag');
+await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'center' }));
+await page.waitForTimeout(600); await settle();
+const xdTip = (id) => page.evaluate((id) => document.querySelector(`[data-demo-box2] .bar[data-id="${id}"]`)?.dataset.tip?.split('\n')[2] ?? null, id);
+const xdRow = (name) => page.evaluate((name) => { const l = [...document.querySelectorAll('[data-demo-box2] .tl-row-label')].find((l) => l.textContent.trim() === name)?.getBoundingClientRect(); return l ? Math.round(l.top + l.height / 2) : null; }, name);
+const xdTlMid = await page.evaluate(() => { const v = document.querySelector('[data-demo-box2] .tl-viewport'), vr = v.getBoundingClientRect(); return Math.round((v.querySelector('.tl-labels').getBoundingClientRect().right + vr.right) / 2); });
+const xdBar = await page.evaluate(() => {
+  const v = document.querySelector('[data-demo-box2] .tl-viewport'), vr = v.getBoundingClientRect();
+  const lo = v.querySelector('.tl-labels').getBoundingClientRect().right + 4, hi = vr.right - 4;
+  for (const b of document.querySelectorAll('[data-demo-box2] .bar:not(.locked)')) {
+    const r = b.getBoundingClientRect(), l = Math.max(r.left, lo), rr = Math.min(r.right, hi);
+    if (rr - l >= 8 && r.top > vr.top && r.bottom < vr.bottom) return { id: b.dataset.id, x: Math.round((l + rr) / 2), y: Math.round(r.top + r.height / 2) };
+  }
+  return null;
+});
+const xdCal = await page.evaluate(() => {
+  const g = document.querySelector('[data-demo-box] .cal-grid'), sc = g.closest('.cal-scroll'), s = sc.getBoundingClientRect();
+  const r = g.getBoundingClientRect(), head = sc.querySelector('.cal-head').getBoundingClientRect().bottom;
+  return { x: Math.round(r.left + r.width / 2), y: Math.round((Math.max(head, s.top) + s.bottom) / 2) };
+});
+const xdT0 = xdBar && await xdTip(xdBar.id);
+let xdGhost = false;
+if (xdBar) {
+  await page.mouse.move(xdBar.x, xdBar.y); await page.mouse.down();
+  await page.mouse.move(xdBar.x - 30, xdBar.y + 4, { steps: 4 });
+  await page.mouse.move(xdCal.x, xdCal.y, { steps: 20 });
+  await page.waitForTimeout(80);
+  xdGhost = await page.evaluate(() => !!document.querySelector('[data-demo-box] .cal-ghost:not(.no)'));
+  await page.mouse.up(); await settle();
+}
+const xd1 = await tick(1);
+const xdT1 = xdBar && await xdTip(xdBar.id);
+// An open block on screen in the calendar and the name of its row (from its bar's card).
+const xdBlock = (not) => page.evaluate((not) => {
+  const sc = document.querySelector('[data-demo-box] .cal-scroll').getBoundingClientRect();
+  const head = document.querySelector('[data-demo-box] .cal-head').getBoundingClientRect().bottom;
+  for (const b of document.querySelectorAll('[data-demo-box] .cal-ev:not(.locked)')) {
+    const r = b.getBoundingClientRect(), bar = document.querySelector(`[data-demo-box2] .bar[data-id="${b.dataset.id}"]`);
+    const who = bar?.dataset.tip.split('\n')[1];
+    if (who && who !== not && r.top > head + 2 && r.top + 14 < sc.bottom) return { id: b.dataset.id, who, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + 10) };
+  }
+  return null;
+}, not);
+const xdCarry = async (from, y) => {
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move(from.x + 10, from.y + 10, { steps: 4 });
+  await page.mouse.move(xdTlMid, y, { steps: 25 });
+  await page.waitForTimeout(80);
+  const seen = await page.evaluate(() => { const b = document.querySelector('[data-demo-box2] .tl-drop-bar'); return b ? (b.classList.contains('refused') ? 'refused' : 'open') : 'none'; });
+  await page.mouse.up(); await settle();
+  return seen;
+};
+const xdB = await xdBlock(null);
+const xdB0 = xdB && await xdTip(xdB.id);
+const xdSeen = xdB ? await xdCarry(xdB, await xdRow(xdB.who)) : 'none';
+const xd2 = await tick(2);
+const xdB1 = xdB && await xdTip(xdB.id);
+const xdC = await xdBlock('Chen');
+const xdC0 = xdC && await xdTip(xdC.id);
+const xdNo = xdC ? await xdCarry(xdC, await xdRow('Chen')) : 'none';
+const xdSaid = await calStatus();
+const xdC1 = xdC && await xdTip(xdC.id);
+await page.click('[data-control="undo"]', { timeout: 3000 }).catch(() => {});
+const xd3 = await tick(3);
+const xdB2 = xdB && await xdTip(xdB.id);
+check(!!xdBar && xdGhost && xd1 && xdT1 !== xdT0 && xdSeen === 'open' && xd2 && xdB1 !== xdB0 && xdNo === 'refused' && /Chen/.test(xdSaid) && xdC1 === xdC0 && xd3 && xdB2 === xdB0,
+  `Calendar (calendar-timeline-drag): a bar dragged into the calendar with a ghost (${xdT0} to ${xdT1}), a block onto its row of the timeline (${xdB0} to ${xdB1}), one onto Chen's row refused (“${xdSaid}”), Undo puts it back; each ticks its step (${[!!xdBar, xdGhost, xd1, xdSeen, xd2, xdNo, xd3]})`);
 check(errors.length === 0, `the calendar demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------
