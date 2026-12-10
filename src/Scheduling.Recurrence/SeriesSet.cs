@@ -483,6 +483,8 @@ public sealed class SeriesSet : IEventKeys
 
     // Lets go of what is farther than twice the margin (never what is kept), from each series' ends; a series at a time
     // until the budget is spent (true when every series was seen).
+    private const int DropPiece = 400;
+
     private bool DropFar(HashSet<int> changed, long started, long budget)
     {
         var (kf, kt) = Window(2);
@@ -507,7 +509,8 @@ public sealed class SeriesSet : IEventKeys
         var unload = new List<int>();
         for (; _dropAt < _dropOrder.Count; _dropAt++)
         {
-            if (unload.Count > 0 && System.Diagnostics.Stopwatch.GetTimestamp() - started >= budget)
+            // 0.9.1: the unload after the loop costs more than finding what to drop, so a piece is also kept to a few hundred.
+            if (unload.Count > 0 && (unload.Count >= DropPiece || System.Diagnostics.Stopwatch.GetTimestamp() - started >= budget))
             {
                 break;
             }

@@ -357,11 +357,24 @@ public sealed partial class Schedule
 
     private IReadOnlyCollection<int> RemoveEventCore(int eventId)
     {
+        var successors = new List<int>();
+        var predecessors = new List<int>();
+        var resources = new HashSet<int>();
+        var changed = new HashSet<int>();
+        Detach(eventId, successors, predecessors, resources, changed);
+        // What waited for it may start earlier; what it waited for has one successor fewer, so its late
+        // start may be later.
+        Propagate(successors, changed, resources, predecessors);
+        return changed;
+    }
+
+    // An event out of the graph and its rows, marked removed; what it touched is added to the lists for one Propagate (0.9.1:
+    // Unload takes many out and places what is left once, not once an event, which re-sorted a row for each).
+    private void Detach(int eventId, List<int> successors, List<int> predecessors, HashSet<int> resources, HashSet<int> changed)
+    {
         var e = _events[eventId];
         TouchEvent(eventId);
         TouchDependenciesOf(eventId);
-        var successors = new List<int>();
-        var predecessors = new List<int>();
         foreach (var d in _successors[eventId])
         {
             _predecessors[d.To].RemoveAll(p => p.From == eventId);
@@ -379,11 +392,12 @@ public sealed partial class Schedule
         _predecessors[eventId].Clear();
         // Fewer edges: the order stays valid, so it is kept.
 
-        var resources = new HashSet<int>();
-        AddRows(resources, e);
-        foreach (var r in resources)
+        var rows = new HashSet<int>();
+        AddRows(rows, e);
+        foreach (var r in rows)
         {
             _byResource[r].Remove(e);
+            resources.Add(r);
         }
 
         if (e.Conflict)
@@ -402,12 +416,7 @@ public sealed partial class Schedule
         e.Critical = false;
         e.Lane = 0;
         _removedCount++;
-
-        var changed = new HashSet<int> { eventId };
-        // What waited for it may start earlier; what it waited for has one successor fewer, so its late
-        // start may be later.
-        Propagate(successors, changed, resources, predecessors);
-        return changed;
+        changed.Add(eventId);
     }
 
     /// <summary>
@@ -497,6 +506,9 @@ public sealed partial class Schedule
         try
         {
             _free ??= new List<int>();
+            var successors = new List<int>();
+            var predecessors = new List<int>();
+            var resources = new HashSet<int>();
             foreach (var id in eventIds)
             {
                 if ((uint)id >= (uint)_events.Count || _events[id].IsRemoved)
@@ -508,8 +520,16 @@ public sealed partial class Schedule
                 // it to be found again, once, when the load closes.
                 var e = _events[id];
                 _endsStale |= _loadDepth > 0 && (e.EarlyEnd >= ProjectEnd || e.EarlyStart <= FirstStart);
-                changed.UnionWith(RemoveEventCore(id));
+                Detach(id, successors, predecessors, resources, changed);
                 _free.Add(id);
+            }
+
+            // 0.9.1: what is left is placed once, and each row sorted and checked once (it was once an event).
+            successors.RemoveAll(id => _events[id].IsRemoved);
+            predecessors.RemoveAll(id => _events[id].IsRemoved);
+            if (changed.Count > 0)
+            {
+                Propagate(successors, changed, resources, predecessors);
             }
         }
         finally

@@ -6,7 +6,8 @@
 //                 spent their time on (layout, style, hit testing, paint, script, GC)
 //
 // Sections: diagonal (Days, one column), aux (minimap + summary row + 50 histograms, diagonal), grid
-// (grouped, filtered, four columns, diagonal), sources (lazy loading through a year of 100,000 events).
+// (grouped, filtered, four columns, diagonal), sources (lazy loading through a year of 100,000 events), repeats (0.9.1:
+// 200 never-ending daily series through five years).
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -106,6 +107,37 @@ const sections = {
       });
       await sp.waitForTimeout(1000);
       return stop(sp);
+    },
+  },
+
+  // 0.9.1: the never-ending daily series on 200 rows, swept through five years as timeline.mjs does.
+  repeats: {
+    url: '/demos/?bench=repeats&resources=200',
+    setup: async (rp) => {
+      await rp.waitForTimeout(800);
+      const at = await rp.evaluate(() => { const v = document.querySelector('.tl-viewport').getBoundingClientRect(); return { x: v.left + v.width * 0.6, y: v.top + 300 }; });
+      await rp.mouse.move(at.x, at.y);
+      for (let i = 0; i < 3; i++) { await rp.keyboard.down('Control'); await rp.mouse.wheel(0, 120); await rp.keyboard.up('Control'); await rp.waitForTimeout(120); }
+      await rp.waitForTimeout(1500);
+    },
+    fresh: true,
+    run: async (rp) => {
+      await rp.evaluate(() => { document.querySelector('.tl-viewport').scrollLeft = 0; });
+      await rp.waitForTimeout(800);
+      await record(rp);
+      await rp.evaluate(async () => {
+        const vp = document.querySelector('.tl-viewport');
+        const end = vp.scrollWidth - vp.clientWidth - 2;
+        let i = 0;
+        while (vp.scrollLeft < end && i < 5000) {
+          vp.scrollLeft += 48;
+          vp.scrollTop += Math.floor(i / 60) % 2 ? -10 : 10;
+          i++;
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+      });
+      await rp.waitForTimeout(1000);
+      return stop(rp);
     },
   },
 };
