@@ -1387,7 +1387,14 @@ await page.waitForTimeout(300);
 await page.click('#view-menu');
 await page.click('[data-finished=Dim]');
 await page.click('#view-menu');
-await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft = 0; vp.scrollTop = 0; });
+// 0.9.1: with the now line a little in from the left (at any hour some finished and some unfinished events are in view; at
+// the start of the plan, after midday every bar on screen had finished and the band had nothing to pick).
+await page.evaluate(() => {
+  const vp = document.querySelector('.tl-viewport');
+  const now = Number(/translateX\((-?[\d.]+)px/.exec(document.querySelector('.tl-flag.now')?.style.transform ?? '')?.[1] ?? 0);
+  vp.scrollLeft = Math.max(0, now - 300);
+  vp.scrollTop = 0;
+});
 await page.waitForTimeout(300);
 const gridDimmed = await page.evaluate(() => ({ faint: document.querySelectorAll('.bar.filtered').length, opacity: getComputedStyle(document.querySelector('.bar.filtered') ?? document.body).opacity }));
 
