@@ -216,7 +216,7 @@ public sealed partial class CalendarModel
             var d = days[i];
             var tag = d == today ? Word(CalendarText.Today) : d == today.AddDays(1) ? Word(CalendarText.Tomorrow) : "";
             var heading = l.Days[(int)d.DayOfWeek] + " " + LongDayMonth(d) + (d.Year != today.Year ? " " + TimeText.Int(d.Year) : "");
-            var label = heading + (tag.Length > 0 ? ", " + tag : "") + ", " + Fill(CalendarText.EventsCount, TimeText.Int(count));
+            var label = heading + (tag.Length > 0 ? ", " + tag : "") + ", " + Count(CalendarText.EventsCount, count);
             var height = ListHead + Math.Max(count, ShowEmptyDays.Value && count == 0 ? 1 : 0) * rowH;
             var key = "l" + TimeText.Iso(d) + "|" + TimeText.Int(top) + "|" + TimeText.Int(height) + "|" + TimeText.Int(firstRow) + "|" + tag + "|" + label;
             listDays.Add(Keep(_listDays, _nextListDays, key, k => new ListDay(k)

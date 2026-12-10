@@ -1,5 +1,27 @@
 namespace Scheduling.Timeline;
 
+/// <summary>
+/// 0.9.1: how a language chooses the form of a word by a number (<see cref="TimelineLocale.Plural"/>), after the CLDR plural
+/// rules for whole numbers. A word with forms lists them separated by "|", in the order the rule names them.
+/// </summary>
+public enum PluralRule
+{
+    /// <summary>one (1) | other: English, German, Dutch, Swedish, Italian, Spanish. A fraction is "other".</summary>
+    OneOther,
+
+    /// <summary>one (0 and 1, and the fractions below 2) | other: French, Brazilian Portuguese.</summary>
+    OneUpToTwo,
+
+    /// <summary>One form for every number: Chinese, Japanese, Korean.</summary>
+    Single,
+
+    /// <summary>zero | one | two | few (3-10, 103-110…) | many (11-99, 111-199…) | other (100, 101, 102…, fractions): Arabic.</summary>
+    Arabic,
+
+    /// <summary>one (1) | few (2-4, 22-24…, not 12-14) | many (0, 5-21, 25-31…) | other (fractions): Polish, and with the same forms Czech-like hosts' own.</summary>
+    OneFewMany,
+}
+
 /// <summary>0.7.0 part 3: which way the timeline runs.</summary>
 public enum TimelineDirection
 {
@@ -308,6 +330,9 @@ public sealed class TimelineLocale
     /// <summary>Short month names, January first (12).</summary>
     public string[] ShortMonths { get; init; } = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec".Split('|');
 
+    /// <summary>0.9.1: how words with a number choose their form (<see cref="Plural"/>): one and other unless set.</summary>
+    public PluralRule Plurals { get; init; } = PluralRule.OneOther;
+
     /// <summary>Where a week starts in the header.</summary>
     public DayOfWeek FirstDayOfWeek { get; init; } = DayOfWeek.Monday;
 
@@ -377,8 +402,8 @@ public sealed class TimelineLocale
     private static readonly string[] EnglishWords = Lines(
         """
         Resource
-        {0} rows
-        {0} of {1} rows
+        {0} row|{0} rows
+        {0} of {1} row|{0} of {1} rows
         Week of {0}
         W
         Q
@@ -397,7 +422,7 @@ public sealed class TimelineLocale
         Drag to set how much is done
         {0} h
         {0} min
-        {0} days
+        {0} day|{0} days
         Not before {0}
         Pin at {0}
         Starts {0}, same end
@@ -698,13 +723,87 @@ public sealed class TimelineLocale
         Name = Name, NativeName = NativeName, Days = Days, ShortDays = ShortDays, Months = Months, ShortMonths = ShortMonths,
         FirstDayOfWeek = firstDay ?? FirstDayOfWeek, Clock24 = clock24 ?? Clock24, AmPm = AmPm, Direction = direction ?? Direction,
         DayMonthPattern = DayMonthPattern, MonthYearPattern = MonthYearPattern, DayTickPattern = DayTickPattern, Words = words,
+        Plurals = Plurals,
     };
 
     // ---- formatting ---------------------------------------------------------------------------------------------------
 
-    /// <summary>A pattern's {0} to {3} filled in (once each place, left to right).</summary>
+    /// <summary>
+    /// 0.9.1: the form of <paramref name="forms"/> ("{0} event|{0} events", forms separated by "|" in the order of
+    /// <see cref="Plurals"/>) for <paramref name="count"/>; a word with one form is itself, and a missing form is the last
+    /// one. No .NET culture data: the rules are <see cref="PluralRule"/>'s.
+    /// </summary>
+    public string Plural(double count, string forms)
+    {
+        var bar = forms.IndexOf('|');
+        if (bar < 0)
+        {
+            return forms;
+        }
+
+        var form = PluralForm(Plurals, count);
+        var start = 0;
+        for (; form > 0 && bar >= 0; form--)
+        {
+            start = bar + 1;
+            bar = forms.IndexOf('|', start);
+        }
+
+        return bar < 0 ? forms.Substring(start) : forms.Substring(start, bar - start);
+    }
+
+    /// <summary>0.9.1: which form (counted from 0 in the rule's order) a number takes under a rule.</summary>
+    public static int PluralForm(PluralRule rule, double count)
+    {
+        var n = count < 0 ? -count : count;
+        var whole = n == Math.Floor(n);
+        var i = n < long.MaxValue ? (long)n : long.MaxValue;
+        switch (rule)
+        {
+            case PluralRule.Single:
+                return 0;
+            case PluralRule.OneUpToTwo:
+                return i < 2 ? 0 : 1;
+            case PluralRule.Arabic:
+                {
+                    if (!whole)
+                    {
+                        return 5;
+                    }
+
+                    var h = i % 100;
+                    return i == 0 ? 0 : i == 1 ? 1 : i == 2 ? 2 : h >= 3 && h <= 10 ? 3 : h >= 11 ? 4 : 5;
+                }
+
+            case PluralRule.OneFewMany:
+                {
+                    if (!whole)
+                    {
+                        return 3;
+                    }
+
+                    var t = i % 10;
+                    var h = i % 100;
+                    return i == 1 ? 0 : t >= 2 && t <= 4 && (h < 12 || h > 14) ? 1 : 2;
+                }
+
+            default:
+                return whole && i == 1 ? 0 : 1;
+        }
+    }
+
+    /// <summary>
+    /// A pattern's {0} to {3} filled in (once each place, left to right). 0.9.1: a word with plural forms that was not given
+    /// its number (<see cref="Plural"/>) reads in its last form ("other").
+    /// </summary>
     public static string Fill(string pattern, string a, string b = "", string c = "", string d = "")
     {
+        var bar = pattern.LastIndexOf('|');
+        if (bar >= 0)
+        {
+            pattern = pattern.Substring(bar + 1);
+        }
+
         var i = pattern.IndexOf('{');
         if (i < 0)
         {

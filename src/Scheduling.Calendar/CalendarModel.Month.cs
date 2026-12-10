@@ -107,7 +107,7 @@ public sealed partial class CalendarModel
             }
 
             var off = !AnyWork(d);
-            var label = l.Days[(int)d.DayOfWeek] + " " + LongDayMonth(d) + (n > 0 ? ", " + Fill(CalendarText.EventsCount, TimeText.Int(n)) : "");
+            var label = l.Days[(int)d.DayOfWeek] + " " + LongDayMonth(d) + (n > 0 ? ", " + Count(CalendarText.EventsCount, n) : "");
             var inMonth = month == 0 || d.Month == month;
             var key = "c" + TimeText.Iso(d) + "|" + TimeText.Int(n) + "|" + string.Join(",", dotList) + "|" + TimeText.Int(cellW) + "," + TimeText.Int(rowH) + (inMonth ? "" : "|o") + (d == today ? "|t" : "") + (off ? "|f" : "") + "|" + label;
             cells.Add(Keep(_cells, _nextCells, key, k => new MonthCell(k)

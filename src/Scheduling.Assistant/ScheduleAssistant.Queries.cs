@@ -49,7 +49,7 @@ public sealed partial class ScheduleAssistant
         var result = new FreeTimeResult { Slots = slots, ResourceIds = ids };
         result.Summary = slots.Count == 0 ? F(AssistantText.FreeNone, Len(query.Duration))
             : slots.Count == 1 ? F(AssistantText.FreeOne, Span(slots[0].Start, slots[0].End))
-            : F(AssistantText.FreeMany, TimeText.Int(slots.Count), Len(query.Duration), Span(slots[0].Start, slots[0].End));
+            : P(AssistantText.FreeMany, slots.Count, TimeText.Int(slots.Count), Len(query.Duration), Span(slots[0].Start, slots[0].End));
         return result;
     }
 
@@ -340,7 +340,7 @@ public sealed partial class ScheduleAssistant
             ResourceIds = list.Where(c => c.ResourceId is not null).Select(c => c.ResourceId!.Value).Distinct().ToArray(),
         };
         result.Summary = list.Count == 0 ? W(AssistantText.NoConflicts)
-            : F(AssistantText.ConflictsCount, TimeText.Thousands(list.Count)) + ": " + list[0].Reason;
+            : P(AssistantText.ConflictsCount, list.Count, TimeText.Thousands(list.Count)) + ": " + list[0].Reason;
         return result;
     }
 
@@ -562,7 +562,7 @@ public sealed partial class ScheduleAssistant
         };
         result.ResourceIds = chain.Select(c => Schedule.Events[c.EventId].ResourceId).Distinct().ToArray();
         result.Summary = chain.Count == 0 ? W(AssistantText.NoCritical)
-            : F(AssistantText.CriticalLine, TimeText.Thousands(chain.Count), When(Schedule.ProjectEnd));
+            : P(AssistantText.CriticalLine, chain.Count, TimeText.Thousands(chain.Count), When(Schedule.ProjectEnd));
         return result;
     }
 
@@ -596,7 +596,7 @@ public sealed partial class ScheduleAssistant
             ResourceIds = changes.Select(c => (c.After ?? c.Before)!.Value.ResourceId).Distinct().ToArray(),
         };
         result.Summary = changes.Count == 0 ? W(AssistantText.NothingChanged)
-            : F(AssistantText.ChangedCount, TimeText.Thousands(changes.Count)) + ": " + changes[0].Text;
+            : P(AssistantText.ChangedCount, changes.Count, TimeText.Thousands(changes.Count)) + ": " + changes[0].Text;
         return result;
     }
 

@@ -11,8 +11,8 @@ internal static class ItalianWords
         DayOfWeek.Monday, true,
         """
         Risorsa
-        {0} righe
-        {0} di {1} righe
+        {0} riga|{0} righe
+        {0} di {1} riga|{0} di {1} righe
         Settimana del {0}
         S
         T
@@ -31,7 +31,7 @@ internal static class ItalianWords
         Trascina per impostare l’avanzamento
         {0} h
         {0} min
-        {0} giorni
+        {0} giorno|{0} giorni
         Non prima di {0}
         Fissa al {0}
         Inizia {0}, stessa fine
@@ -271,7 +271,7 @@ internal static class ItalianWords
         Nuovo evento
         Pagina {0} di {1}
         Tutto il giorno
-        +{0} altri
+        +{0} altro|+{0} altri
         Settimana
         Giorno
         Mese
@@ -289,7 +289,7 @@ internal static class ItalianWords
         Eventi del {0}
         Chiudi
         Nessun evento
-        {0} eventi
+        {0} evento|{0} eventi
         calendario
         Le frecce cambiano giorno e ora, Invio aggiunge o apre, Pagina su e Pagina giù vanno indietro e avanti
         Elenco
@@ -304,29 +304,29 @@ internal static class ItalianWords
         Meno
         Più
         Le frecce cambiano giorno, Invio apre il giorno, Pag su e Pag giù cambiano anno
-        {0} giorni
-        {0} settimane
+        {0} giorno|{0} giorni
+        {0} settimana|{0} settimane
         Nessun evento corrisponde
         Un evento: {0}
-        {0} eventi
+        {0} evento|{0} eventi
         Nessun tempo libero di {0} o più
         Una fascia libera: {0}
-        {0} fasce libere di {1} o più, la prima {2}
+        {0} fascia libera di {1} o più: {2}|{0} fasce libere di {1} o più, la prima {2}
         {0} h prenotate su {1} h ({2} %)
         Sovraccarico: {0} (fino a {1} giorni)
         Nessuno è sovraccarico
         Nessun conflitto
-        {0} conflitti
+        {0} conflitto|{0} conflitti
         «{0}» e «{1}» si sovrappongono su {2}
         «{0}» inizia prima di quanto «{1}» consenta, di {2}
         «{0}» finisce {1}, dopo la sua scadenza {2}
         «{0}» non può rispettare la sua regola di data: {1}
         «{0}» è fuori dalle date consentite
         «{0}» è fuori dalla sua area consentita
-        {0} eventi sul percorso critico; il progetto finisce {1}
+        {0} evento sul percorso critico; il progetto finisce {1}|{0} eventi sul percorso critico; il progetto finisce {1}
         Nessun percorso critico
         Non è cambiato niente
-        {0} eventi cambiati
+        {0} evento cambiato|{0} eventi cambiati
         aggiunto
         rimosso
         spostato da {0}
@@ -358,11 +358,11 @@ internal static class ItalianWords
         Far durare «{0}» {1}
         Aggiungere «{0}» per {1} il {2}
         Rimuovere «{0}»
-        Livellare {0} eventi
+        Livellare {0} evento|Livellare {0} eventi
         Spostare «{0}» nel tempo libero del {1}
-        Altri {0} eventi si spostano con esso
-        risolve {0} conflitti
-        crea {0} nuovi conflitti
+        {0} altro evento si sposta con esso|Altri {0} eventi si spostano con esso
+        risolve {0} conflitto|risolve {0} conflitti
+        crea {0} nuovo conflitto|crea {0} nuovi conflitti
         Non possibile: {0}
         il piano è di sola lettura
         «{0}» è bloccato
@@ -416,7 +416,7 @@ internal static class ItalianWords
         Prima {0}
         Rimosso: «{0}»
         1 modifica dall’ultima visita
-        {0} modifiche dall’ultima visita
+        {0} modifica dall’ultima visita|{0} modifiche dall’ultima visita
         Nessuna modifica dall’ultima visita
         Segna tutto come visto
         Tutte le modifiche viste

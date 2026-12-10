@@ -560,7 +560,7 @@ public sealed partial class ScheduleTools
         }
 
         _o.OnSelect?.Invoke(ids);
-        return JsonWriter.Of(new DoneDto { Summary = _a.F(AssistantText.FoundMany, TimeText.Int(ids.Length)), Status = "selected", Events = ids });
+        return JsonWriter.Of(new DoneDto { Summary = _a.P(AssistantText.FoundMany, ids.Length, TimeText.Int(ids.Length)), Status = "selected", Events = ids });
     }
 
     private string GoToDate(Args a)

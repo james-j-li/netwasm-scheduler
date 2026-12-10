@@ -59,7 +59,7 @@ select the events (`timeline.SelectMany`) or jump to them. `EventStatus` is `Not
 Proposal p = assistant.ProposeMove(eventId, newStart);          // nothing changes yet
 if (p.Refused) Say(p.Reason);                                    // a rule said no, with why
 var preview = timeline.Preview(p);                               // ghosts where each change would land
-Say(p.Summary);                                                  // "Move “Design review” to Mon 14 Dec 16:00; clears 1 conflicts"
+Say(p.Summary);                                                  // "Move “Design review” to Mon 14 Dec 16:00; clears 1 conflict"
 // later, when the person decides:
 preview.Accept();    // ONE undo step labelled with the proposal; or preview.Reject()
 ```

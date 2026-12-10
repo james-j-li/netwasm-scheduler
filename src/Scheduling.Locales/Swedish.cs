@@ -11,8 +11,8 @@ internal static class SwedishWords
         DayOfWeek.Monday, true,
         """
         Resurs
-        {0} rader
-        {0} av {1} rader
+        {0} rad|{0} rader
+        {0} av {1} rad|{0} av {1} rader
         Vecka från {0}
         v.
         K
@@ -31,7 +31,7 @@ internal static class SwedishWords
         Dra för att ange hur mycket som är klart
         {0} tim
         {0} min
-        {0} dagar
+        {0} dag|{0} dagar
         Inte före {0}
         Fäst {0}
         Börjar {0}, samma slut
@@ -289,7 +289,7 @@ internal static class SwedishWords
         Händelser {0}
         Stäng
         Inga händelser
-        {0} händelser
+        {0} händelse|{0} händelser
         kalender
         Piltangenterna byter dag och tid, Retur lägger till eller öppnar, Page Up och Page Down bläddrar bakåt och framåt
         Lista
@@ -304,29 +304,29 @@ internal static class SwedishWords
         Mindre
         Mer
         Pilarna byter dag, Enter öppnar dagen, Page Up och Page Down byter år
-        {0} dagar
-        {0} veckor
+        {0} dag|{0} dagar
+        {0} vecka|{0} veckor
         Inga händelser matchar
         En händelse: {0}
-        {0} händelser
+        {0} händelse|{0} händelser
         Ingen ledig tid på {0} eller mer
         En ledig tid: {0}
-        {0} lediga tider på {1} eller mer, den första {2}
+        {0} ledig tid på {1} eller mer: {2}|{0} lediga tider på {1} eller mer, den första {2}
         {0} h bokade av {1} h ({2} %)
         Överbelastade: {0} (upp till {1} dagar)
         Ingen är överbelastad
         Inga konflikter
-        {0} konflikter
+        {0} konflikt|{0} konflikter
         ”{0}” och ”{1}” överlappar på {2}
         ”{0}” börjar innan ”{1}” tillåter det, med {2}
         ”{0}” slutar {1}, efter sin deadline {2}
         ”{0}” kan inte hålla sin datumregel: {1}
         ”{0}” ligger utanför tillåtna datum
         ”{0}” ligger utanför sitt tillåtna område
-        {0} händelser på den kritiska linjen; projektet slutar {1}
+        {0} händelse på den kritiska linjen; projektet slutar {1}|{0} händelser på den kritiska linjen; projektet slutar {1}
         Ingen kritisk linje
         Inget har ändrats
-        {0} händelser ändrades
+        {0} händelse ändrades|{0} händelser ändrades
         tillagd
         borttagen
         flyttad från {0}
@@ -358,11 +358,11 @@ internal static class SwedishWords
         Låt ”{0}” ta {1}
         Lägg till ”{0}” för {1} {2}
         Ta bort ”{0}”
-        Jämna ut {0} händelser
+        Jämna ut {0} händelse|Jämna ut {0} händelser
         Flytta ”{0}” till den lediga tiden {1}
-        {0} händelser till flyttas med
-        löser {0} konflikter
-        skapar {0} nya konflikter
+        {0} händelse till flyttas med|{0} händelser till flyttas med
+        löser {0} konflikt|löser {0} konflikter
+        skapar {0} ny konflikt|skapar {0} nya konflikter
         Inte möjligt: {0}
         schemat är skrivskyddat
         ”{0}” är låst
@@ -416,7 +416,7 @@ internal static class SwedishWords
         Förut {0}
         Borttagen: ”{0}”
         1 ändring sedan du tittade sist
-        {0} ändringar sedan du tittade sist
+        {0} ändring sedan du tittade sist|{0} ändringar sedan du tittade sist
         Inga ändringar sedan du tittade sist
         Markera allt som sett
         Alla ändringar sedda

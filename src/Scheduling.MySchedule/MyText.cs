@@ -150,7 +150,7 @@ public static class MyWords
         Was {0}
         Removed: “{0}”
         1 change since you last looked
-        {0} changes since you last looked
+        {0} change since you last looked|{0} changes since you last looked
         No changes since you last looked
         Mark all seen
         All changes seen

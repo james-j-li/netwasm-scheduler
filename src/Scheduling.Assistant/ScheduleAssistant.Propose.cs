@@ -752,7 +752,7 @@ public sealed partial class ScheduleAssistant
                 yield break;
             }
 
-            p.Label = F(AssistantText.ProposeLevel, TimeText.Thousands(changes.Count));
+            p.Label = P(AssistantText.ProposeLevel, changes.Count, TimeText.Thousands(changes.Count));
         }
 
         if (ask.Relabel && changes.FirstOrDefault(c => !c.KnockOn) is { After: { } moved } first)
@@ -790,17 +790,17 @@ public sealed partial class ScheduleAssistant
         var parts = new List<string> { p.Label };
         if (knock.Count > 0)
         {
-            parts.Add(F(AssistantText.AlsoMoves, TimeText.Thousands(knock.Count)));
+            parts.Add(P(AssistantText.AlsoMoves, knock.Count, TimeText.Thousands(knock.Count)));
         }
 
         if (p.Removes.Count > 0)
         {
-            parts.Add(F(AssistantText.ClearsConflicts, TimeText.Thousands(p.Removes.Count)));
+            parts.Add(P(AssistantText.ClearsConflicts, p.Removes.Count, TimeText.Thousands(p.Removes.Count)));
         }
 
         if (p.Creates.Count > 0)
         {
-            parts.Add(F(AssistantText.MakesConflicts, TimeText.Thousands(p.Creates.Count)));
+            parts.Add(P(AssistantText.MakesConflicts, p.Creates.Count, TimeText.Thousands(p.Creates.Count)));
         }
 
         p.Summary = string.Join("; ", parts);

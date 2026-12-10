@@ -318,7 +318,6 @@ public static class CalendarPrint
             }
 
             var all = On(from, to);
-            var more = c.Word(CalendarText.More);
             const int line = 15;
             for (var i = 0; i < rows * 7; i++)
             {
@@ -366,7 +365,7 @@ public static class CalendarPrint
 
                 if (shown < _events.Count)
                 {
-                    Text(x + 6, y + 20 + shown * line + (line - 2) / 2, cw - 12, "muted", true, 10, TimelineLocale.Fill(more, TimeText.Int(_events.Count - shown)));
+                    Text(x + 6, y + 20 + shown * line + (line - 2) / 2, cw - 12, "muted", true, 10, c.Count(CalendarText.More, _events.Count - shown));
                     for (var k = shown; k < _events.Count; k++)
                     {
                         Count(_events[k]);

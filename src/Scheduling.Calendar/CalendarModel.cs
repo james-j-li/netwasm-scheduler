@@ -180,6 +180,9 @@ public sealed partial class CalendarModel
 
     internal string Fill(CalendarText text, string a, string b = "") => TimelineLocale.Fill(CalendarWords.Of(Timeline.Locale, text), a, b);
 
+    /// <summary>0.9.1: a word with a number ("3 events", "+2 more") in the form the language gives that number.</summary>
+    public string Count(CalendarText text, long count) => TimelineLocale.Fill(Timeline.Locale.Plural(count, CalendarWords.Of(Timeline.Locale, text)), TimeText.Int(count));
+
     /// <summary>A time of the schedule in the display zone.</summary>
     public DateTime Shown(DateTime t) => Schedule.ToDisplay(t);
 
