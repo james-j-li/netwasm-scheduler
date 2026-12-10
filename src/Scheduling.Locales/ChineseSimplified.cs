@@ -441,5 +441,5 @@ internal static class ChineseSimplifiedWords
         {0}：{1}
         今天、本周和本月。在周条上滑动可切换周；点按事件可查看能做的操作。
         不允许：“{0}”
-        """, dayMonth: "{m}{d}日", monthYear: "{y}年{m}", dayTick: "{d}日 {w}");
+        """, dayMonth: "{m}{d}日", monthYear: "{y}年{m}", dayTick: "{d}日 {w}", plurals: PluralRule.Single);
 }

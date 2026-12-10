@@ -131,7 +131,7 @@ internal static class Words
 
         if (d.TotalHours >= 24 && d.Ticks % TimeSpan.TicksPerDay == 0)
         {
-            return TimelineLocale.Fill(l[TimelineText.DaysCount], TimeText.Int((long)d.TotalDays));
+            return TimelineLocale.Fill(l.Plural(d.TotalDays, l[TimelineText.DaysCount]), TimeText.Int((long)d.TotalDays));
         }
 
         return TimelineLocale.Fill(l[TimelineText.Hours], TimeText.Num(Math.Round(d.TotalHours * 10) / 10, 1));

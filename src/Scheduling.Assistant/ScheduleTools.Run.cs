@@ -89,9 +89,9 @@ public sealed partial class ScheduleTools
                 new("from", P.Date, "Only events that start after this." + DateNote),
                 new("to", P.Date, "Only events that start before this." + DateNote),
                 new("resources", P.Strings, "Only these resources (names or ids)."),
-            ], """{"from":"2026-12-14","to":"2026-12-31"}""", ProposeLevel),
+            ], """{"from":"2026-12-14","to":"2026-12-31"}""", ProposeLevel) { RunAsync = ProposeLevelAsync },
         new("propose_resolve", "Proposes the smallest change that clears one problem from list_conflicts.",
-            [new("conflict", P.Text, "The problem's key from list_conflicts (e.g. \"overlap:3:7\").", required: true)], """{"conflict":"overlap:3:7"}""", ProposeResolve),
+            [new("conflict", P.Text, "The problem's key from list_conflicts (e.g. \"overlap:3:7\").", required: true)], """{"conflict":"overlap:3:7"}""", ProposeResolve) { RunAsync = ProposeResolveAsync },
         new("propose_fit", "Proposes moving an event into the soonest free slot long enough for it, for its resource or for resources named.",
             [
                 new("event", P.Int, "The event's id.", required: true, min: 0),
@@ -100,7 +100,7 @@ public sealed partial class ScheduleTools
                 new("to", P.Date, "Look until here (default: four weeks on)." + DateNote),
                 new("day_from_hour", P.Int, "Only from this hour of the day.", min: 0, max: 23),
                 new("day_to_hour", P.Int, "Only until this hour of the day.", min: 1, max: 24),
-            ], """{"event":3,"from":"2026-12-14"}""", ProposeFit),
+            ], """{"event":3,"from":"2026-12-14"}""", ProposeFit) { RunAsync = ProposeFitAsync },
         new("select_events", "Selects events on the person's screen and brings the first into view.",
             [new("events", P.Ints, "Event ids.", required: true)], """{"events":[3,7]}""", SelectEvents),
         new("go_to_date", "Shows a date on the person's screen.", [new("date", P.Date, "The date." + DateNote, required: true)], """{"date":"2026-12-18"}""", GoToDate),
@@ -476,7 +476,14 @@ public sealed partial class ScheduleTools
 
     private string ProposeLevel(Args a) => Answer(_a.ProposeLevel(a.Date("from"), a.Date("to"), a.Resources("resources")));
 
-    private string ProposeResolve(Args a)
+    private async Task<string> ProposeLevelAsync(Args a, CancellationToken cancel) =>
+        Answer(await _a.ProposeLevelAsync(a.Date("from"), a.Date("to"), a.Resources("resources"), null, cancel));
+
+    private string ProposeResolve(Args a) => Answer(_a.ProposeResolve(ConflictKey(a)));
+
+    private async Task<string> ProposeResolveAsync(Args a, CancellationToken cancel) => Answer(await _a.ProposeResolveAsync(ConflictKey(a), null, cancel));
+
+    private string ConflictKey(Args a)
     {
         var key = a.Str("conflict")!;
         if (!_a.Conflicts().Conflicts.Any(c => c.Key == key))
@@ -484,19 +491,23 @@ public sealed partial class ScheduleTools
             throw new ToolError("not_found", "There is no problem “" + key + "” now. Use list_conflicts for keys.", "conflict");
         }
 
-        return Answer(_a.ProposeResolve(key));
+        return key;
     }
 
-    private string ProposeFit(Args a)
+    private string ProposeFit(Args a) => Answer(_a.ProposeFit(a.Event(), FitQuery(a)));
+
+    private async Task<string> ProposeFitAsync(Args a, CancellationToken cancel) => Answer(await _a.ProposeFitAsync(a.Event(), FitQuery(a), null, cancel));
+
+    private static FreeTimeQuery FitQuery(Args a)
     {
         HourRange? hours = a.Int("day_from_hour") is not null || a.Int("day_to_hour") is not null
             ? (a.Int("day_to_hour") ?? 24) > (a.Int("day_from_hour") ?? 0) ? new HourRange(a.Int("day_from_hour") ?? 0, a.Int("day_to_hour") ?? 24)
                 : throw new ToolError("bad_input", "“day_to_hour” must be after “day_from_hour”.", "day_to_hour")
             : null;
-        return Answer(_a.ProposeFit(a.Event(), new FreeTimeQuery
+        return new FreeTimeQuery
         {
             ResourceIds = a.Resources("resources") ?? Array.Empty<int>(), From = a.Date("from"), To = a.Date("to"), Hours = hours,
-        }));
+        };
     }
 
     private Proposal Proposal(Args a) => _a.FindProposal(a.Str("proposal")!)
@@ -549,7 +560,7 @@ public sealed partial class ScheduleTools
         }
 
         _o.OnSelect?.Invoke(ids);
-        return JsonWriter.Of(new DoneDto { Summary = _a.F(AssistantText.FoundMany, TimeText.Int(ids.Length)), Status = "selected", Events = ids });
+        return JsonWriter.Of(new DoneDto { Summary = _a.P(AssistantText.FoundMany, ids.Length, TimeText.Int(ids.Length)), Status = "selected", Events = ids });
     }
 
     private string GoToDate(Args a)

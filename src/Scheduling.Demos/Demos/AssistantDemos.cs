@@ -34,7 +34,7 @@ internal static class AssistantDemos
             new DemoStep("Select another one", (m, p) => p.Count("explain") > 1) { Touch = "Tap another event" },
             new DemoStep("Pick a fact that names another event to go to it", (m, p) => p.Count("jump") > 0) { Touch = "Tap a fact that names another event" }),
         new("assistant-preview", DemoCatalog.Assistant, "Preview a proposal",
-            "A proposal is worked out on a copy and changes nothing: it is drawn as ghosts where events would go, with what it clears and makes; Accept applies it as one undo step, Reject drops it.",
+            "A proposal is worked out on a copy and changes nothing: it is drawn as ghosts where events would go, with what it clears and makes; Accept applies it as one undo step, Reject drops it. A large one is worked out a slice a frame, with a progress line and Cancel.",
             PreviewDemo,
             new DemoStep("Press Propose a fix: ghosts show where events would go", (m, p) => p.Count("propose") > 0) { Touch = "Tap Propose a fix: ghosts show where events would go" },
             new DemoStep("Press Accept", (m, p) => p.Count("accept") > 0) { Touch = "Tap Accept" },
@@ -432,14 +432,62 @@ internal static class AssistantDemos
             }
         }
         // Accept: ProposalPreview.Current.Accept() (one undo step, labelled with the proposal); Reject: .Reject().
+
+        // 0.9.1: a large proposal, a slice a frame: the page keeps drawing, a line shows how far it is, Cancel stops it.
+        var done = new Signal<double>(-1);
+        CancellationTokenSource? cancel = null;
+        async void LevelAll()
+        {
+            cancel = new CancellationTokenSource();
+            try
+            {
+                Show(await assistant.ProposeLevelAsync(progress: new Progress(f => done.Value = f), cancel: cancel.Token));
+                p.Mark("propose"); // snippet-hide
+            }
+            catch (OperationCanceledException)
+            {
+                current.Value = null;                     // stopped: nothing changed
+                p.Mark("cancelled"); // snippet-hide
+            }
+
+            done.Value = -1;
+        }
         // </snippet>
         timeline.SetScale(6);
         var open = () => { _ = ProposalPreview.Changed.Value; return ProposalPreview.Current is not null; };
+        var year = false;
+        void AddYear()
+        {
+            // Four people's next year: 500 jobs each, a few hours to three days, many overlapping (what levelling is for).
+            string[] jobs = ["Site visit", "Report", "Inspection", "Workshop", "Survey", "Fit-out", "Review", "Install"];
+            var rng = new Random(7);
+            schedule.BeginLoad();
+            for (var r = 0; r < 4; r++)
+            {
+                for (var i = 0; i < 500; i++)
+                {
+                    var start = ctx.Now.AddDays(14 + i * 365 / 500 + rng.Next(3)).Date.AddHours(8 + rng.Next(6));
+                    schedule.AddEvent(jobs[rng.Next(jobs.Length)] + " " + TimeText.Int(i + 1), r, TimeSpan.FromHours(4 + rng.Next(20)), start);
+                }
+            }
+
+            schedule.ScheduleAll();
+            schedule.EndLoad();
+            timeline.Refresh();
+            year = true;
+            p.Mark("year");
+        }
+
         return new DemoInstance(schedule, timeline)
         {
             Notes = () =>
             {
                 _ = ProposalPreview.Changed.Value;
+                if (done.Value >= 0)
+                {
+                    return "Working the levelling out, a slice a frame: " + TimeText.Int((int)(done.Value * 100)) + "%";
+                }
+
                 return current.Value is { } c ? (ProposalPreview.Current?.Proposal == c ? c.Summary : timeline.LastAction.Value) : "Ask for a proposal: nothing changes until you accept it.";
             },
             Controls =
@@ -452,10 +500,17 @@ internal static class AssistantDemos
                     p.Mark("propose");
                 }) { Title = "assistant.ProposeResolve(assistant.Conflicts().Conflicts[0])" },
                 new DemoAction("Propose levelling", () => { Show(assistant.ProposeLevel()); p.Mark("propose"); }) { Title = "assistant.ProposeLevel()" },
+                new DemoAction("Add a year of work", AddYear) { Enabled = () => { _ = done.Value; return !year; }, Title = "2,000 more events after this week, many overlapping" },
+                new DemoAction("Level the whole plan", LevelAll) { Enabled = () => done.Value < 0, Title = "await assistant.ProposeLevelAsync(progress: …, cancel: …)" },
+                new DemoAction("Cancel", () => cancel?.Cancel()) { Enabled = () => done.Value >= 0 },
                 new DemoAction("Accept", () => ProposalPreview.Current?.Accept()) { Enabled = open },
                 new DemoAction("Reject", () => ProposalPreview.Current?.Reject()) { Enabled = open },
                 .. Kit.UndoRedo(timeline),
             ],
+            // The thin progress line along the top of the timeline while the proposal is worked out.
+            Css = () => done.Value < 0 ? ""
+                : "[data-demo-box] { position: relative; } [data-demo-box]::after { content: \"\"; position: absolute; z-index: 6; inset-inline-start: 0; top: 0; height: 3px; "
+                  + "background: var(--tl-accent, #2563eb); pointer-events: none; width: " + TimeText.Num(Math.Round(done.Value * 1000) / 10, 1) + "%; }",
             ResultsTitle = () => { _ = ProposalPreview.Changed.Value; return ProposalPreview.Current is not null ? "Would change" : "Changes"; },
             Results = () =>
             {
@@ -592,5 +647,11 @@ internal static class AssistantDemos
         }
 
         return sb.ToString();
+    }
+
+    // IProgress that calls back at once (Progress<T> posts to a synchronization context; a page has none to post to).
+    private sealed class Progress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
     }
 }

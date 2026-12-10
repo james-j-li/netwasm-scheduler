@@ -261,7 +261,7 @@ public sealed partial class CalendarModel
                 var v = values[i];
                 var level = YearLoad.Level(v, full);
                 var h = (int)Math.Round(hours[i]);
-                var tip = TimelineLocale.Fill(CalendarWords.Of(l, CalendarText.YearTip), LongDayMonth(day), Fill(CalendarText.EventsCount, TimeText.Int(count[i])),
+                var tip = TimelineLocale.Fill(CalendarWords.Of(l, CalendarText.YearTip), LongDayMonth(day), Count(CalendarText.EventsCount, count[i]),
                     Timeline.F(TimelineText.Hours, TimeText.Int(h)));
                 var at = lead + d;
                 var picked = pick1 >= pick0 && pick0 != default && day >= pick0 && day <= pick1;

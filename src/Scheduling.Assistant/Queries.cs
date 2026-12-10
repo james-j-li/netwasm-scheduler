@@ -313,8 +313,10 @@ public sealed class ScheduleConflict
     /// <summary>One sentence in the assistant's locale.</summary>
     public string Reason { get; }
 
+    private string? _key;
+
     /// <summary>A stable key: kind and ids (for a model to name it back).</summary>
-    public string Key => Kind switch
+    public string Key => _key ??= Kind switch
     {
         ScheduleConflictKind.Overlap => "overlap:" + TimeText.Int(EventIds[0]) + ":" + TimeText.Int(EventIds[1]),
         ScheduleConflictKind.BrokenLink => "link:" + TimeText.Int(EventIds[0]) + ":" + TimeText.Int(EventIds[1]),

@@ -11,8 +11,8 @@ internal static class PortugueseWords
         DayOfWeek.Sunday, true,
         """
         Recurso
-        {0} linhas
-        {0} de {1} linhas
+        {0} linha|{0} linhas
+        {0} de {1} linha|{0} de {1} linhas
         Semana de {0}
         S
         T
@@ -31,7 +31,7 @@ internal static class PortugueseWords
         Arraste para definir o progresso
         {0} h
         {0} min
-        {0} dias
+        {0} dia|{0} dias
         Não antes de {0}
         Fixar em {0}
         Começa {0}, mesmo fim
@@ -289,7 +289,7 @@ internal static class PortugueseWords
         Eventos em {0}
         Fechar
         Sem eventos
-        {0} eventos
+        {0} evento|{0} eventos
         calendário
         As setas mudam de dia e de hora, Enter adiciona ou abre, Page Up e Page Down recuam e avançam
         Lista
@@ -304,29 +304,29 @@ internal static class PortugueseWords
         Menos
         Mais
         As setas mudam de dia, Enter abre o dia, Page Up e Page Down mudam de ano
-        {0} dias
-        {0} semanas
+        {0} dia|{0} dias
+        {0} semana|{0} semanas
         Nenhum evento corresponde
         Um evento: {0}
-        {0} eventos
+        {0} evento|{0} eventos
         Sem tempo livre de {0} ou mais
         Um intervalo livre: {0}
-        {0} intervalos livres de {1} ou mais, o primeiro {2}
+        {0} intervalo livre de {1} ou mais: {2}|{0} intervalos livres de {1} ou mais, o primeiro {2}
         {0} h reservadas de {1} h ({2} %)
         Sobrecarga: {0} (até {1} dias)
         Ninguém está sobrecarregado
         Sem conflitos
-        {0} conflitos
+        {0} conflito|{0} conflitos
         “{0}” e “{1}” sobrepõem-se em {2}
         “{0}” começa antes de “{1}” o permitir, por {2}
         “{0}” termina {1}, depois do seu prazo {2}
         “{0}” não pode cumprir a sua regra de data: {1}
         “{0}” está fora das datas permitidas
         “{0}” está fora da sua área permitida
-        {0} eventos no caminho crítico; o projeto termina {1}
+        {0} evento no caminho crítico; o projeto termina {1}|{0} eventos no caminho crítico; o projeto termina {1}
         Sem caminho crítico
         Nada mudou
-        {0} eventos mudaram
+        {0} evento mudou|{0} eventos mudaram
         adicionado
         removido
         movido de {0}
@@ -358,11 +358,11 @@ internal static class PortugueseWords
         Fazer “{0}” durar {1}
         Adicionar “{0}” para {1} em {2}
         Remover “{0}”
-        Nivelar {0} eventos
+        Nivelar {0} evento|Nivelar {0} eventos
         Mover “{0}” para o tempo livre de {1}
-        Mais {0} eventos movem-se com ele
-        resolve {0} conflitos
-        cria {0} novos conflitos
+        Mais {0} evento move-se com ele|Mais {0} eventos movem-se com ele
+        resolve {0} conflito|resolve {0} conflitos
+        cria {0} novo conflito|cria {0} novos conflitos
         Não é possível: {0}
         o plano é só de leitura
         “{0}” está bloqueado
@@ -416,7 +416,7 @@ internal static class PortugueseWords
         Antes {0}
         Removido: “{0}”
         1 mudança desde a sua última visita
-        {0} mudanças desde a sua última visita
+        {0} mudança desde a sua última visita|{0} mudanças desde a sua última visita
         Nenhuma mudança desde a sua última visita
         Marcar tudo como visto
         Todas as mudanças vistas
@@ -441,5 +441,5 @@ internal static class PortugueseWords
         {0}: {1}
         Hoje, a semana e o mês. Deslize a faixa da semana para mudar de semana; toque num evento para ver o que pode fazer.
         Não permitido: “{0}”
-        """, dayMonth: "{d} de {m}");
+        """, dayMonth: "{d} de {m}", plurals: PluralRule.OneUpToTwo);
 }

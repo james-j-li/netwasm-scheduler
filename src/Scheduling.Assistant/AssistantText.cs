@@ -110,25 +110,25 @@ public static class AssistantWords
     public static readonly string[] English = TimelineLocale.Lines("""
         No events match
         One event: {0}
-        {0} events
+        {0} event|{0} events
         No free time of {0} or more
         One free slot: {0}
-        {0} free slots of {1} or more, the first {2}
+        {0} free slot of {1} or more: {2}|{0} free slots of {1} or more, the first {2}
         {0} h booked of {1} h ({2}%)
         Over capacity: {0} (up to {1} days)
         Nobody is over capacity
         No conflicts
-        {0} conflicts
+        {0} conflict|{0} conflicts
         “{0}” and “{1}” overlap on {2}
         “{0}” starts before “{1}” lets it, by {2}
         “{0}” ends {1}, after its deadline {2}
         “{0}” cannot keep its date rule: {1}
         “{0}” is outside the dates allowed
         “{0}” is outside where it may go
-        {0} events on the critical path; the project ends {1}
+        {0} event on the critical path; the project ends {1}|{0} events on the critical path; the project ends {1}
         No critical path
         Nothing changed
-        {0} events changed
+        {0} event changed|{0} events changed
         added
         removed
         moved from {0}
@@ -160,11 +160,11 @@ public static class AssistantWords
         Make “{0}” take {1}
         Add “{0}” for {1} at {2}
         Remove “{0}”
-        Level {0} events
+        Level {0} event|Level {0} events
         Move “{0}” into the free time at {1}
-        {0} more events move with it
-        clears {0} conflicts
-        makes {0} new conflicts
+        {0} more event moves with it|{0} more events move with it
+        clears {0} conflict|clears {0} conflicts
+        makes {0} new conflict|makes {0} new conflicts
         Not possible: {0}
         the schedule is read-only
         “{0}” is locked

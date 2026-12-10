@@ -210,8 +210,8 @@ internal static class Gallery
                 CalendarViewKind.Month => first.Word(CalendarText.Month),
                 CalendarViewKind.List => first.Word(CalendarText.List),
                 CalendarViewKind.Year => first.Word(CalendarText.Year),
-                CalendarViewKind.Days => TimelineLocale.Fill(first.Word(CalendarText.DaysCount), TimeText.Int(first.Options.DayCount)),
-                CalendarViewKind.Weeks => TimelineLocale.Fill(first.Word(CalendarText.WeeksCount), TimeText.Int(first.Options.WeekCount)),
+                CalendarViewKind.Days => first.Count(CalendarText.DaysCount, first.Options.DayCount),
+                CalendarViewKind.Weeks => first.Count(CalendarText.WeeksCount, first.Options.WeekCount),
                 _ => first.Word(CalendarText.Week),
             }));
         var views = new List<Content> { Class("g-cal-views"), Attr("role", "group") };

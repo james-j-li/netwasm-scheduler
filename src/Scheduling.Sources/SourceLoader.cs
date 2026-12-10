@@ -150,6 +150,7 @@ public sealed class SourceLoader : IEventKeys
     public void Attach(TimelineModel timeline)
     {
         _timeline = timeline ?? throw new ArgumentNullException(nameof(timeline));
+        _horizon0 = timeline.Horizon.Peek();
         if (_options.End is { } end && end > timeline.Horizon.Peek())
         {
             timeline.Horizon.Value = end;
@@ -747,6 +748,7 @@ public sealed class SourceLoader : IEventKeys
 
                     _schedule.Unload(slice);
                     changed = true;
+                    _letGo = true;
                     if (job.At >= unload.Count)
                     {
                         _jobs.Dequeue();
@@ -830,6 +832,12 @@ public sealed class SourceLoader : IEventKeys
             _timeline?.Refresh(_rowsChanged);
             _refreshMs = Math.Min(_options.FrameBudget / 2, (System.Diagnostics.Stopwatch.GetTimestamp() - refreshStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
             _rowsChanged.Clear();
+            if (_letGo)
+            {
+                _letGo = false;
+                Extent();
+            }
+
             if (_held > _options.MaxEvents)
             {
                 Evict();
@@ -843,6 +851,36 @@ public sealed class SourceLoader : IEventKeys
 
         Busy();
         Bands();
+    }
+
+    private DateTime _horizon0;
+    private bool _letGo;
+
+    // 0.9.1: after events far away were let go, the axis ends again where what is held ends (the schedule's end flag has
+    // followed in EndLoad), never before the time rendered now, the options' End or where it ended before the loader came.
+    private void Extent()
+    {
+        if (_timeline is not { } t)
+        {
+            return;
+        }
+
+        var end = AxisEnd(_schedule.ProjectEnd);
+        var shown = AxisEnd(t.RenderedTime.End);
+        end = shown > end ? shown : end;
+        end = _options.End is { } max && max > end ? max : end;
+        end = _horizon0 > end ? _horizon0 : end;
+        if (end < t.Horizon.Peek())
+        {
+            t.Horizon.Value = end;
+        }
+    }
+
+    // The timeline's own rule: a week after the end, on to a Monday.
+    private static DateTime AxisEnd(DateTime end)
+    {
+        var d = end.Date.AddDays(7);
+        return d.AddDays((8 - (int)d.DayOfWeek) % 7);
     }
 
     private void Landed(Job job)

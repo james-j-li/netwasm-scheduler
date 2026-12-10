@@ -12,8 +12,9 @@ public static class TimelineLocales
     // A language: its names, its week and clock, and its words one a line (TimelineText order).
     internal static TimelineLocale Make(string name, string native, string days, string shortDays, string months, string shortMonths,
         DayOfWeek first, bool clock24, string words, string dayMonth = "{d} {m}", string monthYear = "{m} {y}", string dayTick = "{w} {d}",
-        string ampm = "AM|PM", TimelineDirection direction = TimelineDirection.Ltr) => new()
+        string ampm = "AM|PM", TimelineDirection direction = TimelineDirection.Ltr, PluralRule plurals = PluralRule.OneOther) => new()
     {
+        Plurals = plurals,
         Name = name, NativeName = native, Days = days.Split('|'), ShortDays = shortDays.Split('|'), Months = months.Split('|'),
         ShortMonths = shortMonths.Split('|'), FirstDayOfWeek = first, Clock24 = clock24, AmPm = ampm.Split('|'), Direction = direction,
         DayMonthPattern = dayMonth, MonthYearPattern = monthYear, DayTickPattern = dayTick, Words = TimelineLocale.Lines(words),

@@ -11,8 +11,8 @@ internal static class DutchWords
         DayOfWeek.Monday, true,
         """
         Middel
-        {0} rijen
-        {0} van {1} rijen
+        {0} rij|{0} rijen
+        {0} van {1} rij|{0} van {1} rijen
         Week van {0}
         W
         K
@@ -31,7 +31,7 @@ internal static class DutchWords
         Sleep om de voortgang in te stellen
         {0} u
         {0} min
-        {0} dagen
+        {0} dag|{0} dagen
         Niet vóór {0}
         Vastzetten op {0}
         Begint {0}, zelfde einde
@@ -289,7 +289,7 @@ internal static class DutchWords
         Afspraken op {0}
         Sluiten
         Geen afspraken
-        {0} afspraken
+        {0} afspraak|{0} afspraken
         agenda
         Pijltjestoetsen wisselen van dag en tijd, Enter voegt toe of opent, Page Up en Page Down gaan terug en verder
         Lijst
@@ -304,29 +304,29 @@ internal static class DutchWords
         Minder
         Meer
         Pijltjes wisselen van dag, Enter opent de dag, Page Up en Page Down wisselen van jaar
-        {0} dagen
-        {0} weken
+        {0} dag|{0} dagen
+        {0} week|{0} weken
         Geen afspraken gevonden
         Eén afspraak: {0}
-        {0} afspraken
+        {0} afspraak|{0} afspraken
         Geen vrije tijd van {0} of meer
         Eén vrij moment: {0}
-        {0} vrije momenten van {1} of meer, het eerste {2}
+        {0} vrij moment van {1} of meer: {2}|{0} vrije momenten van {1} of meer, het eerste {2}
         {0} u geboekt van {1} u ({2}%)
         Overbelast: {0} (tot {1} dagen)
         Niemand is overbelast
         Geen conflicten
-        {0} conflicten
+        {0} conflict|{0} conflicten
         ‘{0}’ en ‘{1}’ overlappen op {2}
         ‘{0}’ begint eerder dan ‘{1}’ toestaat, met {2}
         ‘{0}’ eindigt {1}, na de deadline {2}
         ‘{0}’ kan zich niet aan de datumregel houden: {1}
         ‘{0}’ valt buiten de toegestane data
         ‘{0}’ valt buiten het toegestane gebied
-        {0} afspraken op het kritieke pad; het project eindigt {1}
+        {0} afspraak op het kritieke pad; het project eindigt {1}|{0} afspraken op het kritieke pad; het project eindigt {1}
         Geen kritiek pad
         Niets veranderd
-        {0} afspraken veranderd
+        {0} afspraak veranderd|{0} afspraken veranderd
         toegevoegd
         verwijderd
         verplaatst van {0}
@@ -358,11 +358,11 @@ internal static class DutchWords
         ‘{0}’ {1} laten duren
         ‘{0}’ toevoegen voor {1} op {2}
         ‘{0}’ verwijderen
-        {0} afspraken nivelleren
+        {0} afspraak nivelleren|{0} afspraken nivelleren
         ‘{0}’ verplaatsen naar de vrije tijd op {1}
-        Nog {0} afspraken schuiven mee
-        lost {0} conflicten op
-        maakt {0} nieuwe conflicten
+        Nog {0} afspraak schuift mee|Nog {0} afspraken schuiven mee
+        lost {0} conflict op|lost {0} conflicten op
+        maakt {0} nieuw conflict|maakt {0} nieuwe conflicten
         Niet mogelijk: {0}
         de planning is alleen-lezen
         ‘{0}’ is vergrendeld
@@ -416,7 +416,7 @@ internal static class DutchWords
         Eerst {0}
         Vervallen: ‘{0}’
         1 wijziging sinds je laatste bezoek
-        {0} wijzigingen sinds je laatste bezoek
+        {0} wijziging sinds je laatste bezoek|{0} wijzigingen sinds je laatste bezoek
         Geen wijzigingen sinds je laatste bezoek
         Alles als gezien markeren
         Alle wijzigingen gezien

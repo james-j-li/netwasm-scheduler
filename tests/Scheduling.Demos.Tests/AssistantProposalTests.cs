@@ -180,8 +180,8 @@ public class AssistantProposalTests
         Assert.Contains(p.Changes, c => c.EventId == follow.Id && c.KnockOn);
         Assert.Single(p.Removes);
         Assert.Empty(p.Creates);
-        Assert.Contains("1 more events move with it", p.Summary);
-        Assert.Contains("clears 1 conflicts", p.Summary);
+        Assert.Contains("1 more event moves with it", p.Summary);   // 0.9.1: its plural form
+        Assert.Contains("clears 1 conflict", p.Summary);
 
         // Nothing changed until it is accepted; then one undo step, through the timeline.
         Assert.Equal(Monday.AddHours(2), y.Start);

@@ -225,4 +225,29 @@ public class LoadSeriesTests
             }
         }
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Unloading_many_at_once_leaves_what_removing_them_one_by_one_leaves(int seed)
+    {
+        // 0.9.1: Unload places what is left once; the result is the same as an event at a time.
+        var a = DemoProject.Create(resources: 20, eventsPerResource: 15, weeks: 4, seed: seed);
+        a.ScheduleAll();
+        var b = a.Copy();
+        var rng = new Random(seed);
+        var ids = Enumerable.Range(0, a.Events.Count).Where(_ => rng.NextDouble() < 0.3).ToList();
+        var changed = a.Unload(ids);
+        foreach (var id in ids)
+        {
+            b.RemoveEvent(id);
+        }
+
+        Assert.All(ids, id => Assert.Contains(id, changed));
+        string State(Schedule s) => string.Join("\n", s.Events.Where(e => !e.IsRemoved).Select(e =>
+            $"{e.Id} {e.Start:O} {e.End:O} {e.Lane} {e.Conflict} {e.Critical}"));
+        Assert.Equal(State(b), State(a));
+        Assert.Equal((b.ConflictCount, b.ProjectEnd, b.EventCount), (a.ConflictCount, a.ProjectEnd, a.EventCount));
+    }
 }

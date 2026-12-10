@@ -114,7 +114,7 @@ public static class CalendarWords
         Events on {0}
         Close
         No events
-        {0} events
+        {0} event|{0} events
         calendar
         Arrows move between days and times, Enter adds or opens, Page Up and Page Down go back and on
         List
@@ -129,7 +129,7 @@ public static class CalendarWords
         Less
         More
         Arrows move between days, Enter opens the day, Page Up and Page Down change the year
-        {0} days
-        {0} weeks
+        {0} day|{0} days
+        {0} week|{0} weeks
         """);
 }

@@ -19,9 +19,11 @@ internal static partial class ExportJs
     /// Draws <paramref name="ops"/> (Chart's operations, in CSS pixels) for timeline <paramref name="key"/> in its theme's
     /// colours, at <paramref name="scale"/>, in tiles of <paramref name="tile"/> CSS pixels; <paramref name="done"/> gets each
     /// tile's index, the count and its PNG as a data: URL. With a <paramref name="preview"/> selector, the tiles also show there.
+    /// 0.9.1: the direction and the alternative text come from the model as it is now (<paramref name="rtl"/>,
+    /// <paramref name="alt"/>, <paramref name="altPart"/>), not from the page, which may not have caught up with a SetLocale yet.
     /// </summary>
     [JSImport("drawPng", Module)]
-    public static partial void DrawPng(int key, int width, int height, double scale, int tile, string ops, string preview, Action<int, int, string> done);
+    public static partial void DrawPng(int key, int width, int height, double scale, int tile, string ops, string preview, Action<int, int, string> done, bool rtl, string alt, string altPart);
 
     /// <summary>
     /// Builds the print layout (pages of "width\theight\n" + operations, split by form feeds) in light colours, then prints it,

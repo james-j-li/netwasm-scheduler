@@ -11,8 +11,8 @@ internal static class GermanWords
         DayOfWeek.Monday, true,
         """
         Ressource
-        {0} Zeilen
-        {0} von {1} Zeilen
+        {0} Zeile|{0} Zeilen
+        {0} von {1} Zeile|{0} von {1} Zeilen
         Woche ab {0}
         KW
         Q
@@ -31,7 +31,7 @@ internal static class GermanWords
         Ziehen, um den Fortschritt zu setzen
         {0} Std.
         {0} Min.
-        {0} Tage
+        {0} Tag|{0} Tage
         Nicht vor {0}
         Fixieren am {0}
         Beginnt {0}, gleiches Ende
@@ -271,7 +271,7 @@ internal static class GermanWords
         Neuer Termin
         Seite {0} von {1}
         Ganztägig
-        +{0} weitere
+        +{0} weiterer|+{0} weitere
         Woche
         Tag
         Monat
@@ -289,7 +289,7 @@ internal static class GermanWords
         Termine am {0}
         Schließen
         Keine Termine
-        {0} Termine
+        {0} Termin|{0} Termine
         Kalender
         Pfeiltasten wechseln Tag und Uhrzeit, Eingabe fügt hinzu oder öffnet, Bild auf und Bild ab blättern zurück und vor
         Liste
@@ -304,29 +304,29 @@ internal static class GermanWords
         Weniger
         Mehr
         Pfeiltasten wechseln den Tag, Eingabe öffnet ihn, Bild auf und Bild ab wechseln das Jahr
-        {0} Tage
-        {0} Wochen
+        {0} Tag|{0} Tage
+        {0} Woche|{0} Wochen
         Keine Termine passen
         Ein Termin: {0}
-        {0} Termine
+        {0} Termin|{0} Termine
         Keine freie Zeit von {0} oder mehr
         Ein freier Zeitraum: {0}
-        {0} freie Zeiträume von {1} oder mehr, der erste {2}
+        {0} freier Zeitraum von {1} oder mehr: {2}|{0} freie Zeiträume von {1} oder mehr, der erste {2}
         {0} Std. gebucht von {1} Std. ({2} %)
         Überlastet: {0} (bis zu {1} Tage)
         Niemand ist überlastet
         Keine Konflikte
-        {0} Konflikte
+        {0} Konflikt|{0} Konflikte
         „{0}“ und „{1}“ überschneiden sich bei {2}
         „{0}“ beginnt, bevor „{1}“ es zulässt, um {2}
         „{0}“ endet {1}, nach seiner Frist {2}
         „{0}“ kann seine Datumsregel nicht halten: {1}
         „{0}“ liegt außerhalb der erlaubten Daten
         „{0}“ liegt außerhalb seines erlaubten Bereichs
-        {0} Termine auf dem kritischen Pfad; das Projekt endet {1}
+        {0} Termin auf dem kritischen Pfad; das Projekt endet {1}|{0} Termine auf dem kritischen Pfad; das Projekt endet {1}
         Kein kritischer Pfad
         Nichts geändert
-        {0} Termine geändert
+        {0} Termin geändert|{0} Termine geändert
         hinzugefügt
         entfernt
         verschoben von {0}
@@ -358,11 +358,11 @@ internal static class GermanWords
         „{0}“ auf {1} ändern
         „{0}“ für {1} am {2} hinzufügen
         „{0}“ entfernen
-        {0} Termine ausgleichen
+        {0} Termin ausgleichen|{0} Termine ausgleichen
         „{0}“ in die freie Zeit am {1} verschieben
-        {0} weitere Termine bewegen sich mit
-        löst {0} Konflikte
-        schafft {0} neue Konflikte
+        {0} weiterer Termin bewegt sich mit|{0} weitere Termine bewegen sich mit
+        löst {0} Konflikt|löst {0} Konflikte
+        schafft {0} neuen Konflikt|schafft {0} neue Konflikte
         Nicht möglich: {0}
         der Plan ist schreibgeschützt
         „{0}“ ist gesperrt
@@ -416,7 +416,7 @@ internal static class GermanWords
         Vorher {0}
         Entfällt: „{0}“
         1 Änderung seit deinem letzten Blick
-        {0} Änderungen seit deinem letzten Blick
+        {0} Änderung seit deinem letzten Blick|{0} Änderungen seit deinem letzten Blick
         Keine Änderungen seit deinem letzten Blick
         Alle als gesehen markieren
         Alle Änderungen gesehen

@@ -42,6 +42,13 @@ public sealed partial class TimelineModel
     /// <summary>A word of the locale with {0} to {3} filled in.</summary>
     internal string F(TimelineText text, string a, string b = "", string c = "", string d = "") => TimelineLocale.Fill(Locale[text], a, b, c, d);
 
+    /// <summary>0.9.1: <see cref="F"/> of a word with plural forms, in the form for <paramref name="count"/>.</summary>
+    internal string P(TimelineText text, double count, string a, string b = "")
+    {
+        var l = Locale;
+        return TimelineLocale.Fill(l[text], l.FormOf(count), a, b);
+    }
+
     /// <summary>A word of the locale, read again after <see cref="SetLocale"/> (for the view's lambdas).</summary>
     internal string Word(TimelineText text) => _localeVersion.Value >= 0 ? Locale[text] : "";
 
@@ -71,8 +78,7 @@ public sealed partial class TimelineModel
             sb.Append('|').Append(Locale[t]);
         }
 
-        // export.mjs: the picture's alternative text.
-        return sb.Append('|').Append(Locale[TimelineText.ChartPicture]).Append('|').Append(Locale[TimelineText.ChartPicturePart])
-            .Append('|').Append(Locale[TimelineText.PageOf]).ToString();
+        // (0.9.1: export.mjs is given its words by TimelineExport, from the model as it is then; it reads none here.)
+        return sb.ToString();
     }
 }

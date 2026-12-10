@@ -92,6 +92,9 @@ public sealed partial class ScheduleAssistant
 
     internal string F(AssistantText t, string a, string b = "", string c = "", string d = "") => TimelineLocale.Fill(W(t), a, b, c, d);
 
+    // 0.9.1: a word with a number, in the form the language gives that number; {0} is the number unless a is given.
+    internal string P(AssistantText t, double count, string a, string b = "", string c = "") => TimelineLocale.Fill(Locale.Plural(count, W(t)), a, b, c);
+
     /// <summary>A time as the person reads it: in the display zone, in the locale.</summary>
     internal string When(DateTime t) => Locale.DateAndTime(Schedule.ToDisplay(t));
 
@@ -332,7 +335,7 @@ public sealed partial class ScheduleAssistant
         };
         result.Summary = list.Count == 0 ? W(AssistantText.FoundNone)
             : list.Count == 1 ? F(AssistantText.FoundOne, Describe(list[0]))
-            : F(AssistantText.FoundMany, TimeText.Thousands(list.Count)) + ": " + Words.List(list.Take(4).Select(e => e.Name), 3);
+            : P(AssistantText.FoundMany, list.Count, TimeText.Thousands(list.Count)) + ": " + Words.List(list.Take(4).Select(e => e.Name), 3);
         return result;
     }
 

@@ -1,0 +1,158 @@
+ok   iPhone 13: the index fits (390 px for 390), its demos are a select
+ok   iPhone 13: all 121 demos open with no errors, no sideways scroll and their timeline on screen
+ok   iPhone 13: Editing (create-delete): hold and drag on empty space, tap and Delete selected, Undo tick all three
+ok   iPhone 13: Look (bar-styles): tapping Solid ticks its step
+ok   iPhone 13: Links (link-drag): Design's end dot dragged past the edge (the timeline scrolls) and onto Build by a finger ticks its step
+ok   iPhone 13: Rules (constraints): Frame held and dragged later ticks its step
+ok   iPhone 13: Rich events (multi-select): a long press and a tap select two
+ok   iPhone 13: Work (split-events): the second part held and dragged later ticks its step
+ok   iPhone 13: Engine (levelling): tapping Level ticks its step
+ok   iPhone 13: Grid (columns): › opens the compact grid, a swipe brings Role into view (88 px) and tapping it sorts
+ok   iPhone 13: Navigation (zoom): a pinch apart zooms in and ticks its step
+ok   iPhone 13: Touch (touch-gestures): a tap, a held drag of a bar and a held drag on empty space tick all three
+ok   iPhone 13: Touch (compact-grid): compact on a phone, › opens the grid, and a swipe scrolls its six columns (140 px)
+ok   iPhone 13: Touch (multi-select-mode): a long press starts selection mode and two taps make three
+ok   iPhone 13: Touch (long-press-settings): tapping 800 ms ticks its step
+ok   iPhone 13: Callbacks (click-hover): a tap, a tap on the selected bar and a tap on empty space tick all three (touch)
+ok   iPhone 13: Callbacks (date-click): a tap on empty space and Add 2 h here tick their steps
+ok   iPhone 13: Callbacks (range-select): a long press and a drag on empty space keeps the range and opens the form
+ok   iPhone 13: Callbacks (drag-lifecycle): a held drag commits, one put back does not, Revert last ticks all three (true, true)
+ok   iPhone 13: Callbacks (selection-range): a long press and a tap select two, a swipe reports the range, taps on empty space clear (touch; 2, true, true, true)
+ok   iPhone 13: Callbacks (resources): Add resource, Remove its row and Undo tick all three
+ok   iPhone 13: Limits (edit-flags): a tap on Audit, a held drag of Mixdown, and Booked slot's end handle (no start handle: true) tick all three (true, true, true)
+ok   iPhone 13: Limits (no-overlap): a held drag onto Live show is refused, one beside it lands
+ok   iPhone 13: Limits (constrain-to): a held drag inside the area lands, and Lift the limit ticks
+ok   iPhone 13: Limits (valid-range): swipes stop at the end of the range (11 swipes), Today and Open the end tick all three
+ok   iPhone 13: Limits (hidden-days): a tap on the seam mark, a held drag of Wrap-up past it and the toggle tick all three (true, true)
+ok   iPhone 13: Limits (visible-hours): Hours, a held drag of Late call past the fold and 06–22 tick all three (true, true)
+ok   iPhone 13: Sources (function-source): swipes ask for the new days, a held drag moves a loaded job to another crew, Refetch tick all three (true, true)
+ok   iPhone 13: Sources (lazy-loading): swipes load the next weeks, and again with a delay of a second or more (1300 ms)
+ok   iPhone 13: Sources (load-retry): swipes reach time that fails, Server down off and Retry load it
+ok   iPhone 13: Sources (several-sources): Deliveries off and on, a tap on a delivery tick all three (true, true, true)
+ok   iPhone 13: Sources (load-edit-save): a held drag, a held drag on empty space and Save tick all three (true, true)
+ok   iPhone 13: Drag in (drag-from-list): a swipe scrolls the list (47 px) and picks nothing up, a long press and a drag drops a job on a crew
+ok   iPhone 13: Drag in (two-timelines): a held booking dragged out of Requests lands in Plan
+ok   iPhone 13: Import and export (import-ics): Import the sample, a held drag of the stand-up, a file picked tick all three (true, true)
+ok   iPhone 13: Import and export (export-ics): a held drag changes the preview, X- property, Download tick all three (true, true)
+ok   iPhone 13: Import and export (export-csv): Rows as shown, a held drag, Download tick all three (true, true)
+ok   iPhone 13: Import and export (export-png): a held drag redraws, 1x, Download tick all three, the preview fits the screen (true, true)
+ok   iPhone 13: Import and export (print-pdf): Pages wide 2, Portrait, Print tick all three, the page preview fits the screen (true, true)
+ok   iPhone 13: Repeating (weekly-pattern): swipes a week ahead and a tap on a walk tick their steps (true, true)
+ok   iPhone 13: Repeating (rules-and-exclusions): Last Friday ticks its step
+ok   iPhone 13: Repeating (edit-one-or-all): a held drag of a stand-up opens the chooser (This one, This and following, All, Cancel), This one tapped ticks its step
+ok   iPhone 13: Repeating (ics-repeats): Import the sample and a held drag of a stand-up tick their steps (true, true)
+ok   iPhone 13: Time and language (display-time-zone): New York and a tap on a bar tick their steps (true, true)
+ok   iPhone 13: Time and language (two-zones): Tokyo ticks its step, the second zone's row shows (9 ticks)
+ok   iPhone 13: Time and language (dst-day): swipes on to the day of 23 h and a held drag of Night check tick their steps (true, true)
+ok   iPhone 13: Time and language (languages): Deutsch ticks its step
+ok   iPhone 13: Time and language (plural-forms): 1 and then Arabic's 2 tapped tick their steps
+ok   iPhone 13: Time and language (first-day-and-clock): Sunday ticks its step
+ok   iPhone 13: Time and language (right-to-left): mirrored (the names on the right), a held drag of a bar to the left is later and ticks its step
+ok   iPhone 13: Calendar (calendar-week): 3 days on a phone, a swipe goes on (“10 to 12 December 2026” to “12 to 14 December 2026”), a tap selects, a long press lifts and moves; each ticks its step (111111)
+ok   iPhone 13: Calendar (calendar-create-move): a long press draws an event, its handle (44x44 px) resizes it, Undo; each ticks its step (111111 at 113,216; handle 81,248)
+ok   iPhone 13: Calendar (calendar-month): dots (75) for bars, a swipe changes the month (“December 2026” to “January 2027”), a tap lists the day (3 events); each ticks its step
+ok   iPhone 13: Calendar (calendar-more): a tap on a busy day opens a bottom panel (items 44 px high), a tap on an item picks it; each ticks its step
+ok   iPhone 13: Calendar (calendar-and-timeline): the calendar and the timeline stack, a tap in the calendar selects in both
+ok   iPhone 13: Calendar (calendar-list): rows 52 px high, a tap selects, a swipe goes on (“7 to 13 December 2026” to “14 to 20 December 2026”); each ticks its step
+ok   iPhone 13: Calendar (calendar-year): days 47 px, a held drag picks days, a swipe goes from 2026 to 2027, a tap opens the day (day); each ticks its step
+ok   iPhone 13: Calendar (calendar-resources): Ana, Ben; a held drag into the other column, a held draw and Undo tick the steps; a swipe shows Chen, Dana
+ok   iPhone 13: Calendar (calendar-resources) at 316 px: two columns of 119 px (Ana | Ben); a held drag moves an event into the other one and ticks the step
+ok   iPhone 13: Calendar (calendar-days): a swipe goes from “10 to 12 December 2026” to “13 to 15 December 2026”, a held drag moves an event, Undo; each ticks its step
+ok   iPhone 13: Calendar (calendar-weeks): a swipe goes from “7 to 20 December 2026” to “21 December 2026 to 3 January 2027”, a tap lists a day, a held drag across two empty days adds an event; each ticks its step
+ok   iPhone 13: Calendar (calendar-sync): a swipe on the timeline takes the calendar from “10 to 12 December 2026” to “13 to 15 December 2026”, taps on ‹ take it to “4 to 6 December 2026” and the timeline back (3790 to 2691 px); each ticks its step
+ok   iPhone 13: Calendar (calendar-print): Week, Portrait, Print tick all three, the page preview fits the screen
+ok   iPhone 13: Calendar (calendar-timeline-drag): a held bar dragged up into the calendar (Thu 10 Dec 11:00 – 13:00 to Thu 10 Dec 12:15 – 14:15), a held block dragged down onto its row of the timeline (Thu 10 Dec 12:15 – 14:15 to Thu 10 Dec 11:45 – 13:45), Undo; each ticks its step
+ok   iPhone 13: Assistant (assistant-ask): a tap on Ask lists 2 results (44 px high), a tap on one selects it, Another question asks again; each ticks its step
+ok   iPhone 13: Assistant (assistant-load): a range, a conflict and a person tapped tick the three steps
+ok   iPhone 13: Assistant (assistant-free): two people and a length give 8 slots, a tap on one shows it as a band; each ticks its step
+ok   iPhone 13: Assistant (assistant-explain): a tapped bar is explained in 7 facts, a tap on a fact that names another event goes to it; each ticks its step
+ok   iPhone 13: Assistant (assistant-preview): Propose a fix draws 1 ghosts, Accept applies them, Undo takes it back; each ticks its step
+ok   iPhone 13: Assistant (assistant-preview, 0.9.1): taps add a year of work and level the whole plan (2 ghosts near the screen); a tap on Accept applies it
+ok   iPhone 13: Assistant (assistant-tools): propose_move then accept_proposal by touch answers “waiting_for_person”; each ticks its step
+ok   iPhone 13: My schedule (my-day): a tap on next up opens a bottom sheet (buttons 44 px), Start marks it started, the Week tab (52 px) opens; each ticks its step
+ok   iPhone 13: My schedule (my-week): a tap picks a day, a swipe moves the strip a week on (2026-12-07 to 2026-12-14), 3 days shows the calendar's grid; each ticks its step
+ok   iPhone 13: My schedule (my-progress): Start, Done and Undo by touch tick the three steps
+ok   iPhone 13: My schedule (my-swap): ask, the planner's answer, ask again, by touch; each ticks its step
+ok   iPhone 13: My schedule (my-time-off): the form, Send and the planner's Approve by touch (“0 waiting · 2 approved”); each ticks its step
+ok   iPhone 13: My schedule (my-changes): Got it, the planner's move and Mark all seen by touch; each ticks its step
+ok   iPhone 13: the played steps raise no errors
+ok   Pixel 7: the index fits (412 px for 412), its demos are a select
+ok   Pixel 7: all 121 demos open with no errors, no sideways scroll and their timeline on screen
+ok   Pixel 7: Editing (create-delete): hold and drag on empty space, tap and Delete selected, Undo tick all three
+ok   Pixel 7: Look (bar-styles): tapping Solid ticks its step
+ok   Pixel 7: Links (link-drag): Design's end dot dragged past the edge (the timeline scrolls) and onto Build by a finger ticks its step
+ok   Pixel 7: Rules (constraints): Frame held and dragged later ticks its step
+ok   Pixel 7: Rich events (multi-select): a long press and a tap select two
+ok   Pixel 7: Work (split-events): the second part held and dragged later ticks its step
+ok   Pixel 7: Engine (levelling): tapping Level ticks its step
+ok   Pixel 7: Grid (columns): › opens the compact grid, a swipe brings Role into view (66 px) and tapping it sorts
+ok   Pixel 7: Navigation (zoom): a pinch apart zooms in and ticks its step
+ok   Pixel 7: Touch (touch-gestures): a tap, a held drag of a bar and a held drag on empty space tick all three
+ok   Pixel 7: Touch (compact-grid): compact on a phone, › opens the grid, and a swipe scrolls its six columns (140 px)
+ok   Pixel 7: Touch (multi-select-mode): a long press starts selection mode and two taps make three
+ok   Pixel 7: Touch (long-press-settings): tapping 800 ms ticks its step
+ok   Pixel 7: Callbacks (click-hover): a tap, a tap on the selected bar and a tap on empty space tick all three (touch)
+ok   Pixel 7: Callbacks (date-click): a tap on empty space and Add 2 h here tick their steps
+ok   Pixel 7: Callbacks (range-select): a long press and a drag on empty space keeps the range and opens the form
+ok   Pixel 7: Callbacks (drag-lifecycle): a held drag commits, one put back does not, Revert last ticks all three (true, true)
+ok   Pixel 7: Callbacks (selection-range): a long press and a tap select two, a swipe reports the range, taps on empty space clear (touch; 2, true, true, true)
+ok   Pixel 7: Callbacks (resources): Add resource, Remove its row and Undo tick all three
+ok   Pixel 7: Limits (edit-flags): a tap on Audit, a held drag of Mixdown, and Booked slot's end handle (no start handle: true) tick all three (true, true, true)
+ok   Pixel 7: Limits (no-overlap): a held drag onto Live show is refused, one beside it lands
+ok   Pixel 7: Limits (constrain-to): a held drag inside the area lands, and Lift the limit ticks
+ok   Pixel 7: Limits (valid-range): swipes stop at the end of the range (10 swipes), Today and Open the end tick all three
+ok   Pixel 7: Limits (hidden-days): a tap on the seam mark, a held drag of Wrap-up past it and the toggle tick all three (true, true)
+ok   Pixel 7: Limits (visible-hours): Hours, a held drag of Late call past the fold and 06–22 tick all three (true, true)
+ok   Pixel 7: Sources (function-source): swipes ask for the new days, a held drag moves a loaded job to another crew, Refetch tick all three (true, true)
+ok   Pixel 7: Sources (lazy-loading): swipes load the next weeks, and again with a delay of a second or more (1300 ms)
+ok   Pixel 7: Sources (load-retry): swipes reach time that fails, Server down off and Retry load it
+ok   Pixel 7: Sources (several-sources): Deliveries off and on, a tap on a delivery tick all three (true, true, true)
+ok   Pixel 7: Sources (load-edit-save): a held drag, a held drag on empty space and Save tick all three (true, true)
+ok   Pixel 7: Drag in (drag-from-list): a swipe scrolls the list (47 px) and picks nothing up, a long press and a drag drops a job on a crew
+ok   Pixel 7: Drag in (two-timelines): a held booking dragged out of Requests lands in Plan
+ok   Pixel 7: Import and export (import-ics): Import the sample, a held drag of the stand-up, a file picked tick all three (true, true)
+ok   Pixel 7: Import and export (export-ics): a held drag changes the preview, X- property, Download tick all three (true, true)
+ok   Pixel 7: Import and export (export-csv): Rows as shown, a held drag, Download tick all three (true, true)
+ok   Pixel 7: Import and export (export-png): a held drag redraws, 1x, Download tick all three, the preview fits the screen (true, true)
+ok   Pixel 7: Import and export (print-pdf): Pages wide 2, Portrait, Print tick all three, the page preview fits the screen (true, true)
+ok   Pixel 7: Repeating (weekly-pattern): swipes a week ahead and a tap on a walk tick their steps (true, true)
+ok   Pixel 7: Repeating (rules-and-exclusions): Last Friday ticks its step
+ok   Pixel 7: Repeating (edit-one-or-all): a held drag of a stand-up opens the chooser (This one, This and following, All, Cancel), This one tapped ticks its step
+ok   Pixel 7: Repeating (ics-repeats): Import the sample and a held drag of a stand-up tick their steps (true, true)
+ok   Pixel 7: Time and language (display-time-zone): New York and a tap on a bar tick their steps (true, true)
+ok   Pixel 7: Time and language (two-zones): Tokyo ticks its step, the second zone's row shows (9 ticks)
+ok   Pixel 7: Time and language (dst-day): swipes on to the day of 23 h and a held drag of Night check tick their steps (true, true)
+ok   Pixel 7: Time and language (languages): Deutsch ticks its step
+ok   Pixel 7: Time and language (plural-forms): 1 and then Arabic's 2 tapped tick their steps
+ok   Pixel 7: Time and language (first-day-and-clock): Sunday ticks its step
+ok   Pixel 7: Time and language (right-to-left): mirrored (the names on the right), a held drag of a bar to the left is later and ticks its step
+ok   Pixel 7: Calendar (calendar-week): 3 days on a phone, a swipe goes on (“10 to 12 December 2026” to “12 to 14 December 2026”), a tap selects, a long press lifts and moves; each ticks its step (111111)
+ok   Pixel 7: Calendar (calendar-create-move): a long press draws an event, its handle (44x44 px) resizes it, Undo; each ticks its step (111111 at 117,216; handle 81,248)
+ok   Pixel 7: Calendar (calendar-month): dots (75) for bars, a swipe changes the month (“December 2026” to “January 2027”), a tap lists the day (4 events); each ticks its step
+ok   Pixel 7: Calendar (calendar-more): a tap on a busy day opens a bottom panel (items 44 px high), a tap on an item picks it; each ticks its step
+ok   Pixel 7: Calendar (calendar-and-timeline): the calendar and the timeline stack, a tap in the calendar selects in both
+ok   Pixel 7: Calendar (calendar-list): rows 52 px high, a tap selects, a swipe goes on (“7 to 13 December 2026” to “14 to 20 December 2026”); each ticks its step
+ok   Pixel 7: Calendar (calendar-year): days 50 px, a held drag picks days, a swipe goes from 2026 to 2027, a tap opens the day (day); each ticks its step
+ok   Pixel 7: Calendar (calendar-resources): Ana, Ben; a held drag into the other column, a held draw and Undo tick the steps; a swipe shows Chen, Dana
+ok   Pixel 7: Calendar (calendar-resources) at 316 px: two columns of 119 px (Ana | Ben); a held drag moves an event into the other one and ticks the step
+ok   Pixel 7: Calendar (calendar-days): a swipe goes from “10 to 12 December 2026” to “13 to 15 December 2026”, a held drag moves an event, Undo; each ticks its step
+ok   Pixel 7: Calendar (calendar-weeks): a swipe goes from “7 to 20 December 2026” to “21 December 2026 to 3 January 2027”, a tap lists a day, a held drag across two empty days adds an event; each ticks its step
+ok   Pixel 7: Calendar (calendar-sync): a swipe on the timeline takes the calendar from “10 to 12 December 2026” to “13 to 15 December 2026”, taps on ‹ take it to “4 to 6 December 2026” and the timeline back (3814 to 2683 px); each ticks its step
+ok   Pixel 7: Calendar (calendar-print): Week, Portrait, Print tick all three, the page preview fits the screen
+ok   Pixel 7: Calendar (calendar-timeline-drag): a held bar dragged up into the calendar (Thu 10 Dec 11:00 – 13:00 to Thu 10 Dec 12:15 – 14:15), a held block dragged down onto its row of the timeline (Thu 10 Dec 12:15 – 14:15 to Thu 10 Dec 11:45 – 13:45), Undo; each ticks its step
+ok   Pixel 7: Assistant (assistant-ask): a tap on Ask lists 2 results (44 px high), a tap on one selects it, Another question asks again; each ticks its step
+ok   Pixel 7: Assistant (assistant-load): a range, a conflict and a person tapped tick the three steps
+ok   Pixel 7: Assistant (assistant-free): two people and a length give 8 slots, a tap on one shows it as a band; each ticks its step
+ok   Pixel 7: Assistant (assistant-explain): a tapped bar is explained in 7 facts, a tap on a fact that names another event goes to it; each ticks its step
+ok   Pixel 7: Assistant (assistant-preview): Propose a fix draws 1 ghosts, Accept applies them, Undo takes it back; each ticks its step
+ok   Pixel 7: Assistant (assistant-preview, 0.9.1): taps add a year of work and level the whole plan (2 ghosts near the screen); a tap on Accept applies it
+ok   Pixel 7: Assistant (assistant-tools): propose_move then accept_proposal by touch answers “waiting_for_person”; each ticks its step
+ok   Pixel 7: My schedule (my-day): a tap on next up opens a bottom sheet (buttons 44 px), Start marks it started, the Week tab (52 px) opens; each ticks its step
+ok   Pixel 7: My schedule (my-week): a tap picks a day, a swipe moves the strip a week on (2026-12-07 to 2026-12-14), 3 days shows the calendar's grid; each ticks its step
+ok   Pixel 7: My schedule (my-progress): Start, Done and Undo by touch tick the three steps
+ok   Pixel 7: My schedule (my-swap): ask, the planner's answer, ask again, by touch; each ticks its step
+ok   Pixel 7: My schedule (my-time-off): the form, Send and the planner's Approve by touch (“0 waiting · 2 approved”); each ticks its step
+ok   Pixel 7: My schedule (my-changes): Got it, the planner's move and Mark all seen by touch; each ticks its step
+ok   Pixel 7: the played steps raise no errors
+
+156 of 156 phone checks passed (121 demos)

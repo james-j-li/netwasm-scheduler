@@ -928,7 +928,7 @@ public sealed partial class CalendarModel
             var hidden = count[d] - shown[d];
             if (hidden > 0)
             {
-                var label = Fill(CalendarText.More, TimeText.Int(hidden));
+                var label = Count(CalendarText.More, hidden);
                 more.Add(Keep(_cells, _nextCells, "m" + TimeText.Int(row) + "|" + TimeText.Int(d) + "|" + TimeText.Int(hidden) + "|" + TimeText.Int(colW) + "|" + TimeText.Int(y0) + "|" + label, k => new MonthCell(k)
                 {
                     Index = dayBase + d, Row = row, Column = d, Date = days[dayBase + d], More = hidden, Count = count[d], Label = label,

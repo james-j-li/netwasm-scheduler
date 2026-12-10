@@ -72,6 +72,10 @@ public sealed class Proposal : AssistantResult
     // The edits, as inputs: applied to the copy to work the proposal out, and to the schedule (in one batch) to accept it.
     internal List<Action<EditHistory>> Steps { get; } = new();
 
+    // 0.9.1: for a levelling, the inputs it gave the events it delayed on the copy: accepted on the same revision, they are set
+    // in one propagation (fast) instead of levelling the whole schedule again.
+    internal IReadOnlyList<(int EventId, EventInputs After)>? Levelled { get; set; }
+
     /// <summary>A key a host or a model names it by ("p1", "p2"...).</summary>
     public string Id { get; internal set; } = "";
 

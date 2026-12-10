@@ -723,6 +723,12 @@ if (process.env.PHONE) {
     await open('languages');
     await button('language', 'Deutsch');
     check(await tick(1), `${tag} Time and language (languages): Deutsch ticks its step`);
+    await open('plural-forms');
+    await button('count', '1');
+    const pfP1 = await tick(1);
+    await button('language', 'العربية');
+    await button('count', '2');
+    check(pfP1 && await tick(2), `${tag} Time and language (plural-forms): 1 and then Arabic's 2 tapped tick their steps`);
     await open('first-day-and-clock');
     await button('week-starts', 'Sunday');
     check(await tick(1), `${tag} Time and language (first-day-and-clock): Sunday ticks its step`);
@@ -873,7 +879,7 @@ if (process.env.PHONE) {
     await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
     await wait(150);
     const rpNames0 = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .cal-resname')].map((x) => x.textContent));
-    const rpBlock = await page.evaluate(() => (() => {
+    const rpFind = () => page.evaluate(() => (() => {
       const g = document.querySelector('[data-demo-box] .cal-grid');
       const sc = g.closest('.cal-scroll').getBoundingClientRect(), w = +g.dataset.colW;
       const b = [...document.querySelectorAll('[data-demo-box] .cal-block')].find((x) => { const r = x.getBoundingClientRect(); return r.height >= 20 && r.top > Math.max(sc.top, 0) + 100 && r.top + 24 < Math.min(sc.bottom, innerHeight) - 10 && +x.dataset.col < +g.dataset.cols - 1 && r.left + r.width / 2 + w < Math.min(sc.right, innerWidth) - 4; });
@@ -881,6 +887,7 @@ if (process.env.PHONE) {
       const r = b.getBoundingClientRect();
       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(12, r.height / 2)), w, id: b.dataset.id, col: +b.dataset.col };
     })());
+    const rpBlock = await rpFind();
     if (rpBlock) await press(rpBlock, [[rpBlock.x + rpBlock.w, rpBlock.y]]);
     const rpMoved = await tick(1);
     const rpFree = await page.evaluate(() => (() => {
@@ -911,6 +918,21 @@ if (process.env.PHONE) {
     const rpWide = await page.evaluate(() => document.documentElement.scrollWidth);
     check(rpNames0.length === 2 && !!rpBlock && rpMoved && !!rpFree && rpDrawn && rpUndone && rpNames1[0] !== rpNames0[0] && rpWide <= width,
       `${tag} Calendar (calendar-resources): ${rpNames0.join(', ')}; a held drag into the other column, a held draw and Undo tick the steps; a swipe shows ${rpNames1.join(', ')}`);
+    // 0.9.1: on a 316 px screen (a small phone, or a phone's split screen: the calendar 282 px wide) two narrow columns still
+    // show (from a 300 px screen), the names cut short, so that a held drag reaches the other person.
+    const rpSize = page.viewportSize();
+    await page.setViewportSize({ width: 316, height: rpSize.height });
+    await open('calendar-resources');
+    await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
+    await wait(200);
+    const rnNames = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .cal-resname')].map((x) => ({ t: x.textContent, cut: x.scrollWidth > x.clientWidth + 1 })));
+    const rnBlock = await rpFind();
+    if (rnBlock) await press(rnBlock, [[rnBlock.x + rnBlock.w, rnBlock.y]]);
+    const rnMoved = await tick(1);
+    const rnWide = await page.evaluate(() => document.documentElement.scrollWidth);
+    await page.setViewportSize(rpSize);
+    check(rnNames.length === 2 && !!rnBlock && rnBlock.w >= 110 && rnMoved && rnWide <= 316,
+      `${tag} Calendar (calendar-resources) at 316 px: two columns of ${rnBlock?.w} px (${rnNames.map((n) => n.t + (n.cut ? ', cut' : '')).join(' | ')}); a held drag moves an event into the other one and ticks the step`);
     await open('calendar-days');
     await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
     await wait(150);
@@ -1072,6 +1094,14 @@ if (process.env.PHONE) {
     await button('undo');
     check(pvG > 0 && pvG2 === 0 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
       `${tag} Assistant (assistant-preview): Propose a fix draws ${pvG} ghosts, Accept applies them, Undo takes it back; each ticks its step`);
+    // 0.9.1: by touch, a year of work added and the whole plan levelled a slice a frame, then accepted.
+    await button('add-a-year-of-work'); await settle();
+    await button('level-the-whole-plan');
+    const lwG = await page.waitForFunction(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => 0);
+    await button('accept'); await settle();
+    const lwG2 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length);
+    check(lwG > 0 && lwG2 === 0 && await wide() <= width,
+      `${tag} Assistant (assistant-preview, 0.9.1): taps add a year of work and level the whole plan (${lwG} ghosts near the screen); a tap on Accept applies it`);
     await open('assistant-tools');
     await tapOn('[data-result="tpropose_move"]'); await button('run');
     await tapOn('[data-result="taccept_proposal"]'); await button('run');
@@ -1842,7 +1872,20 @@ for (let i = 0; i < 30 && !(await done(3)); i++) {
   await scrollBy(2500, 250);
   heldMax = Math.max(heldMax, await page.evaluate(() => Number((document.querySelector('#g-notes')?.textContent.match(/([\d,]+) events held/)?.[1] ?? '0').replace(/,/g, ''))));
 }
-check(shimmer > 0 && ll1 && ll2 && await tick(3) && heldMax <= 160, `Sources (lazy-loading): the header shimmers (${shimmer} bands), a slow load lands, far on the first weeks are dropped and at most ${heldMax} of 160 are held`);
+// 0.9.1: back at the start, the far weeks are dropped in turn and the end flag comes back with them (it stayed at the
+// farthest point before).
+const flagX = () => page.evaluate(() => Number((document.querySelector('[data-demo-box] .tl-flag.end')?.style.transform.match(/translateX\((-?[\d.]+)px/) ?? [])[1] ?? NaN));
+// On far enough that the first weeks were let go whatever the step above needed (a return to the start must load them again).
+for (let i = 0; i < 12; i++) await scrollBy(2500, 250);
+const llFar = await flagX();
+let llBack = llFar;
+for (let i = 0; i < 40 && !(llBack < llFar); i++) {
+  await page.evaluate(() => { document.querySelector('[data-demo-box] .tl-viewport').scrollLeft = 0; });
+  await page.waitForTimeout(150);
+  llBack = await flagX();
+}
+check(shimmer > 0 && ll1 && ll2 && await tick(3) && heldMax <= 160 && llBack < llFar,
+  `Sources (lazy-loading): the header shimmers (${shimmer} bands), a slow load lands, far on the first weeks are dropped and at most ${heldMax} of 160 are held; back at the start the far weeks go and the end flag comes back (${llFar} to ${llBack} px)`);
 // Sources (load-retry): the server goes down after its first answer; a scroll fails; server on and Retry; a scroll loads.
 await open('load-retry');
 await scrollBy(2500, 600);
@@ -2068,6 +2111,44 @@ if (shots) {
 check(printOne === 1 && printTwo.length === 2 && printTwo[1] === 'Page 2 of 2' && pp1 && pp2 && /portrait/.test(printLog) && printed.calls === 1 && printed.pages >= 2 && printed.style && await tick(3),
   `Import and export (print-pdf): 1 page, then 2 wide (${printTwo.join(', ')}), Portrait (“${printLog.split(';')[0]}”), Print lays ${printed.pages} pages out and opens the dialog`);
 
+// 0.9.1: right to left out of the timeline: the minimap's word, the PNG and the print pages in Arabic. The picture is
+// mirrored (the names column, blank in the header row, on the right; the time header on the left), its alternative text
+// and the page words are Arabic, read from the model as it is the moment SetLocale returns (no wait for the page).
+await page.click('[data-control="language"] [data-option="العربية"]').catch(() => {});
+await settle();
+const printAr = await page.evaluate(() => { const p = document.querySelector('#demo-preview .tl-print-page'); return { dir: p?.dir, foot: p?.querySelector('.tl-print-foot')?.textContent ?? '', title: p?.querySelector('.tl-print-title')?.getBoundingClientRect(), strong: p?.querySelector('.tl-print-title strong')?.getBoundingClientRect() }; });
+await open('export-png');
+await page.click('[data-control="range"] [data-option="On screen"]').catch(() => {});
+await page.click('[data-control="scale"] [data-option="1x"]').catch(() => {});
+await page.click('[data-control="language"] [data-option="العربية"]').catch(() => {});
+await page.waitForTimeout(400);
+const pngAr = await page.evaluate(async () => {
+  const img = document.querySelector('#demo-preview img');
+  if (!img) return null;
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  // Pixels (text, tick lines) unlike the band's own background in the header's first and last 100 pixels, in either theme.
+  const ink = (x) => { const d = ctx.getImageData(x, 4, 100, 36).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 90) n++; return n; };
+  return { alt: img.alt, n: document.querySelectorAll('#demo-preview img').length, left: ink(0), right: ink(c.width - 100) };
+});
+await open('minimap');
+await page.click('[data-control="language"] [data-option="العربية"]').catch(() => {});
+await settle();
+const mmAr = await page.evaluate(() => {
+  const corner = [...document.querySelectorAll('[data-demo-box] .tl-minimap-row .tl-foot-corner')][0];
+  if (!corner) return null;
+  const range = document.createRange(); range.selectNodeContents(corner);
+  const t = range.getBoundingClientRect(), b = corner.getBoundingClientRect(), box = document.querySelector('[data-demo-box] .tl-viewport').getBoundingClientRect();
+  return { mid: Math.abs((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2), toEdge: box.right - t.right, word: corner.textContent };
+});
+check(printAr.dir === 'rtl' && /^الصفحة/.test(printAr.foot) && printAr.strong && printAr.strong.right > printAr.title.right - 4
+  && pngAr && pngAr.n === 1 && !/[A-Za-z]/.test(pngAr.alt) && pngAr.right === 0 && pngAr.left > 20
+  && mmAr && mmAr.mid < 4 && mmAr.toEdge < 40,
+  `0.9.1 right to left: print pages in Arabic (dir ${printAr.dir}, “${printAr.foot}”, the title on the right), the PNG mirrored (header ink ${pngAr?.left} left, ${pngAr?.right} right, alt “${pngAr?.alt}”), the minimap's “${mmAr?.word}” centred (${mmAr?.mid?.toFixed(1)} px off) by the right edge (${mmAr?.toEdge?.toFixed(0)} px)`);
+
 // ---- in-app navigation: Next, the rail, Back ---------------------------------------------------------
 // ---- 0.7.0 part 3: repeating ------------------------------------------------------------------------------------
 const repLog = () => page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
@@ -2238,6 +2319,24 @@ if (lgBar) { await page.mouse.move(lgBar.x, lgBar.y); await page.waitForTimeout(
 const lgCard = await page.evaluate(() => document.querySelector('[data-demo-box] .tl-card')?.innerText ?? '');
 check(lg1 && /Mo \d+\./.test(lgDe.head) && /RESSOURCE|Ressource/i.test(lgDe.corner) && /Zeilen/.test(lgDe.corner) && lg2 && /\d+日\(月\)/.test(lgJa) && /作業 .* 時間|マイルストーン/.test(lgCard) && await tick(3),
   `Time and language (languages): Deutsch (${lgDe.head.split(',').slice(0, 2).join(', ')}), 日本語 (${lgJa.split(',').slice(0, 2).join(', ')}) and a card in Japanese (“${lgCard.split('\n').slice(-1)[0]}”)`);
+// 0.9.1: Plural forms (plural-forms): 1 in the singular; Arabic's form for two, and another for eleven; the log's seven counts.
+await open('plural-forms');
+await page.click('[data-control="count"] [data-option="1"]').catch(() => {});
+await settle();
+const pf1 = await tick(1);
+const pfOne = await notesText();
+await page.click('[data-control="language"] [data-option="العربية"]').catch(() => {});
+await page.click('[data-control="count"] [data-option="2"]').catch(() => {});
+await settle();
+const pf2 = await tick(2);
+const pfTwo = await notesText();
+await page.click('[data-control="count"] [data-option="11"]').catch(() => {});
+await settle();
+const pf3 = await tick(3);
+const pfLog = (await logText()).split('\n');
+const pfForms = new Set(pfLog.slice(1).map((l) => l.replace(/[\d٠-٩,.]+/g, '#')));
+check(pf1 && pfOne === '1 row · 1 day' && pf2 && pf3 && !/[A-Za-z]/.test(pfTwo) && pfLog.length === 8 && pfForms.size >= 4,
+  `Time and language (plural-forms): “${pfOne}”; in Arabic “${pfTwo}”; the seven counts take ${pfForms.size} forms (${pfLog.slice(1, 4).join(' / ')} ...)`);
 // First day and clock (first-day-and-clock): Sunday starts the weeks; 12 hours; the card reads AM and PM.
 await open('first-day-and-clock');
 await page.click('[data-control="week-starts"] [data-option="Sunday"]').catch(() => {});
@@ -2798,6 +2897,40 @@ await page.click('[data-control="undo"]'); await settle();
 const pvUndone = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.style.left + b.style.top).join());
 check(pv.ghosts > 0 && pv.bars === pvBefore && pvAfter !== pvBefore && pvUndone === pvBefore && await tick(1) && await tick(2) && await tick(3),
   `Assistant (assistant-preview): “${pv.notes.slice(0, 60)}”: ${pv.ghosts} ghosts and nothing moved; Accept moves, one Undo puts all back; each ticks its step`);
+// 0.9.1: a large proposal a slice a frame (ProposeLevelAsync): a year of work added (2,000 events); Level the whole plan
+// cancelled a frame after it starts leaves nothing drawn or changed; run to the end it shows a thin progress line on the way
+// and ends in ghosts; Accept moves the bars, one Undo puts them back.
+await page.click('[data-control="add-a-year-of-work"]'); await settle();
+const lwBefore = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.dataset.id + b.style.left + b.style.top).join());
+const lwCancel = await page.evaluate(() => new Promise((done) => {
+  document.querySelector('[data-control="level-the-whole-plan"]').click();
+  requestAnimationFrame(() => {
+    const c = document.querySelector('[data-control="cancel"]');
+    const enabled = !!c && !c.disabled;
+    c?.click();
+    setTimeout(() => done({ enabled, ghosts: document.querySelectorAll('[data-demo-box] .asst-ghost').length, level: !document.querySelector('[data-control="level-the-whole-plan"]').disabled }), 400);
+  });
+}));
+const lw = await page.evaluate(() => new Promise((done) => {
+  const box = document.querySelector('[data-demo-box]');
+  let line = 0, frames = 0;
+  document.querySelector('[data-control="level-the-whole-plan"]').click();
+  const look = () => {
+    frames++;
+    if ((parseFloat(getComputedStyle(box, '::after').width) || 0) > 0) line++;
+    const ghosts = document.querySelectorAll('[data-demo-box] .asst-ghost').length;
+    if (ghosts > 0 || frames > 900) done({ line, frames, ghosts, notes: document.querySelector('#g-notes').textContent });
+    else requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}));
+await settle();
+await page.click('[data-control="accept"]'); await settle();
+const lwAfter = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.dataset.id + b.style.left + b.style.top).join());
+await page.click('[data-control="undo"]'); await settle();
+const lwUndone = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.dataset.id + b.style.left + b.style.top).join());
+check(lwCancel.enabled && lwCancel.ghosts === 0 && lwCancel.level && lw.line > 0 && lw.ghosts > 0 && /^Level/.test(lw.notes) && lwAfter !== lwBefore && lwUndone === lwBefore,
+  `Assistant (assistant-preview, 0.9.1): with a year of work added, Level the whole plan cancelled a frame in draws nothing; run to the end it shows its progress line in ${lw.line} of ${lw.frames} frames and ends in ${lw.ghosts} ghosts (“${lw.notes.slice(0, 50)}”); Accept moves the bars, one Undo puts them back`);
 await open('assistant-tools');
 const tlN = await page.evaluate(() => document.querySelectorAll('.g-result').length);
 await page.click('[data-result="tfind_events"]'); await page.click('[data-control="run"]'); await settle();
@@ -2923,7 +3056,10 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // 0.9.0: 4,267 KB (120 demos: Scheduling.Assistant (queries, proposals with preview ghosts, the 19 tools and their own small
 // JSON) and Scheduling.MySchedule (today, week and month, actions, changes since, time off), their words in ten languages,
 // the twelve demos and the ?bench=assistant and ?bench=my pages), plus 1%. The performance demo references neither.
-const GALLERY_BUDGET_KB = 4310;
+// 0.9.1: 4,386 KB (121 demos: the assistant's proposals and the engine's copy, scheduling and levelling a slice a frame (as
+// iterators: about 78 KB of the 119 KB added), the plural forms of the count words in eleven languages, the Plural forms
+// demo and the Language choices of three export demos), plus 1%. The performance demo carries none of the slicing.
+const GALLERY_BUDGET_KB = 4430;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

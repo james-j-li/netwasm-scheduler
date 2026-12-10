@@ -590,6 +590,29 @@ public sealed class EditHistory
         return result;
     }
 
+    /// <summary>
+    /// 0.9.1: the inputs a levelling worked out on a copy of this schedule (made at its present revision), set here in one
+    /// propagation rather than levelling again; remembered as one edit whose undo is incremental too.
+    /// </summary>
+    internal IReadOnlyCollection<int> SetLevelled(IReadOnlyList<(int EventId, EventInputs After)> afters, string label)
+    {
+        var changes = new List<(int, Inputs, Inputs)>(afters.Count);
+        foreach (var (id, after) in afters)
+        {
+            changes.Add((id, Inputs.Of(Schedule.Events[id]), after));
+        }
+
+        if (changes.Count == 0)
+        {
+            return Array.Empty<int>();
+        }
+
+        var edit = new Many(label, changes);
+        var changed = ApplyMany(edit, undoing: false);
+        Push(edit);
+        return changed;
+    }
+
     /// <summary>Puts back what the last edit (or batch) replaced. Returns the events that changed (empty if nothing to undo).</summary>
     public IReadOnlyCollection<int> Undo() => Step(_undo, _redo, undoing: true);
 

@@ -49,7 +49,7 @@ public sealed partial class ScheduleAssistant
         var result = new FreeTimeResult { Slots = slots, ResourceIds = ids };
         result.Summary = slots.Count == 0 ? F(AssistantText.FreeNone, Len(query.Duration))
             : slots.Count == 1 ? F(AssistantText.FreeOne, Span(slots[0].Start, slots[0].End))
-            : F(AssistantText.FreeMany, TimeText.Int(slots.Count), Len(query.Duration), Span(slots[0].Start, slots[0].End));
+            : P(AssistantText.FreeMany, slots.Count, TimeText.Int(slots.Count), Len(query.Duration), Span(slots[0].Start, slots[0].End));
         return result;
     }
 
@@ -340,7 +340,7 @@ public sealed partial class ScheduleAssistant
             ResourceIds = list.Where(c => c.ResourceId is not null).Select(c => c.ResourceId!.Value).Distinct().ToArray(),
         };
         result.Summary = list.Count == 0 ? W(AssistantText.NoConflicts)
-            : F(AssistantText.ConflictsCount, TimeText.Thousands(list.Count)) + ": " + list[0].Reason;
+            : P(AssistantText.ConflictsCount, list.Count, TimeText.Thousands(list.Count)) + ": " + list[0].Reason;
         return result;
     }
 
@@ -351,12 +351,30 @@ public sealed partial class ScheduleAssistant
     // Every conflict, worked out once per revision (and language).
     private List<ScheduleConflict> AllConflicts()
     {
-        if (_conflicts is not null && _conflictRevision == Schedule.Revision && ReferenceEquals(_conflictLocale, Locale))
+        if (!ConflictsCurrent())
         {
-            return _conflicts;
+            foreach (var _ in ConflictSteps())
+            {
+            }
+        }
+
+        return _conflicts!;
+    }
+
+    private bool ConflictsCurrent() => _conflicts is not null && _conflictRevision == Schedule.Revision && ReferenceEquals(_conflictLocale, Locale);
+
+    // 0.9.1: AllConflicts a piece at a time (a proposal worked out a slice a frame), pausing every few hundred events.
+    internal IEnumerable<double> ConflictSteps()
+    {
+        if (ConflictsCurrent())
+        {
+            yield break;
         }
 
         var list = new List<ScheduleConflict>();
+        var rows = Schedule.Resources.Count;
+        var seen = 0;
+        var listed = 0;
 
         // Overlaps, per resource: a sweep over the busy pieces of the events on it.
         var found = new List<ScheduledEvent>();
@@ -369,6 +387,15 @@ public sealed partial class ScheduleAssistant
 
             found.Clear();
             var on = Schedule.EventsOn(r);
+            // Each conflict found costs its sentence (names, times): counted as eight events.
+            seen += on.Count + 8 * (list.Count - listed);
+            listed = list.Count;
+            if (seen >= 512)
+            {
+                seen = 0;
+                yield return 0.4 * r / rows;
+            }
+
             foreach (var e in on)
             {
                 if (!e.IsMilestone && e.ConflictOn(r))
@@ -394,8 +421,19 @@ public sealed partial class ScheduleAssistant
             }
         }
 
-        foreach (var e in Schedule.Events)
+        var events = Schedule.Events;
+        var count = events.Count;
+        for (var n = 0; n < count; n++)
         {
+            var e = events[n];
+            seen += 1 + 8 * (list.Count - listed);
+            listed = list.Count;
+            if (seen >= 512)
+            {
+                seen = 0;
+                yield return 0.4 + 0.5 * n / count;
+            }
+
             if (e.IsRemoved)
             {
                 continue;
@@ -435,11 +473,12 @@ public sealed partial class ScheduleAssistant
             }
         }
 
+        yield return 0.9;
         list.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : string.CompareOrdinal(a.Key, b.Key));
+        yield return 0.95;
         _conflicts = list;
         _conflictRevision = Schedule.Revision;
         _conflictLocale = Locale;
-        return list;
     }
 
     internal bool OutsideValid(DateTime s, DateTime e) =>
@@ -523,7 +562,7 @@ public sealed partial class ScheduleAssistant
         };
         result.ResourceIds = chain.Select(c => Schedule.Events[c.EventId].ResourceId).Distinct().ToArray();
         result.Summary = chain.Count == 0 ? W(AssistantText.NoCritical)
-            : F(AssistantText.CriticalLine, TimeText.Thousands(chain.Count), When(Schedule.ProjectEnd));
+            : P(AssistantText.CriticalLine, chain.Count, TimeText.Thousands(chain.Count), When(Schedule.ProjectEnd));
         return result;
     }
 
@@ -557,7 +596,7 @@ public sealed partial class ScheduleAssistant
             ResourceIds = changes.Select(c => (c.After ?? c.Before)!.Value.ResourceId).Distinct().ToArray(),
         };
         result.Summary = changes.Count == 0 ? W(AssistantText.NothingChanged)
-            : F(AssistantText.ChangedCount, TimeText.Thousands(changes.Count)) + ": " + changes[0].Text;
+            : P(AssistantText.ChangedCount, changes.Count, TimeText.Thousands(changes.Count)) + ": " + changes[0].Text;
         return result;
     }
 

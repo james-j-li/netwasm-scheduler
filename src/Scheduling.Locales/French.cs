@@ -11,8 +11,8 @@ internal static class FrenchWords
         DayOfWeek.Monday, true,
         """
         Ressource
-        {0} lignes
-        {0} sur {1} lignes
+        {0} ligne|{0} lignes
+        {0} sur {1} ligne|{0} sur {1} lignes
         Semaine du {0}
         S
         T
@@ -31,7 +31,7 @@ internal static class FrenchWords
         Faites glisser pour régler l’avancement
         {0} h
         {0} min
-        {0} jours
+        {0} jour|{0} jours
         Pas avant {0}
         Fixer au {0}
         Début {0}, même fin
@@ -271,7 +271,7 @@ internal static class FrenchWords
         Nouvel événement
         Page {0} sur {1}
         Toute la journée
-        +{0} autres
+        +{0} autre|+{0} autres
         Semaine
         Jour
         Mois
@@ -289,7 +289,7 @@ internal static class FrenchWords
         Événements du {0}
         Fermer
         Aucun événement
-        {0} événements
+        {0} événement|{0} événements
         calendrier
         Les flèches changent de jour et d’heure, Entrée ajoute ou ouvre, Page précédente et Page suivante reculent et avancent
         Liste
@@ -304,29 +304,29 @@ internal static class FrenchWords
         Moins
         Plus
         Les flèches changent de jour, Entrée ouvre le jour, Page préc. et Page suiv. changent d’année
-        {0} jours
-        {0} semaines
+        {0} jour|{0} jours
+        {0} semaine|{0} semaines
         Aucun événement ne correspond
         Un événement : {0}
-        {0} événements
+        {0} événement|{0} événements
         Aucun temps libre de {0} ou plus
         Un créneau libre : {0}
-        {0} créneaux libres de {1} ou plus, le premier {2}
+        {0} créneau libre de {1} ou plus : {2}|{0} créneaux libres de {1} ou plus, le premier {2}
         {0} h réservées sur {1} h ({2} %)
         En surcharge : {0} (jusqu’à {1} jours)
         Personne n’est en surcharge
         Aucun conflit
-        {0} conflits
+        {0} conflit|{0} conflits
         « {0} » et « {1} » se chevauchent sur {2}
         « {0} » commence avant que « {1} » le permette, de {2}
         « {0} » finit {1}, après son échéance {2}
         « {0} » ne peut pas respecter sa règle de date : {1}
         « {0} » est hors des dates permises
         « {0} » est hors de sa zone permise
-        {0} événements sur le chemin critique ; le projet finit {1}
+        {0} événement sur le chemin critique ; le projet finit {1}|{0} événements sur le chemin critique ; le projet finit {1}
         Aucun chemin critique
         Rien n’a changé
-        {0} événements ont changé
+        {0} événement a changé|{0} événements ont changé
         ajouté
         supprimé
         déplacé depuis {0}
@@ -358,11 +358,11 @@ internal static class FrenchWords
         Faire durer « {0} » {1}
         Ajouter « {0} » pour {1} le {2}
         Supprimer « {0} »
-        Niveler {0} événements
+        Niveler {0} événement|Niveler {0} événements
         Déplacer « {0} » dans le temps libre du {1}
-        {0} autres événements bougent avec lui
-        résout {0} conflits
-        crée {0} nouveaux conflits
+        {0} autre événement bouge avec lui|{0} autres événements bougent avec lui
+        résout {0} conflit|résout {0} conflits
+        crée {0} nouveau conflit|crée {0} nouveaux conflits
         Impossible : {0}
         le planning est en lecture seule
         « {0} » est verrouillé
@@ -416,7 +416,7 @@ internal static class FrenchWords
         Avant : {0}
         Supprimé : « {0} »
         1 changement depuis votre dernière visite
-        {0} changements depuis votre dernière visite
+        {0} changement depuis votre dernière visite|{0} changements depuis votre dernière visite
         Aucun changement depuis votre dernière visite
         Tout marquer comme vu
         Tous les changements vus
@@ -441,5 +441,5 @@ internal static class FrenchWords
         {0} : {1}
         Aujourd’hui, la semaine et le mois. Balayez la bande de la semaine pour changer de semaine ; touchez un événement pour voir ce que vous pouvez faire.
         Non autorisé : « {0} »
-        """);
+        """, plurals: PluralRule.OneUpToTwo);
 }

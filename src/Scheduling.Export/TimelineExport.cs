@@ -70,7 +70,7 @@ public static partial class TimelineExport
             {
                 ExportJs.DownloadUrl(file, dataUrl);
             }
-        });
+        }, timeline.IsRtl, timeline.Locale[TimelineText.ChartPicture], timeline.Locale[TimelineText.ChartPicturePart]);
     }
 
     /// <summary>The size of the picture <see cref="Png"/> draws, in CSS pixels (times <see cref="PngOptions.Scale"/> in pixels).</summary>
@@ -121,6 +121,7 @@ public static partial class TimelineExport
             }
         }
 
+        var title = (options.Title ?? timeline.Locale[TimelineText.PrintTitle]).Replace('\t', ' ').Replace('\n', ' ');
         var sb = new StringBuilder();
         foreach (var page in layout.Pages)
         {
@@ -129,12 +130,14 @@ public static partial class TimelineExport
                 sb.Append('\f');
             }
 
-            sb.Append(TimeText.Int(page.Window.Width)).Append('\t').Append(TimeText.Int(Chart.HeightOf(timeline, page.Window))).Append('\n');
+            // 0.9.1: the page's title, its words and its direction from the model as it is now (as a calendar's page has them).
+            sb.Append(TimeText.Int(page.Window.Width)).Append('\t').Append(TimeText.Int(Chart.HeightOf(timeline, page.Window)))
+                .Append('\t').Append(title).Append('\t').Append(timeline.Locale[TimelineText.PageOf]).Append('\t').Append(timeline.IsRtl ? '1' : '0').Append('\n');
             sb.Append(Chart.Draw(timeline, page.Window));
         }
 
         var date = options.Date ?? timeline.Locale.LongDay(TimelineModel.LocalNow()) + " " + TimeText.Int(TimelineModel.LocalNow().Year);
-        ExportJs.Print(timeline.InstanceKey, layout.PageCss, layout.ContentWidth, layout.ContentHeight, layout.ChartHeight, options.Title ?? timeline.Locale[TimelineText.PrintTitle], date, sb.ToString(), options.PreviewInto ?? "");
+        ExportJs.Print(timeline.InstanceKey, layout.PageCss, layout.ContentWidth, layout.ContentHeight, layout.ChartHeight, title, date, sb.ToString(), options.PreviewInto ?? "");
         return layout;
     }
 }

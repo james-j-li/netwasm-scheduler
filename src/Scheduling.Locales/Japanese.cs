@@ -441,5 +441,5 @@ internal static class JapaneseWords
         {0}：{1}
         今日、週、月。週のバーをスワイプして週を切り替え、予定をタップするとできることが表示されます。
         許可されていません：「{0}」
-        """, dayMonth: "{m}{d}日", monthYear: "{y}年{m}", dayTick: "{d}日({w})");
+        """, dayMonth: "{m}{d}日", monthYear: "{y}年{m}", dayTick: "{d}日({w})", plurals: PluralRule.Single);
 }

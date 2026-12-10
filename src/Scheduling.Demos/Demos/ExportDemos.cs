@@ -160,7 +160,7 @@ internal static class ExportDemos
             Notes = () => told.Value.Length > 0 ? told.Value : timeline.LastAction.Value,
             Preview = selector =>
             {
-                _ = timeline.Revision.Value;
+                _ = timeline.Revision.Value + timeline.LocaleRevision.Value;
                 saving = false;
                 TimelineExport.Png(timeline, Options(download: false));
                 probe.Mark(scale.Peek() < 2 ? "drawn at 1x" : "drawn");
@@ -179,6 +179,7 @@ internal static class ExportDemos
             [
                 Kit.Choice("Scale", [("1x", 1.0), ("2x", 2.0)], () => scale.Value, v => scale.Value = v),
                 Kit.Choice("Range", [("Whole plan", false), ("On screen", true)], () => onScreen.Value, v => onScreen.Value = v),
+                Kit.Language(timeline, probe),
                 new DemoAction("Download PNG", () =>
                 {
                     saving = true;
@@ -219,7 +220,7 @@ internal static class ExportDemos
             Notes = Kit.Status(timeline),
             Preview = selector =>
             {
-                _ = timeline.Revision.Value;
+                _ = timeline.Revision.Value + timeline.LocaleRevision.Value;
                 TimelineExport.Print(timeline, Options(selector));
             },
             Log = () =>
@@ -243,6 +244,7 @@ internal static class ExportDemos
                     wide.Value = v;
                     if (v == 2) probe.Mark("two wide");                                          // snippet-hide
                 }),
+                Kit.Language(timeline, probe),
                 new DemoAction("Print or save as PDF", () => TimelineExport.Print(timeline, Options(null))),
             ],
         };

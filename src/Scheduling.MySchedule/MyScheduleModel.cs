@@ -669,7 +669,7 @@ public sealed class MyScheduleModel
     public string ChangesText()
     {
         var n = _changes.Value.Count;
-        return n == 0 ? Word(MyText.NoChanges) : n == 1 ? Word(MyText.OneChange) : Word(MyText.Changes, TimeText.Thousands(n));
+        return n == 0 ? Word(MyText.NoChanges) : n == 1 ? Word(MyText.OneChange) : TimelineLocale.Fill(Timeline.Locale.Plural(n, Word(MyText.Changes)), TimeText.Thousands(n));
     }
 
     /// <summary>Everything as it is now counts as seen (kept in the cache): the marks go.</summary>
@@ -883,7 +883,8 @@ public sealed class MyScheduleModel
             return m % 60 == 0 ? h : h + " " + TimelineLocale.Fill(l[TimelineText.Minutes], TimeText.Int(m % 60));
         }
 
-        return TimelineLocale.Fill(l[TimelineText.DaysCount], TimeText.Int((int)Math.Round(m / 1440.0)));
+        var days = (int)Math.Round(m / 1440.0);
+        return TimelineLocale.Fill(l.Plural(days, l[TimelineText.DaysCount]), TimeText.Int(days));
     }
 
     // ---- inside -----------------------------------------------------------------------------------------------------------------

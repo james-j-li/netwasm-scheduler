@@ -6,7 +6,9 @@ using Scheduling.Timeline;
 
 namespace Scheduling.Demos.Tests;
 
+// The 20,000-event runs here are timed (queries) or heavy (proposals): not side by side.
 /// <summary>0.9.0: the assistant's queries, each against a brute-force answer on random schedules.</summary>
+[Collection("assistant 20,000")]
 public class AssistantQueryTests
 {
     internal static readonly DateTime Monday = new(2027, 1, 4, 8, 0, 0);

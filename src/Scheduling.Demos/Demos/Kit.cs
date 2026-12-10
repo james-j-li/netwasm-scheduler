@@ -9,6 +9,17 @@ internal static class Kit
     /// <summary>The timeline's own status line: what the last action did, or why it was refused.</summary>
     public static Func<string> Status(TimelineModel m) => () => m.LastAction.Value;
 
+    /// <summary>
+    /// 0.9.1: English or Arabic (right to left) for a demo whose output is not the timeline itself (the minimap, the PNG,
+    /// the print pages), so that it can be seen mirrored.
+    /// </summary>
+    public static DemoChoice Language(TimelineModel m, DemoProbe? probe = null) =>
+        Choice("Language", [("English", false), ("العربية", true)], () => { _ = m.LocaleRevision.Value; return m.IsRtl; }, rtl =>
+        {
+            m.SetLocale(rtl ? Scheduling.Locales.TimelineLocales.Arabic : TimelineLocale.English);
+            if (rtl) probe?.Mark("arabic");
+        });
+
     /// <summary>A choice between named values.</summary>
     public static DemoChoice Choice<T>(string label, (string Name, T Value)[] options, Func<T> get, Action<T> set)
     {

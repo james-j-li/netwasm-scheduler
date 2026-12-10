@@ -23,7 +23,7 @@ namespace Scheduling;
 /// <para>Not thread-safe. Pure .NET with no browser in it: the same class schedules in the
 /// WebAssembly timeline and on a server, with identical results.</para>
 /// </remarks>
-public sealed class Schedule
+public sealed partial class Schedule
 {
     private readonly List<Resource> _resources = new();
     private int _removedResources;
@@ -410,6 +410,58 @@ public sealed class Schedule
         return changed;
     }
 
+    // 0.9.1: RemoveEventCore without its Propagate, for Unload: what the event touched is added to the lists, and Unload places
+    // what is left once, not once an event (which re-sorted a row for each). Kept in step with RemoveEventCore by hand: sharing
+    // it would grow every app that removes events (the performance demo by 154 bytes) for a loader's sake.
+    private void Detach(int eventId, List<int> successors, List<int> predecessors, HashSet<int> rows, HashSet<int> resources, HashSet<int> changed)
+    {
+        var e = _events[eventId];
+        TouchEvent(eventId);
+        TouchDependenciesOf(eventId);
+        foreach (var d in _successors[eventId])
+        {
+            _predecessors[d.To].RemoveAll(p => p.From == eventId);
+            successors.Add(d.To);
+        }
+
+        foreach (var d in _predecessors[eventId])
+        {
+            _successors[d.From].RemoveAll(x => x.To == eventId);
+            predecessors.Add(d.From);
+        }
+
+        _dependencyCount -= _successors[eventId].Count + _predecessors[eventId].Count;
+        _successors[eventId].Clear();
+        _predecessors[eventId].Clear();
+        // Fewer edges: the order stays valid, so it is kept.
+
+        rows.Clear();
+        AddRows(rows, e);
+        foreach (var r in rows)
+        {
+            _byResource[r].Remove(e);
+            resources.Add(r);
+        }
+
+        if (e.Conflict)
+        {
+            e.Conflict = false;
+            ConflictCount--;
+        }
+
+        e.PrimaryConflict = false;
+        if (e.ExtraConflict is { } flags)
+        {
+            Array.Clear(flags, 0, flags.Length);
+        }
+
+        e.IsRemoved = true;
+        e.Critical = false;
+        e.Lane = 0;
+        _removedCount++;
+        changed.Add(eventId);
+    }
+
     /// <summary>
     /// 0.7.0 part 2: adds an event as <see cref="AddEvent"/> does, in a slot that <see cref="Unload"/> gave up when there is
     /// one (a new event under a reused id), so that a loader that keeps loading and dropping data keeps its memory bounded.
@@ -497,6 +549,10 @@ public sealed class Schedule
         try
         {
             _free ??= new List<int>();
+            var successors = new List<int>();
+            var predecessors = new List<int>();
+            var resources = new HashSet<int>();
+            var rows = new HashSet<int>();
             foreach (var id in eventIds)
             {
                 if ((uint)id >= (uint)_events.Count || _events[id].IsRemoved)
@@ -504,8 +560,20 @@ public sealed class Schedule
                     continue;
                 }
 
-                changed.UnionWith(RemoveEventCore(id));
+                // 0.9.1: while loading, the end only grows (Propagate): letting go of the last event (or the first) leaves
+                // it to be found again, once, when the load closes.
+                var e = _events[id];
+                _endsStale |= _loadDepth > 0 && (e.EarlyEnd >= ProjectEnd || e.EarlyStart <= FirstStart);
+                Detach(id, successors, predecessors, rows, resources, changed);
                 _free.Add(id);
+            }
+
+            // 0.9.1: what is left is placed once, and each row sorted and checked once (it was once an event).
+            successors.RemoveAll(id => _events[id].IsRemoved);
+            predecessors.RemoveAll(id => _events[id].IsRemoved);
+            if (changed.Count > 0)
+            {
+                Propagate(successors, changed, resources, predecessors);
             }
         }
         finally
@@ -540,6 +608,12 @@ public sealed class Schedule
         {
             if (_loadDepth == 1)
             {
+                if (_endsStale)
+                {
+                    _endsStale = false;
+                    RecomputeProjectEnd();
+                }
+
                 // Still loading while the set is built, so it is marked as a load.
                 EndChanges();
             }
@@ -551,6 +625,7 @@ public sealed class Schedule
     }
 
     private int _loadDepth;
+    private bool _endsStale;
 
     /// <summary>0.7.0 part 2: whether a <see cref="BeginLoad"/> is open.</summary>
     public bool IsLoading => _loadDepth > 0;

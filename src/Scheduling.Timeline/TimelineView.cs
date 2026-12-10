@@ -473,7 +473,7 @@ public sealed class TimelineView(TimelineModel model) : Component
     }
 
     private string Slack(TimeSpan slack) => slack.TotalHours >= 24
-        ? model.F(TimelineText.DaysCount, TimeText.Num(slack.TotalDays, 1))
+        ? model.P(TimelineText.DaysCount, Math.Round(slack.TotalDays * 10) / 10, TimeText.Num(slack.TotalDays, 1))
         : model.F(TimelineText.Hours, TimeText.Num(slack.TotalHours, 1));
 
     /// <summary>The grid's widths, for the stylesheet: the pane, and each column (--tl-col-0, --tl-col-1, ...).</summary>
