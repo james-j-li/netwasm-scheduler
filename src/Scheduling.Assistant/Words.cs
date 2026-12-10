@@ -14,7 +14,10 @@ internal static class Words
     internal static int LatinLength => Latin.Length;
 
     /// <summary>Lower case, accents off, every run of other characters one space, with a space before and after.</summary>
-    public static string Fold(string? text)
+    public static string Fold(string? text) => Fold(text, false);
+
+    /// <summary><see cref="Fold(string)"/>; with <paramref name="numbers"/>, ':' and '.' between digits stay ("10:30", "1.5").</summary>
+    public static string Fold(string? text, bool numbers)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -24,9 +27,10 @@ internal static class Words
         var b = new char[text!.Length + 2];
         var n = 0;
         b[n++] = ' ';
-        foreach (var ch in text)
+        for (var i = 0; i < text.Length; i++)
         {
-            var c = Letter(ch);
+            var ch = text[i];
+            var c = numbers && ch is ':' or '.' && i > 0 && i + 1 < text.Length && char.IsDigit(text[i - 1]) && char.IsDigit(text[i + 1]) ? ch : Letter(ch);
             if (c == '\0')
             {
                 if (b[n - 1] != ' ')
