@@ -292,5 +292,19 @@ internal static class ItalianWords
         {0} eventi
         calendario
         Le frecce cambiano giorno e ora, Invio aggiunge o apre, Pagina su e Pagina giù vanno indietro e avanti
+        Elenco
+        Oggi
+        Domani
+        Giorno {0} di {1}
+        Dalle {0}
+        Fino alle {0}
+        Su e giù passano da un impegno all’altro, Invio ne apre uno, Pag su e Pag giù vanno indietro e avanti
+        Anno
+        {0}: {1}, {2}
+        Meno
+        Più
+        Le frecce cambiano giorno, Invio apre il giorno, Pag su e Pag giù cambiano anno
+        {0} giorni
+        {0} settimane
         """);
 }

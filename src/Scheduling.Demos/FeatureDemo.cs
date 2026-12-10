@@ -186,6 +186,9 @@ public sealed class DemoInstance(Schedule schedule, TimelineModel model)
     /// <summary>0.8.0: with <see cref="Calendars"/>, the timeline (<see cref="Model"/>) beside them as well (stacked on a phone).</summary>
     public bool CalendarWithTimeline { get; init; }
 
+    /// <summary>0.8.0 part 2: the views the host's switcher offers over the calendars (null: day, week and month).</summary>
+    public IReadOnlyList<CalendarViewKind>? CalendarViews { get; init; }
+
     /// <summary>The selector of the host's preview box (<see cref="Preview"/>).</summary>
     public const string PreviewSelector = "#demo-preview";
 

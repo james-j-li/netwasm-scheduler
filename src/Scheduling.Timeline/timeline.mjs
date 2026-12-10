@@ -1672,7 +1672,15 @@ export function afterPaint(cmd) {
 }
 
 export function scrollTo(left, top, smooth) {
-  current?.scrollTo({ left, top, behavior: smooth && !still() ? "smooth" : "instant" });
+  const v = current;
+  if (!v) return;
+  // 0.8.0 part 2: asked before the content has its width (a sync placing a timeline as it mounts), the browser would stop
+  // short at 0: try again once it is laid out.
+  if (left > v.scrollWidth - v.clientWidth + 1) {
+    requestAnimationFrame(() => v === current && v.scrollTo({ left, top, behavior: "instant" }));
+    return;
+  }
+  v.scrollTo({ left, top, behavior: smooth && !still() ? "smooth" : "instant" });
 }
 
 /**

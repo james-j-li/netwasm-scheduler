@@ -13,6 +13,61 @@ public enum CalendarViewKind
 
     /// <summary>Six weeks of day cells around a month.</summary>
     Month,
+
+    /// <summary>0.8.0 part 2: an agenda: the events of <see cref="CalendarOptions.ListSpan"/> as rows under day headings.</summary>
+    List,
+
+    /// <summary>
+    /// 0.8.0 part 2: twelve small months, each day tinted by its load. Needs <see cref="CalendarOptions.YearScale"/> (an app
+    /// that never makes a <see cref="Calendar.YearScale"/> carries none of the year's code); without it the month shows.
+    /// </summary>
+    Year,
+
+    /// <summary>0.8.0 part 2: <see cref="CalendarOptions.DayCount"/> days (2 to 14) as columns of hours.</summary>
+    Days,
+
+    /// <summary>0.8.0 part 2: <see cref="CalendarOptions.WeekCount"/> weeks (2 to 8) of day cells, as the month draws them.</summary>
+    Weeks,
+}
+
+/// <summary>0.8.0 part 2: the dates the list view shows (<see cref="CalendarOptions.ListSpan"/>).</summary>
+public readonly struct ListSpan : IEquatable<ListSpan>
+{
+    private ListSpan(int kind, int days)
+    {
+        Kind = kind;
+        Count = days;
+    }
+
+    // 0 a day, 1 a week, 2 a month, 3 a number of days.
+    internal int Kind { get; }
+
+    /// <summary>The number of days of <see cref="Days"/> (1 for a day, 7 for a week, 0 for a month).</summary>
+    public int Count { get; }
+
+    /// <summary>The day of the calendar's date.</summary>
+    public static ListSpan Day => new(0, 1);
+
+    /// <summary>The week holding the date, from the locale's first day (the default).</summary>
+    public static ListSpan Week => new(1, 7);
+
+    /// <summary>The month holding the date.</summary>
+    public static ListSpan Month => new(2, 0);
+
+    /// <summary><paramref name="days"/> days (1 to 62) from the date.</summary>
+    public static ListSpan Days(int days) => new(3, Math.Max(1, Math.Min(62, days)));
+
+    public bool Equals(ListSpan other) => Kind == other.Kind && Count == other.Count;
+
+    public override bool Equals(object? obj) => obj is ListSpan o && Equals(o);
+
+    public override int GetHashCode() => Kind * 100 + Count;
+
+    public static bool operator ==(ListSpan a, ListSpan b) => a.Equals(b);
+
+    public static bool operator !=(ListSpan a, ListSpan b) => !a.Equals(b);
+
+    public override string ToString() => Kind switch { 0 => "Day", 1 => "Week", 2 => "Month", _ => "Days(" + TimeText.Int(Count) + ")" };
 }
 
 /// <summary>0.8.0: how weeks are numbered in the month view (<see cref="CalendarOptions.WeekNumbers"/>).</summary>
@@ -84,6 +139,90 @@ public sealed class CalendarOptions
 
     /// <summary>Milestones show in the all-day strip of the time grid (true by default).</summary>
     public bool MilestonesAllDay { get; init; } = true;
+
+    // ---- 0.8.0 part 2 ----
+
+    /// <summary>The dates the list view shows (a week by default); Next and Previous move by as much.</summary>
+    public ListSpan ListSpan { get; init; } = ListSpan.Week;
+
+    /// <summary>The list shows days that have no events too (false: they are left out).</summary>
+    public bool ShowEmptyDays { get; init; }
+
+    /// <summary>What the list says when its dates have no events (null: the locale's "No events").</summary>
+    public string? NoEventsText { get; init; }
+
+    /// <summary>The days <see cref="CalendarViewKind.Days"/> shows side by side (2 to 14; 4 by default).</summary>
+    public int DayCount { get; init; } = 4;
+
+    /// <summary>The weeks <see cref="CalendarViewKind.Weeks"/> shows (2 to 8; 2 by default).</summary>
+    public int WeekCount { get; init; } = 2;
+
+    /// <summary>
+    /// How the year view tints a day: <see cref="Calendar.YearScale.Hours"/>, <see cref="Calendar.YearScale.Count"/> or
+    /// <see cref="Calendar.YearScale.Custom"/>. Null (the default): no year view (<see cref="CalendarViewKind.Year"/> shows
+    /// the month), and none of its code in the app.
+    /// </summary>
+    public YearScale? YearScale { get; init; }
+
+    /// <summary>
+    /// The day and days views show a column for each shown resource (each day split into them), under a sticky row of
+    /// their names: a drag to another column moves the event to that resource, a range drawn in one is made for it.
+    /// </summary>
+    public bool ResourceColumns { get; init; }
+
+    /// <summary>The least width of a resource column in pixels (120 by default): past it the grid scrolls sideways.</summary>
+    public int ResourceColumnWidth { get; init; } = 120;
+
+    /// <summary>
+    /// Events are dragged between this calendar and a <c>TimelineView</c> of its <see cref="CalendarModel.Timeline"/> on the
+    /// same page: a block carried out of the calendar drops on a row and a time of the timeline, a bar carried out of the
+    /// timeline drops on a day or a time slot here. Each drop is one move (one undo) through the timeline's routes, with
+    /// its flags, <c>CanEdit</c>, <c>ConstrainTo</c> and <c>ValidRange</c>; a place that would be refused is drawn refused
+    /// and the status line says why. The drag is carried by Scheduling.Sources: the timeline needs
+    /// <c>TimelineOptions.AllowEventTransfer</c> and <c>ExternalDrag.Connect(timeline)</c>. False by default.
+    /// </summary>
+    public bool DragWithTimeline { get; init; }
+
+    /// <summary>An event was dropped across (<see cref="DragWithTimeline"/>): moved, or refused and why.</summary>
+    public Action<DragAcrossArgs>? OnDragAcross { get; init; }
+}
+
+/// <summary>0.8.0 part 2: an event dragged between a calendar and a timeline of its model: <see cref="CalendarOptions.OnDragAcross"/>.</summary>
+public sealed class DragAcrossArgs
+{
+    internal DragAcrossArgs(int eventId, string name, bool toTimeline, DateTime start, int resourceId, bool touch, bool moved, string? refused)
+    {
+        EventId = eventId;
+        Name = name;
+        ToTimeline = toTimeline;
+        Start = start;
+        ResourceId = resourceId;
+        Touch = touch;
+        Moved = moved;
+        Refused = refused;
+    }
+
+    public int EventId { get; }
+
+    public string Name { get; }
+
+    /// <summary>True: from the calendar onto the timeline; false: from the timeline into the calendar.</summary>
+    public bool ToTimeline { get; }
+
+    /// <summary>Where it was dropped (its "not before": the engine starts it at the next working instant).</summary>
+    public DateTime Start { get; }
+
+    /// <summary>The resource it was dropped on (its own, unless a timeline row or a resource column said another).</summary>
+    public int ResourceId { get; }
+
+    /// <summary>A finger carried it.</summary>
+    public bool Touch { get; }
+
+    /// <summary>Whether it moved (one undo step).</summary>
+    public bool Moved { get; }
+
+    /// <summary>Why it may not go there (the flags, CanEdit, its ConstrainTo, the valid range), or null.</summary>
+    public string? Refused { get; }
 }
 
 /// <summary>0.8.0: "+n more" in a day: <see cref="CalendarOptions.OnMoreClick"/>.</summary>
@@ -131,7 +270,7 @@ public sealed class NavLinkArgs
     /// <summary>The day, or the week's first day.</summary>
     public DateTime Date { get; }
 
-    /// <summary>The view it suggests: Day for a day number, Week for a week number.</summary>
+    /// <summary>The view it suggests: Day for a day number, Week for a week number, Month for a month's name in the year.</summary>
     public CalendarViewKind View { get; }
 }
 
@@ -190,6 +329,14 @@ public sealed class DayColumn
     public int X { get; init; }
 
     public int Width { get; init; }
+
+    /// <summary>0.8.0 part 2: the column's resource with <see cref="CalendarOptions.ResourceColumns"/> (else -1), and its name.</summary>
+    public int ResourceId { get; init; } = -1;
+
+    public string ResourceName { get; init; } = "";
+
+    /// <summary>Resource columns over several days: the header says the day under the name.</summary>
+    public bool ShowDay { get; init; }
 }
 
 /// <summary>0.8.0: an event's block in a day column of the time grid (one per day it touches).</summary>

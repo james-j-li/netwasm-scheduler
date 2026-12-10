@@ -292,5 +292,19 @@ internal static class GermanWords
         {0} Termine
         Kalender
         Pfeiltasten wechseln Tag und Uhrzeit, Eingabe fügt hinzu oder öffnet, Bild auf und Bild ab blättern zurück und vor
+        Liste
+        Heute
+        Morgen
+        Tag {0} von {1}
+        Ab {0}
+        Bis {0}
+        Pfeil hoch und runter wechseln zwischen Terminen, Eingabe öffnet einen, Bild auf und Bild ab blättern zurück und vor
+        Jahr
+        {0}: {1}, {2}
+        Weniger
+        Mehr
+        Pfeiltasten wechseln den Tag, Eingabe öffnet ihn, Bild auf und Bild ab wechseln das Jahr
+        {0} Tage
+        {0} Wochen
         """, dayMonth: "{d}. {m}", dayTick: "{w} {d}.");
 }

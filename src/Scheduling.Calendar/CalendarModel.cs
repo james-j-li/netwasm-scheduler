@@ -27,8 +27,12 @@ public sealed partial class CalendarModel
             throw new ArgumentOutOfRangeException(nameof(options), "SlotMinutes is 5 to 60 and divides an hour.");
         }
 
-        View = new Signal<CalendarViewKind>(Options.View);
+        _yearScale = new Signal<YearScale?>(Options.YearScale);
+        View = new Signal<CalendarViewKind>(Options.View == CalendarViewKind.Year && Options.YearScale is null ? CalendarViewKind.Month : Options.View);
         WeekNumbers = new Signal<WeekNumbering>(Options.WeekNumbers);
+        ListSpan = new Signal<ListSpan>(Options.ListSpan);
+        ShowEmptyDays = new Signal<bool>(Options.ShowEmptyDays);
+        ResourceColumns = new Signal<bool>(Options.ResourceColumns);
         Date = new Signal<DateTime>(Clamp((Options.Date ?? Shown(timeline.Now())).Date));
         _resources = new Signal<IReadOnlyList<int>?>(Options.Resources);
         FocusDay = new Signal<DateTime>(Date.Peek());
@@ -105,6 +109,7 @@ public sealed partial class CalendarModel
     public void SetResources(IReadOnlyList<int>? resourceIds)
     {
         _resources.Value = resourceIds is null ? null : new List<int>(resourceIds);
+        ResourceOffset.Value = 0;
         Status.Value = Title;
     }
 
@@ -191,6 +196,12 @@ public sealed partial class CalendarModel
     /// <summary>Switches the view, keeping the date.</summary>
     public void SetView(CalendarViewKind view)
     {
+        if (view == CalendarViewKind.Year && _yearScale.Peek() is null)
+        {
+            // No YearScale: no year view in this app (none of its code either); the month instead.
+            view = CalendarViewKind.Month;
+        }
+
         if (view == View.Peek())
         {
             return;
@@ -249,6 +260,20 @@ public sealed partial class CalendarModel
             return;
         }
 
+        if (PhoneResources())
+        {
+            // A swipe across resource columns on a phone: the next resources, then the next day's first.
+            ShiftResources(days);
+            return;
+        }
+
+        if (View.Peek() is CalendarViewKind.List or CalendarViewKind.Year or CalendarViewKind.Weeks)
+        {
+            // A swipe on the list (or the year): its span back or on.
+            Step(Math.Sign(days));
+            return;
+        }
+
         var d = Date.Peek();
         var step = Math.Sign(days);
         for (var n = Math.Abs(days); n > 0;)
@@ -271,8 +296,21 @@ public sealed partial class CalendarModel
             case CalendarViewKind.Month:
                 GoTo(AddMonths(d, by));
                 break;
+            case CalendarViewKind.Year:
+                GoTo(AddMonths(d, 12 * by));
+                break;
             case CalendarViewKind.Day:
-                Shift(by);
+                GoTo(NextShown(d, by));
+                break;
+            case CalendarViewKind.Days:
+                GoTo(Narrow.Peek() ? NextShown(d, by * (PhoneResources() ? 1 : Math.Max(1, Options.DaysOnPhone))) : NextShown(d, by * DayCount));
+                break;
+            case CalendarViewKind.Weeks:
+                GoTo(d.AddDays(7 * WeekCount * by));
+                break;
+            case CalendarViewKind.List:
+                var span = ListSpan.Peek();
+                GoTo(span.Kind switch { 0 => NextShown(d, by), 2 => AddMonths(d, by), 3 => d.AddDays(by * span.Count), _ => d.AddDays(7 * by) });
                 break;
             default:
                 if (Narrow.Peek())
@@ -287,6 +325,28 @@ public sealed partial class CalendarModel
                 break;
         }
     }
+
+    // The next (or previous) day that is not hidden.
+    private DateTime NextShown(DateTime d, int by)
+    {
+        var step = Math.Sign(by);
+        for (var n = Math.Abs(by); n > 0;)
+        {
+            d = d.AddDays(step);
+            if (!Hidden(d.DayOfWeek))
+            {
+                n--;
+            }
+        }
+
+        return d;
+    }
+
+    /// <summary>The days <see cref="CalendarViewKind.Days"/> shows (<see cref="CalendarOptions.DayCount"/>, 2 to 14).</summary>
+    public int DayCount => Math.Max(2, Math.Min(14, Options.DayCount));
+
+    /// <summary>The weeks <see cref="CalendarViewKind.Weeks"/> shows (<see cref="CalendarOptions.WeekCount"/>, 2 to 8).</summary>
+    public int WeekCount => Math.Max(2, Math.Min(8, Options.WeekCount));
 
     private static DateTime AddMonths(DateTime d, int months)
     {
@@ -385,6 +445,40 @@ public sealed partial class CalendarModel
                 }
 
                 break;
+            case CalendarViewKind.List:
+                ListDaysOf(date, days);
+                break;
+            case CalendarViewKind.Year:
+                for (var y = new DateTime(date.Year, 1, 1); y.Year == date.Year; y = y.AddDays(1))
+                {
+                    days.Add(y);
+                }
+
+                break;
+            case CalendarViewKind.Weeks:
+                var from = WeekStart(date);
+                for (var i = 0; i < 7 * WeekCount; i++)
+                {
+                    if (!Hidden(from.AddDays(i).DayOfWeek))
+                    {
+                        days.Add(from.AddDays(i));
+                    }
+                }
+
+                break;
+            case CalendarViewKind.Days:
+                // DayCount days from the date (a phone: as the week does; resource columns on a phone: the one day).
+                var want = narrow ? ResourceColumns.Peek() ? 1 : Math.Max(1, Options.DaysOnPhone) : DayCount;
+                var on = date;
+                for (var guard = 0; days.Count < want && guard < 60; guard++, on = on.AddDays(1))
+                {
+                    if (!Hidden(on.DayOfWeek))
+                    {
+                        days.Add(on);
+                    }
+                }
+
+                break;
             default:
                 if (narrow)
                 {
@@ -428,6 +522,24 @@ public sealed partial class CalendarModel
                 return (start, start.AddDays(42));
             }
 
+            if (View.Peek() == CalendarViewKind.List)
+            {
+                return ListRange(Date.Peek());
+            }
+
+            if (View.Peek() == CalendarViewKind.Year)
+            {
+                var y = new DateTime(Date.Peek().Year, 1, 1);
+                return (y, y.AddYears(1));
+            }
+
+            if (View.Peek() == CalendarViewKind.Weeks)
+            {
+                // Whole weeks, hidden weekdays or not.
+                var w = WeekStart(Date.Peek());
+                return (w, w.AddDays(7 * WeekCount));
+            }
+
             return (days[0], days[^1].AddDays(1));
         }
     }
@@ -454,7 +566,14 @@ public sealed partial class CalendarModel
         {
             case CalendarViewKind.Month:
                 return l.MonthYear(date, longName: true);
+            case CalendarViewKind.Year:
+                // The locale's month-and-year pattern without the month: "2026", "2026年".
+                return l.MonthYearPattern.Replace("{m}", "").Replace("{y}", TimeText.Int(start.Year)).Trim();
             case CalendarViewKind.Day:
+                return l.Days[(int)start.DayOfWeek] + " " + Fill(CalendarText.DateWithYear, LongDayMonth(start), TimeText.Int(start.Year));
+            case CalendarViewKind.List when ListSpan.Value.Kind == 2:
+                return l.MonthYear(start, longName: true);
+            case CalendarViewKind.List when end == start.AddDays(1):
                 return l.Days[(int)start.DayOfWeek] + " " + Fill(CalendarText.DateWithYear, LongDayMonth(start), TimeText.Int(start.Year));
             default:
                 var last = end.AddDays(-1);

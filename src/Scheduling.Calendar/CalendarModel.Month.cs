@@ -6,12 +6,13 @@ public sealed partial class CalendarModel
 {
     // Six weeks of day cells. Events are bucketed by week row once per change; each row lays its bars and items in lanes up to
     // what a cell has room for, and a day with more says "+n more": what does not fit is counted, never laid out or drawn.
-    private CalendarLayoutResult BuildMonth(List<DateTime> days, DateTime date, (int W, int H) size, bool narrow)
+    // 0.8.0 part 2: the weeks view draws the same: `rows` weeks from `start0`, and no day is another month's (month 0).
+    private CalendarLayoutResult BuildMonth(List<DateTime> days, DateTime start0, int rows, int month, (int W, int H) size, bool narrow)
     {
-        var cols = Math.Max(1, days.Count / 6);
+        var cols = Math.Max(1, days.Count / rows);
         var weekCol = WeekNumbers.Value != WeekNumbering.None ? (narrow ? 26 : 34) : 0;
         var cellW = Math.Max(20, (size.W - weekCol) / cols);
-        var rowH = Math.Max(narrow ? 46 : 72, (size.H - MonthHead) / 6);
+        var rowH = Math.Max(narrow ? 46 : 72, (size.H - MonthHead) / rows);
         var capacity = narrow ? 0 : Math.Max(1, Options.MaxEventsPerDay ?? (rowH - DayNumberHeight - 2) / MonthLine);
         var today = TodayDate;
         var l = Locale;
@@ -19,11 +20,11 @@ public sealed partial class CalendarModel
         var last = Back(days[^1].AddDays(1));
 
         // Bucket by week row.
-        var rowIds = new List<int>[6];
-        var rowFirst = new List<int>[6];
-        var rowLast = new List<int>[6];
-        var rowTimes = new List<string?>[6];
-        for (var r = 0; r < 6; r++)
+        var rowIds = new List<int>[rows];
+        var rowFirst = new List<int>[rows];
+        var rowLast = new List<int>[rows];
+        var rowTimes = new List<string?>[rows];
+        for (var r = 0; r < rows; r++)
         {
             rowIds[r] = new List<int>();
             rowFirst[r] = new List<int>();
@@ -33,7 +34,7 @@ public sealed partial class CalendarModel
 
         var count = new int[days.Count];
         var dots = new int[days.Count * 3];
-        var start0 = WeekStart(new DateTime(date.Year, date.Month, 1));
+        var lastDay = rows * 7 - 1;
         foreach (var e in Schedule.Events)
         {
             if (e.IsRemoved || e.End < first || e.Start >= last || !Passes(e))
@@ -52,8 +53,8 @@ public sealed partial class CalendarModel
 
             var bar = allDay || d1 > d0;
             var i0 = Math.Max(0, (int)(d0 - start0).TotalDays);
-            var i1 = Math.Min(41, (int)(d1 - start0).TotalDays);
-            for (var r = i0 / 7; r <= i1 / 7 && r < 6; r++)
+            var i1 = Math.Min(lastDay, (int)(d1 - start0).TotalDays);
+            for (var r = i0 / 7; r <= i1 / 7 && r < rows; r++)
             {
                 var c0 = CellColumn(days, cols, r, d0, true);
                 var c1 = CellColumn(days, cols, r, d1, false);
@@ -83,7 +84,7 @@ public sealed partial class CalendarModel
         var more = new List<MonthCell>();
         if (!narrow)
         {
-            for (var r = 0; r < 6; r++)
+            for (var r = 0; r < rows; r++)
             {
                 var (b, m, _) = LayBars(rowIds[r], rowFirst[r], rowLast[r], cols, capacity, r, cellW, MonthHead + r * rowH + DayNumberHeight, MonthLine, 2, days, r * cols, rowTimes[r]);
                 bars.AddRange(b);
@@ -92,7 +93,6 @@ public sealed partial class CalendarModel
         }
 
         // The cells, the weeks and the weekday names.
-        var month = date.Month;
         var cells = new List<MonthCell>(days.Count);
         for (var i = 0; i < days.Count; i++)
         {
@@ -108,17 +108,18 @@ public sealed partial class CalendarModel
 
             var off = !AnyWork(d);
             var label = l.Days[(int)d.DayOfWeek] + " " + LongDayMonth(d) + (n > 0 ? ", " + Fill(CalendarText.EventsCount, TimeText.Int(n)) : "");
-            var key = "c" + TimeText.Iso(d) + "|" + TimeText.Int(n) + "|" + string.Join(",", dotList) + "|" + TimeText.Int(cellW) + "," + TimeText.Int(rowH) + (d.Month == month ? "" : "|o") + (d == today ? "|t" : "") + (off ? "|f" : "") + "|" + label;
+            var inMonth = month == 0 || d.Month == month;
+            var key = "c" + TimeText.Iso(d) + "|" + TimeText.Int(n) + "|" + string.Join(",", dotList) + "|" + TimeText.Int(cellW) + "," + TimeText.Int(rowH) + (inMonth ? "" : "|o") + (d == today ? "|t" : "") + (off ? "|f" : "") + "|" + label;
             cells.Add(Keep(_cells, _nextCells, key, k => new MonthCell(k)
             {
-                Index = i, Row = r, Column = c, Date = d, InMonth = d.Month == month, Today = d == today, Off = off, Outside = OutsideValid(d),
+                Index = i, Row = r, Column = c, Date = d, InMonth = inMonth, Today = d == today, Off = off, Outside = OutsideValid(d),
                 Count = n, Dots = dotList, Number = TimeText.Int(d.Day), Label = label,
                 X = c * cellW, Y = MonthHead + r * rowH, Width = cellW, Height = rowH,
             }));
         }
 
-        var weeks = new List<MonthWeek>(6);
-        for (var r = 0; r < 6; r++)
+        var weeks = new List<MonthWeek>(rows);
+        for (var r = 0; r < rows; r++)
         {
             var ws = days[r * cols];
             var number = WeekNumbers.Value == WeekNumbering.None ? "" : TimeText.Int(WeekNumber(ws));
@@ -135,8 +136,8 @@ public sealed partial class CalendarModel
         Swap(ref _cells, ref _nextCells);
         return new CalendarLayoutResult
         {
-            View = CalendarViewKind.Month, Narrow = narrow, Weeks = weeks, Cells = cells, Bars = bars, StripMore = more, WeekdayNames = names,
-            WeekColumn = weekCol, CellWidth = cellW, HeadHeight = MonthHead, Capacity = capacity, Days = days, BodyHeight = MonthHead + 6 * rowH,
+            View = month == 0 ? CalendarViewKind.Weeks : CalendarViewKind.Month, Narrow = narrow, Weeks = weeks, Cells = cells, Bars = bars, StripMore = more, WeekdayNames = names,
+            WeekColumn = weekCol, CellWidth = cellW, HeadHeight = MonthHead, Capacity = capacity, Days = days, BodyHeight = MonthHead + rows * rowH,
         };
     }
 

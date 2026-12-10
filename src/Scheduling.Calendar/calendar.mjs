@@ -8,6 +8,8 @@
 
 const cals = new Map(); // key -> state
 let answer = "ok";
+// 0.8.0 part 2: what external.mjs (Scheduling.Sources) carries may be dropped here (see acrossSurface).
+const surfaces = (globalThis.__tlSurfaces ??= new Set());
 
 export function say(what) { answer = what; }
 
@@ -18,8 +20,12 @@ export function attach(root, send) {
   const key = root.getAttribute("data-cal");
   // A test may watch what is sent (window.__calLog = []).
   const command = (c) => { globalThis.__calLog?.push(c); send(c); };
-  const st = { root, command, drag: null, press: 0, hoverTimer: 0, swipe: null, offs: [] };
+  const st = { root, key, command, drag: null, press: 0, hoverTimer: 0, swipe: null, offs: [] };
   cals.set(key, st);
+  // 0.8.0 part 2: with a timeline of the same model (data-link), events are carried between them (external.mjs).
+  const surface = acrossSurface(st);
+  surfaces.add(surface);
+  st.offs.push(() => { acrossClear(st); surfaces.delete(surface); });
   const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); st.offs.push(() => target.removeEventListener(type, fn, opts)); };
 
   let lastW = -1, lastH = -1;
@@ -39,7 +45,7 @@ export function attach(root, send) {
   on(root, "pointerup", (e) => up(st, e, false));
   on(root, "pointercancel", (e) => up(st, e, true));
   on(root, "dblclick", (e) => {
-    const ev = e.target.closest?.(".cal-ev");
+    const ev = e.target.closest?.(".cal-ev, .cal-lrow");
     if (ev) command(`dbl:${ev.dataset.id}:${e.clientX | 0}:${e.clientY | 0}:0`);
   });
   on(root, "contextmenu", (e) => menu(st, e));
@@ -47,9 +53,23 @@ export function attach(root, send) {
   on(root, "keydown", (e) => keydown(st, e));
   on(root, "click", (e) => click(st, e));
   on(root, "pointerover", (e) => hoverIn(st, e));
+  // 0.8.0 part 2: the year's tooltip, on hover and on the keyboard's day.
+  on(root, "pointerout", (e) => { if (e.pointerType === "mouse" && !e.relatedTarget?.closest?.(".cal-yday")) yearTip(st, null); });
+  on(root, "focusin", (e) => { if (e.target.classList?.contains("cal-year")) yearTip(st, document.getElementById(e.target.getAttribute("aria-activedescendant") ?? "")); });
+  on(root, "focusout", (e) => { if (e.target.classList?.contains("cal-year")) yearTip(st, null); });
   // Once something is lifted, a finger moving must not scroll the page.
-  on(root, "touchmove", (e) => { if (st.drag?.lifted || st.swipe?.on) e.preventDefault(); }, { passive: false });
+  // (Not while a fling of the list or the grid is still scrolling: that touchmove cannot be cancelled.)
+  on(root, "touchmove", (e) => { if ((st.drag?.lifted || st.swipe?.on) && e.cancelable) e.preventDefault(); }, { passive: false });
   on(window, "keydown", (e) => { if (e.key === "Escape" && st.drag) { e.preventDefault(); cancel(st); } }, true);
+  // 0.8.0 part 2: the list draws the rows near the screen; C# hears when its scroll crosses a chunk (data-chunk px).
+  st.chunk = 0;
+  on(root, "scroll", (e) => {
+    const sc = e.target;
+    if (!sc.classList?.contains("cal-list-scroll")) return;
+    const size = num(sc.firstElementChild, "data-chunk", 400);
+    const c = Math.floor(sc.scrollTop / size);
+    if (c !== st.chunk) { st.chunk = c; command(`lscroll:${c}`); }
+  }, { capture: true, passive: true });
 }
 
 export function detach(key) {
@@ -62,7 +82,7 @@ export function detach(key) {
 
 function rootOf(key) { return cals.get(key)?.root; }
 
-const evOf = (root, id) => root?.querySelector(`.cal-ev[data-id="${id}"]`);
+const evOf = (root, id) => root?.querySelector(`.cal-ev[data-id="${id}"], .cal-lrow[data-id="${id}"]`);
 
 export function shake(key, id) {
   const el = evOf(rootOf(key), id);
@@ -106,6 +126,109 @@ export function reveal(key, id) {
   const sx = sc.scrollLeft;
   if (r.left < s.left) sc.scrollLeft = sx - (s.left - r.left);
   else if (r.right > s.right) sc.scrollLeft = sx + (r.right - s.right);
+  if (el.classList.contains("cal-yday")) { const st = cals.get(key); if (st) yearTip(st, el); }
+}
+
+// The year scrolled so that a month is at its top (-1: the top), once it is drawn.
+export function yearReveal(key, month) {
+  let tries = 0;
+  const go = () => {
+    const sc = rootOf(key)?.querySelector(".cal-year-scroll");
+    if (!sc) { if (++tries < 30) requestAnimationFrame(go); return; }
+    const y = sc.querySelector(".cal-year"), m = month < 0 ? null : sc.querySelector(`.cal-ymonth[data-m="${month}"]`);
+    sc.scrollTop = m ? Math.max(0, y.offsetTop + m.offsetTop - 4) : 0;
+  };
+  requestAnimationFrame(go);
+}
+
+// ---- 0.8.0 part 2: the year ------------------------------------------------------------------------------------------
+
+// One tooltip for the year, made the first time ("12 March: 5 events, 14 h": the day's label), above the day.
+function yearTip(st, cell) {
+  if (!cell || !cell.classList?.contains("cal-yday") || !st.root.contains(cell)) { if (st.tip) st.tip.hidden = true; return; }
+  if (!st.tip) {
+    st.tip = document.createElement("div");
+    st.tip.className = "cal-ytip";
+    st.tip.setAttribute("aria-hidden", "true");
+    st.root.append(st.tip);
+  }
+  const t = st.tip;
+  t.textContent = cell.getAttribute("aria-label") ?? "";
+  t.hidden = false;
+  const r = cell.getBoundingClientRect(), o = st.root.getBoundingClientRect();
+  const w = t.offsetWidth, h = t.offsetHeight;
+  const x = Math.max(4, Math.min(o.width - w - 4, Math.round(r.left - o.left + r.width / 2 - w / 2)));
+  const y = Math.round(r.top - o.top - h - 6);
+  t.style.transform = `translate(${x}px, ${y < 4 ? Math.round(r.bottom - o.top + 6) : y}px)`;
+}
+
+// The days between two of the year's cells, shown picked while a drag goes on (cells in order: data-yd is their place).
+function yearPaint(st, d, b) {
+  const cells = d.cells ?? (d.cells = st.root.querySelectorAll(".cal-yday"));
+  const lo0 = Math.min(d.a, d.b), hi0 = Math.max(d.a, d.b), lo1 = Math.min(d.a, b), hi1 = Math.max(d.a, b);
+  for (let i = Math.min(lo0, lo1); i <= Math.max(hi0, hi1); i++) {
+    if (i < 0 || i >= cells.length) continue;
+    const on = b >= 0 && i >= lo1 && i <= hi1;
+    if (on !== (d.b >= 0 && i >= lo0 && i <= hi0)) cells[i].classList.toggle("picking", on);
+  }
+  d.b = b;
+}
+
+function yearDown(st, e, touch) {
+  const cell = e.target.closest(".cal-yday");
+  if (!touch) e.preventDefault();
+  const d = { kind: "year", id: -1, a: cell ? +cell.dataset.yd : -1, b: -1, touch, x: e.clientX, y: e.clientY, pid: e.pointerId, lifted: false, moved: false };
+  st.drag = d;
+  if (!touch) return;
+  // A finger: a tap opens the day, a swipe scrolls (sideways: the year), a long press then a drag picks days.
+  st.swipe = { x: e.clientX, y: e.clientY, on: false, dx: 0 };
+  if (d.a < 0) return;
+  clearTimeout(st.press);
+  st.press = setTimeout(() => { if (st.drag === d && !d.moved) { buzz(); d.lifted = true; yearPaint(st, d, d.a); } }, pressDelays(st).sel);
+}
+
+function yearMove(st, d, e) {
+  if (!d.lifted) {
+    const dist = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+    if (d.touch) {
+      const s = st.swipe;
+      if (dist > 8) { clearTimeout(st.press); d.moved = true; }
+      if (s && !s.on && Math.abs(e.clientX - s.x) > 12 && Math.abs(e.clientX - s.x) > 1.5 * Math.abs(e.clientY - s.y)) s.on = true;
+      if (s?.on) swipeMove(st, e.clientX - s.x);
+      return;
+    }
+    if (dist < 4 || d.a < 0) return;
+    d.lifted = d.moved = true;
+    yearTip(st, null);
+  }
+  const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".cal-yday");
+  const b = cell && st.root.contains(cell) ? +cell.dataset.yd : d.b;
+  if (b !== d.b) yearPaint(st, d, b);
+}
+
+function yearUp(st, d, e) {
+  st.drag = null;
+  const t = d.touch ? 1 : 0;
+  for (const c of st.root.querySelectorAll(".cal-yday.picking")) c.classList.remove("picking");
+  focusGrid(st);
+  if (d.lifted && d.b >= 0 && (d.b !== d.a || d.touch)) { st.command(`yrange:${d.a}:${d.b}:${t}`); return; }
+  if (d.moved && d.touch) return; // a scroll
+  if (d.a >= 0) st.command(`yday:${d.a}:${t}`);
+}
+
+// 0.8.0 part 2: the list scrolled so that [top, top + height) shows under the sticky day heading (top -1: today's heading,
+// or the top, a frame later once the new dates are drawn).
+export function listReveal(key, top, height) {
+  let tries = 0;
+  const go = () => {
+    const sc = rootOf(key)?.querySelector(".cal-list-scroll");
+    if (!sc) { if (++tries < 30) requestAnimationFrame(go); return; }
+    if (top < 0) { sc.scrollTop = sc.querySelector(".cal-lday.today")?.offsetTop ?? 0; return; }
+    const head = sc.querySelector(".cal-lhead")?.offsetHeight ?? 36;
+    if (top - head < sc.scrollTop) sc.scrollTop = Math.max(0, top - head - 4);
+    else if (top + height > sc.scrollTop + sc.clientHeight) sc.scrollTop = top + height - sc.clientHeight + 4;
+  };
+  if (top < 0) requestAnimationFrame(go); else go();
 }
 
 export function renameStart(key, id, name) {
@@ -150,7 +273,7 @@ export function renameStart(key, id, name) {
 
 // Only when the focus is elsewhere: a focus() call right after C# redrew forces the style and layout of every block at once.
 function focusGrid(st) {
-  const g = st.root.querySelector(".cal-grid, .cal-month");
+  const g = st.root.querySelector(".cal-grid, .cal-month, .cal-list, .cal-year");
   if (g && document.activeElement !== g) g.focus({ preventScroll: true });
 }
 
@@ -223,6 +346,15 @@ function down(st, e) {
   if (st.drag) return;
   const touch = e.pointerType !== "mouse";
   const readonly = st.root.hasAttribute("data-readonly");
+  if (e.target.closest?.(".cal-year")) { yearDown(st, e, touch); return; }
+  // 0.8.0 part 2: the list: a click or a tap selects a row, a swipe sideways changes the dates; nothing is dragged.
+  if (e.target.closest?.(".cal-list")) {
+    const row = e.target.closest(".cal-lrow");
+    if (!touch) e.preventDefault();
+    st.drag = { id: row ? +row.dataset.id : -1, row: row ? +row.dataset.row : -1, el: row, kind: "list", touch, x: e.clientX, y: e.clientY, pid: e.pointerId, lifted: false, moved: false, keys: keysOf(e) };
+    if (touch) st.swipe = { x: e.clientX, y: e.clientY, on: false, dx: 0 };
+    return;
+  }
   const ev = e.target.closest?.(".cal-ev");
   const edge = e.target.closest?.(".cal-edge");
   const month = !!st.root.querySelector(".cal-month");
@@ -301,6 +433,7 @@ function shakeEl(el) {
 function move(st, e) {
   const d = st.drag;
   if (!d || e.pointerId !== d.pid) return;
+  if (d.kind === "year") { yearMove(st, d, e); return; }
   const dist = Math.hypot(e.clientX - d.x, e.clientY - d.y);
   if (!d.lifted) {
     if (d.touch) {
@@ -312,10 +445,12 @@ function move(st, e) {
     }
     if (dist < 4) return;
     d.moved = true;
+    if (d.kind === "list") return;
     lift(st, e);
     return;
   }
   d.moved = d.moved || dist >= 4;
+  if (d.id >= 0 && d.kind === "move" && handOff(st, d, e.clientX, e.clientY)) return;
   follow(st, e.clientX, e.clientY);
 }
 
@@ -331,8 +466,9 @@ function follow(st, x, y) {
       const by = day - d.start.day;
       if (d.kind === "move") {
         const w = d.month ? num(st.root.querySelector(".cal-month"), "data-cell-w", 100) : num(st.root.querySelector(".cal-grid"), "data-col-w", 100);
-        const rows = d.month ? Math.floor(day / 7) - Math.floor(d.start.day / 7) : 0;
-        const cols = d.month ? (day % 7) - (d.start.day % 7) : by;
+        const per = d.month ? num(st.root.querySelector(".cal-month"), "data-cols", 7) : 7;
+        const rows = d.month ? Math.floor(day / per) - Math.floor(d.start.day / per) : 0;
+        const cols = d.month ? (day % per) - (d.start.day % per) : by;
         const rowH = d.month ? (st.root.querySelector(".cal-week")?.offsetHeight ?? 100) : 0;
         const sx = (rtl(st) ? -1 : 1) * cols * w;
         for (const p of d.pieces) p.style.transform = `translate(${sx}px, ${rows * rowH}px)`;
@@ -433,11 +569,17 @@ function up(st, e, cancelled) {
   if (!d || e.pointerId !== d.pid) return;
   if (cancelled && !d.lifted) { st.drag = null; return; }
   if (cancelled) { cancel(st); return; }
+  if (d.kind === "year") { yearUp(st, d, e); return; }
   if (!d.lifted) {
     st.drag = null;
     if (d.moved && d.touch) return; // a scroll
     // A tap or a click.
     const t = d.touch ? 1 : 0;
+    if (d.kind === "list") {
+      if (d.id >= 0 && !d.moved) { st.command(`lfocus:${d.row}`); st.command(`sel:${d.id}:${d.keys}:${e.clientX | 0}:${e.clientY | 0}:${t}`); }
+      focusGrid(st);
+      return;
+    }
     if (d.id >= 0) {
       st.command(`sel:${d.id}:${d.keys}:${e.clientX | 0}:${e.clientY | 0}:${t}`);
       focusGrid(st);
@@ -497,6 +639,7 @@ function reset(st, d) {
   }
   d.draft?.remove();
   for (const c of st.root.querySelectorAll(".cal-cell.picked, .cal-adcell.picked")) c.classList.remove("picked");
+  for (const c of st.root.querySelectorAll(".cal-yday.picking")) c.classList.remove("picking");
   try { st.root.releasePointerCapture(d.pid); } catch { /* gone */ }
 }
 
@@ -512,10 +655,160 @@ function cancel(st) {
   if (lifted && d.id >= 0) st.command("de");
 }
 
+// ---- 0.8.0 part 2: between the calendar and a timeline of its model -------------------------------------------------
+//
+// A block lifted and carried more than 12 px out of the calendar goes on as external.mjs's carry (its card, a finger's
+// touch events, the timeline's edge scroll); over the linked timeline (data-link: its data-tl) and back over the calendar
+// this calendar's surface is asked where it is. A bar dragged out of that timeline (AllowEventTransfer) comes the same way.
+// C# answers each new place at once ("xq:..." -> "ok|no:..."), draws nothing itself, and makes the move on "xd:...".
+
+function handOff(st, d, x, y) {
+  const link = st.root.getAttribute("data-link");
+  if (!link || !globalThis.__tlCarry) return false;
+  const r = st.root.getBoundingClientRect();
+  if (x >= r.left - 12 && x <= r.right + 12 && y >= r.top - 12 && y <= r.bottom + 12) return false;
+  const name = d.el.querySelector(".cal-ev-name, .cal-bar-name")?.textContent ?? d.el.getAttribute("aria-label") ?? "";
+  const info = { tl: link, id: d.id, name: name.trim(), touch: d.touch, clientX: x, clientY: y };
+  reset(st, d);
+  st.drag = null;
+  if ((st.root.getAttribute("data-hooks") ?? "").includes("g")) st.command("de");
+  globalThis.__tlCarry(info);
+  return true;
+}
+
+const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+
+function acrossSurface(st) {
+  return {
+    hit(x, y, info) {
+      const link = st.root.getAttribute("data-link");
+      if (!link || String(info.tl) !== link) return null;
+      const r = st.root.getBoundingClientRect();
+      if (inside(r, x, y)) {
+        // The time grid and the month (and the weeks) take a drop; the list and the year do not.
+        const sc = st.root.querySelector(".cal-scroll");
+        if (!sc || !st.root.querySelector(".cal-grid, .cal-month")) return null;
+        const v = sc.getBoundingClientRect();
+        const head = st.root.querySelector(".cal-grid") ? Math.max(v.top, st.root.querySelector(".cal-head")?.getBoundingClientRect().bottom ?? v.top) : v.top;
+        return { id: `${st.key}:c`, where: "c", vp: sc, v, left: v.left, top: head };
+      }
+      const vp = document.querySelector(`.tl-viewport[data-tl="${link}"]`);
+      if (!vp) return null;
+      const v = vp.getBoundingClientRect();
+      if (!inside(v, x, y)) return null;
+      const labels = vp.querySelector(".tl-labels")?.getBoundingClientRect();
+      const header = vp.querySelector(".tl-header")?.getBoundingClientRect();
+      const left = labels ? (vp.__tlRtl ? v.left : labels.right) : v.left, top = header ? header.bottom : v.top;
+      const right = labels && vp.__tlRtl ? labels.left : v.right;
+      if (x < left || x > right || y < top) return null;
+      return { id: `${st.key}:t`, where: "t", vp, v, left, top, body: vp.querySelector(".tl-body") };
+    },
+    over(info, h, x, y) { acrossOver(st, info, h, x, y, false); },
+    out() { acrossClear(st); },
+    drop(info, h, x, y) { acrossOver(st, info, h, x, y, true); },
+  };
+}
+
+// The place under the pointer as C# reads it: "t:<id>:<body x>:<body y>" over the timeline, "c:<id>:g:<col>:<min>" over the
+// time grid, "c:<id>:s:<day>:0" over the all-day strip, "c:<id>:d:<day>:0" over the month; null where nothing may go.
+function acrossPlace(st, info, h, x, y) {
+  if (h.where === "t") {
+    if (!h.body) return null;
+    const b = h.body.getBoundingClientRect();
+    const bx = h.vp.__tlRtl ? b.right - x - 10 : x - b.left - 10;
+    return { q: `t:${info.id}:${Math.round(bx)}:${Math.round(y - b.top)}`, kind: "t" };
+  }
+  if (st.root.querySelector(".cal-month")) return { q: `c:${info.id}:d:${dayAt(st, x, y)}:0`, kind: "d", day: dayAt(st, x, y) };
+  if (overStrip(st, y)) { const day = dayAt(st, x, y); return { q: `c:${info.id}:s:${day}:0`, kind: "s", day }; }
+  if (y < h.top) return null;
+  const at = gridAt(st, x, y);
+  if (!at || !at.inside) return null;
+  return { q: `c:${info.id}:g:${at.col}:${at.min}`, kind: "g", at };
+}
+
+function acrossOver(st, info, h, x, y, dropping) {
+  const place = acrossPlace(st, info, h, x, y);
+  if (dropping) {
+    acrossClear(st);
+    if (place) st.command(`xd:${place.q}:${info.touch ? 1 : 0}`);
+    return;
+  }
+  if (!place) { acrossClear(st); return; }
+  if (st.across?.q === place.q) return;
+  answer = "";
+  st.command(`xq:${place.q}`);
+  const a = answer.split(":");
+  const no = a[0] !== "ok";
+  if (st.across?.kind !== place.kind) acrossClear(st);
+  st.across = { q: place.q, kind: place.kind };
+  if (place.kind === "t") {
+    if (a.length < 5) { acrossClear(st); return; }
+    tlShow(h.vp, +a[1], +a[2], +a[3], +a[4], no, info.name);
+    st.across.vp = h.vp;
+  } else if (place.kind === "g") {
+    const events = st.root.querySelector(".cal-events");
+    if (!events) return;
+    let g = st.ghost;
+    if (!g || !g.isConnected) {
+      g = st.ghost = document.createElement("div");
+      g.className = "cal-draft cal-ghost";
+      g.setAttribute("aria-hidden", "true");
+      events.append(g);
+    }
+    const { at } = place;
+    const mins = Math.max(at.sn, +a[1] || 60);
+    g.style[rtl(st) ? "right" : "left"] = `${at.col * at.w}px`;
+    g.style.width = `${at.w - 2}px`;
+    g.style.top = `${Math.round(at.min * at.px / 60)}px`;
+    g.style.height = `${Math.max(Math.round(mins * at.px / 60), 12)}px`;
+    g.classList.toggle("no", no);
+    if (g.textContent !== info.name) g.textContent = info.name;
+  } else {
+    for (const c of st.root.querySelectorAll(".cal-cell.picked, .cal-adcell.picked")) c.classList.remove("picked", "no");
+    const sel = place.kind === "d" ? `.cal-cell[data-day="${place.day}"]` : `.cal-adcell[data-col="${place.day}"]`;
+    const cell = st.root.querySelector(sel);
+    if (cell) { cell.classList.add("picked"); cell.classList.toggle("no", no); }
+  }
+}
+
+function acrossClear(st) {
+  if (!st.across && !st.ghost) return;
+  st.ghost?.remove();
+  st.ghost = null;
+  if (st.across?.vp) for (const el of st.across.vp.querySelectorAll(".tl-drop-row, .tl-drop-bar")) el.remove();
+  for (const c of st.root.querySelectorAll(".cal-cell.picked, .cal-adcell.picked")) c.classList.remove("picked", "no");
+  st.across = null;
+}
+
+// The place in the timeline: its row tinted, the bar it would be outlined (as external.mjs draws a drop there).
+function tlShow(vp, top, height, x, width, refused, label) {
+  const body = vp.querySelector(".tl-body");
+  if (!body) return;
+  let row = body.querySelector(":scope > .tl-drop-row");
+  let bar = body.querySelector(":scope > .tl-drop-bar");
+  if (!row || !bar) {
+    row?.remove();
+    bar?.remove();
+    row = document.createElement("div");
+    row.className = "tl-drop-row";
+    bar = document.createElement("div");
+    bar.className = "tl-drop-bar";
+    body.append(row, bar);
+  }
+  row.classList.toggle("refused", refused);
+  bar.classList.toggle("refused", refused);
+  row.style.top = `${top}px`;
+  row.style.height = `${height}px`;
+  const h = bar.offsetHeight || 24;
+  bar.style.transform = `translate(${x}px, ${top + Math.max(0, Math.round((height - h) / 2))}px)`;
+  bar.style.width = `${Math.max(8, width)}px`;
+  if (bar.textContent !== label) bar.textContent = label;
+}
+
 // ---- swipes (a phone) ------------------------------------------------------------------------------------------------
 
 function swipeLayers(st) {
-  return st.root.querySelectorAll(".cal-heads, .cal-strip, .cal-grid, .cal-month");
+  return st.root.querySelectorAll(".cal-heads, .cal-strip, .cal-grid, .cal-month, .cal-list, .cal-year");
 }
 
 function swipeMove(st, dx) {
@@ -525,7 +818,7 @@ function swipeMove(st, dx) {
 }
 
 function swipeEnd(st, dx) {
-  const month = !!st.root.querySelector(".cal-month");
+  const month = !!st.root.querySelector(".cal-month, .cal-list, .cal-year");
   const w = month ? st.root.clientWidth : num(st.root.querySelector(".cal-grid"), "data-col-w", 100);
   let n = Math.round(-dx / w);
   if (n === 0 && Math.abs(dx) > Math.min(60, w / 3)) n = dx < 0 ? 1 : -1;
@@ -552,6 +845,8 @@ function click(st, e) {
   const nav = e.target.closest?.("[data-nav]");
   if (nav && st.root.classList.contains("cal-narrow") && nav.closest(".cal-cell")) { e.preventDefault(); return; }
   if (nav) { e.preventDefault(); st.command(`nav:${nav.dataset.nav}`); return; }
+  const mo = e.target.closest?.("[data-navmonth]");
+  if (mo) { e.preventDefault(); st.command(`ymonth:${mo.dataset.navmonth}`); return; }
   const wk = e.target.closest?.("[data-navweek]");
   if (wk) { e.preventDefault(); st.command(`navweek:${wk.dataset.navweek}`); return; }
   const more = e.target.closest?.("[data-more]");
@@ -565,7 +860,7 @@ function click(st, e) {
 
 function menu(st, e) {
   if (st.root.getAttribute("data-menu") !== "true") return;
-  const ev = e.target.closest?.(".cal-ev");
+  const ev = e.target.closest?.(".cal-ev, .cal-lrow");
   const at = st.root.querySelector(".cal-grid") ? gridAt(st, e.clientX, e.clientY) : null;
   const day = at ? at.col : dayAt(st, e.clientX, e.clientY);
   e.preventDefault();
@@ -575,8 +870,10 @@ function menu(st, e) {
 
 function hoverIn(st, e) {
   if (e.pointerType !== "mouse" || st.drag) return;
+  const yd = e.target.closest?.(".cal-yday");
+  if (yd) { yearTip(st, yd); return; }
   if (!(st.root.getAttribute("data-hooks") ?? "").includes("h")) return;
-  const ev = e.target.closest?.(".cal-ev");
+  const ev = e.target.closest?.(".cal-ev, .cal-lrow");
   clearTimeout(st.hoverTimer);
   if (!ev || ev === st.hovered) { if (!ev) st.hovered = null; return; }
   st.hovered = ev;
@@ -590,7 +887,7 @@ function keydown(st, e) {
     if (e.key === "Escape" && e.target.closest?.(".cal-pop")) { e.preventDefault(); st.command("key:Escape:0"); focusGrid(st); }
     return;
   }
-  if (!e.target.closest?.(".cal-grid, .cal-month")) return;
+  if (!e.target.closest?.(".cal-grid, .cal-month, .cal-list, .cal-year")) return;
   if (e.key === "Escape" && st.drag) { e.preventDefault(); cancel(st); return; }
   const ctrl = e.ctrlKey || e.metaKey;
   const letter = ctrl && /^[zyxcva]$/i.test(e.key);

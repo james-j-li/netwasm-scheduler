@@ -47,13 +47,13 @@ public sealed partial class CalendarModel
                     Timeline.PasteCore(DefaultResource, FocusTime(layout), fromUi: true);
                     break;
                 case "a":
-                    var ids = new List<int>();
+                    var ids = new List<int>(layout.ListIds);
                     foreach (var b in layout.Blocks)
                     {
                         ids.Add(b.Id);
                     }
 
-                    foreach (var b in layout.View == CalendarViewKind.Month ? layout.Bars : layout.StripBars)
+                    foreach (var b in Cells(layout.View) ? layout.Bars : layout.StripBars)
                     {
                         ids.Add(b.Id);
                     }
@@ -62,6 +62,16 @@ public sealed partial class CalendarModel
                     break;
             }
 
+            return;
+        }
+
+        if (layout.View == CalendarViewKind.List && ListKey(layout, key, selected))
+        {
+            return;
+        }
+
+        if (layout.View == CalendarViewKind.Year && _yearScale.Peek() is { } year && year.Key(this, key))
+        {
             return;
         }
 
@@ -121,7 +131,7 @@ public sealed partial class CalendarModel
                     Timeline.SelectOnly(at);
                     Timeline.LastAction.Value = LabelOf(Schedule.Events[at]);
                 }
-                else if (layout.View == CalendarViewKind.Month)
+                else if (Cells(layout.View))
                 {
                     var i = IndexOfDay(layout, FocusDay.Peek());
                     if (i >= 0)
@@ -168,11 +178,50 @@ public sealed partial class CalendarModel
         }
     }
 
+    // The list's own keys: up and down between rows, Enter opens the selected event (the host's editor, else a rename),
+    // left and right go back and on. The rest (Delete, F2, Escape, Page Up and Down, Home) are the calendar's.
+    private bool ListKey(CalendarLayoutResult layout, string key, int selected)
+    {
+        switch (key)
+        {
+            case "ArrowUp":
+                ListStep(layout, -1);
+                return true;
+            case "ArrowDown":
+                ListStep(layout, 1);
+                return true;
+            case "ArrowLeft":
+                Previous();
+                return true;
+            case "ArrowRight":
+                Next();
+                return true;
+            case "Home":
+                Today();
+                ListFocus.Value = -1;
+                return true;
+            case "Enter" when selected >= 0:
+                if (!RequestEdit(selected))
+                {
+                    StartRename(selected);
+                }
+
+                return true;
+            case "Enter":
+                ListStep(layout, 0);
+                return true;
+            case "+" or "=" or "-":
+                return true;
+        }
+
+        return false;
+    }
+
     // The instant of the focused slot (the month: the focused day's first working instant).
     private DateTime FocusTime(CalendarLayoutResult layout)
     {
         var day = FocusDay.Peek();
-        if (layout.Axis is { } axis && layout.View != CalendarViewKind.Month)
+        if (layout.Axis is { } axis && !Cells(layout.View))
         {
             var c = IndexOfDay(layout, day);
             if (c >= 0)
@@ -207,7 +256,7 @@ public sealed partial class CalendarModel
             return null;
         }
 
-        if (layout.View == CalendarViewKind.Month)
+        if (Cells(layout.View))
         {
             foreach (var b in layout.Bars)
             {
@@ -235,7 +284,7 @@ public sealed partial class CalendarModel
     private void MoveFocus(CalendarLayoutResult layout, int dx, int dy)
     {
         var day = FocusDay.Peek();
-        if (layout.View == CalendarViewKind.Month)
+        if (Cells(layout.View))
         {
             var target = day.AddDays(dx + 7 * dy);
             for (var guard = 0; guard < 7 && Hidden(target.DayOfWeek); guard++)
@@ -244,7 +293,7 @@ public sealed partial class CalendarModel
             }
 
             FocusDay.Value = target;
-            if (IndexOfDay(layout, target) < 0 || target.Month != Date.Peek().Month)
+            if (IndexOfDay(layout, target) < 0 || layout.View == CalendarViewKind.Month && target.Month != Date.Peek().Month)
             {
                 GoTo(target);
             }
@@ -297,12 +346,17 @@ public sealed partial class CalendarModel
 
         var layout = PeekLayout();
         var i = IndexOfDay(layout, FocusDay.Peek());
-        CalendarJs.Reveal(InstanceKey, layout.View == CalendarViewKind.Month ? CellId(i) : SlotId(i, FocusMinute.Peek() / Options.SlotMinutes));
+        CalendarJs.Reveal(InstanceKey, Cells(layout.View) ? CellId(i) : SlotId(i, FocusMinute.Peek() / Options.SlotMinutes));
     }
+
+    // The views of day cells: the month and the weeks.
+    internal static bool Cells(CalendarViewKind view) => view is CalendarViewKind.Month or CalendarViewKind.Weeks;
 
     internal string SlotId(int column, int slot) => InstanceKey + "-s" + TimeText.Int(column) + "-" + TimeText.Int(slot);
 
     internal string CellId(int index) => InstanceKey + "-d" + TimeText.Int(index);
+
+    internal string ListRowId(int index) => InstanceKey + "-r" + TimeText.Int(index);
 
     // An arrow on the selected event: a snap step up or down, a day left or right (the month: a day, or a week up and down).
     private void Nudge(CalendarLayoutResult layout, int id, int dx, int dy)
@@ -310,9 +364,9 @@ public sealed partial class CalendarModel
         var e = Schedule.Events[id];
         var shown = Shown(e.Start);
         DateTime target;
-        if (layout.View == CalendarViewKind.Month || dx != 0)
+        if (Cells(layout.View) || dx != 0)
         {
-            var days = dx + (layout.View == CalendarViewKind.Month ? 7 * dy : 0);
+            var days = dx + (Cells(layout.View) ? 7 * dy : 0);
             var day = shown.Date.AddDays(days);
             for (var guard = 0; guard < 7 && Hidden(day.DayOfWeek); guard++)
             {
@@ -343,7 +397,7 @@ public sealed partial class CalendarModel
             return;
         }
 
-        var end = layout.View == CalendarViewKind.Month
+        var end = Cells(layout.View)
             ? Back(Shown(e.End).AddDays(by))
             : e.End.AddMinutes(by * Snap);
         KeyStep(id, true, () => Resize(id, end, fromUi: true));
@@ -353,8 +407,23 @@ public sealed partial class CalendarModel
     // may start later), a frame later when the grid is not drawn yet (a switch from the month).
     internal void ScrollToStart()
     {
-        if (!_mounted || View.Peek() == CalendarViewKind.Month)
+        if (!_mounted || Cells(View.Peek()))
         {
+            return;
+        }
+
+        if (View.Peek() == CalendarViewKind.Year)
+        {
+            // The year opens at today's month when today is in it, else at January.
+            CalendarJs.YearReveal(InstanceKey, TodayDate.Year == Date.Peek().Year ? TodayDate.Month - 1 : -1);
+            return;
+        }
+
+        if (View.Peek() == CalendarViewKind.List)
+        {
+            // The list opens at today's heading when today is listed, else at its top (calendar.mjs looks, once it is drawn).
+            ListFocus.Value = -1;
+            CalendarJs.ListReveal(InstanceKey, -1, 0);
             return;
         }
 

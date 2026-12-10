@@ -31,8 +31,8 @@ jobs:
 
       # The feature demo gallery (src/Scheduling.Gallery, served at /demos/ beside the performance demo),
       # in Chromium: every demo opens with no errors, its bars, controls and code, one step per group (and
-      # per newer demo) played with the mouse ticks, the gallery's size budget, and the links between the
-      # two apps. Nothing is timed here. A FAIL line becomes an annotation; each demo's screenshot is kept
+      # per newer demo) played with the mouse ticks (0.8.0 part 2: an event dragged between a calendar and a timeline
+      # both ways, and a refused drop), the gallery's size budget, and the links between the two apps. Nothing is timed here. A FAIL line becomes an annotation; each demo's screenshot is kept
       # for 7 days.
       - uses: actions/setup-node@v4
         with:
@@ -57,6 +57,9 @@ jobs:
       # run here for the same reason), so a frame over 33 ms is a WARN line here (FRAMES=warn) and a failure locally. Every
       # gesture's outcome still fails the step: the month's titles on and back, the drop keeping its time, the scroll, the
       # week's move, resize and drawn event, the phone's swipe, long-press draw and move, handle resize and "+n more" panel.
+      # 0.8.0 part 2 adds the list of 20,000 events (scrolled top to bottom, rows selected, the span stepped), the year over
+      # 20,000 (four years on and back, the tooltip, a picked range, a day opened) and a day of 40 resource columns over
+      # 2,000 events (scrolled both ways, a drag into the next column), each by touch on a Pixel 7 as well.
       - name: Calendar benchmark
         shell: bash
         run: |

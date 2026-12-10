@@ -76,6 +76,36 @@ public sealed class CalendarLayoutResult
 
     /// <summary>The days shown, in order (the month: its cells' dates).</summary>
     public IReadOnlyList<DateTime> Days { get; init; } = [];
+
+    // ---- 0.8.0 part 2: the list ----
+
+    /// <summary>The list's days that have rows (or every day, with <see cref="CalendarOptions.ShowEmptyDays"/>), in order.</summary>
+    public IReadOnlyList<ListDay> ListDays { get; init; } = [];
+
+    /// <summary>The list's rows as event ids, in order over every day (an event over several days once a day).</summary>
+    public int[] ListIds { get; init; } = [];
+
+    /// <summary>For each row of <see cref="ListIds"/>, its day's place in <see cref="ListDays"/>.</summary>
+    public int[] ListRowDay { get; init; } = [];
+
+    /// <summary>A list row's height in pixels.</summary>
+    public int ListRowHeight { get; init; }
+
+    // ---- 0.8.0 part 2: the year ----
+
+    /// <summary>The year's twelve months, each with its days and their loads.</summary>
+    public IReadOnlyList<YearMonth> YearMonths { get; init; } = [];
+
+    /// <summary>Months side by side (4, 3, 2; 1 on a phone).</summary>
+    public int YearAcross { get; init; }
+
+    // ---- 0.8.0 part 2: resource columns ----
+
+    /// <summary>Each column's resource (<see cref="CalendarOptions.ResourceColumns"/>), or empty.</summary>
+    public int[] ColumnResources { get; init; } = [];
+
+    /// <summary>The columns the now line crosses (today's: one, or one per resource).</summary>
+    public int NowSpan { get; init; } = 1;
 }
 
 public sealed partial class CalendarModel
@@ -102,9 +132,15 @@ public sealed partial class CalendarModel
 
     private CalendarLayoutResult BuildLayout()
     {
+        var view = View.Value;
         _ = Timeline.Revision.Value;
-        _ = Timeline.Selected.Value;
-        _ = Timeline.Selection.Value;
+        if (view != CalendarViewKind.List)
+        {
+            // The list's rows read the selection themselves (only those on screen): a click does not lay out 20,000 rows.
+            _ = Timeline.Selected.Value;
+            _ = Timeline.Selection.Value;
+        }
+
         _ = Timeline.LocaleRevision.Value;
         _ = Timeline.ZoneRevision.Value;
         _ = Timeline.AxisRevision.Value;
@@ -114,13 +150,22 @@ public sealed partial class CalendarModel
         _ = _resources.Value;
         _ = _nowTick.Value;
         _ = WeekNumbers.Value;
+        _ = ResourceColumns.Value;
+        _ = ResourceOffset.Value;
+        var year = view == CalendarViewKind.Year ? _yearScale.Value : null;
         var size = Size.Value;
-        var view = View.Value;
         var date = Date.Value;
         var narrow = Narrow.Value;
         _dayWork.Clear();
         var days = DaysOf(view, date, narrow);
-        return view == CalendarViewKind.Month ? BuildMonth(days, date, size, narrow) : BuildGrid(view, days, size, narrow);
+        return view switch
+        {
+            CalendarViewKind.Month => BuildMonth(days, WeekStart(new DateTime(date.Year, date.Month, 1)), 6, date.Month, size, narrow),
+            CalendarViewKind.Weeks => BuildMonth(days, WeekStart(date), WeekCount, 0, size, narrow),
+            CalendarViewKind.List => BuildList(days, size, narrow),
+            CalendarViewKind.Year when year is not null => year.Lay(this, date, size, narrow),
+            _ => BuildGrid(view, days, size, narrow),
+        };
     }
 
     // ---- events in a range --------------------------------------------------------------------------------------------
@@ -244,10 +289,52 @@ public sealed partial class CalendarModel
     private CalendarLayoutResult BuildGrid(CalendarViewKind view, List<DateTime> days, (int W, int H) size, bool narrow)
     {
         var hours = Timeline.VisibleHours;
-        var axis = new CalendarAxis(Schedule, days, hours?.From ?? 0, hours?.To ?? 24);
         var gutter = narrow ? NarrowGutter : GutterWidth;
+
+        // 0.8.0 part 2: resource columns: each day once a shown resource (a phone: one day, one or two resources from the
+        // offset). The columns' days are the axis's days: a day appears once per resource.
+        int[] colRes = [];
+        var colCals = new List<WorkCalendar>?[0];
+        var minW = 24;
+        if (ByResource(view) && ColumnResourceIds() is { Count: > 0 } ids)
+        {
+            if (narrow)
+            {
+                var k = Math.Min(ids.Count, PhoneColumns(size.W));
+                var at = Math.Max(0, Math.Min(ResourceOffset.Peek(), ids.Count - k));
+                var window = new List<int>(k);
+                for (var i = 0; i < k; i++)
+                {
+                    window.Add(ids[at + i]);
+                }
+
+                ids = window;
+                days = [days[0]];
+            }
+            else
+            {
+                minW = Math.Max(40, Options.ResourceColumnWidth);
+            }
+
+            var expanded = new List<DateTime>(days.Count * ids.Count);
+            colRes = new int[days.Count * ids.Count];
+            colCals = new List<WorkCalendar>?[colRes.Length];
+            foreach (var d in days)
+            {
+                foreach (var id in ids)
+                {
+                    colRes[expanded.Count] = id;
+                    colCals[expanded.Count] = [Schedule.Resources[id].Calendar ?? Schedule.Calendar];
+                    expanded.Add(d);
+                }
+            }
+
+            days = expanded;
+        }
+
+        var axis = new CalendarAxis(Schedule, days, hours?.From ?? 0, hours?.To ?? 24);
         var n = days.Count;
-        var colW = Math.Max(24, (size.W - gutter) / Math.Max(1, n));
+        var colW = Math.Max(minW, (size.W - gutter) / Math.Max(1, n));
         var pxHour = Math.Max(20, Options.HourHeight);
         var body = axis.Minutes * pxHour / 60;
         var today = TodayDate;
@@ -255,18 +342,24 @@ public sealed partial class CalendarModel
 
         // The columns and their shading.
         var columns = new List<DayColumn>(n);
+        var severalDays = colRes.Length > 0 && days[0] != days[^1];
         for (var c = 0; c < n; c++)
         {
             var d = days[c];
-            var off = !AnyWork(d);
+            var cals = colRes.Length > 0 ? colCals[c]! : ShownCalendars();
+            var off = !AnyWork(d, cals);
             var dst = axis.Kind(c) != 0 ? Timeline.F(TimelineText.Hours, TimeText.Int((int)Math.Round((axis.EndOf(c) - axis.StartOf(c)).TotalHours))) : null;
-            var shade = Shade(axis, c, d, pxHour, off);
-            var key = TimeText.Iso(d) + "|" + TimeText.Int(c) + "|" + TimeText.Int(colW) + "|" + shade + "|" + (dst ?? "") + "|" + l.Name + (d == today ? "|t" : "") + "|" + TimeText.Int(gutter);
+            var shade = Shade(axis, c, d, pxHour, off, cals);
+            var rid = colRes.Length > 0 ? colRes[c] : -1;
+            var rname = rid >= 0 ? Schedule.Resources[rid].Name : "";
+            var key = TimeText.Iso(d) + "|" + TimeText.Int(c) + "|" + TimeText.Int(colW) + "|" + shade + "|" + (dst ?? "") + "|" + l.Name + (d == today ? "|t" : "") + "|" + TimeText.Int(gutter)
+                + (rid >= 0 ? "|r" + TimeText.Int(rid) + "|" + rname + (severalDays ? "|d" : "") : "");
             columns.Add(Keep(_columns, _nextColumns, key, k => new DayColumn(k)
             {
                 Index = c, Date = d, Today = d == today, Off = off, Outside = OutsideValid(d), Dst = dst,
                 Weekday = l.ShortDays[(int)d.DayOfWeek], Number = Fill(CalendarText.DayOnly, TimeText.Int(d.Day)),
-                Label = l.Days[(int)d.DayOfWeek] + " " + LongDayMonth(d), Shade = shade, X = c * colW, Width = colW,
+                Label = (rid >= 0 ? rname + ", " : "") + l.Days[(int)d.DayOfWeek] + " " + LongDayMonth(d), Shade = shade, X = c * colW, Width = colW,
+                ResourceId = rid, ResourceName = rname, ShowDay = severalDays,
             }));
         }
 
@@ -293,6 +386,37 @@ public sealed partial class CalendarModel
 
             if (e.Start == e.End && e.End == first && !e.IsMilestone)
             {
+                continue;
+            }
+
+            if (colRes.Length > 0)
+            {
+                // Resource columns: in each column of a resource it is on, a piece a column.
+                var allDay = IsAllDay(e);
+                var a0 = Shown(e.Start).Date;
+                var a1 = e.IsMilestone ? a0 : Shown(e.End).AddTicks(-1).Date;
+                for (var c = 0; c < n; c++)
+                {
+                    if (!e.IsAssignedTo(colRes[c]))
+                    {
+                        continue;
+                    }
+
+                    if (allDay)
+                    {
+                        if (days[c] >= a0 && days[c] <= a1)
+                        {
+                            strip.Add(e.Id);
+                            stripFirst.Add(c);
+                            stripLast.Add(c);
+                        }
+                    }
+                    else if (e.Start < axis.EndOf(c) && (e.End > axis.StartOf(c) || e.IsMilestone && e.Start >= axis.StartOf(c)))
+                    {
+                        perColumn[c].Add(e.Id);
+                    }
+                }
+
                 continue;
             }
 
@@ -354,6 +478,7 @@ public sealed partial class CalendarModel
         // The now line, across today's column.
         var nowColumn = -1;
         var nowY = 0;
+        var nowSpan = 0;
         for (var c = 0; c < n; c++)
         {
             if (days[c] == today)
@@ -361,8 +486,9 @@ public sealed partial class CalendarModel
                 var a = axis.AxisOf(c, Timeline.Now());
                 if (a >= 0 && a <= axis.Minutes)
                 {
-                    nowColumn = c;
+                    nowColumn = nowColumn < 0 ? c : nowColumn;
                     nowY = (int)(a * pxHour / 60);
+                    nowSpan++;
                 }
             }
         }
@@ -372,8 +498,9 @@ public sealed partial class CalendarModel
         return new CalendarLayoutResult
         {
             View = view, Narrow = narrow, Columns = columns, Blocks = blocks, StripBars = stripBars, StripMore = stripMore,
-            StripHeight = stripHeight, Gutter = gutterLabels, Bands = BandsOf(axis, days, colW, pxHour), Axis = axis, Gutter0 = gutter,
+            StripHeight = stripHeight, Gutter = gutterLabels, Bands = BandsOf(axis, days, colW, pxHour, colRes), Axis = axis, Gutter0 = gutter,
             ColumnWidth = colW, BodyHeight = body, Slots = axis.Minutes / Options.SlotMinutes, NowColumn = nowColumn, NowY = nowY, Days = days,
+            ColumnResources = colRes, NowSpan = Math.Max(1, nowSpan),
         };
     }
 
@@ -405,9 +532,11 @@ public sealed partial class CalendarModel
     }
 
     // Whether any shown resource (or the schedule's calendar) works on a day.
-    private bool AnyWork(DateTime day)
+    private bool AnyWork(DateTime day) => AnyWork(day, ShownCalendars());
+
+    private static bool AnyWork(DateTime day, List<WorkCalendar> calendars)
     {
-        foreach (var cal in ShownCalendars())
+        foreach (var cal in calendars)
         {
             if (cal.IsWorkingDay(day))
             {
@@ -446,7 +575,7 @@ public sealed partial class CalendarModel
 
     // A column's background: outside the working hours of every shown calendar (the night shade; a day off, the weekend
     // shade), the hour a short day skips and the hour a plain day lacks beside a long one hatched. Integer pixels.
-    private string Shade(CalendarAxis axis, int column, DateTime day, int pxHour, bool off)
+    private static string Shade(CalendarAxis axis, int column, DateTime day, int pxHour, bool off, List<WorkCalendar> calendars)
     {
         var layers = new StringBuilder();
         var skip = axis.Skipped(column) ?? axis.Empty(column);
@@ -462,7 +591,7 @@ public sealed partial class CalendarModel
 
         // Working minutes of the day: a minute works when any shown calendar works then (wall clock of the day).
         var open = new List<(int From, int To)>();
-        foreach (var cal in ShownCalendars())
+        foreach (var cal in calendars)
         {
             foreach (var h in cal.HoursOf(day))
             {
@@ -669,7 +798,7 @@ public sealed partial class CalendarModel
     }
 
     // The timeline's time ranges in the day columns (those across every row, and those of a shown resource).
-    private List<CalendarBand> BandsOf(CalendarAxis axis, List<DateTime> days, int colW, int pxHour)
+    private List<CalendarBand> BandsOf(CalendarAxis axis, List<DateTime> days, int colW, int pxHour, int[] colRes)
     {
         var list = new List<CalendarBand>();
         if (!Timeline.ShowRanges.Peek())
@@ -686,7 +815,7 @@ public sealed partial class CalendarModel
 
             for (var c = 0; c < days.Count; c++)
             {
-                if (r.End < axis.StartOf(c) || r.Start >= axis.EndOf(c))
+                if (r.End < axis.StartOf(c) || r.Start >= axis.EndOf(c) || colRes.Length > 0 && r.ResourceId is int own && own != colRes[c])
                 {
                     continue;
                 }

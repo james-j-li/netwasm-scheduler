@@ -40,5 +40,13 @@ internal static partial class CalendarJs
     /// <summary>Keeps the focused slot or cell in view.</summary>
     [JSImport("reveal", Module)]
     public static partial void Reveal(string calendar, string elementId);
+
+    /// <summary>0.8.0 part 2: scrolls the list so that its rows from <paramref name="top"/> (px) for <paramref name="height"/> are in view.</summary>
+    [JSImport("listReveal", Module)]
+    public static partial void ListReveal(string calendar, int top, int height);
+
+    /// <summary>0.8.0 part 2: scrolls the year so that a month (0 to 11; -1: the top) is at the top, once it is drawn.</summary>
+    [JSImport("yearReveal", Module)]
+    public static partial void YearReveal(string calendar, int month);
 }
 

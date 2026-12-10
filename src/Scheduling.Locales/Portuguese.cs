@@ -292,5 +292,19 @@ internal static class PortugueseWords
         {0} eventos
         calendário
         As setas mudam de dia e de hora, Enter adiciona ou abre, Page Up e Page Down recuam e avançam
+        Lista
+        Hoje
+        Amanhã
+        Dia {0} de {1}
+        A partir das {0}
+        Até às {0}
+        Cima e baixo passam de um evento a outro, Enter abre um, Page Up e Page Down recuam e avançam
+        Ano
+        {0}: {1}, {2}
+        Menos
+        Mais
+        As setas mudam de dia, Enter abre o dia, Page Up e Page Down mudam de ano
+        {0} dias
+        {0} semanas
         """, dayMonth: "{d} de {m}");
 }

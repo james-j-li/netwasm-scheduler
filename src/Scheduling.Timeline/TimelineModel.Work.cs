@@ -205,19 +205,33 @@ public sealed partial class TimelineModel
     private void DropAssist(ScheduledEvent e, int onRow, TimeSpan shift, double dy)
     {
         var target = MiddleY(e, onRow) is var middle and >= 0 ? ResourceAt(middle + dy) ?? onRow : onRow;
+        ReassignCore(e.Id, onRow, target, shift == TimeSpan.Zero ? null : e.Start + shift);
+    }
+
+    /// <summary>
+    /// 0.8.0 part 2: one of an event's assignments (<paramref name="onRow"/>, not its own row) moved to <paramref name="target"/>,
+    /// and the event not before <paramref name="notBefore"/> (null: where it is): one undo. The route of a drop on an
+    /// assignment's row, shared with the calendar's resource columns.
+    /// </summary>
+    internal bool ReassignCore(int eventId, int onRow, int target, DateTime? notBefore)
+    {
+        var e = Schedule.Events[eventId];
         if (target != onRow && e.IsAssignedTo(target))
         {
             Refuse(e.Id, F(TimelineText.AlreadyOn, e.Name, Schedule.Resources[target].Name));
-            return;
+            return false;
         }
 
-        if ((shift != TimeSpan.Zero || target != onRow) && Allowed(new EditRequest(EditKind.Move, e.Id, target, e.Start + shift, e.Work, e.Name), fromUi: true))
+        if ((notBefore is not null || target != onRow) && Allowed(new EditRequest(EditKind.Move, e.Id, target, notBefore ?? e.Start, e.Work, e.Name), fromUi: true))
         {
             BeginEdit();
             var sw = Stopwatch.StartNew();
-            var changed = History.Reassign(e.Id, onRow, target, shift == TimeSpan.Zero ? null : e.Start + shift);
+            var changed = History.Reassign(e.Id, onRow, target, notBefore);
             AfterEdit(changed, F(TimelineText.MovedOn, e.Name, Schedule.Resources[target].Name), sw, "drop", e.Id);
+            return true;
         }
+
+        return false;
     }
 
     /// <summary>

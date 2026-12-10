@@ -292,5 +292,19 @@ internal static class SwedishWords
         {0} händelser
         kalender
         Piltangenterna byter dag och tid, Retur lägger till eller öppnar, Page Up och Page Down bläddrar bakåt och framåt
+        Lista
+        I dag
+        I morgon
+        Dag {0} av {1}
+        Från {0}
+        Till {0}
+        Upp och ned flyttar mellan händelser, Enter öppnar en, Page Up och Page Down går bakåt och framåt
+        År
+        {0}: {1}, {2}
+        Mindre
+        Mer
+        Pilarna byter dag, Enter öppnar dagen, Page Up och Page Down byter år
+        {0} dagar
+        {0} veckor
         """);
 }

@@ -135,23 +135,8 @@ public static partial class TimelineExport
         }
 
         options ??= new PrintOptions();
-        var (wMm, hMm) = options.Paper switch
-        {
-            PaperSize.A3 => (297.0, 420.0),
-            PaperSize.Letter => (215.9, 279.4),
-            PaperSize.Legal => (215.9, 355.6),
-            _ => (210.0, 297.0),
-        };
-        if (options.Orientation == PageOrientation.Landscape)
-        {
-            (wMm, hMm) = (hMm, wMm);
-        }
-
-        static int Px(double mm) => (int)Math.Floor(mm * 96 / 25.4);
-        var pageW = Px(wMm);
-        var pageH = Px(hMm);
-        var contentW = Px(wMm - 20);
-        var contentH = Px(hMm - 20);
+        var paper = PaperOf(options.Paper, options.Orientation);
+        var (pageW, pageH, contentW, contentH) = (paper.PageWidth, paper.PageHeight, paper.ContentWidth, paper.ContentHeight);
         var chartH = contentH - TitleBand - FooterBand;
         var names = Math.Min(180, contentW * 3 / 10);
         var (x0, x1) = Span(timeline, options.From, options.To, false);
@@ -190,9 +175,29 @@ public static partial class TimelineExport
         }
         while (r0 < rows);
 
-        var css = (options.Paper switch { PaperSize.A3 => "A3", PaperSize.Letter => "letter", PaperSize.Legal => "legal", _ => "A4" })
-            + (options.Orientation == PageOrientation.Landscape ? " landscape" : " portrait");
+        var css = paper.Css;
         return new PrintLayout(css, pageW, pageH, contentW, contentH, chartH, pages);
+    }
+
+    // 0.8.0 part 2: a sheet of paper in CSS pixels (96 a inch), inside 10 mm margins, and its @page size; for the calendar too.
+    internal static (string Css, int PageWidth, int PageHeight, int ContentWidth, int ContentHeight) PaperOf(PaperSize size, PageOrientation orientation)
+    {
+        var (wMm, hMm) = size switch
+        {
+            PaperSize.A3 => (297.0, 420.0),
+            PaperSize.Letter => (215.9, 279.4),
+            PaperSize.Legal => (215.9, 355.6),
+            _ => (210.0, 297.0),
+        };
+        if (orientation == PageOrientation.Landscape)
+        {
+            (wMm, hMm) = (hMm, wMm);
+        }
+
+        static int Px(double mm) => (int)Math.Floor(mm * 96 / 25.4);
+        var css = (size switch { PaperSize.A3 => "A3", PaperSize.Letter => "letter", PaperSize.Legal => "legal", _ => "A4" })
+            + (orientation == PageOrientation.Landscape ? " landscape" : " portrait");
+        return (css, Px(wMm), Px(hMm), Px(wMm - 20), Px(hMm - 20));
     }
 
     // The body pixels of the time to draw: as asked, or the time on screen, or the project's first to last day.

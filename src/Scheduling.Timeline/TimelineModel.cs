@@ -986,6 +986,21 @@ public sealed partial class TimelineModel
         {
             Rendered.Value = window;
         }
+
+        Scrolled?.Invoke();
+    }
+
+    // 0.8.0 part 2: told on every scroll and zoom (a calendar in step with the timeline: CalendarModel.Sync); null otherwise.
+    internal Action? Scrolled;
+
+    // The time at the middle of the time area, once the view has said where it is.
+    internal DateTime? CentreTime => _viewport.Width > 0 ? TimeAt(_viewport.Left + Math.Max(0, _viewport.Width - GridWidth.Peek()) / 2) : null;
+
+    // Scrolls at once (no smooth scroll: no time in between is reported) so that a time is in the middle of the time area.
+    internal void CentreOn(DateTime time)
+    {
+        var body = Math.Max(0, _viewport.Width - GridWidth.Peek());
+        TimelineJs.ScrollTo(ClampLeft(X(time) - body / 2), _viewport.Top, false);
     }
 
     private int Colour(ScheduledEvent e) => Options.ColourOf(e) & 7;
