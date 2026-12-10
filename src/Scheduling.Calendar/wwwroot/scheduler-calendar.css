@@ -211,7 +211,7 @@
 .cal-ev.conflict { box-shadow: 0 0 0 1px var(--tl-surface), inset 0 0 0 1.5px var(--tl-conflict); }
 .cal-ev.selected { z-index: 2; outline: 2px solid var(--tl-ring); outline-offset: 1px; }
 .cal-ev.locked { cursor: default; }
-.cal-ev.locked .cal-ev-name::before { content: "\1F512\FE0E "; font-size: 0.85em; color: var(--tl-lock); }
+.cal-ev.locked .cal-ev-name::before { content: "\1F512\FE0E"; font-size: 0.85em; margin-inline-end: 0.3em; color: var(--tl-lock); }
 .cal-readonly .cal-ev { cursor: pointer; }
 
 /* Edges: a few pixels at the ends with a mouse; on a phone, a handle on the selected event with a 44px target. */
@@ -373,10 +373,11 @@
 .cal-lrow.step-5 { --cal-edge: var(--tl-step-5); } .cal-lrow.step-6 { --cal-edge: var(--tl-step-6); }
 .cal-lrow.step-7 { --cal-edge: var(--tl-step-7); }
 .cal-lrow .cal-dot { width: 10px; height: 10px; }
-.cal-ltime { flex: none; width: 9.5em; color: var(--tl-muted); font-size: 0.74rem; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-ltime { flex: none; width: 11em; color: var(--tl-muted); font-size: 0.74rem; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-lname { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-[dir="rtl"] .cal-lname { unicode-bidi: plaintext; text-align: start; }
+[dir="rtl"] .cal-lname { unicode-bidi: plaintext; text-align: right; /* beside the time, whatever the name's own direction */ }
 .cal-lpiece { margin-inline-start: 8px; font-weight: 500; font-size: 0.7rem; color: var(--tl-muted); }
+[dir="rtl"] .cal-lpiece { margin-inline: 8px; } /* a Latin name in a right-to-left list: the gap on either side */
 .cal-lres { flex: none; max-width: 30%; color: var(--tl-muted); font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-lrow.selected { background: var(--tl-hover); box-shadow: inset 3px 0 0 var(--tl-ring); }
 [dir="rtl"] .cal-lrow.selected { box-shadow: inset -3px 0 0 var(--tl-ring); }
