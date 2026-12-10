@@ -156,13 +156,13 @@ public class AssistantAsyncTests
         var rows = Enumerable.Range(0, 140).ToArray();
         var a1 = new ScheduleAssistant(s1, new AssistantOptions { Now = () => s1.ProjectStart });
         var a2 = new ScheduleAssistant(s2, new AssistantOptions { Now = () => s2.ProjectStart });
-        var frames = AssistantJs.Frames;
+        var frames = AssistantFrames.Count;
         var reports = new List<double>();
         var sync = a1.ProposeLevel(s1.ProjectStart, s1.ProjectStart.AddDays(21), rows);
         var async = await a2.ProposeLevelAsync(s2.ProjectStart, s2.ProjectStart.AddDays(21), rows, new Collect(reports));
         Assert.Equal(Text(sync), Text(async));
         Assert.InRange(sync.Changes.Count, 500, 2000);
-        Assert.True(AssistantJs.Frames - frames >= 3, "worked over several frames");
+        Assert.True(AssistantFrames.Count - frames >= 3, "worked over several frames");
         Assert.Equal(reports.OrderBy(x => x), reports);
 
         // Accepted on the same revision: the delays found are set in one propagation; the result is a full levelling's.

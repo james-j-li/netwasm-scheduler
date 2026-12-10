@@ -13,13 +13,4 @@ internal static class AssistantJs
         LastBoxes = boxes;
         Draws++;
     }
-
-    public static int Frames { get; set; }
-
-    // No browser: the next "frame" is the thread pool's next turn.
-    public static void NextFrame(Action<double> callback)
-    {
-        Frames++;
-        ThreadPool.QueueUserWorkItem(_ => callback(0));
-    }
 }

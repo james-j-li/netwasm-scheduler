@@ -829,13 +829,20 @@ public sealed partial class ScheduleAssistant
     }
 }
 
-/// <summary>0.9.1: the next frame, as a task (assistant.mjs: an animation frame, or a timer while the page is hidden); the work after it runs inside that frame.</summary>
+/// <summary>
+/// 0.9.1: a pause between two slices, as a task: a short timer, so the browser paints a frame and takes input before the
+/// next slice. (Not a [JSImport] with a callback: NetWasm 0.16 keys such callbacks by method token alone, and a second
+/// assembly's callback with the same token stops a host's build.) The value is how much of the frame is spent already: none.
+/// </summary>
 internal static class AssistantFrames
 {
-    public static Task<double> Next()
+    /// <summary>How many pauses were taken (the tests count them).</summary>
+    public static int Count { get; private set; }
+
+    public static async Task<double> Next()
     {
-        var done = new TaskCompletionSource<double>();
-        AssistantJs.NextFrame(ms => done.TrySetResult(ms));
-        return done.Task;
+        Count++;
+        await Task.Delay(1);
+        return 0;
     }
 }

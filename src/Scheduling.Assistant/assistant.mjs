@@ -31,13 +31,3 @@ export function draw(rootSelector, hostSelector, boxes, logical) {
   layer.replaceChildren(...items);
   globalThis.__asstDrawn = (globalThis.__asstDrawn ?? 0) + 1;
 }
-
-// 0.9.1: the asynchronous proposals' slices, one a frame. The callback gets how long the frame has run already; while the
-// page is hidden (no frames), it runs from a timer instead, so a proposal started in a background tab still ends.
-export function nextFrame(callback) {
-  if (document.hidden) {
-    setTimeout(() => callback(0), 0);
-    return;
-  }
-  requestAnimationFrame((t) => callback(Math.max(0, performance.now() - t)));
-}

@@ -14,11 +14,4 @@ internal static partial class AssistantJs
     /// </summary>
     [JSImport("draw", Module)]
     public static partial void Draw(string root, string host, string boxes, bool logical);
-
-    /// <summary>
-    /// 0.9.1: calls <paramref name="callback"/> in the next animation frame (or soon, while the page is hidden), with the
-    /// milliseconds that frame has run already: the asynchronous proposals work a slice a frame.
-    /// </summary>
-    [JSImport("nextFrame", Module)]
-    public static partial void NextFrame([JSMarshalAs<JSType.Function<JSType.Number>>] Action<double> callback);
 }

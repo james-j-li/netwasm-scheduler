@@ -286,7 +286,9 @@ if (part('year')) {
   const each = stats(work);
   lines.push(`year: each navigation's own work (C# layout and the page's patch): avg ${ms(each.avg)} ms, max ${ms(each.max)} ms`);
   const y1 = await look();
-  check(inTime(nav) && each.max < 16 && new Set(titles).size === 5 && titles[8] === y0.title && y1.days >= 365 && y0.today === 1,
+  // The navigation's own work is a time too: on a shared runner (FRAMES=warn) a slow one is a WARN line, like a slow frame.
+  const quick = each.max < 16 || (warnFrames && (warnings.push(`WARN a year navigation's own work took ${ms(each.max)} ms (16 allowed)`), true));
+  check(inTime(nav) && quick && new Set(titles).size === 5 && titles[8] === y0.title && y1.days >= 365 && y0.today === 1,
     `year: five years over 20,000 events paint every frame in time (${nav.over33} of ${nav.n} over 33 ms, max ${ms(nav.max)}), each navigation under 16 ms (max ${ms(each.max)}); ${titles.slice(0, 5).join(', ')}`);
   // Hover shows a day's load; a drag picks days; a click opens the day.
   const cell = (i) => page.evaluate((i) => { const c = document.querySelectorAll('.cal-yday')[i]; c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, i);

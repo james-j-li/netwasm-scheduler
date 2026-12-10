@@ -655,7 +655,7 @@ for a person's Accept (`OnAcceptRequested` shows the card). The gallery's `assis
 
 **Large proposals without a stutter (0.9.1).** A levelling of a whole plan copies the schedule, levels it and finds the
 conflicts before and after: hundreds of milliseconds at 20,000 events. `ProposeLevelAsync` (and `ProposeResolveAsync`,
-`ProposeFitAsync`, `ScheduleTools.InvokeAsync`) does the same work in slices of about 8 ms, one an animation frame, on the
+`ProposeFitAsync`, `ScheduleTools.InvokeAsync`) does the same work in slices of about 8 ms with a short pause between them (so a frame is painted), on the
 page's one thread (no worker, no thread), reporting 0 to 1 to an `IProgress<double>` and stopping at a `CancellationToken`;
 an edit while it works starts it again on the new schedule. Its result equals the one-piece form's.
 

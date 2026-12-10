@@ -73,7 +73,7 @@ edit (`IsStale`) still applies its inputs from where things are now.
 **Large proposals: use the async forms (0.9.1).** Levelling a whole plan costs a copy, a level and two conflict passes:
 hundreds of milliseconds at 20,000 events, which in one piece is one long frame. `ProposeLevelAsync(from?, to?,
 resources?, IProgress<double>?, CancellationToken)`, `ProposeResolveAsync(conflict or key, progress, cancel)` and
-`ProposeFitAsync(eventId, query, progress, cancel)` do the same work in slices of about 8 ms, one an animation frame, on
+`ProposeFitAsync(eventId, query, progress, cancel)` do the same work in slices of about 8 ms with a short pause between them (so a frame is painted), on
 the page's one thread (no threads), reporting 0 to 1 and stopping at the token (`OperationCanceledException`); an edit
 while they work starts them again. The result equals the sync form's. Accepting a levelling on the revision it was made
 sets the delays it found in one propagation (one undo step, every frame in time); the preview draws only the ghosts near
