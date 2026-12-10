@@ -918,8 +918,8 @@ if (process.env.PHONE) {
     const rpWide = await page.evaluate(() => document.documentElement.scrollWidth);
     check(rpNames0.length === 2 && !!rpBlock && rpMoved && !!rpFree && rpDrawn && rpUndone && rpNames1[0] !== rpNames0[0] && rpWide <= width,
       `${tag} Calendar (calendar-resources): ${rpNames0.join(', ')}; a held drag into the other column, a held draw and Undo tick the steps; a swipe shows ${rpNames1.join(', ')}`);
-    // 0.9.1: at 316 px (a small phone, or a phone's split screen) two narrow columns still show (from 300 px), the names cut
-    // short, so that a held drag reaches the other person.
+    // 0.9.1: on a 316 px screen (a small phone, or a phone's split screen: the calendar 282 px wide) two narrow columns still
+    // show (from a 300 px screen), the names cut short, so that a held drag reaches the other person.
     const rpSize = page.viewportSize();
     await page.setViewportSize({ width: 316, height: rpSize.height });
     await open('calendar-resources');
@@ -931,7 +931,7 @@ if (process.env.PHONE) {
     const rnMoved = await tick(1);
     const rnWide = await page.evaluate(() => document.documentElement.scrollWidth);
     await page.setViewportSize(rpSize);
-    check(rnNames.length === 2 && !!rnBlock && rnBlock.w >= 120 && rnMoved && rnWide <= 316,
+    check(rnNames.length === 2 && !!rnBlock && rnBlock.w >= 110 && rnMoved && rnWide <= 316,
       `${tag} Calendar (calendar-resources) at 316 px: two columns of ${rnBlock?.w} px (${rnNames.map((n) => n.t + (n.cut ? ', cut' : '')).join(' | ')}); a held drag moves an event into the other one and ticks the step`);
     await open('calendar-days');
     await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
@@ -2130,8 +2130,8 @@ const pngAr = await page.evaluate(async () => {
   c.width = img.naturalWidth; c.height = img.naturalHeight;
   const ctx = c.getContext('2d');
   ctx.drawImage(img, 0, 0);
-  // Dark pixels (text) in the header band's first and last 100 pixels.
-  const ink = (x) => { const d = ctx.getImageData(x, 4, 100, 36).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 300) n++; return n; };
+  // Pixels (text, tick lines) unlike the band's own background in the header's first and last 100 pixels, in either theme.
+  const ink = (x) => { const d = ctx.getImageData(x, 4, 100, 36).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 90) n++; return n; };
   return { alt: img.alt, n: document.querySelectorAll('#demo-preview img').length, left: ink(0), right: ink(c.width - 100) };
 });
 await open('minimap');

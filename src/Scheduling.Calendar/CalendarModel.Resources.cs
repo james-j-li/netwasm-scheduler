@@ -37,9 +37,9 @@ public sealed partial class CalendarModel
         return list;
     }
 
-    // How many resource columns a phone shows: two when they have room (0.9.1: 128 px each, from 300 px wide, their names cut
-    // short, so that a drag can reach another person on a small phone), else one.
-    internal static int PhoneColumns(int width) => width - NarrowGutter >= 256 ? 2 : 1;
+    // How many resource columns a phone shows: two when they have room (0.9.1: 110 px each, a calendar from 264 px wide, which a
+    // 300 px screen gives it, their names cut short, so that a drag can reach another person on a small phone), else one.
+    internal static int PhoneColumns(int width) => width - NarrowGutter >= 220 ? 2 : 1;
 
     // A swipe of n columns on a phone: the next (or previous) resources; past the last, the next day's first.
     private void ShiftResources(int n)

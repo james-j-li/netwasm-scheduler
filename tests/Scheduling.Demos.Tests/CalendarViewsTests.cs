@@ -635,12 +635,13 @@ public class CalendarViewsTests
         // Next and Previous move by day.
         c.Next();
         Assert.Equal(new DateTime(2027, 3, 16), c.Date.Peek());
-        // 0.9.1: a small phone still has two narrow columns (from 300 px), so that a drag reaches another person; below, one.
+        // 0.9.1: a small phone still has two narrow columns (a calendar from 264 px, a 300 px screen's), so that a drag reaches
+        // another person; below, one.
         c.Command("size:316:700");
         Assert.Equal(2, c.Layout.Value.ColumnResources.Length);
-        c.Command("size:300:700");
+        c.Command("size:264:700");
         Assert.Equal(2, c.Layout.Value.ColumnResources.Length);
-        c.Command("size:290:700");
+        c.Command("size:260:700");
         Assert.Single(c.Layout.Value.ColumnResources);
     }
 
