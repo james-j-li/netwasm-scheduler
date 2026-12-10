@@ -776,26 +776,35 @@ if (process.env.PHONE) {
       document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' });
       const g = document.querySelector('[data-demo-box] .cal-grid');
       const r = g.getBoundingClientRect(), w = +g.dataset.colW;
-      for (let y = Math.max(r.top, 260); y < Math.min(r.bottom, innerHeight) - 90; y += 12) {
+      // A working day's column (the three days start at today, so a weekend can be among them) and a half hour between
+      // 08:30 and 16:00 with an hour and a half free below it: room to draw 30 minutes and pull the end down 45 more.
+      const heads = [...document.querySelectorAll('[data-demo-box] .cal-dayhead')];
+      const evs = [...document.querySelectorAll('[data-demo-box] .cal-ev')].map((e) => e.getBoundingClientRect());
+      const hour = +g.dataset.hourPx;
+      const first = [...document.querySelectorAll('[data-demo-box] .cal-ev')].find((e) => /09:00/.test(e.getAttribute('aria-label') ?? ''))?.getBoundingClientRect().top;
+      if (first === undefined) return null; // every working day has a 09:00 standup
+      const nine = first;
+      for (let h = 8.5; h <= 16; h += 0.5) {
+        const y = nine + (h - 9) * hour;
+        if (y < 150 || y + 1.5 * hour > innerHeight - 90) continue;
         for (let c = 0; c < +g.dataset.cols; c++) {
-          const x = r.left + (c + 0.5) * w;
-          let clear = true;
-          for (let dy = 0; dy <= 70 && clear; dy += 10) clear = !document.elementFromPoint(x, y + dy)?.closest('.cal-ev');
-          if (clear) return { x: Math.round(x), y: Math.round(y) };
+          if (heads[c]?.classList.contains('off')) continue;
+          const left = r.left + c * w, right = left + w;
+          if (evs.every((e) => e.right <= left + 2 || e.left >= right - 2 || e.bottom <= y - 1 || e.top >= y + 1.5 * hour - 1)) return { x: Math.round(left + w / 2), y: Math.round(y + 3) };
         }
       }
       return null;
     });
-    if (ccEmpty) await press(ccEmpty, [[ccEmpty.x, ccEmpty.y + 60]]);
+    if (ccEmpty) await press(ccEmpty, [[ccEmpty.x, ccEmpty.y + 24]]);
     const ccDrawn = await tick(1);
     const ccSelEv = await calMid('.cal-block.selected');
     const ccHandle = await page.evaluate(() => { const h = document.querySelector('[data-demo-box] .cal-block.selected .cal-edge.bottom'); if (!h) return null; const r = h.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: r.width, h: r.height }; });
-    if (ccHandle) await drag(ccHandle, { x: ccHandle.x, y: ccHandle.y + 48 });
+    if (ccHandle) await drag(ccHandle, { x: ccHandle.x, y: ccHandle.y + 36 });
     const ccResized = await tick(2);
     await button('undo');
     const ccUndone = await tick(3);
     check(!!ccEmpty && ccDrawn && !!ccSelEv && !!ccHandle && ccHandle.w >= 44 && ccHandle.h >= 44 && ccResized && ccUndone,
-      `${tag} Calendar (calendar-create-move): a long press draws an event, its handle (${ccHandle?.w}x${ccHandle?.h} px) resizes it, Undo; each ticks its step`);
+      `${tag} Calendar (calendar-create-move): a long press draws an event, its handle (${ccHandle?.w}x${ccHandle?.h} px) resizes it, Undo; each ticks its step (${[!!ccEmpty, ccDrawn, !!ccSelEv, !!ccHandle, ccResized, ccUndone].map(Number).join('')} at ${ccEmpty?.x},${ccEmpty?.y}; handle ${ccHandle?.x},${ccHandle?.y})`);
     await open('calendar-month');
     const cmDots = await page.evaluate(() => ({ dots: document.querySelectorAll('[data-demo-box] .cal-dots .cal-dot').length, bars: document.querySelectorAll('[data-demo-box] .cal-ev').length }));
     const cmCell = await calMid('.cal-cell:not(.quiet):has(.cal-dot) .cal-daynum');
