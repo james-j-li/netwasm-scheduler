@@ -163,6 +163,15 @@ public sealed class CalendarOptions
     /// the month), and none of its code in the app.
     /// </summary>
     public YearScale? YearScale { get; init; }
+
+    /// <summary>
+    /// The day and days views show a column for each shown resource (each day split into them), under a sticky row of
+    /// their names: a drag to another column moves the event to that resource, a range drawn in one is made for it.
+    /// </summary>
+    public bool ResourceColumns { get; init; }
+
+    /// <summary>The least width of a resource column in pixels (120 by default): past it the grid scrolls sideways.</summary>
+    public int ResourceColumnWidth { get; init; } = 120;
 }
 
 /// <summary>0.8.0: "+n more" in a day: <see cref="CalendarOptions.OnMoreClick"/>.</summary>
@@ -269,6 +278,14 @@ public sealed class DayColumn
     public int X { get; init; }
 
     public int Width { get; init; }
+
+    /// <summary>0.8.0 part 2: the column's resource with <see cref="CalendarOptions.ResourceColumns"/> (else -1), and its name.</summary>
+    public int ResourceId { get; init; } = -1;
+
+    public string ResourceName { get; init; } = "";
+
+    /// <summary>Resource columns over several days: the header says the day under the name.</summary>
+    public bool ShowDay { get; init; }
 }
 
 /// <summary>0.8.0: an event's block in a day column of the time grid (one per day it touches).</summary>

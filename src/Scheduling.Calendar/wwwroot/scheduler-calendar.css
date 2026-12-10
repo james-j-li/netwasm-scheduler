@@ -433,3 +433,16 @@
 .cal-ytip[hidden] { display: none; }
 .cal-narrow .cal-yday { font-size: 0.84rem; border-radius: 10px; }
 .cal-narrow .cal-ymname { font-size: 0.95rem; height: 30px; }
+
+/* ---- 0.8.0 part 2: resource columns ------------------------------------------------------------------------------------ */
+.cal-reshead { padding: 0 6px; color: var(--tl-text); }
+.cal-resname {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 0.8rem;
+}
+.cal-resday {
+  border: 0; padding: 0 4px; border-radius: 8px; background: none; color: var(--tl-muted); font: inherit; font-size: 0.68rem; cursor: pointer;
+  text-transform: uppercase; letter-spacing: 0.03em; min-height: 20px;
+}
+.cal-resday:hover { background: var(--tl-hover); }
+.cal-reshead.today .cal-resday { color: var(--tl-accent); font-weight: 600; }
+.cal-reshead.off .cal-resname { color: var(--tl-muted); }

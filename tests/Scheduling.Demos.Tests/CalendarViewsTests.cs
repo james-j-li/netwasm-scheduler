@@ -441,4 +441,277 @@ public class CalendarViewsTests
         // Ten navigations (the bench measures the page: under 16 ms each in the browser).
         Assert.InRange(watch.ElapsedMilliseconds, 0, 1500);
     }
+
+    // ---- resource columns ---------------------------------------------------------------------------------------------
+
+    private static Schedule Rooms(int seed, int resources, int events, bool assignments)
+    {
+        var always = new WorkCalendar(TimeSpan.Zero, TimeSpan.FromHours(24), Enum.GetValues<DayOfWeek>());
+        var s = new Schedule(always, new DateTime(2027, 3, 15));
+        for (var r = 0; r < resources; r++)
+        {
+            s.AddResource("R" + r);
+        }
+
+        var rnd = new Random(seed);
+        for (var i = 0; i < events; i++)
+        {
+            var e = s.AddEvent("E" + i, rnd.Next(resources), TimeSpan.FromMinutes(15 * rnd.Next(2, 12)), new DateTime(2027, 3, 15).AddMinutes(15 * rnd.Next(0, 4 * 24 * 3 - 12)));
+            if (assignments && i % 5 == 0)
+            {
+                var other = (e.ResourceId + 1 + rnd.Next(resources - 1)) % resources;
+                s.AddAssignment(e.Id, other);
+            }
+        }
+
+        s.ScheduleAll();
+        return s;
+    }
+
+    private static string Snapshot(Schedule s)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var e in s.Events)
+        {
+            sb.Append(e.Id).Append(e.IsRemoved ? "x" : "").Append(' ').Append(e.Start.Ticks).Append(' ').Append(e.End.Ticks).Append(' ').Append(e.ResourceId).Append(':');
+            for (var r = 0; r < s.Resources.Count; r++)
+            {
+                if (e.IsAssignedTo(r))
+                {
+                    sb.Append(r).Append('=').Append(e.UnitsOn(r)).Append(',');
+                }
+            }
+
+            sb.Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
+    [Fact]
+    public void A_drop_in_another_resource_column_is_the_timelines_reassign_and_undoes_exactly()
+    {
+        var a = Rooms(21, 6, 90, assignments: true);
+        var b = Rooms(21, 6, 90, assignments: true);
+        var original = Snapshot(a);
+        Assert.Equal(original, Snapshot(b));
+        var c = Calendar(a, new CalendarOptions { View = CalendarViewKind.Days, DayCount = 3, Date = new DateTime(2027, 3, 15), ResourceColumns = true, SnapMinutes = 15 }, width: 3000);
+        var twin = new TimelineModel(b);
+        var rnd = new Random(4);
+        var moves = 0;
+        var undos = 0;
+        for (var k = 0; k < 300; k++)
+        {
+            if (rnd.Next(10) == 0 && c.History.CanUndo)
+            {
+                c.Timeline.Undo();
+                twin.Undo();
+                undos++;
+                Assert.Equal(Snapshot(b), Snapshot(a));
+                continue;
+            }
+
+            var layout = c.Layout.Value;
+            Assert.Equal(18, layout.Columns.Count);
+            Assert.Equal(18, layout.ColumnResources.Length);
+            var block = layout.Blocks[rnd.Next(layout.Blocks.Count)];
+            var e = a.Events[block.Id];
+            var grab = block.Column;
+            var column = rnd.Next(layout.Columns.Count);
+            var minute = 15 * rnd.Next(0, 4 * 22);
+            var axis = layout.Axis!;
+            var top = axis.TimeAt(column, minute);
+            var pieceStart = e.Start > axis.StartOf(grab) ? e.Start : axis.StartOf(grab);
+            var start = top - (pieceStart - e.Start);
+            var from = layout.ColumnResources[grab];
+            var to = layout.ColumnResources[column];
+            Assert.True(e.IsAssignedTo(from), "a block is in a column of a resource it is on");
+
+            // The twin the timeline's way: its own row moves (MoveCore), or one of its assignments (ReassignCore).
+            var ex = b.Events[e.Id];
+            if (from == to)
+            {
+                if (start != ex.Start)
+                {
+                    twin.MoveCore(e.Id, start, ex.ResourceId, true, "drop");
+                }
+            }
+            else if (from == ex.ResourceId)
+            {
+                twin.MoveCore(e.Id, start, to, true, "drop");
+            }
+            else
+            {
+                twin.ReassignCore(e.Id, from, to, start == ex.Start ? null : start, true);
+            }
+
+            c.Command("drop:" + e.Id + ":move:" + column + ":" + minute + ":" + grab);
+            Assert.Equal(Snapshot(b), Snapshot(a));
+            Assert.Equal(twin.History.UndoCount, c.History.UndoCount);
+            if (from != to && !a.Events[e.Id].IsAssignedTo(from))
+            {
+                Assert.True(a.Events[e.Id].IsAssignedTo(to));
+                moves++;
+            }
+        }
+
+        Assert.InRange(moves, 60, 300);
+        Assert.InRange(undos, 10, 60);
+        // Every step back: exactly where it began.
+        while (c.History.CanUndo)
+        {
+            c.Timeline.Undo();
+        }
+
+        Assert.Equal(original, Snapshot(a));
+    }
+
+    [Fact]
+    public void Resource_columns_lay_out_each_resource_create_for_it_and_obey_the_flags()
+    {
+        var s = Rooms(5, 4, 40, assignments: false);
+        var c = Calendar(s, new CalendarOptions { View = CalendarViewKind.Day, Date = new DateTime(2027, 3, 16), ResourceColumns = true, ResourceColumnWidth = 150 }, width: 650);
+        var layout = c.Layout.Value;
+        Assert.Equal([0, 1, 2, 3], layout.ColumnResources);
+        Assert.Equal(["R0", "R1", "R2", "R3"], layout.Columns.Select(x => x.ResourceName));
+        // At least the least width: the grid scrolls sideways.
+        Assert.Equal(150, layout.ColumnWidth);
+        foreach (var block in layout.Blocks)
+        {
+            Assert.True(s.Events[block.Id].IsAssignedTo(layout.ColumnResources[block.Column]));
+        }
+
+        Assert.Equal(c.EventsOn(new DateTime(2027, 3, 16)).Count(e => !c.IsAllDay(e)), layout.Blocks.Select(b => b.Id).Distinct().Count());
+
+        // Drawn in R2's column: R2's.
+        var n = s.EventCount;
+        c.Command("create:2:600:2:660:0");
+        Assert.Equal(n + 1, s.EventCount);
+        Assert.Equal(2, s.Events[^1].ResourceId);
+
+        // Only some resources: only their columns.
+        c.SetResources([1, 3]);
+        Assert.Equal([1, 3], c.Layout.Value.ColumnResources);
+
+        // Resources that may not change (ResourceEditable): the drop to another column is refused, nothing changes.
+        var locked = Rooms(5, 4, 40, assignments: false);
+        var l = Calendar(locked, new CalendarOptions { View = CalendarViewKind.Days, DayCount = 3, Date = new DateTime(2027, 3, 15), ResourceColumns = true },
+            new TimelineOptions { ResourceEditable = false }, width: 3000);
+        var lb = l.Layout.Value.Blocks.First(b => b.Id == 0);
+        var before = Snapshot(locked);
+        var other = l.Layout.Value.ColumnResources.Select((r, i) => (r, i)).First(x => x.r != locked.Events[0].ResourceId && l.Layout.Value.Columns[x.i].Date == l.Layout.Value.Columns[lb.Column].Date).i;
+        l.Command("drop:0:move:" + other + ":" + lb.TopMinutes + ":" + lb.Column);
+        Assert.Equal(before, Snapshot(locked));
+        // CanEdit says no to another resource: refused too.
+        var vetoed = Rooms(5, 4, 40, assignments: false);
+        var v = Calendar(vetoed, new CalendarOptions { View = CalendarViewKind.Day, Date = new DateTime(2027, 3, 15), ResourceColumns = true }, new TimelineOptions { CanEdit = r => r.EventId is not int id || r.ResourceId == vetoed.Events[id].ResourceId }, width: 3000);
+        var vb = v.Layout.Value.Blocks[0];
+        var vbefore = Snapshot(vetoed);
+        v.Command("drop:" + vb.Id + ":move:" + ((vb.Column + 1) % 4) + ":" + vb.TopMinutes + ":" + vb.Column);
+        Assert.Equal(vbefore, Snapshot(vetoed));
+    }
+
+    [Fact]
+    public void A_phone_shows_two_resources_and_a_swipe_moves_by_resource_into_the_next_day()
+    {
+        var s = Rooms(5, 5, 40, assignments: false);
+        var c = Calendar(s, new CalendarOptions { View = CalendarViewKind.Days, DayCount = 3, Date = new DateTime(2027, 3, 15), ResourceColumns = true }, width: 360);
+        Assert.True(c.Narrow.Peek());
+        var layout = c.Layout.Value;
+        Assert.Equal([0, 1], layout.ColumnResources);
+        Assert.All(layout.Columns, x => Assert.Equal(new DateTime(2027, 3, 15), x.Date));
+        c.Command("shift:2");
+        Assert.Equal([2, 3], c.Layout.Value.ColumnResources);
+        c.Command("shift:2");
+        // The last window ends on the last resource.
+        Assert.Equal([3, 4], c.Layout.Value.ColumnResources);
+        c.Command("shift:2");
+        Assert.Equal(new DateTime(2027, 3, 16), c.Date.Peek());
+        Assert.Equal([0, 1], c.Layout.Value.ColumnResources);
+        c.Command("shift:-1");
+        Assert.Equal(new DateTime(2027, 3, 15), c.Date.Peek());
+        Assert.Equal([3, 4], c.Layout.Value.ColumnResources);
+        // Next and Previous move by day.
+        c.Next();
+        Assert.Equal(new DateTime(2027, 3, 16), c.Date.Peek());
+        // A narrower phone: one column.
+        c.Command("size:320:700");
+        Assert.Single(c.Layout.Value.ColumnResources);
+    }
+
+    // ---- days and weeks -----------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Days_and_weeks_titles_and_steps_are_right_for_every_span_in_three_languages()
+    {
+        var s = Rooms(2, 2, 10, assignments: false);
+        Assert.Equal("30 December 2026 to 2 January 2027",
+            Calendar(s, new CalendarOptions { View = CalendarViewKind.Days, DayCount = 4, Date = new DateTime(2026, 12, 30) }).Title);
+        Assert.Equal("14 to 27 December 2026",
+            Calendar(s, new CalendarOptions { View = CalendarViewKind.Weeks, WeekCount = 2, Date = new DateTime(2026, 12, 17) }).Title);
+        Assert.Equal("28 December 2026 to 24 January 2027",
+            Calendar(s, new CalendarOptions { View = CalendarViewKind.Weeks, WeekCount = 4, Date = new DateTime(2026, 12, 30) }).Title);
+
+        foreach (var locale in new[] { TimelineLocale.English, TimelineLocales.German, TimelineLocales.Japanese })
+        {
+            var t = new TimelineModel(s, new TimelineOptions { Locale = locale });
+            string Day(DateTime d) => locale.DayMonthPattern.Replace("{d}", d.Day.ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("{m}", locale.Months[d.Month - 1]);
+            string WithYear(DateTime d) => TimelineLocale.Fill(CalendarWords.Of(locale, CalendarText.DateWithYear), Day(d), d.Year.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            string Expected(DateTime a, DateTime last) => TimelineLocale.Fill(CalendarWords.Of(locale, CalendarText.TitleRange),
+                a.Year != last.Year ? WithYear(a) : a.Month != last.Month ? Day(a) : TimelineLocale.Fill(CalendarWords.Of(locale, CalendarText.DayOnly), a.Day.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                WithYear(last));
+            for (var n = 2; n <= 14; n++)
+            {
+                foreach (var date in new[] { new DateTime(2026, 12, 20), new DateTime(2027, 2, 25), new DateTime(2027, 6, 10) })
+                {
+                    var c = new CalendarModel(t, new CalendarOptions { View = CalendarViewKind.Days, DayCount = n, Date = date });
+                    c.Command("size:1200:800");
+                    var (start, end) = c.VisibleRange;
+                    Assert.Equal((date, date.AddDays(n)), (start, end));
+                    Assert.Equal(Expected(start, end.AddDays(-1)), c.Title);
+                    Assert.Equal(n, c.Layout.Value.Columns.Count);
+                    // On by the span and back.
+                    c.Next();
+                    Assert.Equal(end, c.VisibleRange.Start);
+                    Assert.Equal(Expected(end, end.AddDays(n - 1)), c.Title);
+                    c.Previous();
+                    Assert.Equal(start, c.VisibleRange.Start);
+                }
+            }
+
+            for (var w = 2; w <= 8; w++)
+            {
+                foreach (var date in new[] { new DateTime(2026, 12, 20), new DateTime(2027, 2, 25) })
+                {
+                    var c = new CalendarModel(t, new CalendarOptions { View = CalendarViewKind.Weeks, WeekCount = w, Date = date });
+                    c.Command("size:1200:800");
+                    var (start, end) = c.VisibleRange;
+                    Assert.Equal(c.WeekStart(date), start);
+                    Assert.Equal(7 * w, (end - start).Days);
+                    Assert.Equal(Expected(start, end.AddDays(-1)), c.Title);
+                    var layout = c.Layout.Value;
+                    Assert.Equal(CalendarViewKind.Weeks, layout.View);
+                    Assert.Equal(w, layout.Weeks.Count);
+                    Assert.Equal(7 * w, layout.Cells.Count);
+                    Assert.All(layout.Cells, x => Assert.True(x.InMonth));
+                    c.Next();
+                    Assert.Equal(end, c.VisibleRange.Start);
+                    c.Previous();
+                    Assert.Equal(start, c.VisibleRange.Start);
+                }
+            }
+        }
+
+        // Hidden weekends: four working days from a Friday are Friday to Wednesday; Next goes on from Thursday.
+        var hidden = new TimelineModel(s, new TimelineOptions { HiddenDays = [DayOfWeek.Saturday, DayOfWeek.Sunday] });
+        var h = new CalendarModel(hidden, new CalendarOptions { View = CalendarViewKind.Days, DayCount = 4, Date = new DateTime(2027, 3, 19) });
+        h.Command("size:1200:800");
+        Assert.Equal([new DateTime(2027, 3, 19), new DateTime(2027, 3, 22), new DateTime(2027, 3, 23), new DateTime(2027, 3, 24)], h.Days());
+        h.Next();
+        Assert.Equal(new DateTime(2027, 3, 25), h.Days()[0]);
+        var hw = new CalendarModel(hidden, new CalendarOptions { View = CalendarViewKind.Weeks, WeekCount = 3, Date = new DateTime(2027, 3, 19) });
+        hw.Command("size:1200:800");
+        Assert.Equal(15, hw.Layout.Value.Cells.Count);
+        Assert.Equal("15 March to 4 April 2027", hw.Title);
+    }
 }

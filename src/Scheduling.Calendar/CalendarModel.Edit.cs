@@ -249,7 +249,9 @@ public sealed partial class CalendarModel
                 DoubleClick(Int(p[1]), Num(p[2]), Num(p[3]), p[4] == "1");
                 break;
             case "click" when p.Length >= 7:
+                _resourceFor = layout.ColumnResources.Length > 0 ? ResourceOfColumn(layout, Int(p[1])) : -1;
                 EmptyClick(layout, TimeAtSlot(layout, Int(p[1]), Num(p[2])), Num(p[3]), Num(p[4]), Int(p[5]), p[6] == "1");
+                _resourceFor = -1;
                 break;
             case "clickday" when p.Length >= 6:
                 EmptyClick(layout, DayAt(layout, Int(p[1])) is DateTime d ? Back(d) : null, Num(p[2]), Num(p[3]), Int(p[4]), p[5] == "1");
@@ -333,8 +335,10 @@ public sealed partial class CalendarModel
                 DragEnd(false);
                 break;
             case "sq" when p.Length >= 5:
+                _resourceFor = layout.ColumnResources.Length > 0 ? ResourceOfColumn(layout, Int(p[1])) : -1;
                 CalendarJs.Say(Timeline.Options.CanSelect is not { } can || TimeAtSlot(layout, Int(p[1]), Num(p[2])) is not DateTime a0
                     || TimeAtSlot(layout, Int(p[3]), Num(p[4])) is not DateTime a1 || can(NewRange(a0, a1, false)) ? "ok" : "no");
+                _resourceFor = -1;
                 break;
             default:
                 // 0.8.0 part 2: the year's own ("yday", "yrange", "ymonth"), when there is a year.
@@ -475,14 +479,14 @@ public sealed partial class CalendarModel
 
         var shown = Shown(t);
         FocusDay.Value = shown.Date;
-        if (layout.Axis is { } axis && layout.View != CalendarViewKind.Month)
+        if (layout.Axis is { } axis && !Cells(layout.View))
         {
             FocusMinute.Value = Math.Max(0, (int)(axis.AxisOf(Math.Max(0, ColumnOf(layout.Days, shown.Date, true)), t) / Options.SlotMinutes) * Options.SlotMinutes);
         }
 
         if (Timeline.Options.OnDateClick is { } hook)
         {
-            var resource = DefaultResource;
+            var resource = RangeResource;
             var calendar = Schedule.Resources[resource].Calendar ?? Schedule.Calendar;
             var snapped = SnapTime(t);
             hook(new DateClickArgs(t, snapped, resource, calendar.NextWorkingInstant(t) == t, x, y, touch, keys));
@@ -592,7 +596,12 @@ public sealed partial class CalendarModel
                 // The block grabbed may be a later day's piece of the event: the event moves by as much as that piece.
                 var pieceStart = e.Start > axis.StartOf(grab) ? e.Start : axis.StartOf(grab);
                 var start = top - (pieceStart - e.Start);
-                ok = start != e.Start && Move(id, start, fromUi: true);
+                // 0.8.0 part 2: into another resource's column: to that resource as well.
+                var from = layout.ColumnResources.Length > grab ? layout.ColumnResources[grab] : -1;
+                var to = layout.ColumnResources.Length > column && column >= 0 ? layout.ColumnResources[column] : -1;
+                ok = from != to && from >= 0 && to >= 0
+                    ? MoveToResource(id, start, from, to)
+                    : start != e.Start && Move(id, start, fromUi: true);
                 break;
             case "end" when TimeAtSlot(layout, column, minute) is DateTime end:
                 ok = Resize(id, end, fromUi: true);
@@ -671,12 +680,21 @@ public sealed partial class CalendarModel
             b = a.AddMinutes(Options.SlotMinutes);
         }
 
-        if (Report(a, b, touch))
+        // 0.8.0 part 2: drawn in a resource's column: for that resource.
+        _resourceFor = layout.ColumnResources.Length > 0 ? ResourceOfColumn(layout, c0) : -1;
+        try
         {
-            return;
-        }
+            if (Report(a, b, touch))
+            {
+                return;
+            }
 
-        CreateRange(a, b, DefaultResource, null, fromUi: true);
+            CreateRange(a, b, RangeResource, null, fromUi: true);
+        }
+        finally
+        {
+            _resourceFor = -1;
+        }
     }
 
     private void CreateDays(CalendarLayoutResult layout, int d0, int d1, bool touch)
@@ -686,11 +704,14 @@ public sealed partial class CalendarModel
             return;
         }
 
-        var resource = DefaultResource;
+        _resourceFor = layout.ColumnResources.Length > 0 ? ResourceOfColumn(layout, Math.Min(d0, d1)) : -1;
+        var resource = RangeResource;
         var calendar = Schedule.Resources[resource].Calendar ?? Schedule.Calendar;
         var start = Back(DayWork(calendar, a).First);
         var end = Back(DayWork(calendar, b).Last);
-        if (Report(Back(a), Back(b.AddDays(1)), touch))
+        var reported = Report(Back(a), Back(b.AddDays(1)), touch);
+        _resourceFor = -1;
+        if (reported)
         {
             return;
         }
@@ -728,7 +749,7 @@ public sealed partial class CalendarModel
 
     private SelectArgs NewRange(DateTime a, DateTime b, bool touch)
     {
-        var resource = DefaultResource;
+        var resource = RangeResource;
         var calendar = Schedule.Resources[resource].Calendar ?? Schedule.Calendar;
         return new SelectArgs(a < b ? a : b, a < b ? b : a, resource, touch, calendar.NextWorkingInstant(a < b ? a : b));
     }

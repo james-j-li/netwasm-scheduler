@@ -152,7 +152,7 @@ public sealed partial class CalendarView(CalendarModel model) : Component
                         Attr("role", "group"),
                         Each(() => layout.Value.Blocks, b => b.Key, RenderBlock)),
                     Div(Class("cal-now"), Attr("aria-hidden", "true"), Style(() => layout.Value.NowColumn is var c and >= 0 && c < layout.Value.Columns.Count
-                        ? Pos(layout.Value.Columns[c].X, layout.Value.NowY, layout.Value.ColumnWidth, 0)
+                        ? Pos(layout.Value.Columns[c].X, layout.Value.NowY, layout.Value.ColumnWidth * layout.Value.NowSpan, 0)
                         : "display:none")),
                     Div(Class("cal-focus"), Attr("aria-hidden", "true"), Style(() => FocusStyle(m))))));
     }
@@ -194,7 +194,7 @@ public sealed partial class CalendarView(CalendarModel model) : Component
         return -1;
     }
 
-    private Node DayHead(DayColumn c) => Div(
+    private Node DayHead(DayColumn c) => c.ResourceId >= 0 ? ResourceHead(c) : Div(
         Class("cal-dayhead" + (c.Today ? " today" : "") + (c.Off ? " off" : "") + (c.Outside ? " outside" : "")),
         Attr("role", "columnheader"),
         Attr("aria-label", c.Label),
@@ -208,6 +208,18 @@ public sealed partial class CalendarView(CalendarModel model) : Component
             Attr("aria-label", c.Label),
             c.Number),
         c.Dst is { } dst ? Span(Class("cal-dst"), dst) : Spread());
+
+    // 0.8.0 part 2: a resource column's header: its name, and its day when several days show (the day opens on a click).
+    private Node ResourceHead(DayColumn c) => Div(
+        Class("cal-dayhead cal-reshead" + (c.Today ? " today" : "") + (c.Off ? " off" : "") + (c.Outside ? " outside" : "") + (c.ShowDay ? " with-day" : "")),
+        Attr("role", "columnheader"),
+        Attr("aria-label", c.Label),
+        Attr("title", c.ResourceName),
+        Style(Pos(c.X, 0, c.Width, 0)),
+        Span(Class("cal-resname"), c.ResourceName),
+        c.ShowDay
+            ? Button(Type("button"), Class("cal-resday"), Attr("data-nav", TimeText.Iso(c.Date)), Attr("tabindex", "-1"), Attr("aria-label", c.Label), c.Weekday + " " + c.Number)
+            : Spread());
 
     private Node StripCell(DayColumn c) => Div(
         Class("cal-adcell" + (c.Today ? " today" : "") + (c.Off ? " off" : "") + (c.Outside ? " outside" : "")),
@@ -383,9 +395,9 @@ public sealed partial class CalendarView(CalendarModel model) : Component
                 Attr("aria-label", () => m.Title),
                 Attr("aria-roledescription", () => m.Word(CalendarText.RoleDescription)),
                 Attr("aria-description", () => m.Word(CalendarText.Help)),
-                Attr("aria-rowcount", "7"),
+                Attr("aria-rowcount", () => TimeText.Int(layout.Value.Weeks.Count + 1)),
                 Attr("aria-activedescendant", () => IndexOf(layout.Value.Days, m.FocusDay.Value) is var i and >= 0 ? m.CellId(i) : null),
-                Attr("data-cols", () => TimeText.Int(Math.Max(1, layout.Value.Days.Count / 6))),
+                Attr("data-cols", () => TimeText.Int(Math.Max(1, layout.Value.Days.Count / Math.Max(1, layout.Value.Weeks.Count)))),
                 Attr("data-cell-w", () => TimeText.Int(layout.Value.CellWidth)),
                 Attr("data-head", TimeText.Int(CalendarModel.MonthHead)),
                 Attr("data-wk", () => TimeText.Int(layout.Value.WeekColumn)),

@@ -866,6 +866,92 @@ if (process.env.PHONE) {
     const ypView = await page.evaluate(() => document.querySelector('[data-demo-box] .cal-viewport')?.dataset.view);
     check(!!ypDay && ypSize >= 44 && ypWide <= width && ypPick && ypT0 !== ypT1 && ypNext && ypView === 'day' && await tick(3),
       `${tag} Calendar (calendar-year): days ${ypSize} px, a held drag picks days, a swipe goes from ${ypT0} to ${ypT1}, a tap opens the day (${ypView}); each ticks its step`);
+    // 0.8.0 part 2: resource columns by touch: two people's columns, a long press moves an event into the other one, a long
+    // press draws in a column, Undo; a swipe shows the next people.
+    await open('calendar-resources');
+    await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
+    await wait(150);
+    const rpNames0 = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .cal-resname')].map((x) => x.textContent));
+    const rpBlock = await page.evaluate(() => (() => {
+      const g = document.querySelector('[data-demo-box] .cal-grid');
+      const sc = g.closest('.cal-scroll').getBoundingClientRect(), w = +g.dataset.colW;
+      const b = [...document.querySelectorAll('[data-demo-box] .cal-block')].find((x) => { const r = x.getBoundingClientRect(); return r.height >= 20 && r.top > Math.max(sc.top, 0) + 100 && r.top + 24 < Math.min(sc.bottom, innerHeight) - 10 && +x.dataset.col < +g.dataset.cols - 1 && r.left + r.width / 2 + w < Math.min(sc.right, innerWidth) - 4; });
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(12, r.height / 2)), w, id: b.dataset.id, col: +b.dataset.col };
+    })());
+    if (rpBlock) await press(rpBlock, [[rpBlock.x + rpBlock.w, rpBlock.y]]);
+    const rpMoved = await tick(1);
+    const rpFree = await page.evaluate(() => (() => {
+      const g = document.querySelector('[data-demo-box] .cal-grid');
+      const r = g.getBoundingClientRect(), w = +g.dataset.colW, hour = +g.dataset.hourPx;
+      const sc = g.closest('.cal-scroll').getBoundingClientRect();
+      const heads = [...document.querySelectorAll('[data-demo-box] .cal-dayhead')];
+      const evs = [...document.querySelectorAll('[data-demo-box] .cal-ev')].map((e) => e.getBoundingClientRect());
+      const top = Math.max(sc.top, 0) + 110, bottom = Math.min(sc.bottom, innerHeight) - 20;
+      for (let y = top; y + 1.5 * hour < bottom; y += 12) {
+        for (let c = 0; c < +g.dataset.cols; c++) {
+          if (heads[c]?.classList.contains('off')) continue;
+          const left = r.left + c * w, right = left + w;
+          if (left < sc.left + 40 || right > Math.min(sc.right, innerWidth)) continue;
+          if (evs.every((e) => e.right <= left + 2 || e.left >= right - 2 || e.bottom <= y - 1 || e.top >= y + 1.5 * hour - 1)) return { x: Math.round(left + w / 2), y: Math.round(y + 3), col: c };
+        }
+      }
+      return null;
+    })());
+    if (rpFree) await press(rpFree, [[rpFree.x, rpFree.y + 40]]);
+    const rpDrawn = await tick(2);
+    await button('undo');
+    const rpUndone = await tick(3);
+    const rpY = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .cal-scroll').getBoundingClientRect(); return Math.round(Math.min(r.bottom, innerHeight) - 80); });
+    await drag({ x: width - 30, y: rpY }, { x: 40, y: rpY });
+    await wait(400);
+    const rpNames1 = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .cal-resname')].map((x) => x.textContent));
+    const rpWide = await page.evaluate(() => document.documentElement.scrollWidth);
+    check(rpNames0.length === 2 && !!rpBlock && rpMoved && !!rpFree && rpDrawn && rpUndone && rpNames1[0] !== rpNames0[0] && rpWide <= width,
+      `${tag} Calendar (calendar-resources): ${rpNames0.join(', ')}; a held drag into the other column, a held draw and Undo tick the steps; a swipe shows ${rpNames1.join(', ')}`);
+    await open('calendar-days');
+    await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
+    await wait(150);
+    const dpT0 = await calTitle();
+    const dpY = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .cal-scroll').getBoundingClientRect(); return Math.round(Math.min(r.bottom, innerHeight) - 80); });
+    await drag({ x: width - 30, y: dpY }, { x: 60, y: dpY });
+    await wait(400);
+    const dpT1 = await calTitle();
+    const dpNext = await tick(1);
+    const dpBlock = await page.evaluate(() => (() => {
+      const g = document.querySelector('[data-demo-box] .cal-grid');
+      const sc = g.closest('.cal-scroll').getBoundingClientRect(), w = +g.dataset.colW;
+      const b = [...document.querySelectorAll('[data-demo-box] .cal-block')].find((x) => { const r = x.getBoundingClientRect(); return r.height >= 20 && r.top > Math.max(sc.top, 0) + 100 && r.top + 24 < Math.min(sc.bottom, innerHeight) - 10; });
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(12, r.height / 2)), w, id: b.dataset.id, col: +b.dataset.col };
+    })());
+    if (dpBlock) await press(dpBlock, [[dpBlock.x, dpBlock.y + 48]]);
+    const dpMoved = await tick(2);
+    await button('undo');
+    check(dpT0 !== dpT1 && dpNext && !!dpBlock && dpMoved && await tick(3), `${tag} Calendar (calendar-days): a swipe goes from “${dpT0}” to “${dpT1}”, a held drag moves an event, Undo; each ticks its step`);
+    await open('calendar-weeks');
+    const wpT0 = await calTitle();
+    const wpCell = await calMid('.cal-cell');
+    const wpY = wpCell?.y ?? 400;
+    await drag({ x: width - 30, y: wpY }, { x: 40, y: wpY });
+    await wait(400);
+    const wpT1 = await calTitle();
+    const wpNext = await tick(1);
+    // A day with dots: a tap lists its events under the weeks; a long press on an empty day and a drag adds an event.
+    const wpDay = await calMid('.cal-cell:has(.cal-dots)');
+    if (wpDay) await tap(wpDay);
+    const wpListed = await tick(2) && await page.evaluate(() => !!document.querySelector('[data-demo-box] .cal-daylist'));
+    const wpEmpty = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll('[data-demo-box] .cal-cell:not(:has(.cal-dots))')].map((c) => c.getBoundingClientRect()).filter((r) => r.top > 100 && r.bottom < innerHeight - 10);
+      for (let i = 0; i + 1 < cells.length; i++) if (Math.abs(cells[i].top - cells[i + 1].top) < 2 && Math.abs(cells[i].right - cells[i + 1].left) < 2) return { x: Math.round(cells[i].left + cells[i].width / 2), y: Math.round(cells[i].top + cells[i].height / 2), x2: Math.round(cells[i + 1].left + cells[i + 1].width / 2) };
+      return null;
+    });
+    if (wpEmpty) await press(wpEmpty, [[wpEmpty.x2, wpEmpty.y]]);
+    const wpWide = await page.evaluate(() => document.documentElement.scrollWidth);
+    check(wpT0 !== wpT1 && wpNext && !!wpDay && wpListed && !!wpEmpty && await tick(3) && wpWide <= width,
+      `${tag} Calendar (calendar-weeks): a swipe goes from “${wpT0}” to “${wpT1}”, a tap lists a day, a held drag across two empty days adds an event; each ticks its step`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -2283,6 +2369,85 @@ const yrDay = await tick(3);
 const yrView = await page.evaluate(() => document.querySelector('[data-demo-box] .cal-viewport').dataset.view);
 check(/: .+, .+/.test(yrTip) && yrPick && yrPicked === 4 && yrNext && yrT0 !== yrT1 && yrDay && yrView === 'day',
   `Calendar (calendar-year): hover says “${yrTip}”, a drag picks ${yrPicked} days, › goes from ${yrT0} to ${yrT1}, a click opens the day; each ticks its step`);
+// 0.8.0 part 2: resource columns: a drag into the next person's column, drawing in a column, Undo.
+await open('calendar-resources');
+await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
+const rcNames = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .cal-resname')].map((x) => x.textContent));
+const rcBlock = await page.evaluate(() => (() => {
+  const g = document.querySelector('[data-demo-box] .cal-grid');
+  const sc = g.closest('.cal-scroll').getBoundingClientRect(), w = +g.dataset.colW;
+  const b = [...document.querySelectorAll('[data-demo-box] .cal-block')].find((x) => { const r = x.getBoundingClientRect(); return r.height >= 20 && r.top > Math.max(sc.top, 0) + 100 && r.top + 24 < Math.min(sc.bottom, innerHeight) - 10 && +x.dataset.col < +g.dataset.cols - 1 && r.left + r.width / 2 + w < Math.min(sc.right, innerWidth) - 4; });
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(12, r.height / 2)), w, id: b.dataset.id, col: +b.dataset.col };
+    })());
+if (rcBlock) await calDrag(rcBlock, { x: rcBlock.x + rcBlock.w, y: rcBlock.y });
+const rcMoved = await tick(1);
+const rcCols = await page.evaluate((id) => [...document.querySelectorAll(`[data-demo-box] .cal-block[data-id="${id}"]`)].map((b) => +b.dataset.col), rcBlock?.id);
+const rcFree = await page.evaluate(() => (() => {
+      const g = document.querySelector('[data-demo-box] .cal-grid');
+      const r = g.getBoundingClientRect(), w = +g.dataset.colW, hour = +g.dataset.hourPx;
+      const sc = g.closest('.cal-scroll').getBoundingClientRect();
+      const heads = [...document.querySelectorAll('[data-demo-box] .cal-dayhead')];
+      const evs = [...document.querySelectorAll('[data-demo-box] .cal-ev')].map((e) => e.getBoundingClientRect());
+      const top = Math.max(sc.top, 0) + 110, bottom = Math.min(sc.bottom, innerHeight) - 20;
+      for (let y = top; y + 1.5 * hour < bottom; y += 12) {
+        for (let c = 0; c < +g.dataset.cols; c++) {
+          if (heads[c]?.classList.contains('off')) continue;
+          const left = r.left + c * w, right = left + w;
+          if (left < sc.left + 40 || right > Math.min(sc.right, innerWidth)) continue;
+          if (evs.every((e) => e.right <= left + 2 || e.left >= right - 2 || e.bottom <= y - 1 || e.top >= y + 1.5 * hour - 1)) return { x: Math.round(left + w / 2), y: Math.round(y + 3), col: c };
+        }
+      }
+      return null;
+    })());
+if (rcFree) await calDrag(rcFree, { x: rcFree.x, y: rcFree.y + 48 });
+const rcDrawn = await tick(2);
+const rcNew = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-demo-box] .cal-block')].find((x) => (x.getAttribute('aria-label') ?? '').startsWith('New event')); return b ? +b.dataset.col : -1; });
+await page.click('[data-control="undo"]');
+const rcUndone = await tick(3);
+check(rcNames.join() === 'Ana,Ben,Chen,Dana' && !!rcBlock && rcMoved && rcCols.includes(rcBlock.col + 1) && !!rcFree && rcDrawn && rcNew === rcFree.col && rcUndone,
+  `Calendar (calendar-resources): columns ${rcNames.join(', ')}; a drag into the next column moves the event there, a range drawn in column ${rcFree?.col} is made there, Undo; each ticks its step`);
+await open('calendar-days');
+const dvCols = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-dayhead').length);
+const dvT0 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+await page.click('.g-cal-next');
+const dvNext = await tick(1);
+const dvT1 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+await page.evaluate(() => document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }));
+const dvBlock = await page.evaluate(() => (() => {
+      const g = document.querySelector('[data-demo-box] .cal-grid');
+      const sc = g.closest('.cal-scroll').getBoundingClientRect(), w = +g.dataset.colW;
+      const b = [...document.querySelectorAll('[data-demo-box] .cal-block')].find((x) => { const r = x.getBoundingClientRect(); return r.height >= 20 && r.top > Math.max(sc.top, 0) + 100 && r.top + 24 < Math.min(sc.bottom, innerHeight) - 10 && +x.dataset.col < +g.dataset.cols - 1 && r.left + r.width / 2 + w < Math.min(sc.right, innerWidth) - 4; });
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(12, r.height / 2)), w, id: b.dataset.id, col: +b.dataset.col };
+    })());
+if (dvBlock) await calDrag(dvBlock, { x: dvBlock.x + dvBlock.w, y: dvBlock.y + 24 });
+const dvMoved = await tick(2);
+await page.click('[data-control="undo"]');
+check(dvCols === 4 && dvNext && / to /.test(dvT1) && dvT0 !== dvT1 && !!dvBlock && dvMoved && await tick(3),
+  `Calendar (calendar-days): ${dvCols} days, › goes from “${dvT0}” to “${dvT1}”, a drag moves an event, Undo; each ticks its step`);
+await open('calendar-weeks');
+const gwCells = await page.evaluate(() => ({ n: document.querySelectorAll('[data-demo-box] .cal-cell').length, quiet: document.querySelectorAll('[data-demo-box] .cal-cell.quiet').length, rows: document.querySelectorAll('[data-demo-box] .cal-week').length }));
+const gwT0 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+await page.click('.g-cal-next');
+const gwNext = await tick(1);
+const gwT1 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+const gwItem = await page.evaluate(() => { const e = [...document.querySelectorAll('[data-demo-box] .cal-month .cal-item')].find((x) => x.getBoundingClientRect().right + 200 < innerWidth); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: +document.querySelector('[data-demo-box] .cal-month').dataset.cellW }; });
+if (gwItem) await calDrag(gwItem, { x: gwItem.x + gwItem.w, y: gwItem.y });
+const gwMoved = await tick(2);
+// Across two empty days (a weekend: the office works Monday to Friday) an event is drawn.
+const gwEmpty = await page.evaluate(() => {
+  const cells = [...document.querySelectorAll('[data-demo-box] .cal-cell')];
+  const bars = [...document.querySelectorAll('[data-demo-box] .cal-month .cal-ev')].map((e) => e.getBoundingClientRect());
+  const free = cells.map((c) => c.getBoundingClientRect()).filter((r) => r.top > 60 && r.bottom < innerHeight - 10 && bars.every((b) => b.right <= r.left + 2 || b.left >= r.right - 2 || b.bottom <= r.top || b.top >= r.bottom));
+  for (let i = 0; i + 1 < free.length; i++) if (Math.abs(free[i].top - free[i + 1].top) < 2 && Math.abs(free[i].right - free[i + 1].left) < 2) return { x: Math.round(free[i].left + free[i].width / 2), y: Math.round(free[i].top + free[i].height / 2), x2: Math.round(free[i + 1].left + free[i + 1].width / 2) };
+  return null;
+});
+if (gwEmpty) await calDrag(gwEmpty, { x: gwEmpty.x2, y: gwEmpty.y });
+check(gwCells.n === 14 && gwCells.quiet === 0 && gwCells.rows === 2 && gwNext && gwT0 !== gwT1 && !!gwItem && gwMoved && !!gwEmpty && await tick(3),
+  `Calendar (calendar-weeks): ${gwCells.rows} weeks of ${gwCells.n} days (none quiet), › goes from “${gwT0}” to “${gwT1}”, a drag moves an item a day, a drag across two empty days adds an event; each ticks its step`);
 check(errors.length === 0, `the calendar demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------

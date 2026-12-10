@@ -459,8 +459,9 @@ function follow(st, x, y) {
       const by = day - d.start.day;
       if (d.kind === "move") {
         const w = d.month ? num(st.root.querySelector(".cal-month"), "data-cell-w", 100) : num(st.root.querySelector(".cal-grid"), "data-col-w", 100);
-        const rows = d.month ? Math.floor(day / 7) - Math.floor(d.start.day / 7) : 0;
-        const cols = d.month ? (day % 7) - (d.start.day % 7) : by;
+        const per = d.month ? num(st.root.querySelector(".cal-month"), "data-cols", 7) : 7;
+        const rows = d.month ? Math.floor(day / per) - Math.floor(d.start.day / per) : 0;
+        const cols = d.month ? (day % per) - (d.start.day % per) : by;
         const rowH = d.month ? (st.root.querySelector(".cal-week")?.offsetHeight ?? 100) : 0;
         const sx = (rtl(st) ? -1 : 1) * cols * w;
         for (const p of d.pieces) p.style.transform = `translate(${sx}px, ${rows * rowH}px)`;

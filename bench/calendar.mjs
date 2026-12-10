@@ -307,6 +307,56 @@ if (part('year')) {
   await page.close();
 }
 
+// ---- 0.8.0 part 2: resource columns, 40 resources over 2,000 events in the day view ---------------------------------
+if (part('resources')) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  watch(page);
+  const t0 = Date.now();
+  await page.goto(`${base}?bench=calendar&view=day&events=2000&resources=40&columns=resources`);
+  await page.waitForSelector('.cal-grid .cal-ev', { timeout: 120000 });
+  const loadMs = Date.now() - t0;
+  const r0 = await page.evaluate(() => { const sc = document.querySelector('.cal-scroll'); return { cols: document.querySelectorAll('.cal-reshead').length, blocks: document.querySelectorAll('.cal-block').length, w: sc.scrollWidth, cw: sc.clientWidth, first: document.querySelector('.cal-resname')?.textContent, title: document.querySelector('#cal-title').textContent }; });
+  lines.push(`resource day view, 40 resources over 2,000 events: loaded in ${loadMs} ms; ${r0.title}: ${r0.cols} columns, ${r0.blocks} blocks, ${r0.w} px wide in ${r0.cw}`);
+  // Down and up, then right and left, 120 frames each way.
+  let stuck = { gutter: -1, head: -1, x: 0 };
+  const scroll = row('resources: scroll down, up, right, left', stats(await record(page, async () => { stuck = await page.evaluate(async () => {
+    const sc = document.querySelector('.cal-scroll');
+    const go = async (prop, to) => { const from = sc[prop], n = 120; for (let i = 1; i <= n; i++) { await new Promise((r) => requestAnimationFrame(r)); sc[prop] = from + ((to - from) * i) / n; } };
+    await go('scrollTop', sc.scrollHeight - sc.clientHeight);
+    await go('scrollTop', 0);
+    await go('scrollLeft', sc.scrollWidth - sc.clientWidth);
+    const s = sc.getBoundingClientRect();
+    const out = { gutter: Math.round(document.querySelector('.cal-gutter').getBoundingClientRect().left - s.left), head: Math.round(document.querySelector('.cal-head').getBoundingClientRect().top - s.top), x: sc.scrollLeft };
+    await go('scrollLeft', 0);
+    return out;
+  }); })));
+  check(inTime(scroll) && r0.cols === 40 && r0.w > r0.cw && stuck.gutter <= 1 && stuck.head <= 1 && stuck.x > 1000,
+    `resources: 40 columns (${r0.w} px wide) scroll both ways in time (${scroll.over33} of ${scroll.n} over 33 ms, max ${ms(scroll.max)}), the gutter and the names stay (scrolled ${stuck.x} px across)`);
+  // A drag of a block into the next column: it is that resource's.
+  await page.evaluate(() => { document.querySelector('.cal-scroll').scrollTop = 8 * 48; });
+  await frame(page);
+  const blk = await page.evaluate(() => {
+    const sc = document.querySelector('.cal-scroll').getBoundingClientRect();
+    const b = [...document.querySelectorAll('.cal-block')].find((x) => { const r = x.getBoundingClientRect(); return r.height >= 30 && r.top > sc.top + 140 && r.bottom < sc.bottom - 60 && r.left > sc.left + 60 && r.right < sc.right - 260; });
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + 10), id: b.dataset.id, col: +b.dataset.col, w: +document.querySelector('.cal-grid').dataset.colW };
+  });
+  let said = '';
+  const drag = row('resources: a drag to the next column', stats(await record(page, async () => {
+    if (!blk) return;
+    await page.mouse.move(blk.x, blk.y);
+    await page.mouse.down();
+    await page.mouse.move(blk.x + blk.w, blk.y + 12, { steps: 20 });
+    await page.mouse.up();
+    await frame(page);
+    said = await page.evaluate(() => document.querySelector('#bench-status').textContent);
+  })));
+  const moved = await page.evaluate((id) => [...document.querySelectorAll(`.cal-block[data-id="${id}"]`)].map((b) => +b.dataset.col), blk?.id);
+  check(!!blk && inTime(drag) && moved.includes(blk.col + 1) && /Room/.test(said), `resources: a drag into the next column moves the event there (“${said.slice(0, 60)}”; ${drag.over33} of ${drag.n} over 33 ms)`);
+  await page.close();
+}
+
 // ---- a Pixel 7, by touch ---------------------------------------------------------------------------------------
 if (part('pixel')) {
   const device = devices['Pixel 7'];
@@ -423,6 +473,32 @@ if (part('pixel')) {
   })));
   check(yp0.w >= 44 && yp0.h >= 44 && yp0.across === 1 && yp0.wide <= width && /^day /.test(yp1) && inTime(ytap),
     `Pixel 7: the year is one month a row, days ${yp0.w}x${yp0.h} px, no sideways scroll (${yp0.wide} px); a tap on a day of ${yp0.title} opens it (“${yp1}”; ${ytap.over33} of ${ytap.n} over 33 ms)`);
+  // 0.8.0 part 2: resource columns by touch: two columns, a long press and a drag into the other column moves it there,
+  // a swipe moves on by resource.
+  await page.goto(`${base}?bench=calendar&view=day&events=600&resources=8&columns=resources`);
+  await page.waitForSelector('.cal-grid .cal-ev', { timeout: 120000 });
+  await wait(300);
+  const rp0 = await page.evaluate(() => ({ cols: [...document.querySelectorAll('.cal-resname')].map((x) => x.textContent), wide: document.documentElement.scrollWidth, w: +document.querySelector('.cal-grid').dataset.colW }));
+  const rblk = await page.evaluate(() => {
+    const sc = document.querySelector('.cal-scroll').getBoundingClientRect();
+    const b = [...document.querySelectorAll('.cal-block[data-col="0"]')].find((x) => { const r = x.getBoundingClientRect(); return r.height >= 30 && r.top > Math.max(sc.top, 0) + 120 && r.bottom < Math.min(sc.bottom, innerHeight) - 40; });
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + 12), id: b.dataset.id };
+  });
+  let rsaid = '';
+  const rmove = row('Pixel 7: a long press into the next column', stats(await record(page, async () => {
+    if (rblk) await path(rblk, { x: rblk.x + rp0.w, y: rblk.y }, 14, 650);
+    await wait(200);
+    rsaid = await say();
+  })));
+  const rcols = await page.evaluate((id) => [...document.querySelectorAll(`.cal-block[data-id="${id}"]`)].map((b) => +b.dataset.col), rblk?.id);
+  const rY = rblk?.y ?? 500;
+  await path({ x: width - 30, y: rY + 60 }, { x: 40, y: rY + 60 }, 16, 20);
+  await wait(400);
+  const rp1 = await page.evaluate(() => [...document.querySelectorAll('.cal-resname')].map((x) => x.textContent));
+  check(rp0.cols.length === 2 && rp0.wide <= width && !!rblk && rcols.includes(1) && /Room 2/.test(rsaid) && rp1[0] !== rp0.cols[0] && inTime(rmove),
+    `Pixel 7: two resource columns (${rp0.cols.join(', ')}), a long press moves an event into the next one (“${rsaid.slice(0, 50)}”; ${rmove.over33} of ${rmove.n} over 33 ms), a swipe shows ${rp1.join(', ')}`);
   await context.close();
 }
 

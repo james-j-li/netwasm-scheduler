@@ -32,6 +32,7 @@ public sealed partial class CalendarModel
         WeekNumbers = new Signal<WeekNumbering>(Options.WeekNumbers);
         ListSpan = new Signal<ListSpan>(Options.ListSpan);
         ShowEmptyDays = new Signal<bool>(Options.ShowEmptyDays);
+        ResourceColumns = new Signal<bool>(Options.ResourceColumns);
         Date = new Signal<DateTime>(Clamp((Options.Date ?? Shown(timeline.Now())).Date));
         _resources = new Signal<IReadOnlyList<int>?>(Options.Resources);
         FocusDay = new Signal<DateTime>(Date.Peek());
@@ -108,6 +109,7 @@ public sealed partial class CalendarModel
     public void SetResources(IReadOnlyList<int>? resourceIds)
     {
         _resources.Value = resourceIds is null ? null : new List<int>(resourceIds);
+        ResourceOffset.Value = 0;
         Status.Value = Title;
     }
 
@@ -258,7 +260,14 @@ public sealed partial class CalendarModel
             return;
         }
 
-        if (View.Peek() is CalendarViewKind.List or CalendarViewKind.Year)
+        if (PhoneResources())
+        {
+            // A swipe across resource columns on a phone: the next resources, then the next day's first.
+            ShiftResources(days);
+            return;
+        }
+
+        if (View.Peek() is CalendarViewKind.List or CalendarViewKind.Year or CalendarViewKind.Weeks)
         {
             // A swipe on the list (or the year): its span back or on.
             Step(Math.Sign(days));
@@ -291,7 +300,13 @@ public sealed partial class CalendarModel
                 GoTo(AddMonths(d, 12 * by));
                 break;
             case CalendarViewKind.Day:
-                Shift(by);
+                GoTo(NextShown(d, by));
+                break;
+            case CalendarViewKind.Days:
+                GoTo(Narrow.Peek() ? NextShown(d, by * (PhoneResources() ? 1 : Math.Max(1, Options.DaysOnPhone))) : NextShown(d, by * DayCount));
+                break;
+            case CalendarViewKind.Weeks:
+                GoTo(d.AddDays(7 * WeekCount * by));
                 break;
             case CalendarViewKind.List:
                 var span = ListSpan.Peek();
@@ -326,6 +341,12 @@ public sealed partial class CalendarModel
 
         return d;
     }
+
+    /// <summary>The days <see cref="CalendarViewKind.Days"/> shows (<see cref="CalendarOptions.DayCount"/>, 2 to 14).</summary>
+    public int DayCount => Math.Max(2, Math.Min(14, Options.DayCount));
+
+    /// <summary>The weeks <see cref="CalendarViewKind.Weeks"/> shows (<see cref="CalendarOptions.WeekCount"/>, 2 to 8).</summary>
+    public int WeekCount => Math.Max(2, Math.Min(8, Options.WeekCount));
 
     private static DateTime AddMonths(DateTime d, int months)
     {
@@ -434,6 +455,30 @@ public sealed partial class CalendarModel
                 }
 
                 break;
+            case CalendarViewKind.Weeks:
+                var from = WeekStart(date);
+                for (var i = 0; i < 7 * WeekCount; i++)
+                {
+                    if (!Hidden(from.AddDays(i).DayOfWeek))
+                    {
+                        days.Add(from.AddDays(i));
+                    }
+                }
+
+                break;
+            case CalendarViewKind.Days:
+                // DayCount days from the date (a phone: as the week does; resource columns on a phone: the one day).
+                var want = narrow ? ResourceColumns.Peek() ? 1 : Math.Max(1, Options.DaysOnPhone) : DayCount;
+                var on = date;
+                for (var guard = 0; days.Count < want && guard < 60; guard++, on = on.AddDays(1))
+                {
+                    if (!Hidden(on.DayOfWeek))
+                    {
+                        days.Add(on);
+                    }
+                }
+
+                break;
             default:
                 if (narrow)
                 {
@@ -486,6 +531,13 @@ public sealed partial class CalendarModel
             {
                 var y = new DateTime(Date.Peek().Year, 1, 1);
                 return (y, y.AddYears(1));
+            }
+
+            if (View.Peek() == CalendarViewKind.Weeks)
+            {
+                // Whole weeks, hidden weekdays or not.
+                var w = WeekStart(Date.Peek());
+                return (w, w.AddDays(7 * WeekCount));
             }
 
             return (days[0], days[^1].AddDays(1));

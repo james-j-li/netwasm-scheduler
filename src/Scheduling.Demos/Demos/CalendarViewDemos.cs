@@ -111,6 +111,30 @@ internal static class CalendarViewDemos
             new DemoStep("Go on to next year with ›", (m, p) => p.Count("next") > 0) { Touch = "Swipe the year to the left, or tap ›" },
             new DemoStep("Click a day: it opens", (m, p) => p.Count("day") > 0) { Touch = "Tap a day: it opens" })
         { Height = 600 },
+
+        new("calendar-resources", DemoCatalog.Calendars, "Resource day view",
+            "ResourceColumns splits the day into a column per person under a sticky row of names: a drag into another column moves the event to that person (one undo), and a range drawn in a column is theirs.",
+            ResourceDay,
+            new DemoStep("Drag an event into another person's column: it is theirs now", (m, p) => p.Reassigned > 0) { Touch = "Hold an event until it lifts, then drag it into the other person's column" },
+            new DemoStep("Draw an event in a person's column: it is theirs", (m, p) => p.EventsAdded > 0) { Touch = "Hold empty time in a column until it is marked, then drag down" },
+            new DemoStep("Undo", (m, p) => p.Undos > 0))
+        { Height = 560 },
+
+        new("calendar-days", DemoCatalog.Calendars, "Four-day view",
+            "CalendarViewKind.Days shows DayCount days (2 to 14) side by side from the date: Next and Previous move by as many, and the title names the span.",
+            FourDays,
+            new DemoStep("Go on four days with ›", (m, p) => p.Count("next") > 0) { Touch = "Swipe the days to the left, or tap ›" },
+            new DemoStep("Drag an event to another day or time", (m, p) => p.Moved > 0) { Touch = "Hold an event until it lifts, then drag it" },
+            new DemoStep("Undo", (m, p) => p.Undos > 0))
+        { Height = 540 },
+
+        new("calendar-weeks", DemoCatalog.Calendars, "Two-week grid",
+            "CalendarViewKind.Weeks draws WeekCount weeks (2 to 8) of day cells as the month does, every day in the range: a sprint on one screen.",
+            TwoWeeks,
+            new DemoStep("Go on two weeks with ›", (m, p) => p.Count("next") > 0) { Touch = "Swipe the weeks to the left, or tap ›" },
+            new DemoStep("Drag an event to another day: it keeps its time", (m, p) => p.Moved > 0 || Cal(m)?.PhoneDay.Value is not null) { Touch = "Tap a day: its events are listed under the weeks" },
+            new DemoStep("Drag across empty days to add an event over them", (m, p) => p.EventsAdded > 0) { Touch = "Hold an empty day until it is marked, then drag across days" })
+        { Height = 520 },
     ];
 
     // The calendar of a demo's timeline, for the steps (a step reads the timeline).
@@ -195,7 +219,7 @@ internal static class CalendarViewDemos
             WeekNumbers = options.WeekNumbers, MaxEventsPerDay = options.MaxEventsPerDay, OnMoreClick = options.OnMoreClick, OnNavLink = options.OnNavLink,
             DaysOnPhone = options.DaysOnPhone, NarrowBelow = options.NarrowBelow, MilestonesAllDay = options.MilestonesAllDay,
             ListSpan = options.ListSpan, ShowEmptyDays = options.ShowEmptyDays, NoEventsText = options.NoEventsText, DayCount = options.DayCount,
-            WeekCount = options.WeekCount, YearScale = options.YearScale,
+            WeekCount = options.WeekCount, YearScale = options.YearScale, ResourceColumns = options.ResourceColumns, ResourceColumnWidth = options.ResourceColumnWidth,
             OnVisibleRangeChanged = r =>
             {
                 if (r.End - r.Start != span)
@@ -731,4 +755,106 @@ internal static class CalendarViewDemos
     }
 
     private static readonly YearScale s_count = YearScale.Count();
+
+    // ---- resource columns, days and weeks -----------------------------------------------------------------------------
+
+    // Today, or the Monday after a weekend (the office's events are on working days).
+    private static DateTime WorkingDay(DemoContext ctx) =>
+        ctx.Today.DayOfWeek == DayOfWeek.Saturday ? ctx.Today.AddDays(2) : ctx.Today.DayOfWeek == DayOfWeek.Sunday ? ctx.Today.AddDays(1) : ctx.Today;
+
+    private static DemoInstance ResourceDay(DemoContext ctx)
+    {
+        var schedule = Office(ctx, ["Ana", "Ben", "Chen", "Dana"]);
+        // Dana's own mornings.
+        for (var d = -7; d < 14; d++)
+        {
+            var day = ThisMonday(ctx).AddDays(d);
+            if (day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            {
+                schedule.AddEvent(d % 2 == 0 ? "Site visit" : "Calls", 3, TimeSpan.FromMinutes(d % 2 == 0 ? 150 : 60), day.AddHours(d % 2 == 0 ? 8.5 : 11));
+            }
+        }
+
+        schedule.ScheduleAll();
+
+        // <snippet calendar-resources>
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
+        var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
+        {                                                                                         // snippet-hide
+            View = CalendarViewKind.Day, Date = WorkingDay(ctx), ScrollToHour = 8, ResourceColumns = true, DayCount = 2, // snippet-hide
+        }));                                                                                      // snippet-hide
+        // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { View = CalendarViewKind.Day, ResourceColumns = true });
+        // A drop in another column is the timeline's own reassign (flags, CanEdit, OnConflict, one undo).
+        // </snippet>
+        Keep(calendar);
+
+        return new DemoInstance(schedule, timeline)
+        {
+            Calendars = [calendar],
+            CalendarViews = [CalendarViewKind.Day, CalendarViewKind.Days],
+            Notes = () => calendar.Status.Value,
+            Controls =
+            [
+                Kit.Choice("Columns", [("People", true), ("Days", false)], () => calendar.ResourceColumns.Value, v => calendar.ResourceColumns.Value = v),
+                .. Kit.UndoRedo(timeline),
+            ],
+        };
+    }
+
+    private static DemoInstance FourDays(DemoContext ctx)
+    {
+        var schedule = Office(ctx, ["Ana", "Ben", "Chen"], weeks: 3);
+        schedule.ScheduleAll();
+
+        // <snippet calendar-days>
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
+        var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
+        {                                                                                         // snippet-hide
+            View = CalendarViewKind.Days, DayCount = 4, Date = ctx.Today, ScrollToHour = 8,       // snippet-hide
+        }));                                                                                      // snippet-hide
+        // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { View = CalendarViewKind.Days, DayCount = 4 });
+        // Next() and Previous() move by four days (skipping HiddenDays); Title names the span: "15 to 18 March 2027".
+        // </snippet>
+        Keep(calendar);
+
+        return new DemoInstance(schedule, timeline)
+        {
+            Calendars = [calendar],
+            CalendarViews = [CalendarViewKind.Days, CalendarViewKind.Week, CalendarViewKind.Day],
+            Notes = () => calendar.Status.Value,
+            Controls = [.. Kit.UndoRedo(timeline)],
+        };
+    }
+
+    private static DemoInstance TwoWeeks(DemoContext ctx)
+    {
+        var schedule = Office(ctx, ["Ana", "Ben", "Chen"], weeks: 4);
+        var monday = ThisMonday(ctx);
+        var team = schedule.AddResource("Team").Id;
+        for (var w = -1; w < 4; w++)
+        {
+            schedule.AddEvent("Sprint review", team, TimeSpan.FromHours(10), monday.AddDays(7 * w + 4).AddHours(8));
+        }
+
+        schedule.ScheduleAll();
+
+        // <snippet calendar-weeks>
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
+        var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
+        {                                                                                         // snippet-hide
+            View = CalendarViewKind.Weeks, WeekCount = 2, Date = ctx.Today,                       // snippet-hide
+        }));                                                                                      // snippet-hide
+        // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { View = CalendarViewKind.Weeks, WeekCount = 2 });
+        // From the first day of the week holding the date (the locale's first day); Next() and Previous() move by two weeks.
+        // </snippet>
+        Keep(calendar);
+
+        return new DemoInstance(schedule, timeline)
+        {
+            Calendars = [calendar],
+            CalendarViews = [CalendarViewKind.Weeks, CalendarViewKind.Month],
+            Notes = () => calendar.Status.Value,
+            Controls = [.. Kit.UndoRedo(timeline)],
+        };
+    }
 }

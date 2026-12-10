@@ -192,7 +192,7 @@ internal static class BenchPage
     }
 
     // 0.8.0: ?bench=calendar&view=month|week|day|list|year&events=N (0.8.0 part 2: the list, 20,000 in this month; the year,
-    // 20,000 over five years from this one): a calendar over N events (a year of them for the month, one week
+    // 20,000 over five years from this one; &resources=N rows, &columns=resources a column each in the day view): a calendar over N events (a year of them for the month, one week
     // for the week), for bench/calendar.mjs and the screenshots. &locale=<name> a shipped language, &weeks=iso|locale week
     // numbers, &allday=N all-day events a day in the week (the strip's "+n more"). Its own arrows (#cal-prev, #cal-next).
     private static Node CalendarBench(string search)
@@ -215,7 +215,9 @@ internal static class BenchPage
         var start = view == CalendarViewKind.Month ? new DateTime(monday.Year, monday.Month, 1).AddDays(-7) : list ? new DateTime(today.Year, today.Month, 1)
             : year ? new DateTime(today.Year, 1, 1) : monday;
         var schedule = new Schedule(hours, start);
-        var rows = Math.Max(1, Math.Min(400, count / 50));
+        var rows = Math.Max(1, Math.Min(400, Number(search, "resources", count / 50)));
+        // &columns=resources: a column per resource in the day view (bench/calendar.mjs: 40 of them over 2,000 events).
+        var byResource = Word(search, "columns") == "resources";
         for (var r = 0; r < rows; r++)
         {
             schedule.AddResource("Room " + TimeText.Int(r + 1));
@@ -248,7 +250,7 @@ internal static class BenchPage
         var calendar = new CalendarModel(model, new CalendarOptions
         {
             View = view, Date = view == CalendarViewKind.Month || list || year ? today : monday.AddDays(2), WeekNumbers = weeks, ScrollToHour = 8, ListSpan = ListSpan.Month,
-            YearScale = year ? YearScale.Hours() : null,
+            YearScale = year ? YearScale.Hours() : null, ResourceColumns = byResource,
         });
         model.Schedule.Changed += set =>
         {
