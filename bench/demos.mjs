@@ -969,6 +969,16 @@ if (process.env.PHONE) {
     const syWide = await page.evaluate(() => document.documentElement.scrollWidth);
     check(syT1 !== syT0 && syNext && syBack && syL2 < syL1 && syWide <= width,
       `${tag} Calendar (calendar-sync): a swipe on the timeline takes the calendar from “${syT0}” to “${syT1}”, taps on ‹ take it to “${syT2}” and the timeline back (${syL1} to ${syL2} px); each ticks its step`);
+    // 0.8.0 part 2: a calendar printed: Week, Portrait and Print by touch; the preview fits the screen.
+    await open('calendar-print');
+    await page.evaluate(() => { window.print = () => { window.__printed = true; }; });
+    await button('print', 'Week');
+    const cpr1 = await tick(1);
+    await button('orientation', 'Portrait');
+    const cpr2 = await tick(2);
+    await button('print-or-save-as-pdf');
+    const cprWide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && !!window.__printed);
+    check(cpr1 && cpr2 && cprWide && await tick(3), `${tag} Calendar (calendar-print): Week, Portrait, Print tick all three, the page preview fits the screen`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -2485,6 +2495,29 @@ const syBack = await tick(2);
 const syT2 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent), syL2 = await syL();
 check(syT0 !== syT1 && syNext && syBack && syL1 > syL0 && syL2 < syL1,
   `Calendar (calendar-sync): the timeline opens on the calendar's days (${syL0} px), a wheel on it takes the calendar from “${syT0}” to “${syT1}”, ‹ takes it to “${syT2}” and the timeline back (${syL1} to ${syL2} px); each ticks its step`);
+// Print a calendar: the month on one page with its key; Week, Portrait; Print lays the pages out and opens the dialog.
+await open('calendar-print');
+await page.evaluate(() => { window.print = () => { window.__printed = (window.__printed ?? 0) + 1; }; });
+await page.waitForSelector('#demo-preview .tl-print-page', { timeout: 10000 }).catch(() => {});
+const cpMonth = await page.evaluate(() => ({ pages: document.querySelectorAll('#demo-preview .tl-print-page').length, title: document.querySelector('#demo-preview .tl-print-title strong')?.textContent ?? '', foot: document.querySelector('#demo-preview .tl-print-foot')?.textContent ?? '' }));
+await page.click('[data-control="print"] [data-option="Week"]').catch(() => {});
+await settle();
+const cp1 = await tick(1);
+const cpWeek = await page.evaluate(() => document.querySelector('#demo-preview .tl-print-title strong')?.textContent ?? '');
+await page.click('[data-control="orientation"] [data-option="Portrait"]').catch(() => {});
+await settle();
+const cp2 = await tick(2);
+const cpLog = await page.evaluate(() => document.querySelector('#g-log')?.innerText ?? '');
+await page.click('[data-control="print-or-save-as-pdf"]').catch(() => {});
+await page.waitForTimeout(300);
+const cpPrinted = await page.evaluate(() => ({ calls: window.__printed ?? 0, pages: document.querySelectorAll('body > .tl-print-root .tl-print-page').length }));
+if (shots) {
+  await page.emulateMedia({ media: 'print' });
+  await page.pdf({ path: join(shots, 'calendar-print.pdf'), preferCSSPageSize: true, printBackground: true });
+  await page.emulateMedia({ media: 'screen' });
+}
+check(cpMonth.pages === 1 && /^Team calendar · /.test(cpMonth.title) && cpMonth.foot === 'Page 1 of 1' && cp1 && cpWeek !== cpMonth.title && cp2 && /portrait/.test(cpLog) && cpPrinted.calls === 1 && cpPrinted.pages === 1 && await tick(3),
+  `Calendar (calendar-print): “${cpMonth.title}” on ${cpMonth.pages} page (${cpMonth.foot}), Week prints “${cpWeek}”, Portrait (“${cpLog.split(':')[0]}”), Print lays ${cpPrinted.pages} page out and opens the dialog`);
 check(errors.length === 0, `the calendar demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------

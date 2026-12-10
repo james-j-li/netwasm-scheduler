@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using NetWasm.UI.Reactive;
 using Scheduling.Calendar;
+using Scheduling.Export;
 using Scheduling.Locales;
 using Scheduling.Timeline;
 
@@ -143,6 +144,13 @@ internal static class CalendarViewDemos
             new DemoStep("Go back to last week with ‹ in the calendar: the timeline follows", (m, p) => p.Count("back") > 0) { Touch = "Tap ‹ in the calendar until last week shows: the timeline follows" })
         { Height = 560 },
 
+        new("calendar-print", DemoCatalog.Calendars, "Print a calendar",
+            "CalendarPrint.Print draws the month, a week, a day or the list onto pages (paper, orientation, a title, the date and a key to the colours) and opens the print dialog, which prints or saves a PDF. The pages are previewed below.",
+            PrintCalendar,
+            new DemoStep("Set Print to Week: a page of the week's hours", (m, p) => p.Count("week") > 0),
+            new DemoStep("Set Orientation to Portrait", (m, p) => p.Count("portrait") > 0),
+            new DemoStep("Press Print or save as PDF", (m, p) => p.Count("printed") > 0))
+        { Height = 420 },
     ];
 
     // The calendar of a demo's timeline, for the steps (a step reads the timeline).
@@ -681,6 +689,73 @@ internal static class CalendarViewDemos
             CalendarWithTimeline = true,
             Notes = () => calendar.Title,
             Controls = [.. Kit.UndoRedo(timeline)],
+        };
+    }
+
+    // ---- on paper -----------------------------------------------------------------------------------------------------
+
+    private static DemoInstance PrintCalendar(DemoContext ctx)
+    {
+        var probe = ctx.Probe;                                                                    // snippet-hide
+        var schedule = Office(ctx, ["Ana", "Ben", "Chen"], weeks: 5, firstWeek: -2);
+        schedule.ScheduleAll();
+        var portrait = new Signal<bool>(false);
+        // <snippet calendar-print>
+        var timeline = ctx.Model(schedule, new TimelineOptions
+        {
+            ColourOf = e => e.ResourceId,
+            OnExport = a => probe.Mark("printed"),   // ExportKind.Print, before the dialog
+        });
+        var calendar = new CalendarModel(timeline, new CalendarOptions { View = CalendarViewKind.Month, Date = ctx.Today }); // snippet-hide
+        // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { View = CalendarViewKind.Month });
+        CalendarPrintOptions Options(string? preview) => new()
+        {
+            View = null,                             // the calendar's view: Month, Week, Day, List ...
+            Paper = PaperSize.A4,                    // or A3, Letter, Legal
+            Orientation = portrait.Value ? PageOrientation.Portrait : PageOrientation.Landscape,
+            Title = "Team calendar",
+            Legend = true,                           // a key to the colours: the resources' names
+            PreviewInto = preview,                   // null: print
+        };
+        // CalendarPrint.Print(calendar, Options(null)) prints; CalendarPrint.Pages(...) counts the pages.
+        // </snippet>
+        Keep(calendar);
+
+        return new DemoInstance(schedule, timeline)
+        {
+            Calendars = [calendar],
+            Notes = () => calendar.Title,
+            Preview = selector =>
+            {
+                _ = timeline.Revision.Value;
+                _ = calendar.View.Value;
+                _ = calendar.Date.Value;
+                CalendarPrint.Print(calendar, Options(selector));
+            },
+            Log = () =>
+            {
+                _ = timeline.Revision.Value;
+                _ = calendar.View.Value;
+                _ = calendar.Date.Value;
+                var layout = CalendarPrint.Pages(calendar, Options(null));
+                var p = layout.Pages[0];
+                return TimeText.Int(layout.Pages.Count) + (layout.Pages.Count == 1 ? " page, " : " pages, ") + layout.PageCss + ": “" + p.Title + "”, "
+                    + TimeText.Int(p.Events) + " events, with the date, the page number and the key";
+            },
+            Controls =
+            [
+                Kit.Choice("Print", [("Month", CalendarViewKind.Month), ("Week", CalendarViewKind.Week), ("Day", CalendarViewKind.Day), ("List", CalendarViewKind.List)], () => calendar.View.Value, v =>
+                {
+                    calendar.SetView(v);
+                    if (v == CalendarViewKind.Week) probe.Mark("week");
+                }),
+                Kit.Choice("Orientation", [("Landscape", false), ("Portrait", true)], () => portrait.Value, v =>
+                {
+                    portrait.Value = v;
+                    if (v) probe.Mark("portrait");
+                }),
+                new DemoAction("Print or save as PDF", () => CalendarPrint.Print(calendar, Options(null))),
+            ],
         };
     }
 

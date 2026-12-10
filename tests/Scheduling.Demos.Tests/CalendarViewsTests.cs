@@ -1,4 +1,5 @@
 using Scheduling.Calendar;
+using Scheduling.Export;
 using Scheduling.Locales;
 using Scheduling.Timeline;
 
@@ -842,5 +843,146 @@ public class CalendarViewsTests
         Assert.Equal(new DateTime(2027, 4, 14), c.Date.Peek());
         var centre = c.Shown(t.CentreTime!.Value).Date;
         Assert.InRange(centre, new DateTime(2027, 4, 12), new DateTime(2027, 4, 18));
+    }
+
+    // ---- CalendarPrint ----
+
+    private static IEnumerable<string> Texts(string page) =>
+        page.Split('\n').Where(l => l.StartsWith("T\t", StringComparison.Ordinal)).Select(l => string.Join("\t", l.Split('\t').Skip(7)));
+
+    private static int Touching(CalendarModel c, Schedule s, DateTime from, DateTime to) =>
+        s.Events.Count(e => c.Passes(e) && (e.End > e.Start ? c.Shown(e.Start) < to && c.Shown(e.End) > from : c.Shown(e.Start) >= from && c.Shown(e.Start) < to));
+
+    [Fact]
+    public void A_printed_calendar_has_a_page_a_period_with_every_event_on_it()
+    {
+        var s = Rooms(5, 3, 60, assignments: false);
+        var t = new TimelineModel(s, new TimelineOptions { ColourOf = e => e.ResourceId });
+        var c = new CalendarModel(t, new CalendarOptions { View = CalendarViewKind.Month, Date = new DateTime(2027, 3, 16) });
+
+        // The month: the weeks that hold it, each event counted once; the next month empty.
+        var months = CalendarPrint.Pages(c, new CalendarPrintOptions { Periods = 2, Title = "Rooms" });
+        Assert.Equal(2, months.Pages.Count);
+        Assert.Equal("Rooms · March 2027", months.Pages[0].Title);
+        Assert.Equal("April 2027", c.TitleOf(CalendarViewKind.Month, months.Pages[1].From, months.Pages[1].To, new DateTime(2027, 4, 1)));
+        Assert.Equal(60, months.Pages[0].Events);
+        Assert.Equal(Touching(c, s, months.Pages[1].From, months.Pages[1].To), months.Pages[1].Events);
+        Assert.Equal("A4 landscape", months.PageCss);
+        Assert.True(months.ChartHeight < months.ContentHeight);
+
+        // A week, a day: what touches them.
+        var week = CalendarPrint.Pages(c, new CalendarPrintOptions { View = CalendarViewKind.Week });
+        Assert.Equal(new DateTime(2027, 3, 15), week.Pages[0].From);
+        Assert.Equal(Touching(c, s, week.Pages[0].From, week.Pages[0].To), week.Pages[0].Events);
+        foreach (var day in new[] { 15, 16, 17, 18 })
+        {
+            var d = new DateTime(2027, 3, day);
+            var one = CalendarPrint.Pages(c, new CalendarPrintOptions { View = CalendarViewKind.Day, Date = d });
+            Assert.Equal(Touching(c, s, d, d.AddDays(1)), one.Pages[0].Events);
+        }
+
+        // Portrait Letter: taller than wide.
+        var tall = CalendarPrint.Pages(c, new CalendarPrintOptions { Paper = PaperSize.Letter, Orientation = PageOrientation.Portrait });
+        Assert.Equal("letter portrait", tall.PageCss);
+        Assert.True(tall.PageHeight > tall.PageWidth);
+
+        // A filter or the resources shown leave events out of the print as out of the view.
+        var only = new CalendarModel(t, new CalendarOptions { View = CalendarViewKind.Month, Date = new DateTime(2027, 3, 16), Resources = [1] });
+        Assert.Equal(s.Events.Count(e => e.ResourceId == 1), CalendarPrint.Pages(only).Pages[0].Events);
+    }
+
+    [Fact]
+    public void A_printed_list_runs_on_over_pages_and_names_every_event()
+    {
+        var s = Rooms(6, 4, 300, assignments: false);
+        var t = new TimelineModel(s, new TimelineOptions { ColourOf = e => e.ResourceId });
+        var c = new CalendarModel(t, new CalendarOptions { View = CalendarViewKind.List, Date = new DateTime(2027, 3, 16) });
+        var layout = CalendarPrint.Print(c, new CalendarPrintOptions { PreviewInto = "#p" });
+        var print = ExportJs.LastPrint!.Value;
+        var pages = print.Pages.Split('\f');
+        Assert.Equal(layout.Pages.Count, pages.Length);
+        Assert.True(pages.Length > 1, "300 events do not fit one page");
+        var named = new HashSet<string>(pages.SelectMany(Texts));
+        foreach (var e in s.Events)
+        {
+            Assert.Contains(e.Name, named);
+        }
+
+        // Each page: its own title line, the page words and the direction; nothing below the chart's height.
+        foreach (var page in pages)
+        {
+            var head = page[..page.IndexOf('\n')].Split('\t');
+            Assert.Equal(5, head.Length);
+            Assert.Equal(TimeText.Int(layout.ChartHeight), head[1]);
+            Assert.Equal("Page {0} of {1}", head[3]);
+            Assert.Equal("0", head[4]);
+            foreach (var line in page.Split('\n').Skip(1).Where(l => l.StartsWith("R\t", StringComparison.Ordinal)))
+            {
+                var f = line.Split('\t');
+                Assert.True(int.Parse(f[2]) + int.Parse(f[4]) <= layout.ChartHeight, line);
+                Assert.True(int.Parse(f[1]) + int.Parse(f[3]) <= layout.ContentWidth, line);
+            }
+        }
+
+        Assert.Equal(s.EventCount, layout.Pages.Sum(p => p.Events) - Overlaps(c, s, layout));
+    }
+
+    // Events listed on two pages (a day's rows split over a page break, or an event over midnight on both days' pages).
+    private static int Overlaps(CalendarModel c, Schedule s, CalendarPrintLayout layout)
+    {
+        var print = ExportJs.LastPrint!.Value.Pages.Split('\f');
+        var count = 0;
+        foreach (var e in s.Events)
+        {
+            count += Math.Max(0, print.Count(p => Texts(p).Contains(e.Name)) - 1);
+        }
+
+        return count;
+    }
+
+    [Fact]
+    public void Printing_a_calendar_tells_OnExport_first_and_the_key_names_the_colours()
+    {
+        var s = Rooms(7, 3, 40, assignments: false);
+        var seen = new List<ExportArgs>();
+        var handle = false;
+        var t = new TimelineModel(s, new TimelineOptions { ColourOf = e => e.ResourceId, OnExport = a => { seen.Add(a); a.Handled = handle; } });
+        var c = new CalendarModel(t, new CalendarOptions { View = CalendarViewKind.Week, Date = new DateTime(2027, 3, 16) });
+
+        CalendarPrint.Print(c, new CalendarPrintOptions { Title = "Rooms", PrintedOn = "today" });
+        var a = Assert.Single(seen);
+        Assert.Equal(ExportKind.Print, a.Kind);
+        Assert.Equal("calendar.pdf", a.FileName);
+        var print = ExportJs.LastPrint!.Value;
+        Assert.Equal("", print.Preview);
+        Assert.Equal("today", print.Date);
+        var texts = Texts(print.Pages).ToList();
+        Assert.Contains("R0", texts);
+        Assert.Contains("R2", texts);
+        Assert.StartsWith("Rooms · ", print.Pages.Split('\t')[2]);
+
+        // Named by the app, or no key.
+        CalendarPrint.Print(c, new CalendarPrintOptions { LegendName = step => step switch { 1 => "Blue room", 2 => null, _ => "" }, PreviewInto = "#p" });
+        texts = Texts(ExportJs.LastPrint!.Value.Pages).ToList();
+        Assert.Contains("Blue room", texts);
+        Assert.DoesNotContain("R0", texts);
+        Assert.Contains("R2", texts);
+        CalendarPrint.Print(c, new CalendarPrintOptions { Legend = false, PreviewInto = "#p" });
+        Assert.DoesNotContain("R1", Texts(ExportJs.LastPrint!.Value.Pages));
+        Assert.Single(seen);
+
+        // Taken over: nothing is printed.
+        handle = true;
+        var before = ExportJs.LastPrint;
+        CalendarPrint.Print(c);
+        Assert.Equal(2, seen.Count);
+        Assert.Equal(before, ExportJs.LastPrint);
+
+        // Right to left, and in the locale's words.
+        t.SetLocale(TimelineLocales.Arabic);
+        CalendarPrint.Print(c, new CalendarPrintOptions { PreviewInto = "#p" });
+        var head = ExportJs.LastPrint!.Value.Pages.Split('\n')[0].Split('\t');
+        Assert.Equal("1", head[4]);
+        Assert.NotEqual("Page {0} of {1}", head[3]);
     }
 }

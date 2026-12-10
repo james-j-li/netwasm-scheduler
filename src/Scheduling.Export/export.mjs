@@ -217,11 +217,15 @@ export function print(key, pageCss, width, height, chartHeight, title, date, pag
   root.replaceChildren();
   root.style.setProperty("--tl-print-font", pal.font);
   const list = pages.split("\f");
-  const { rtl, words } = locOfKey(key);
-  const pageOf = (i) => words[2].replace("{0}", String(i + 1)).replace("{1}", String(list.length));
+  const loc = locOfKey(key);
   list.forEach((page, i) => {
     const nl = page.indexOf("\n");
-    const [w, h] = page.slice(0, nl).split("\t").map(Number);
+    // "width\theight", and for a calendar's page (0.8.0 part 2) its own title, page words and direction.
+    const head0 = page.slice(0, nl).split("\t");
+    const [w, h] = head0.map(Number);
+    const rtl = head0.length > 4 ? head0[4] === "1" : loc.rtl;
+    const pageOf = (i) => (head0.length > 3 ? head0[3] : loc.words[2]).replace("{0}", String(i + 1)).replace("{1}", String(list.length));
+    const title1 = head0.length > 2 ? head0[2] : title;
     const section = document.createElement("section");
     section.className = "tl-print-page";
     section.setAttribute("aria-label", pageOf(i));
@@ -229,7 +233,7 @@ export function print(key, pageCss, width, height, chartHeight, title, date, pag
     const head = document.createElement("div");
     head.className = "tl-print-title";
     const t = document.createElement("strong");
-    t.textContent = title;
+    t.textContent = title1;
     const d = document.createElement("span");
     d.textContent = date;
     head.append(t, d);

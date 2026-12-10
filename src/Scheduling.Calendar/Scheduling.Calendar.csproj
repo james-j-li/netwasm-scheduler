@@ -19,6 +19,10 @@
     <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 0.8.0 part 2: CalendarPrint (Scheduling.Export) titles its pages as the calendar does. -->
+    <InternalsVisibleTo Include="Scheduling.Export" />
+  </ItemGroup>
+  <ItemGroup>
     <NwUiAsset Include="calendar.mjs" Module="calendar" />
     <NwUiAsset Include="wwwroot/scheduler-calendar.css" />
   </ItemGroup>
