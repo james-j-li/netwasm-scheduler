@@ -3056,7 +3056,10 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // 0.9.0: 4,267 KB (120 demos: Scheduling.Assistant (queries, proposals with preview ghosts, the 19 tools and their own small
 // JSON) and Scheduling.MySchedule (today, week and month, actions, changes since, time off), their words in ten languages,
 // the twelve demos and the ?bench=assistant and ?bench=my pages), plus 1%. The performance demo references neither.
-const GALLERY_BUDGET_KB = 4310;
+// 0.9.1: 4,386 KB (121 demos: the assistant's proposals and the engine's copy, scheduling and levelling a slice a frame (as
+// iterators: about 78 KB of the 119 KB added), the plural forms of the count words in eleven languages, the Plural forms
+// demo and the Language choices of three export demos), plus 1%. The performance demo carries none of the slicing.
+const GALLERY_BUDGET_KB = 4430;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

@@ -1161,7 +1161,12 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
 6. **The minimap's detail:** the critical path and the selection marked on it.
    **Plural forms for more words:** the count words take their forms (0.9.1); a host's own words with a number still
    go through `Plural` by hand.
-7. **Size.** 986 KB after 0.9.0 (1,009,863 bytes against a 992 KB budget, the same as 0.8.0 part 2: neither the
+7. **Size.** 986 KB after 0.9.1 (1,009,987 bytes against a 992 KB budget, 124 bytes more than 0.9.0: the count words'
+   plural forms, with the other languages' rules left out of an app in English and `data-loc` no longer carrying the
+   export's words). The gallery is 4,491,512 bytes (4,386 KB) against 4,430 KB with the 121 demos: the slicing of the
+   assistant's proposals and of the engine's copy, scheduling and levelling (iterators, about 78 KB), the plural forms in
+   eleven languages and the new demo added about 119 KB; the performance demo carries none of the slicing.
+   986 KB after 0.9.0 (1,009,863 bytes against a 992 KB budget, the same as 0.8.0 part 2: neither the
    assistant nor My schedule is in the performance demo). The gallery is 4,369,483 bytes (4,267 KB) against 4,310 KB with
    the 120 demos: the assistant, My schedule, their words in ten languages, the twelve demos and two bench pages added
    about 1,008 KB of WebAssembly. 986 KB after 0.8.0 part 2 (1,009,863 bytes against a 992 KB budget: the calendar is not in the performance
