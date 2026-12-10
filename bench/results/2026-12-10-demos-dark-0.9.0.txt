@@ -1,0 +1,251 @@
+ok   the catalog source lists 120 demos, each id once
+ok   every demo has a card on the index (120; missing: none)
+ok   every demo has a rail entry (120; missing: none)
+ok   every demo is in the narrow-screen select (121 options)
+ok   the index sets the document title (“Feature demos · NetWasm Scheduler”)
+ok   the index opens with no errors
+ok   an unknown id shows the index with a notice (“There is no demo called “no-such-demo”. Here are all of them.”)
+ok   assistant-ask: 9 bars, 6 controls, 3 steps, 822 chars of code
+ok   assistant-load: 9 bars, 3 controls, 3 steps, 642 chars of code
+ok   assistant-free: 9 bars, 6 controls, 3 steps, 617 chars of code
+ok   assistant-explain: 9 bars, 1 controls, 3 steps, 490 chars of code
+ok   assistant-preview: 9 bars, 6 controls, 3 steps, 684 chars of code
+ok   assistant-tools: 9 bars, 6 controls, 3 steps, 670 chars of code
+ok   work-hours: 3 bars, 4 controls, 3 steps, 1374 chars of code
+ok   holidays: 3 bars, 4 controls, 3 steps, 1341 chars of code
+ok   calendar-week: 24 bars, 4 controls, 3 steps, 389 chars of code
+ok   calendar-day: 22 bars, 3 controls, 3 steps, 359 chars of code
+ok   calendar-all-day: 26 bars, 2 controls, 3 steps, 372 chars of code
+ok   calendar-overlap: 35 bars, 3 controls, 3 steps, 350 chars of code
+ok   calendar-create-move: 22 bars, 2 controls, 3 steps, 505 chars of code
+ok   calendar-month: 58 bars, 2 controls, 3 steps, 294 chars of code
+ok   calendar-more: 58 bars, 3 controls, 3 steps, 501 chars of code
+ok   calendar-nav-links: 58 bars, 2 controls, 3 steps, 501 chars of code
+ok   calendar-per-resource: 2 bars, 2 controls, 3 steps, 540 chars of code
+ok   calendar-and-timeline: 4 bars, 2 controls, 3 steps, 319 chars of code
+ok   calendar-list: 27 bars, 4 controls, 3 steps, 318 chars of code
+ok   calendar-year: 365 bars, 3 controls, 3 steps, 360 chars of code
+ok   calendar-resources: 5 bars, 3 controls, 3 steps, 317 chars of code
+ok   calendar-days: 8 bars, 2 controls, 3 steps, 320 chars of code
+ok   calendar-weeks: 40 bars, 2 controls, 3 steps, 329 chars of code
+ok   calendar-sync: 8 bars, 2 controls, 2 steps, 357 chars of code
+ok   calendar-print: 30 bars, 3 controls, 3 steps, 878 chars of code
+ok   calendar-timeline-drag: 4 bars, 2 controls, 3 steps, 979 chars of code
+ok   click-hover: 4 bars, 1 controls, 3 steps, 784 chars of code
+ok   date-click: 4 bars, 1 controls, 3 steps, 614 chars of code
+ok   range-select: 4 bars, 0 controls, 3 steps, 890 chars of code
+ok   drag-lifecycle: 4 bars, 1 controls, 3 steps, 1061 chars of code
+ok   selection-range: 4 bars, 0 controls, 3 steps, 865 chars of code
+ok   resources: 4 bars, 4 controls, 3 steps, 833 chars of code
+ok   conflict-prompts: 5 bars, 2 controls, 3 steps, 1072 chars of code
+ok   create-delete: 4 bars, 3 controls, 3 steps, 758 chars of code
+ok   rename: 5 bars, 3 controls, 3 steps, 987 chars of code
+ok   move-resize: 4 bars, 3 controls, 3 steps, 1237 chars of code
+ok   keyboard: 4 bars, 5 controls, 3 steps, 733 chars of code
+ok   undo-redo: 3 bars, 2 controls, 3 steps, 1209 chars of code
+ok   read-only-veto: 3 bars, 2 controls, 2 steps, 1004 chars of code
+ok   hooks: 3 bars, 0 controls, 3 steps, 1156 chars of code
+ok   calendars: 3 bars, 2 controls, 2 steps, 964 chars of code
+ok   levelling: 6 bars, 3 controls, 2 steps, 1032 chars of code
+ok   change-log: 4 bars, 2 controls, 3 steps, 1320 chars of code
+ok   server: 3 bars, 1 controls, 2 steps, 872 chars of code
+ok   export-csv: 18 bars, 4 controls, 3 steps, 770 chars of code
+ok   export-png: 18 bars, 3 controls, 3 steps, 826 chars of code
+ok   print-pdf: 30 bars, 4 controls, 3 steps, 765 chars of code
+ok   drag-from-list: 3 bars, 1 controls, 3 steps, 476 chars of code
+ok   accept-drop: 3 bars, 0 controls, 3 steps, 931 chars of code
+ok   two-timelines: 3 bars, 2 controls, 3 steps, 844 chars of code
+ok   columns: 13 bars, 1 controls, 3 steps, 1119 chars of code
+ok   filter: 13 bars, 3 controls, 3 steps, 576 chars of code
+ok   groups: 13 bars, 3 controls, 2 steps, 529 chars of code
+ok   tree: 6 bars, 2 controls, 2 steps, 1051 chars of code
+ok   row-menu: 13 bars, 0 controls, 3 steps, 594 chars of code
+ok   layouts: 9 bars, 1 controls, 2 steps, 797 chars of code
+ok   import-ics: 1 bars, 4 controls, 3 steps, 856 chars of code
+ok   export-ics: 6 bars, 3 controls, 3 steps, 540 chars of code
+ok   languages: 6 bars, 3 controls, 3 steps, 335 chars of code
+ok   first-day-and-clock: 6 bars, 2 controls, 3 steps, 361 chars of code
+ok   right-to-left: 6 bars, 3 controls, 3 steps, 278 chars of code
+ok   level-options: 5 bars, 6 controls, 3 steps, 1012 chars of code
+ok   edit-flags: 4 bars, 1 controls, 3 steps, 1021 chars of code
+ok   no-overlap: 3 bars, 1 controls, 3 steps, 646 chars of code
+ok   constrain-to: 3 bars, 1 controls, 3 steps, 827 chars of code
+ok   valid-range: 3 bars, 3 controls, 3 steps, 1270 chars of code
+ok   hidden-days: 4 bars, 3 controls, 3 steps, 924 chars of code
+ok   visible-hours: 4 bars, 5 controls, 3 steps, 830 chars of code
+ok   link-drag: 4 bars, 5 controls, 3 steps, 838 chars of code
+ok   link-types: 8 bars, 4 controls, 3 steps, 1694 chars of code
+ok   link-select: 4 bars, 3 controls, 3 steps, 1065 chars of code
+ok   loop-refusal: 3 bars, 4 controls, 3 steps, 925 chars of code
+ok   critical-path: 5 bars, 3 controls, 3 steps, 1219 chars of code
+ok   bar-styles: 16 bars, 1 controls, 2 steps, 842 chars of code
+ok   density: 16 bars, 2 controls, 3 steps, 774 chars of code
+ok   dependency-modes: 5 bars, 1 controls, 3 steps, 1120 chars of code
+ok   theming: 4 bars, 4 controls, 3 steps, 990 chars of code
+ok   bar-content: 5 bars, 3 controls, 2 steps, 1297 chars of code
+ok   my-day: 8 bars, 1 controls, 3 steps, 705 chars of code
+ok   my-week: 5 bars, 1 controls, 3 steps, 848 chars of code
+ok   my-progress: 9 bars, 3 controls, 3 steps, 759 chars of code
+ok   my-swap: 8 bars, 2 controls, 3 steps, 726 chars of code
+ok   my-time-off: 5 bars, 2 controls, 3 steps, 782 chars of code
+ok   my-changes: 8 bars, 1 controls, 3 steps, 670 chars of code
+ok   zoom: 7 bars, 3 controls, 3 steps, 563 chars of code
+ok   minimap: 8 bars, 1 controls, 2 steps, 297 chars of code
+ok   summary: 8 bars, 3 controls, 2 steps, 619 chars of code
+ok   histograms: 4 bars, 4 controls, 2 steps, 749 chars of code
+ok   find: 7 bars, 3 controls, 3 steps, 354 chars of code
+ok   big-data: 0 bars, 2 controls, 0 steps, 408 chars of code
+ok   weekly-pattern: 5 bars, 3 controls, 3 steps, 744 chars of code
+ok   rules-and-exclusions: 2 bars, 4 controls, 3 steps, 1134 chars of code
+ok   edit-one-or-all: 5 bars, 3 controls, 3 steps, 922 chars of code
+ok   ics-repeats: 1 bars, 4 controls, 3 steps, 822 chars of code
+ok   time-ranges: 3 bars, 4 controls, 2 steps, 1243 chars of code
+ok   progress: 3 bars, 3 controls, 2 steps, 781 chars of code
+ok   milestones: 3 bars, 3 controls, 3 steps, 922 chars of code
+ok   multi-select: 12 bars, 6 controls, 3 steps, 679 chars of code
+ok   clipboard: 3 bars, 5 controls, 3 steps, 828 chars of code
+ok   constraints: 5 bars, 6 controls, 3 steps, 1357 chars of code
+ok   deadlines: 4 bars, 3 controls, 3 steps, 956 chars of code
+ok   pinned: 4 bars, 4 controls, 3 steps, 946 chars of code
+ok   backward: 5 bars, 3 controls, 2 steps, 1057 chars of code
+ok   alap: 4 bars, 3 controls, 2 steps, 857 chars of code
+ok   function-source: 6 bars, 3 controls, 3 steps, 760 chars of code
+ok   lazy-loading: 8 bars, 2 controls, 3 steps, 931 chars of code
+ok   load-retry: 6 bars, 2 controls, 3 steps, 870 chars of code
+ok   several-sources: 9 bars, 2 controls, 3 steps, 743 chars of code
+ok   load-edit-save: 6 bars, 4 controls, 3 steps, 804 chars of code
+ok   touch-gestures: 8 bars, 2 controls, 3 steps, 649 chars of code
+ok   long-press-settings: 6 bars, 4 controls, 3 steps, 552 chars of code
+ok   compact-grid: 8 bars, 2 controls, 3 steps, 1296 chars of code
+ok   multi-select-mode: 8 bars, 5 controls, 3 steps, 458 chars of code
+ok   assignments: 5 bars, 4 controls, 3 steps, 1117 chars of code
+ok   effort-driven: 2 bars, 5 controls, 3 steps, 717 chars of code
+ok   split-events: 3 bars, 5 controls, 3 steps, 749 chars of code
+ok   buffers: 3 bars, 4 controls, 3 steps, 844 chars of code
+ok   display-time-zone: 5 bars, 3 controls, 3 steps, 495 chars of code
+ok   two-zones: 5 bars, 3 controls, 3 steps, 378 chars of code
+ok   dst-day: 2 bars, 3 controls, 3 steps, 1045 chars of code
+ok   Editing (create-delete): a drag on empty space, Delete and Ctrl+Z tick all three steps
+ok   Reset demo builds the demo again with no step done
+ok   Look (bar-styles): the Solid option ticks its step
+ok   Links (link-drag): dragging the dot of Design onto Build ticks its step
+ok   Rich events (time-ranges): the Warning switch ticks its step
+ok   Engine (levelling): Level ticks its step (2 rows marked as over-booked before)
+ok   Grid (columns): clicking the Role header twice ticks sort and descending
+ok   Navigation (zoom): the Months preset ticks its step
+ok   Grid (row-menu): a right-click on a crew in the grid ticks its step and opens the page's row menu
+ok   Links (link-types): the start dot of Pour on Screed's left half says SS and ticks its step (SS · start to start · Screed)
+ok   Rules (constraints): dragging Frame a day later breaks Inspect's date, ticks its step and marks it in the conflict colour
+ok   Rules (deadlines): resizing Paint past its flag ticks its step and turns the flag to the conflict colour
+ok   Rules (pinned): an Alt-drag of Roof pins it, ticks its step and draws the broken link dashed
+ok   Rules (backward): the marker names the start (Starts Tue 15 Dec 14:00), and switching to forward and back ticks its step
+ok   Rules (alap): switching Order signs to as soon as possible ticks its step
+ok   Rules and 0.6 part 2: every bar name fits on its bar in the rule, work and calendar demos (cut: none)
+ok   Engine (work-hours): resizing Weld frames ticks its step
+ok   Engine (work-hours): Cure on nights ticks its step
+ok   Engine (holidays): a holiday across the rows and a shutdown in Plant's row are hatched (1, 1), and switching the shutdown off ticks its step
+ok   Engine (holidays): working the Saturday ticks its step and draws the worked day
+ok   Work (assignments): Lift beams has a bar on each of its three rows (3), and hovering one outlines the other two and ticks its step
+ok   Work (assignments): dragging its Crane bar along moves all three bars together (553 → 685, 685, 685) and ticks its step
+ok   Work (assignments): its bar on Ben dropped on Dana moves only that one (rows 2,3,p) and ticks its step
+ok   Work (effort-driven): with Jon full time the wiring bar is about half as long (186 → 48 px) and its step ticks
+ok   Work (effort-driven): Jon at half time ticks its step
+ok   Work (effort-driven): switching effort-driven off ticks its step, the wiring still on both rows
+ok   Work (split-events): Big order is drawn in 2 parts, the rush job in its pause on the same lane (1 lane), and dragging the second part later ticks its step
+ok   Work (split-events): dragging that part back onto the first joins them (one bar again) and ticks its step
+ok   Work (split-events): Shift-dragging the split event moves the whole of it and ticks its step
+ok   Work (buffers): Bake A has its two hatched tails (2), and levelling ticks its step
+ok   Work (buffers): longer buffers overlap Bake B again and tick the step
+ok   Work (buffers): two undos tick the last step
+ok   Engine (level-options): levelling with priorities lists what moved, Repair not among them, and ticks its step
+ok   Engine (level-options): with splits allowed, levelling splits Batch B around Repair and ticks its step
+ok   Engine (level-options): levelling the Lathe only leaves the Mill overlapping and ticks its step
+ok   Rules (conflict-prompts): stretching Foundations into Tuesday asks first; “Pin it on its date” pins Frame and ticks its step
+ok   Rules (conflict-prompts): one undo takes the resize and its fix back
+ok   Rules (conflict-prompts): linking Inspect to Foundations offers “Drop “Lift roof → Inspect”” instead of refusing, and ticks its step
+ok   Rules (conflict-prompts): Hoist test dropped on Lift roof offers “Level Crane”; it leaves no overlap and ticks its step
+ok   Callbacks (click-hover): a click, a double-click (handled: no rename box) and pointing away tick all three; the log shows the calls
+ok   Callbacks (date-click): clicks on empty space and at the weekend, and Add 2 h here, tick all three (OnDateClick Edit suite, Sat 12:00 (snapped 12:00), not working time)
+ok   Callbacks (range-select): a drag keeps its range and opens the form, Escape clears it, a weekend range is drawn refused and opens nothing, Book makes “Mixdown” (kept true, form true, cleared true, refused true)
+ok   Callbacks (drag-lifecycle): a drag, an Escaped drag and Revert last tick all three (Revert() “Band session”: back to Tue 08:00 on Studio B)
+ok   Callbacks (selection-range): selecting two, scrolling and clicking empty space tick all three (OnSelectionChanged [])
+ok   Callbacks (resources): Add resource, Remove its row (the row goes, its events move) and Undo (it comes back) tick all three
+ok   Limits (edit-flags): Audit shows a lock and does not move, Mixdown moves along its row, Booked slot has no start handle and its end resizes (lock true, start handle none)
+ok   Limits (no-overlap): a drop onto Live show is refused with the reason, beside it is fine, allowed it overlaps
+ok   Limits (constrain-to): the area is tinted while Fitting is dragged (true), a move inside lands, one onto Workshop is refused, Lift the limit
+ok   Touch (compact-grid): open with six columns the grid scrolls sideways (Shift+wheel: 120 px) and ticks its step
+ok   time-ranges: with no groups every range name sits inside the header (2 of 2), not over the first row's bars
+ok   Escape that the page handled (defaultPrevented) leaves the selection; a plain Escape clears it (true, true)
+ok   Limits (valid-range): the scroll starts at the range (984) and stops at its end (2006 of 4286), the hatch shows, Today is refused, Open the end ticks all three
+ok   Limits (hidden-days): Weekend delivery is a seam mark (true) and clicks, Wrap-up lands on Monday, no Saturday tick until the toggle (0 → 2)
+ok   Limits (visible-hours): Hours shows no folded hour (0), Late call lands the next morning, 06–22 ticks all three
+ok   Sources (function-source): a scroll asks for the new days, a loaded job moves to another crew, Refetch (3 requests)
+ok   Sources (lazy-loading): the header shimmers (1 bands), a slow load lands, far on the first weeks are dropped and at most 158 of 160 are held
+ok   Sources (load-retry): a scroll fails (“Could not load Sat 03:00 to Sun 20:00 from “jobs”: The serve”), server on and Retry load it, a scroll loads at once
+ok   Sources (several-sources): Deliveries off (3 → 0), on again, a delivery selected
+ok   Sources (load-edit-save): a job moved, an event drawn, Save ticks all three (To save: 0 new, 0 changed, 0 removed)
+ok   Drag in (drag-from-list): a job carried over a crew tints the row and draws the bar ({"row":true,"bar":"Paint hall","refused":false}), two drops and Undo tick all three, Enter-arrows-Enter places one (“Strip wallpaper: South crew, Mon 14 Dec 08:00”)
+ok   Drag in (accept-drop): Fit kitchen over North crew is drawn refused, on Fitters it lands, a Saturday refuses any job
+ok   Drag in (two-timelines): a booking dragged out of Requests lands in Plan (2 → 3 bars), Undo in Requests, one dragged back up tick all three
+ok   the played steps raise no errors
+ok   Import and export (import-ics): the sample lands with its two warnings, the stand-up is dragged, a picked file with a TZID imports cleanly (“Imported 1 event from “mine.ics”.”)
+ok   Import and export (export-ics): a dragged job changes the preview, X- property drops LOCATION, Download saves crew-plan.ics (1243 characters, lines of 75 octets at most)
+ok   Import and export (export-csv): events with a quoted name, Rows as shown, a dragged job's line changes, Download saves jobs.csv (1834 bytes, BOM, CRLF)
+ok   Import and export (export-png): the preview is drawn again after a drag, 1x (2614 × 288 in 1 tile), Download saves crew-plan.png (64264 bytes)
+ok   Import and export (print-pdf): 1 page, then 2 wide (Page 1 of 2, Page 2 of 2), Portrait (“2 pages, 2 across and 1 down, A4 portrait”), Print lays 2 pages out and opens the dialog
+ok   Repeating (weekly-pattern): 4 repeating bars at first and 4 weeks ahead (6 → 18 held), Tue and Thu moves every walk (Thu), a hover card says “Repeats: Site walk”
+ok   Repeating (rules-and-exclusions): Last Friday lists Fridays, BYDAY=MO,XX runs as Mondays and warns (“! Left out BYDAY “XX”.”), a skipped and an extra day
+ok   Repeating (edit-one-or-all): a dragged stand-up asks, This one keeps one change, This and following splits the series (3 series), Undo takes the split back in one step
+ok   Repeating (ics-repeats): the sample imports as a series (RRULE, EXDATE, RDATE, one moved), a dragged stand-up adds a RECURRENCE-ID, Download saves crew-repeats.ics
+ok   the repeating demos raise no errors
+ok   Time and language (display-time-zone): New York relabels the header (00,03,06,09,12,15,18 → 18,21,00,03,06,09,12), the bars stay put, the card says 02:00; zone data from Intl (the runtime has none)
+ok   Time and language (two-zones): a second zone's row (18,21,00,03,06,09,…, header 74 px), Tokyo relabels it (08,11,14,17,20,23,…), None takes it away (52 px)
+ok   Time and language (dst-day): Sunday 28 March23 h drawn 368 px against 384 for a day, Night check dragged into the change starts Sun 28 Mar 03:30 (never 02:xx), Sydney shows Sunday 4 April25 h
+ok   the time zone demos raise no errors
+ok   Time and language (languages): Deutsch (Mo 14., Di 15.), 日本語 (14日(月), 15日(火)) and a card in Japanese (“開始が次より後 月 12月14日 08:00”)
+ok   Time and language (first-day-and-clock): weeks start on Sun 20 (Week of 20 Dec), zoomed in the hours read 4 PM, 5 PM, 6 PM
+ok   Time and language (right-to-left): mirrored (names on the right), a bar dragged 120 px left is later (the pill by the pointer: “ليس قبل الثلاثاء، 15 ديسمبر، 04:00 ص”), scrolled on, Left to right unmirrors it
+ok   the language demos raise no errors
+ok   Next, a rail link and Back move between demos without a reload, each timeline live (?demo=rename, 6 bars on levelling, back to ?demo=rename)
+ok   Calendar (calendar-week): › goes on a week (“7 to 13 December 2026” to “14 to 20 December 2026”), a click selects, a drag moves (““Design review” now starts Tue 8 Dec 11:00”), each ticks its step
+ok   Calendar (calendar-week): the arrows move the grid's active cell (cal1-s0-16 to cal1-s1-17, a gridcell)
+ok   Calendar (calendar-week): a grid of 48 rows by 7 columns, 7 column headers and a live region
+ok   Calendar (calendar-day): a day's number opens the day (day), a bottom edge lengthens, the clock reads AM and PM; each ticks its step
+ok   Calendar (calendar-all-day): a block up into the strip, a bar down into the hours and a bar's end a day on tick all three steps
+ok   Calendar (calendar-overlap): 35 blocks, 0 overlapping on screen; the 15-minute Check-in is 21 px high and selects; Room A shows only its own
+ok   Calendar (calendar-create-move): a drawn event (22 before), its edge, Escape cancelling a drag and Ctrl+Z tick the steps (true,true,true,true)
+ok   Calendar (calendar-month): ›, an item a day on at the same time (““Design review” now starts Tue 8 Dec 10:00”) and empty days drawn across tick all three steps
+ok   Calendar (calendar-more): “+n more” lists 4 events, a pick selects, and with the host's list the calendar draws none; each ticks its step
+ok   Calendar (calendar-nav-links): 6 week numbers; a week's number opens the week, a day's the day, and Locale ticks its step
+ok   Calendar (calendar-per-resource): an event drawn in Ben's calendar is Ben's, one selection across three calendars, Undo; each ticks its step (true,true,true,true)
+ok   Calendar (calendar-and-timeline): a click on Roadmap in the calendar selects the bar, a drag of the bar moves the block (670 to 730 px), Undo puts it back (true,true,true,true,670)
+ok   Calendar (calendar-list): 5 day headings, a click selects a row, ↓ moves on (cal1-r17), › goes from “7 to 13 December 2026” to “14 to 20 December 2026”, Month shows “December 2026”; each ticks its step
+ok   Calendar (calendar-year): hover says “11 April: 0 events, 0 h”, a drag picks 4 days, › goes from 2026 to 2027, a click opens the day; each ticks its step
+ok   Calendar (calendar-resources): columns Ana, Ben, Chen, Dana; a drag into the next column moves the event there, a range drawn in column 0 is made there, Undo; each ticks its step
+ok   Calendar (calendar-days): 4 days, › goes from “10 to 13 December 2026” to “14 to 17 December 2026”, a drag moves an event, Undo; each ticks its step
+ok   Calendar (calendar-weeks): 2 weeks of 14 days (none quiet), › goes from “7 to 20 December 2026” to “21 December 2026 to 3 January 2027”, a drag moves an item a day, a drag across two empty days adds an event; each ticks its step
+ok   Calendar (calendar-sync): the timeline opens on the calendar's days (3370 px), a wheel on it takes the calendar from “10 to 12 December 2026” to “16 to 18 December 2026”, ‹ takes it to “4 to 6 December 2026” and the timeline back (4330 to 2650 px); each ticks its step
+ok   Calendar (calendar-print): “Team calendar · December 2026” on 1 page (Page 1 of 1), Week prints “Team calendar · 7 to 13 December 2026”, Portrait (“1 page, A4 portrait”), Print lays 1 page out and opens the dialog
+ok   Calendar (calendar-timeline-drag): a bar dragged into the calendar with a ghost (Thu 10 Dec 11:00 – 13:00 to Thu 10 Dec 12:00 – 14:00), a block onto its row of the timeline (Thu 10 Dec 12:00 – 14:00 to Thu 10 Dec 11:30 – 13:30), one onto Chen's row refused (“Not allowed: moving “Roadmap” to Chen.”), Undo puts it back; each ticks its step (true,true,true,open,true,refused,true)
+ok   the calendar demos raise no errors
+ok   Assistant (assistant-ask): 7 suggestions; “late tasks” lists 2 (“2 events: Design review, Client call”), a click selects; a move question previews a ghost, the next question drops it; each ticks its step
+ok   Assistant (assistant-load): “75 h booked of 180 h (42%); Over capacity: Ana, Ben (up to 1 days). 2 ”; a conflict selects its 2 events; each ticks its step
+ok   Assistant (assistant-free): Ana alone first Tue 15 Dec 09:00 to 17:00, with Ben and Chen Thu 17 Dec 11:00 to 17:00; a picked slot shows as a band; each ticks its step
+ok   Assistant (assistant-explain): Testing has 6 facts (“It waits for “Build” (finish to start)”), another event and a fact's link tick the steps
+ok   Assistant (assistant-preview): “Move “Design review” to Mon 14 Dec 16:00; clears 1 conflicts”: 1 ghosts and nothing moved; Accept moves, one Undo puts all back; each ticks its step
+ok   Assistant (assistant-tools): 19 tools; find_events answers JSON, propose_move then accept_proposal waits for the person with the proposal shown; each ticks its step
+ok   the assistant demos raise no errors
+ok   My schedule (my-day): next up “Wound care clinic” (Starts in 20 min), a now marker, 6 free stretches, 3 of tomorrow's; Start sets 10%; Week; in Arabic right to left (“جدولي”); each ticks its step
+ok   My schedule (my-week): 5 events loaded from a source; a day picked, the next week (2026-12-07 to 2026-12-14) loaded with load dots, the day grid shows 5 blocks, the week as a .ics (28 events); each ticks its step
+ok   My schedule (my-progress): the locked event refuses (“Not allowed: “Records audit (locked)””); Start, 50% and Done reach 100%; one Undo is back at “In progress · 50%”; each ticks its step
+ok   My schedule (my-swap): asked (pending), declined by the planner (declined, the row says “Swap: Declined”), another asked; each ticks its step
+ok   My schedule (my-time-off): a request from 2026-12-10 (“1 waiting · 1 approved”), then approved by the planner (“0 waiting · 2 approved”); each ticks its step
+ok   My schedule (my-changes): “3 changes since you last looked” (Moved, New, −); Got it on a moved one (“Was Thu 13:30”) leaves “2 changes since you last looked”; the planner's move makes “3 changes since you last looked”; Mark all seen; each ticks its step
+ok   the My schedule demos raise no errors
+ok   the gallery's WebAssembly download is within its budget (4267 KB of 4310 KB)
+ok   the performance demo has a Feature demos link to the gallery (http://127.0.0.1:36121/demos/)
+ok   an old /?demo=link-drag link lands on the gallery's page (http://127.0.0.1:36121/demos/?demo=link-drag)
+ok   the gallery's Performance demo link goes back to the performance demo (http://127.0.0.1:36121/)
+
+248 of 248 checks passed (120 demos)
+exit 0
