@@ -636,15 +636,7 @@ internal static class CalendarViewDemos
 
         // <snippet calendar-and-timeline>
         var day = ctx.Today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? ThisMonday(ctx).AddDays(7) : ctx.Today; // snippet-hide
-        var placed = false;                                                                       // snippet-hide
-        TimelineModel? self = null;                                                               // snippet-hide
-        var timeline = ctx.Model(schedule, new TimelineOptions
-        {
-            ColourOf = e => e.ResourceId,
-            // Once the timeline has its size, it shows the calendar's day.                      // snippet-hide
-            OnVisibleRangeChanged = _ => { if (!placed && self is not null) { placed = true; self.GoTo(day.AddHours(9)); } }, // snippet-hide
-        });
-        self = timeline;                                                                          // snippet-hide
+        var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
         var calendar = new CalendarModel(timeline, new CalendarOptions
         {
             View = CalendarViewKind.Day,
@@ -654,6 +646,8 @@ internal static class CalendarViewDemos
         // Both on the page: new TimelineView(timeline).Render() and new CalendarView(calendar).Render().
         // </snippet>
         timeline.SetScale(24);
+        // The timeline shows the calendar's day (on a weekend the demo opens on Monday, not on today) once it has its size.
+        _ = calendar.Sync(timeline, new CalendarSync { CalendarFollows = false });
         Keep(calendar);
 
         return new DemoInstance(schedule, timeline)
