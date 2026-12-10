@@ -331,7 +331,25 @@ public sealed class TimelineLocale
     public string[] ShortMonths { get; init; } = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec".Split('|');
 
     /// <summary>0.9.1: how words with a number choose their form (<see cref="Plural"/>): one and other unless set.</summary>
-    public PluralRule Plurals { get; init; } = PluralRule.OneOther;
+    public PluralRule Plurals
+    {
+        get => _plurals;
+        init
+        {
+            _plurals = value;
+            _chooser = value == PluralRule.OneOther ? null : new Chooser(value);
+        }
+    }
+
+    private PluralRule _plurals;
+
+    // Made only by a locale that sets another rule, so that an app in English carries none of the other rules' code.
+    private Chooser? _chooser;
+
+    private class Chooser(PluralRule rule)
+    {
+        public virtual int Form(double count) => PluralForm(rule, count);
+    }
 
     /// <summary>Where a week starts in the header.</summary>
     public DayOfWeek FirstDayOfWeek { get; init; } = DayOfWeek.Monday;
@@ -723,7 +741,7 @@ public sealed class TimelineLocale
         Name = Name, NativeName = NativeName, Days = Days, ShortDays = ShortDays, Months = Months, ShortMonths = ShortMonths,
         FirstDayOfWeek = firstDay ?? FirstDayOfWeek, Clock24 = clock24 ?? Clock24, AmPm = AmPm, Direction = direction ?? Direction,
         DayMonthPattern = DayMonthPattern, MonthYearPattern = MonthYearPattern, DayTickPattern = DayTickPattern, Words = words,
-        Plurals = Plurals,
+        _plurals = _plurals, _chooser = _chooser,
     };
 
     // ---- formatting ---------------------------------------------------------------------------------------------------
@@ -735,22 +753,26 @@ public sealed class TimelineLocale
     /// </summary>
     public string Plural(double count, string forms)
     {
-        var bar = forms.IndexOf('|');
-        if (bar < 0)
-        {
-            return forms;
-        }
-
-        var form = PluralForm(Plurals, count);
+        var form = FormOf(count);
         var start = 0;
-        for (; form > 0 && bar >= 0; form--)
+        for (var k = 0; k < forms.Length; k++)
         {
-            start = bar + 1;
-            bar = forms.IndexOf('|', start);
+            if (forms[k] == '|')
+            {
+                if (form-- == 0)
+                {
+                    return forms.Substring(start, k - start);
+                }
+
+                start = k + 1;
+            }
         }
 
-        return bar < 0 ? forms.Substring(start) : forms.Substring(start, bar - start);
+        return start == 0 ? forms : forms.Substring(start);
     }
+
+    // Which form a number takes here; English and the other one-and-other languages make no Chooser.
+    internal int FormOf(double count) => _chooser is { } c ? c.Form(count) : count == 1 ? 0 : 1;
 
     /// <summary>0.9.1: which form (counted from 0 in the rule's order) a number takes under a rule.</summary>
     public static int PluralForm(PluralRule rule, double count)
@@ -796,34 +818,37 @@ public sealed class TimelineLocale
     /// A pattern's {0} to {3} filled in (once each place, left to right). 0.9.1: a word with plural forms that was not given
     /// its number (<see cref="Plural"/>) reads in its last form ("other").
     /// </summary>
-    public static string Fill(string pattern, string a, string b = "", string c = "", string d = "")
+    public static string Fill(string pattern, string a, string b = "", string c = "", string d = "") => Fill(pattern, int.MaxValue, a, b, c, d);
+
+    // Fill of the form-th "|" form of a word (the last one when it has fewer), in one walk.
+    internal static string Fill(string pattern, int form, string a, string b = "", string c = "", string d = "")
     {
-        var bar = pattern.LastIndexOf('|');
-        if (bar >= 0)
-        {
-            pattern = pattern.Substring(bar + 1);
-        }
-
-        var i = pattern.IndexOf('{');
-        if (i < 0)
-        {
-            return pattern;
-        }
-
         var sb = new System.Text.StringBuilder(pattern.Length + 32);
-        var last = 0;
-        for (; i >= 0 && i + 2 < pattern.Length; i = pattern.IndexOf('{', i + 1))
+        for (var i = 0; i < pattern.Length; i++)
         {
-            var k = pattern[i + 1] - '0';
-            if (pattern[i + 2] == '}' && k >= 0 && k < 4)
+            var ch = pattern[i];
+            var k = i + 2 < pattern.Length && ch == '{' && pattern[i + 2] == '}' ? pattern[i + 1] - '0' : -1;
+            if (ch == '|')
             {
-                sb.Append(pattern, last, i - last).Append(k == 0 ? a : k == 1 ? b : k == 2 ? c : d);
-                last = i + 3;
+                if (form-- == 0)
+                {
+                    break;
+                }
+
+                sb.Clear();
+            }
+            else if (k >= 0 && k < 4)
+            {
+                sb.Append(k == 0 ? a : k == 1 ? b : k == 2 ? c : d);
                 i += 2;
+            }
+            else
+            {
+                sb.Append(ch);
             }
         }
 
-        return sb.Append(pattern, last, pattern.Length - last).ToString();
+        return sb.ToString();
     }
 
     public string ShortDay(DateTime t) => ShortDays[(int)t.DayOfWeek];

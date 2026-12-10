@@ -43,7 +43,11 @@ public sealed partial class TimelineModel
     internal string F(TimelineText text, string a, string b = "", string c = "", string d = "") => TimelineLocale.Fill(Locale[text], a, b, c, d);
 
     /// <summary>0.9.1: <see cref="F"/> of a word with plural forms, in the form for <paramref name="count"/>.</summary>
-    internal string P(TimelineText text, double count, string a, string b = "") => TimelineLocale.Fill(Locale.Plural(count, Locale[text]), a, b);
+    internal string P(TimelineText text, double count, string a, string b = "")
+    {
+        var l = Locale;
+        return TimelineLocale.Fill(l[text], l.FormOf(count), a, b);
+    }
 
     /// <summary>A word of the locale, read again after <see cref="SetLocale"/> (for the view's lambdas).</summary>
     internal string Word(TimelineText text) => _localeVersion.Value >= 0 ? Locale[text] : "";
