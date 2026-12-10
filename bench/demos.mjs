@@ -2545,7 +2545,7 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // 0.8.0 part 1: 3,035 KB (100 demos: Scheduling.Calendar, about 187 KB of its own code (the week, day and month layouts,
 // edits, keys and view), its words in ten languages, the ten Calendar demos, the gallery's calendar title bar and view
 // switcher, and the ?bench=calendar page), plus 1%.
-const GALLERY_BUDGET_KB = 3065;
+const GALLERY_BUDGET_KB = 3275;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

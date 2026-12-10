@@ -1,0 +1,51 @@
+month, 20,000 events: loaded in 229 ms; 65 bars and items, 42 “+n more” for December 2026
+month: twelve months on (a click each)   avg   16.7  p50   16.7  p95   16.7  max   16.7  >33ms   0/50
+  (frames over 33 ms at: none)
+month: twelve months back                avg   17.0  p50   16.7  p95   16.8  max   33.3  >33ms   0/52
+month: a drag to the next day            avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/123
+week, 2,000 events: loaded in 430 ms; 1824 blocks, 4 all-day bars for 7 to 13 December 2026
+week: a scroll down and up the hours     avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/241
+week: a drag of a block a day on         avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/125
+week: a resize by the bottom edge        avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/96
+week: a new event drawn                  avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/99
+list, 20,000 events in December 2026: loaded in 255 ms; 31 days, 51 rows drawn of a list 886756 px high
+list: top to bottom (20,000 rows)        avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/503
+year, 20,000 events over five years: loaded in 270 ms; 2026: 12 months, 365 days, by step (0 to 5) 0/74/160/86/35/10
+year: four years on and back             avg   16.7  p50   16.7  p95   16.7  max   16.7  >33ms   0/18
+year: each navigation's own work (C# layout and the page's patch): avg 7.7 ms, max 10.1 ms
+year: a drag across five days            avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/14
+resource day view, 40 resources over 2,000 events: loaded in 300 ms; Wednesday 9 December 2026: 40 columns, 236 blocks, 4856 px wide in 1438
+resources: scroll down, up, right, left  avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/481
+resources: a drag to the next column     avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/24
+Pixel 7: a swipe on a day                avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/88
+Pixel 7: a long press that draws         avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/89
+Pixel 7: a handle that resizes           avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/50
+Pixel 7: a long press that moves         avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/95
+Pixel 7: a swipe on the list             avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/88
+Pixel 7: a tap on a day of the year      avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/27
+Pixel 7: a long press into the next column avg   16.7  p50   16.7  p95   16.8  max   16.8  >33ms   0/108
+
+ok   month: twelve months on over 20,000 events paint every frame in time (0 of 50 over 33 ms, max 16.7; January 2027 to December 2027)
+ok   month: twelve months back paint every frame in time and return to December 2026 (0 of 52 over 33 ms)
+ok   month: a drag of an event to the next day paints every frame in time and keeps its time of day (0 of 123 over 33 ms; ““Event 7619” now starts Wed 9 Dec 07:00”)
+ok   week: scrolling the hours of 2,000 events paints every frame in time (0 of 241 over 33 ms, max 16.8; 374 px down to 480 and up to 0)
+ok   week: a drag among 2,000 events paints every frame in time (0 of 125 over 33 ms, max 16.8; ““Event 1046” now starts Tue 8 Dec 09:45”)
+ok   week: a resize paints every frame in time (0 of 96 over 33 ms, max 16.8; ““Event 757” now ends Mon 7 Dec 11:45”)
+ok   week: drawing an event paints every frame in time (0 of 99 over 33 ms, max 16.8; “Added “New event” on Room 1, Thu 10 Dec 07:00, 1.25 h (F2 re”)
+ok   list: scrolling 20,000 rows top to bottom paints every frame in time (0 of 503 over 33 ms, max 16.8; at most 51 rows drawn, 20 on screen at the bottom under “Thursday 31 December”)
+ok   list: a click selects a row, ↓ moves on (cal1-r22126), › goes from December 2026 to January 2027
+ok   year: five years over 20,000 events paint every frame in time (0 of 18 over 33 ms, max 16.7), each navigation under 16 ms (max 10.1); 2026, 2027, 2028, 2029, 2030
+ok   year: hover says “10 June: 18 events, 93 h”, a drag picks 5 days (“Selected 10 Jun – 14 Jun on Room 1.”; 0 of 14 over 33 ms), a click opens Wednesday 10 June 2026
+ok   resources: 40 columns (4856 px wide) scroll both ways in time (0 of 481 over 33 ms, max 16.8), the gutter and the names stay (scrolled 3418 px across)
+ok   resources: a drag into the next column moves the event there (“Moved “Event 1241” to Room 2”; 0 of 24 over 33 ms)
+ok   Pixel 7: three days (3), no sideways scroll (412 px), a swipe goes on (“9 to 11 December 2026” to “12 to 14 December 2026”) with every frame in time (0 of 88 over 33 ms)
+ok   Pixel 7: a long press on empty time draws an event (“Added “New event” on Room 1, Mon 14 Dec 09:15, 1.5”; 0 of 89 over 33 ms)
+ok   Pixel 7: the selected event's handle (44x44 px) resizes it (““New event” now ends Mon 14 Dec 11:45”; 0 of 50 over 33 ms)
+ok   Pixel 7: a long press lifts an event and a drag moves it (““Event 272” now starts Sat 12 Dec 15:15”; 0 of 95 over 33 ms)
+ok   Pixel 7: a tap on “+n more” opens a bottom panel of 60 events, 44 px rows
+ok   Pixel 7: the list's rows are 52 px and full width, a swipe up scrolls (53084 to 53376 px), a swipe sideways goes from December 2026 to January 2027 (0 of 88 over 33 ms), a tap selects (1)
+ok   Pixel 7: the year is one month a row, days 55x55 px, no sideways scroll (412 px); a tap on a day of 2026 opens it (“day Wednesday 1 April 2026”; 0 of 27 over 33 ms)
+ok   Pixel 7: two resource columns (Room 1, Room 2), a long press moves an event into the next one (“Moved “Event 65” to Room 2”; 0 of 108 over 33 ms), a swipe shows Room 3, Room 4
+ok   no errors
+
+22 of 22 calendar checks passed
