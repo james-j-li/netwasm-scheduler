@@ -47,6 +47,10 @@ export function attach(root, send) {
   on(root, "keydown", (e) => keydown(st, e));
   on(root, "click", (e) => click(st, e));
   on(root, "pointerover", (e) => hoverIn(st, e));
+  // 0.8.0 part 2: the year's tooltip, on hover and on the keyboard's day.
+  on(root, "pointerout", (e) => { if (e.pointerType === "mouse" && !e.relatedTarget?.closest?.(".cal-yday")) yearTip(st, null); });
+  on(root, "focusin", (e) => { if (e.target.classList?.contains("cal-year")) yearTip(st, document.getElementById(e.target.getAttribute("aria-activedescendant") ?? "")); });
+  on(root, "focusout", (e) => { if (e.target.classList?.contains("cal-year")) yearTip(st, null); });
   // Once something is lifted, a finger moving must not scroll the page.
   // (Not while a fling of the list or the grid is still scrolling: that touchmove cannot be cancelled.)
   on(root, "touchmove", (e) => { if ((st.drag?.lifted || st.swipe?.on) && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -116,6 +120,94 @@ export function reveal(key, id) {
   const sx = sc.scrollLeft;
   if (r.left < s.left) sc.scrollLeft = sx - (s.left - r.left);
   else if (r.right > s.right) sc.scrollLeft = sx + (r.right - s.right);
+  if (el.classList.contains("cal-yday")) { const st = cals.get(key); if (st) yearTip(st, el); }
+}
+
+// The year scrolled so that a month is at its top (-1: the top), once it is drawn.
+export function yearReveal(key, month) {
+  let tries = 0;
+  const go = () => {
+    const sc = rootOf(key)?.querySelector(".cal-year-scroll");
+    if (!sc) { if (++tries < 30) requestAnimationFrame(go); return; }
+    const y = sc.querySelector(".cal-year"), m = month < 0 ? null : sc.querySelector(`.cal-ymonth[data-m="${month}"]`);
+    sc.scrollTop = m ? Math.max(0, y.offsetTop + m.offsetTop - 4) : 0;
+  };
+  requestAnimationFrame(go);
+}
+
+// ---- 0.8.0 part 2: the year ------------------------------------------------------------------------------------------
+
+// One tooltip for the year, made the first time ("12 March: 5 events, 14 h": the day's label), above the day.
+function yearTip(st, cell) {
+  if (!cell || !cell.classList?.contains("cal-yday") || !st.root.contains(cell)) { if (st.tip) st.tip.hidden = true; return; }
+  if (!st.tip) {
+    st.tip = document.createElement("div");
+    st.tip.className = "cal-ytip";
+    st.tip.setAttribute("aria-hidden", "true");
+    st.root.append(st.tip);
+  }
+  const t = st.tip;
+  t.textContent = cell.getAttribute("aria-label") ?? "";
+  t.hidden = false;
+  const r = cell.getBoundingClientRect(), o = st.root.getBoundingClientRect();
+  const w = t.offsetWidth, h = t.offsetHeight;
+  const x = Math.max(4, Math.min(o.width - w - 4, Math.round(r.left - o.left + r.width / 2 - w / 2)));
+  const y = Math.round(r.top - o.top - h - 6);
+  t.style.transform = `translate(${x}px, ${y < 4 ? Math.round(r.bottom - o.top + 6) : y}px)`;
+}
+
+// The days between two of the year's cells, shown picked while a drag goes on (cells in order: data-yd is their place).
+function yearPaint(st, d, b) {
+  const cells = d.cells ?? (d.cells = st.root.querySelectorAll(".cal-yday"));
+  const lo0 = Math.min(d.a, d.b), hi0 = Math.max(d.a, d.b), lo1 = Math.min(d.a, b), hi1 = Math.max(d.a, b);
+  for (let i = Math.min(lo0, lo1); i <= Math.max(hi0, hi1); i++) {
+    if (i < 0 || i >= cells.length) continue;
+    const on = b >= 0 && i >= lo1 && i <= hi1;
+    if (on !== (d.b >= 0 && i >= lo0 && i <= hi0)) cells[i].classList.toggle("picking", on);
+  }
+  d.b = b;
+}
+
+function yearDown(st, e, touch) {
+  const cell = e.target.closest(".cal-yday");
+  if (!touch) e.preventDefault();
+  const d = { kind: "year", id: -1, a: cell ? +cell.dataset.yd : -1, b: -1, touch, x: e.clientX, y: e.clientY, pid: e.pointerId, lifted: false, moved: false };
+  st.drag = d;
+  if (!touch) return;
+  // A finger: a tap opens the day, a swipe scrolls (sideways: the year), a long press then a drag picks days.
+  st.swipe = { x: e.clientX, y: e.clientY, on: false, dx: 0 };
+  if (d.a < 0) return;
+  clearTimeout(st.press);
+  st.press = setTimeout(() => { if (st.drag === d && !d.moved) { buzz(); d.lifted = true; yearPaint(st, d, d.a); } }, pressDelays(st).sel);
+}
+
+function yearMove(st, d, e) {
+  if (!d.lifted) {
+    const dist = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+    if (d.touch) {
+      const s = st.swipe;
+      if (dist > 8) { clearTimeout(st.press); d.moved = true; }
+      if (s && !s.on && Math.abs(e.clientX - s.x) > 12 && Math.abs(e.clientX - s.x) > 1.5 * Math.abs(e.clientY - s.y)) s.on = true;
+      if (s?.on) swipeMove(st, e.clientX - s.x);
+      return;
+    }
+    if (dist < 4 || d.a < 0) return;
+    d.lifted = d.moved = true;
+    yearTip(st, null);
+  }
+  const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".cal-yday");
+  const b = cell && st.root.contains(cell) ? +cell.dataset.yd : d.b;
+  if (b !== d.b) yearPaint(st, d, b);
+}
+
+function yearUp(st, d, e) {
+  st.drag = null;
+  const t = d.touch ? 1 : 0;
+  for (const c of st.root.querySelectorAll(".cal-yday.picking")) c.classList.remove("picking");
+  focusGrid(st);
+  if (d.lifted && d.b >= 0 && (d.b !== d.a || d.touch)) { st.command(`yrange:${d.a}:${d.b}:${t}`); return; }
+  if (d.moved && d.touch) return; // a scroll
+  if (d.a >= 0) st.command(`yday:${d.a}:${t}`);
 }
 
 // 0.8.0 part 2: the list scrolled so that [top, top + height) shows under the sticky day heading (top -1: today's heading,
@@ -248,6 +340,7 @@ function down(st, e) {
   if (st.drag) return;
   const touch = e.pointerType !== "mouse";
   const readonly = st.root.hasAttribute("data-readonly");
+  if (e.target.closest?.(".cal-year")) { yearDown(st, e, touch); return; }
   // 0.8.0 part 2: the list: a click or a tap selects a row, a swipe sideways changes the dates; nothing is dragged.
   if (e.target.closest?.(".cal-list")) {
     const row = e.target.closest(".cal-lrow");
@@ -334,6 +427,7 @@ function shakeEl(el) {
 function move(st, e) {
   const d = st.drag;
   if (!d || e.pointerId !== d.pid) return;
+  if (d.kind === "year") { yearMove(st, d, e); return; }
   const dist = Math.hypot(e.clientX - d.x, e.clientY - d.y);
   if (!d.lifted) {
     if (d.touch) {
@@ -467,6 +561,7 @@ function up(st, e, cancelled) {
   if (!d || e.pointerId !== d.pid) return;
   if (cancelled && !d.lifted) { st.drag = null; return; }
   if (cancelled) { cancel(st); return; }
+  if (d.kind === "year") { yearUp(st, d, e); return; }
   if (!d.lifted) {
     st.drag = null;
     if (d.moved && d.touch) return; // a scroll
@@ -536,6 +631,7 @@ function reset(st, d) {
   }
   d.draft?.remove();
   for (const c of st.root.querySelectorAll(".cal-cell.picked, .cal-adcell.picked")) c.classList.remove("picked");
+  for (const c of st.root.querySelectorAll(".cal-yday.picking")) c.classList.remove("picking");
   try { st.root.releasePointerCapture(d.pid); } catch { /* gone */ }
 }
 
@@ -554,7 +650,7 @@ function cancel(st) {
 // ---- swipes (a phone) ------------------------------------------------------------------------------------------------
 
 function swipeLayers(st) {
-  return st.root.querySelectorAll(".cal-heads, .cal-strip, .cal-grid, .cal-month, .cal-list");
+  return st.root.querySelectorAll(".cal-heads, .cal-strip, .cal-grid, .cal-month, .cal-list, .cal-year");
 }
 
 function swipeMove(st, dx) {
@@ -564,7 +660,7 @@ function swipeMove(st, dx) {
 }
 
 function swipeEnd(st, dx) {
-  const month = !!st.root.querySelector(".cal-month, .cal-list");
+  const month = !!st.root.querySelector(".cal-month, .cal-list, .cal-year");
   const w = month ? st.root.clientWidth : num(st.root.querySelector(".cal-grid"), "data-col-w", 100);
   let n = Math.round(-dx / w);
   if (n === 0 && Math.abs(dx) > Math.min(60, w / 3)) n = dx < 0 ? 1 : -1;
@@ -591,6 +687,8 @@ function click(st, e) {
   const nav = e.target.closest?.("[data-nav]");
   if (nav && st.root.classList.contains("cal-narrow") && nav.closest(".cal-cell")) { e.preventDefault(); return; }
   if (nav) { e.preventDefault(); st.command(`nav:${nav.dataset.nav}`); return; }
+  const mo = e.target.closest?.("[data-navmonth]");
+  if (mo) { e.preventDefault(); st.command(`ymonth:${mo.dataset.navmonth}`); return; }
   const wk = e.target.closest?.("[data-navweek]");
   if (wk) { e.preventDefault(); st.command(`navweek:${wk.dataset.navweek}`); return; }
   const more = e.target.closest?.("[data-more]");
@@ -614,6 +712,8 @@ function menu(st, e) {
 
 function hoverIn(st, e) {
   if (e.pointerType !== "mouse" || st.drag) return;
+  const yd = e.target.closest?.(".cal-yday");
+  if (yd) { yearTip(st, yd); return; }
   if (!(st.root.getAttribute("data-hooks") ?? "").includes("h")) return;
   const ev = e.target.closest?.(".cal-ev, .cal-lrow");
   clearTimeout(st.hoverTimer);

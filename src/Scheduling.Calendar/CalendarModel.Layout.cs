@@ -90,6 +90,14 @@ public sealed class CalendarLayoutResult
 
     /// <summary>A list row's height in pixels.</summary>
     public int ListRowHeight { get; init; }
+
+    // ---- 0.8.0 part 2: the year ----
+
+    /// <summary>The year's twelve months, each with its days and their loads.</summary>
+    public IReadOnlyList<YearMonth> YearMonths { get; init; } = [];
+
+    /// <summary>Months side by side (4, 3, 2; 1 on a phone).</summary>
+    public int YearAcross { get; init; }
 }
 
 public sealed partial class CalendarModel
@@ -134,6 +142,7 @@ public sealed partial class CalendarModel
         _ = _resources.Value;
         _ = _nowTick.Value;
         _ = WeekNumbers.Value;
+        var year = view == CalendarViewKind.Year ? _yearScale.Value : null;
         var size = Size.Value;
         var date = Date.Value;
         var narrow = Narrow.Value;
@@ -143,6 +152,7 @@ public sealed partial class CalendarModel
         {
             CalendarViewKind.Month => BuildMonth(days, date, size, narrow),
             CalendarViewKind.List => BuildList(days, size, narrow),
+            CalendarViewKind.Year when year is not null => year.Lay(this, date, size, narrow),
             _ => BuildGrid(view, days, size, narrow),
         };
     }

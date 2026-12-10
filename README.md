@@ -650,6 +650,8 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Day links and week numbers](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-nav-links) | `calendar-nav-links` |
 |  | [One calendar per resource](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-per-resource) | `calendar-per-resource` |
 |  | [Calendar and timeline on one model](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-and-timeline) | `calendar-and-timeline` |
+|  | [Agenda list](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-list) | `calendar-list` |
+|  | [Year overview](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-year) | `calendar-year` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of

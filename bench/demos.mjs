@@ -847,6 +847,25 @@ if (process.env.PHONE) {
     const lpT1 = await calTitle();
     const lpNext = await tick(2);
     check(!!lpRow && lpH >= 44 && lpSel && lpT0 !== lpT1 && lpNext, `${tag} Calendar (calendar-list): rows ${lpH} px high, a tap selects, a swipe goes on (“${lpT0}” to “${lpT1}”); each ticks its step`);
+    // 0.8.0 part 2: the year by touch: a long press then a drag picks days, a swipe changes the year, a tap opens a day.
+    await open('calendar-year');
+    const ypDay = await calMid('.cal-yday');
+    const ypSize = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .cal-yday').getBoundingClientRect(); return Math.round(Math.min(r.width, r.height)); });
+    const ypWide = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (ypDay) await press(ypDay, [[Math.min(width - 20, ypDay.x + ypSize * 2), ypDay.y]]);
+    const ypPick = await tick(1);
+    const ypT0 = await calTitle();
+    const ypY = ypDay?.y ?? 400;
+    await drag({ x: width - 30, y: ypY }, { x: 40, y: ypY });
+    await wait(400);
+    const ypT1 = await calTitle();
+    const ypNext = await tick(2);
+    const ypDay2 = await calMid('.cal-yday');
+    if (ypDay2) await tap(ypDay2);
+    await wait(200);
+    const ypView = await page.evaluate(() => document.querySelector('[data-demo-box] .cal-viewport')?.dataset.view);
+    check(!!ypDay && ypSize >= 44 && ypWide <= width && ypPick && ypT0 !== ypT1 && ypNext && ypView === 'day' && await tick(3),
+      `${tag} Calendar (calendar-year): days ${ypSize} px, a held drag picks days, a swipe goes from ${ypT0} to ${ypT1}, a tap opens the day (${ypView}); each ticks its step`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -2245,6 +2264,25 @@ const liMonth = await tick(3);
 const liT2 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
 check(!!liRow && liSel && !!liActive && liHeads > 2 && liNext && liT0 !== liT1 && liMonth && !/ to /.test(liT2),
   `Calendar (calendar-list): ${liHeads} day headings, a click selects a row, ↓ moves on (${liActive}), › goes from “${liT0}” to “${liT1}”, Month shows “${liT2}”; each ticks its step`);
+await open('calendar-year');
+const yrCell = (i) => page.evaluate((i) => { const c = document.querySelectorAll('[data-demo-box] .cal-yday')[i]; c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, i);
+const yrA = await yrCell(100);
+const yrB = await page.evaluate(() => { const r = document.querySelectorAll('[data-demo-box] .cal-yday')[103].getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+await page.mouse.move(yrA.x, yrA.y);
+const yrTip = await page.evaluate(() => { const t = document.querySelector('[data-demo-box] .cal-ytip'); return t && !t.hidden ? t.textContent : ''; });
+await page.mouse.down(); await page.mouse.move(yrB.x, yrB.y, { steps: 8 }); await page.mouse.up();
+const yrPick = await tick(1);
+const yrPicked = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-yday.picked').length);
+const yrT0 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+await page.click('.g-cal-next');
+const yrNext = await tick(2);
+const yrT1 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+const yrC = await yrCell(40);
+await page.mouse.click(yrC.x, yrC.y);
+const yrDay = await tick(3);
+const yrView = await page.evaluate(() => document.querySelector('[data-demo-box] .cal-viewport').dataset.view);
+check(/: .+, .+/.test(yrTip) && yrPick && yrPicked === 4 && yrNext && yrT0 !== yrT1 && yrDay && yrView === 'day',
+  `Calendar (calendar-year): hover says “${yrTip}”, a drag picks ${yrPicked} days, › goes from ${yrT0} to ${yrT1}, a click opens the day; each ticks its step`);
 check(errors.length === 0, `the calendar demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------

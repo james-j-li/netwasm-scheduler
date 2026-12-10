@@ -27,7 +27,8 @@ public sealed partial class CalendarModel
             throw new ArgumentOutOfRangeException(nameof(options), "SlotMinutes is 5 to 60 and divides an hour.");
         }
 
-        View = new Signal<CalendarViewKind>(Options.View);
+        _yearScale = new Signal<YearScale?>(Options.YearScale);
+        View = new Signal<CalendarViewKind>(Options.View == CalendarViewKind.Year && Options.YearScale is null ? CalendarViewKind.Month : Options.View);
         WeekNumbers = new Signal<WeekNumbering>(Options.WeekNumbers);
         ListSpan = new Signal<ListSpan>(Options.ListSpan);
         ShowEmptyDays = new Signal<bool>(Options.ShowEmptyDays);
@@ -193,6 +194,12 @@ public sealed partial class CalendarModel
     /// <summary>Switches the view, keeping the date.</summary>
     public void SetView(CalendarViewKind view)
     {
+        if (view == CalendarViewKind.Year && _yearScale.Peek() is null)
+        {
+            // No YearScale: no year view in this app (none of its code either); the month instead.
+            view = CalendarViewKind.Month;
+        }
+
         if (view == View.Peek())
         {
             return;
@@ -251,9 +258,9 @@ public sealed partial class CalendarModel
             return;
         }
 
-        if (View.Peek() == CalendarViewKind.List)
+        if (View.Peek() is CalendarViewKind.List or CalendarViewKind.Year)
         {
-            // A swipe on the list: its span back or on.
+            // A swipe on the list (or the year): its span back or on.
             Step(Math.Sign(days));
             return;
         }
@@ -279,6 +286,9 @@ public sealed partial class CalendarModel
         {
             case CalendarViewKind.Month:
                 GoTo(AddMonths(d, by));
+                break;
+            case CalendarViewKind.Year:
+                GoTo(AddMonths(d, 12 * by));
                 break;
             case CalendarViewKind.Day:
                 Shift(by);
@@ -417,6 +427,13 @@ public sealed partial class CalendarModel
             case CalendarViewKind.List:
                 ListDaysOf(date, days);
                 break;
+            case CalendarViewKind.Year:
+                for (var y = new DateTime(date.Year, 1, 1); y.Year == date.Year; y = y.AddDays(1))
+                {
+                    days.Add(y);
+                }
+
+                break;
             default:
                 if (narrow)
                 {
@@ -465,6 +482,12 @@ public sealed partial class CalendarModel
                 return ListRange(Date.Peek());
             }
 
+            if (View.Peek() == CalendarViewKind.Year)
+            {
+                var y = new DateTime(Date.Peek().Year, 1, 1);
+                return (y, y.AddYears(1));
+            }
+
             return (days[0], days[^1].AddDays(1));
         }
     }
@@ -491,6 +514,9 @@ public sealed partial class CalendarModel
         {
             case CalendarViewKind.Month:
                 return l.MonthYear(date, longName: true);
+            case CalendarViewKind.Year:
+                // The locale's month-and-year pattern without the month: "2026", "2026年".
+                return l.MonthYearPattern.Replace("{m}", "").Replace("{y}", TimeText.Int(start.Year)).Trim();
             case CalendarViewKind.Day:
                 return l.Days[(int)start.DayOfWeek] + " " + Fill(CalendarText.DateWithYear, LongDayMonth(start), TimeText.Int(start.Year));
             case CalendarViewKind.List when ListSpan.Value.Kind == 2:

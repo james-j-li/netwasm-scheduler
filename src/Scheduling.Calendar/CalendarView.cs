@@ -31,7 +31,10 @@ public sealed partial class CalendarView(CalendarModel model) : Component
             Attr("role", "region"),
             Attr("aria-roledescription", () => m.Word(CalendarText.RoleDescription)),
             Attr("aria-label", () => m.Title),
-            Each(() => new[] { Kind(m.View.Value) }, k => k, k => k switch { "month" => Month(), "list" => List(), _ => Grid() }),
+            Each(() => new[] { Kind(m.View.Value) }, k => k, k => k switch
+            {
+                "month" => Month(), "list" => List(), "year" => m.YearScaleShown?.Render(this) as Node ?? Month(), _ => Grid(),
+            }),
             Each(() => m.MoreDay.Value is { } d ? [d] : Array.Empty<DateTime>(), d => d, MorePopup),
             P(Class("cal-live"), Attr("role", "status"), Attr("aria-live", "polite"), Text(() => m.Status.Value)));
 
@@ -69,7 +72,7 @@ public sealed partial class CalendarView(CalendarModel model) : Component
     // Which layout draws the view: the time grid, the month's cells or the list.
     private static string Kind(CalendarViewKind view) => view switch
     {
-        CalendarViewKind.Month or CalendarViewKind.Weeks => "month", CalendarViewKind.List => "list", _ => "grid",
+        CalendarViewKind.Month or CalendarViewKind.Weeks => "month", CalendarViewKind.List => "list", CalendarViewKind.Year => "year", _ => "grid",
     };
 
     private static string RootClasses(CalendarModel m)

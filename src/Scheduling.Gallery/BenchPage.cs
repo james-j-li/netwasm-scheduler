@@ -191,24 +191,29 @@ internal static class BenchPage
             P(Id("bench-status"), Style("margin:0;height:1.5rem;overflow:hidden;font-size:0.8rem"), Text(() => model.LastAction.Value)));
     }
 
-    // 0.8.0: ?bench=calendar&view=month|week|day&events=N: a calendar over N events (a year of them for the month, one week
+    // 0.8.0: ?bench=calendar&view=month|week|day|list|year&events=N (0.8.0 part 2: the list, 20,000 in this month; the year,
+    // 20,000 over five years from this one): a calendar over N events (a year of them for the month, one week
     // for the week), for bench/calendar.mjs and the screenshots. &locale=<name> a shipped language, &weeks=iso|locale week
     // numbers, &allday=N all-day events a day in the week (the strip's "+n more"). Its own arrows (#cal-prev, #cal-next).
     private static Node CalendarBench(string search)
     {
         var view = Word(search, "view") switch
         {
-            "month" => CalendarViewKind.Month, "day" => CalendarViewKind.Day, "list" => CalendarViewKind.List, _ => CalendarViewKind.Week,
+            "month" => CalendarViewKind.Month, "day" => CalendarViewKind.Day, "list" => CalendarViewKind.List, "year" => CalendarViewKind.Year,
+            _ => CalendarViewKind.Week,
         };
         var list = view == CalendarViewKind.List;
-        var count = Math.Clamp(Number(search, "events", view == CalendarViewKind.Month || list ? 20000 : 2000), 1, 200000);
+        var year = view == CalendarViewKind.Year;
+        var count = Math.Clamp(Number(search, "events", view == CalendarViewKind.Month || list || year ? 20000 : 2000), 1, 200000);
         var allDay = Math.Clamp(Number(search, "allday", 0), 0, 20);
         var today = TimelineModel.LocalNow().Date;
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
         // Working 07:00 to 21:00 every day, so the events stay where they are put.
         var hours = new WorkCalendar(TimeSpan.FromHours(7), TimeSpan.FromHours(21), Enum.GetValues<DayOfWeek>());
         // The list: all of them in this month (20,000 rows to scroll through).
-        var start = view == CalendarViewKind.Month ? new DateTime(monday.Year, monday.Month, 1).AddDays(-7) : list ? new DateTime(today.Year, today.Month, 1) : monday;
+        // The year: five years of them from this one's first day.
+        var start = view == CalendarViewKind.Month ? new DateTime(monday.Year, monday.Month, 1).AddDays(-7) : list ? new DateTime(today.Year, today.Month, 1)
+            : year ? new DateTime(today.Year, 1, 1) : monday;
         var schedule = new Schedule(hours, start);
         var rows = Math.Max(1, Math.Min(400, count / 50));
         for (var r = 0; r < rows; r++)
@@ -217,7 +222,7 @@ internal static class BenchPage
         }
 
         var rnd = new Random(1);
-        var days = view == CalendarViewKind.Month ? 380 : list ? DateTime.DaysInMonth(today.Year, today.Month) : 7;
+        var days = view == CalendarViewKind.Month ? 380 : list ? DateTime.DaysInMonth(today.Year, today.Month) : year ? (int)(start.AddYears(5) - start).TotalDays : 7;
         for (var i = 0; i < count; i++)
         {
             var day = start.AddDays(rnd.Next(days));
@@ -242,7 +247,8 @@ internal static class BenchPage
         var weeks = Word(search, "weeks") switch { "iso" => WeekNumbering.Iso, "locale" => WeekNumbering.Locale, _ => WeekNumbering.None };
         var calendar = new CalendarModel(model, new CalendarOptions
         {
-            View = view, Date = view == CalendarViewKind.Month || list ? today : monday.AddDays(2), WeekNumbers = weeks, ScrollToHour = 8, ListSpan = ListSpan.Month,
+            View = view, Date = view == CalendarViewKind.Month || list || year ? today : monday.AddDays(2), WeekNumbers = weeks, ScrollToHour = 8, ListSpan = ListSpan.Month,
+            YearScale = year ? YearScale.Hours() : null,
         });
         model.Schedule.Changed += set =>
         {

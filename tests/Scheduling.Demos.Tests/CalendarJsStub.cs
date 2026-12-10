@@ -21,4 +21,6 @@ internal static class CalendarJs
     public static void Reveal(string calendar, string elementId) { }
 
     public static void ListReveal(string calendar, int top, int height) { }
+
+    public static void YearReveal(string calendar, int month) { }
 }

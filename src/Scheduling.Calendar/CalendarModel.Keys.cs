@@ -70,6 +70,11 @@ public sealed partial class CalendarModel
             return;
         }
 
+        if (layout.View == CalendarViewKind.Year && _yearScale.Peek() is { } year && year.Key(this, key))
+        {
+            return;
+        }
+
         switch (key)
         {
             case "PageUp":
@@ -401,6 +406,13 @@ public sealed partial class CalendarModel
     {
         if (!_mounted || View.Peek() == CalendarViewKind.Month)
         {
+            return;
+        }
+
+        if (View.Peek() == CalendarViewKind.Year)
+        {
+            // The year opens at today's month when today is in it, else at January.
+            CalendarJs.YearReveal(InstanceKey, TodayDate.Year == Date.Peek().Year ? TodayDate.Month - 1 : -1);
             return;
         }
 

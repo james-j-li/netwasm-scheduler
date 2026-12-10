@@ -103,6 +103,14 @@ internal static class CalendarViewDemos
             new DemoStep("Go on to the next week with ›", (m, p) => p.Count("next") > 0) { Touch = "Swipe the list to the left, or tap ›" },
             new DemoStep("Set Span to Month", (m, p) => p.Count("month") > 0))
         { Height = 560 },
+
+        new("calendar-year", DemoCatalog.Calendars, "Year overview",
+            "CalendarViewKind.Year shows twelve small months, each day tinted in five steps by its hours (or its count, or a value of yours); a day opens on a click, a month on its name, and a drag across days picks them.",
+            YearView,
+            new DemoStep("Drag across a few days: they are picked", (m, p) => p.Count("picked") > 0) { Touch = "Hold a day until it is marked, then drag across more" },
+            new DemoStep("Go on to next year with ›", (m, p) => p.Count("next") > 0) { Touch = "Swipe the year to the left, or tap ›" },
+            new DemoStep("Click a day: it opens", (m, p) => p.Count("day") > 0) { Touch = "Tap a day: it opens" })
+        { Height = 600 },
     ];
 
     // The calendar of a demo's timeline, for the steps (a step reads the timeline).
@@ -187,7 +195,7 @@ internal static class CalendarViewDemos
             WeekNumbers = options.WeekNumbers, MaxEventsPerDay = options.MaxEventsPerDay, OnMoreClick = options.OnMoreClick, OnNavLink = options.OnNavLink,
             DaysOnPhone = options.DaysOnPhone, NarrowBelow = options.NarrowBelow, MilestonesAllDay = options.MilestonesAllDay,
             ListSpan = options.ListSpan, ShowEmptyDays = options.ShowEmptyDays, NoEventsText = options.NoEventsText, DayCount = options.DayCount,
-            WeekCount = options.WeekCount,
+            WeekCount = options.WeekCount, YearScale = options.YearScale,
             OnVisibleRangeChanged = r =>
             {
                 if (r.End - r.Start != span)
@@ -652,4 +660,75 @@ internal static class CalendarViewDemos
             ],
         };
     }
+
+    // ---- the year ---------------------------------------------------------------------------------------------------------
+
+    // A year of work in fewer than 200 events: busy before the spring and autumn launches (long workshops, trips over several
+    // days), quiet in August and over the new year; next year only begun.
+    private static Schedule YearOfWork(DemoContext ctx)
+    {
+        var jan = new DateTime(ctx.Today.Year, 1, 1);
+        var monday = jan.AddDays(-(((int)jan.DayOfWeek + 6) % 7));
+        var schedule = new Schedule(Office(), monday);
+        foreach (var p in new[] { "Ana", "Ben", "Chen" })
+        {
+            schedule.AddResource(p);
+        }
+
+        (string Name, int Day, double Hour, double Hours)[] kinds =
+        [
+            ("Review", 1, 9, 2), ("Workshop", 2, 9, 7), ("Client visit", 3, 10, 5), ("Planning", 0, 13, 3), ("Trip", 3, 8, 18),
+        ];
+        for (var w = 0; w < 80; w++)
+        {
+            var week = monday.AddDays(7 * w);
+            var m = week.AddDays(3).Month;
+            // How much the week holds: 0 (a holiday) to 4 (a launch); next year, a little.
+            var busy = w >= 53 ? w % 3 == 0 ? 1 : 0 : m is 3 or 10 ? 4 : m is 2 or 9 or 11 ? 3 : m == 8 || m == 12 && week.AddDays(3).Day > 18 ? 0 : 1 + w % 2;
+            for (var k = 0; k < busy && k < kinds.Length; k++)
+            {
+                var (name, day, hour, hours) = kinds[(k + w) % kinds.Length];
+                schedule.AddEvent(name, (k + w) % 3, TimeSpan.FromHours(hours), week.AddDays(day).AddHours(hour));
+            }
+        }
+
+        schedule.ScheduleAll();
+        return schedule;
+    }
+
+    private static DemoInstance YearView(DemoContext ctx)
+    {
+        var schedule = YearOfWork(ctx);
+        var probe = ctx.Probe;
+
+        // <snippet calendar-year>
+        var timeline = ctx.Model(schedule, new TimelineOptions
+        {
+            ColourOf = e => e.ResourceId,
+            OnSelect = range => probe.Mark("picked"), // snippet-hide
+        });
+        var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
+        {                                                                                         // snippet-hide
+            View = CalendarViewKind.Year, Date = ctx.Today, YearScale = YearScale.Hours(),        // snippet-hide
+        }));                                                                                      // snippet-hide
+        // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { View = CalendarViewKind.Year, YearScale = YearScale.Hours() });
+        // By count, or by a value of yours: calendar.SetYearScale(YearScale.Count()); YearScale.Custom(day => Revenue(day), full: 5000)
+        // </snippet>
+        Keep(calendar);
+
+        return new DemoInstance(schedule, timeline)
+        {
+            Calendars = [calendar],
+            CalendarViews = [CalendarViewKind.Year, CalendarViewKind.Month, CalendarViewKind.Day],
+            Notes = () => calendar.Status.Value,
+            Controls =
+            [
+                Kit.Choice("Tint by", [("Hours", 0), ("Count", 1)], () => calendar.YearScaleShown is { } y && ReferenceEquals(y, s_count) ? 1 : 0,
+                    v => calendar.SetYearScale(v == 1 ? s_count : YearScale.Hours())),
+                .. Kit.UndoRedo(timeline),
+            ],
+        };
+    }
+
+    private static readonly YearScale s_count = YearScale.Count();
 }

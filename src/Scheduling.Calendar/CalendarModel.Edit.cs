@@ -336,6 +336,10 @@ public sealed partial class CalendarModel
                 CalendarJs.Say(Timeline.Options.CanSelect is not { } can || TimeAtSlot(layout, Int(p[1]), Num(p[2])) is not DateTime a0
                     || TimeAtSlot(layout, Int(p[3]), Num(p[4])) is not DateTime a1 || can(NewRange(a0, a1, false)) ? "ok" : "no");
                 break;
+            default:
+                // 0.8.0 part 2: the year's own ("yday", "yrange", "ymonth"), when there is a year.
+                _yearScale.Peek()?.Command(this, p);
+                break;
         }
     }
 

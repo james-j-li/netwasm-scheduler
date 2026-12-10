@@ -18,8 +18,8 @@ public enum CalendarViewKind
     List,
 
     /// <summary>
-    /// 0.8.0 part 2: twelve small months, each day tinted by its load. Needs <c>CalendarOptions.YearScale</c> (an app that
-    /// never names a <c>YearScale</c> carries none of the year's code); without it the month shows.
+    /// 0.8.0 part 2: twelve small months, each day tinted by its load. Needs <see cref="CalendarOptions.YearScale"/> (an app
+    /// that never makes a <see cref="Calendar.YearScale"/> carries none of the year's code); without it the month shows.
     /// </summary>
     Year,
 
@@ -156,6 +156,13 @@ public sealed class CalendarOptions
 
     /// <summary>The weeks <see cref="CalendarViewKind.Weeks"/> shows (2 to 8; 2 by default).</summary>
     public int WeekCount { get; init; } = 2;
+
+    /// <summary>
+    /// How the year view tints a day: <see cref="Calendar.YearScale.Hours"/>, <see cref="Calendar.YearScale.Count"/> or
+    /// <see cref="Calendar.YearScale.Custom"/>. Null (the default): no year view (<see cref="CalendarViewKind.Year"/> shows
+    /// the month), and none of its code in the app.
+    /// </summary>
+    public YearScale? YearScale { get; init; }
 }
 
 /// <summary>0.8.0: "+n more" in a day: <see cref="CalendarOptions.OnMoreClick"/>.</summary>
@@ -203,7 +210,7 @@ public sealed class NavLinkArgs
     /// <summary>The day, or the week's first day.</summary>
     public DateTime Date { get; }
 
-    /// <summary>The view it suggests: Day for a day number, Week for a week number.</summary>
+    /// <summary>The view it suggests: Day for a day number, Week for a week number, Month for a month's name in the year.</summary>
     public CalendarViewKind View { get; }
 }
 

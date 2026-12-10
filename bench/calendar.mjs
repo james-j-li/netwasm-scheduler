@@ -255,6 +255,58 @@ if (part('list')) {
   await page.close();
 }
 
+// ---- 0.8.0 part 2: the year, 20,000 events over five years ------------------------------------------------------
+if (part('year')) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  watch(page);
+  const t0 = Date.now();
+  await page.goto(`${base}?bench=calendar&view=year&events=20000`);
+  await page.waitForSelector('.cal-year .cal-yday', { timeout: 120000 });
+  const loadMs = Date.now() - t0;
+  const look = () => page.evaluate(() => {
+    const n = [0, 0, 0, 0, 0, 0];
+    for (const c of document.querySelectorAll('.cal-yday')) n[+(/\bl(\d)\b/.exec(c.className)?.[1] ?? 0)]++;
+    return { title: document.querySelector('#cal-title').textContent, days: document.querySelectorAll('.cal-yday').length, months: document.querySelectorAll('.cal-ymonth').length, levels: n.join('/'), today: document.querySelectorAll('.cal-yday.today').length };
+  });
+  const y0 = await look();
+  lines.push(`year, 20,000 events over five years: loaded in ${loadMs} ms; ${y0.title}: ${y0.months} months, ${y0.days} days, by step (0 to 5) ${y0.levels}`);
+  // Untimed once on and back (the first change runs code for the first time), then four years on and four back, each
+  // click's own work (C# lays out the year and the page is patched, in the click) timed apart from the frames.
+  await page.click('#cal-next'); await frame(page); await page.click('#cal-prev'); await frame(page);
+  const work = [];
+  const titles = [y0.title];
+  const navTimes = await record(page, async () => {
+    for (const id of ['#cal-next', '#cal-next', '#cal-next', '#cal-next', '#cal-prev', '#cal-prev', '#cal-prev', '#cal-prev']) {
+      work.push(await page.evaluate((id) => { const t = performance.now(); document.querySelector(id).click(); return performance.now() - t; }, id));
+      await frame(page);
+      titles.push(await page.evaluate(() => document.querySelector('#cal-title').textContent));
+    }
+  });
+  const nav = row('year: four years on and back', stats(navTimes));
+  const each = stats(work);
+  lines.push(`year: each navigation's own work (C# layout and the page's patch): avg ${ms(each.avg)} ms, max ${ms(each.max)} ms`);
+  const y1 = await look();
+  check(inTime(nav) && each.max < 16 && new Set(titles).size === 5 && titles[8] === y0.title && y1.days >= 365 && y0.today === 1,
+    `year: five years over 20,000 events paint every frame in time (${nav.over33} of ${nav.n} over 33 ms, max ${ms(nav.max)}), each navigation under 16 ms (max ${ms(each.max)}); ${titles.slice(0, 5).join(', ')}`);
+  // Hover shows a day's load; a drag picks days; a click opens the day.
+  const cell = (i) => page.evaluate((i) => { const c = document.querySelectorAll('.cal-yday')[i]; c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, i);
+  const a = await cell(160);
+  await page.mouse.move(a.x, a.y);
+  await frame(page);
+  const tip = await page.evaluate(() => { const t = document.querySelector('.cal-ytip'); return t && !t.hidden ? t.textContent : ''; });
+  const b = await page.evaluate(() => { const c = document.querySelectorAll('.cal-yday')[164].getBoundingClientRect(); return { x: Math.round(c.left + c.width / 2), y: Math.round(c.top + c.height / 2) }; });
+  const pick = row('year: a drag across five days', stats(await record(page, async () => {
+    await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 12 }); await page.mouse.up(); await frame(page);
+  })));
+  const picked = await page.evaluate(() => ({ n: document.querySelectorAll('.cal-yday.picked').length, said: document.querySelector('#bench-status').textContent }));
+  await page.mouse.click(a.x, a.y);
+  await frame(page);
+  const opened = await page.evaluate(() => ({ view: document.querySelector('.cal-viewport').dataset.view, title: document.querySelector('#cal-title').textContent }));
+  check(/: .+, .+/.test(tip) && picked.n === 5 && inTime(pick) && opened.view === 'day',
+    `year: hover says “${tip}”, a drag picks ${picked.n} days (“${picked.said.slice(0, 60)}”; ${pick.over33} of ${pick.n} over 33 ms), a click opens ${opened.title}`);
+  await page.close();
+}
+
 // ---- a Pixel 7, by touch ---------------------------------------------------------------------------------------
 if (part('pixel')) {
   const device = devices['Pixel 7'];
@@ -353,6 +405,24 @@ if (part('pixel')) {
   const lsel = await page.evaluate(() => document.querySelectorAll('.cal-lrow.selected').length);
   check(lp0.h >= 44 && lp0.full && lp0.wide <= width && lpScrolled > lp0.top + 60 && lp1 !== lp0.title && lsel >= 1 && inTime(lswipe),
     `Pixel 7: the list's rows are ${lp0.h} px and full width, a swipe up scrolls (${lp0.top} to ${lpScrolled} px), a swipe sideways goes from ${lp0.title} to ${lp1} (${lswipe.over33} of ${lswipe.n} over 33 ms), a tap selects (${lsel})`);
+  // 0.8.0 part 2: the year by touch: one month a row, days of 44 px or more, a tap on a day opens it.
+  await page.goto(`${base}?bench=calendar&view=year&events=4000`);
+  await page.waitForSelector('.cal-year .cal-yday', { timeout: 120000 });
+  await wait(300);
+  const yp0 = await page.evaluate(() => {
+    const c = [...document.querySelectorAll('.cal-yday')].find((x) => { const r = x.getBoundingClientRect(); return r.top > 200 && r.bottom < innerHeight - 20; });
+    const r = c?.getBoundingClientRect();
+    const across = new Set([...document.querySelectorAll('.cal-ymonth')].map((m) => Math.round(m.getBoundingClientRect().left))).size;
+    return { w: Math.round(r?.width ?? 0), h: Math.round(r?.height ?? 0), x: Math.round((r?.left ?? 0) + (r?.width ?? 0) / 2), y: Math.round((r?.top ?? 0) + (r?.height ?? 0) / 2), across, wide: document.documentElement.scrollWidth, title: document.querySelector('#cal-title').textContent };
+  });
+  let yp1 = '';
+  const ytap = row('Pixel 7: a tap on a day of the year', stats(await record(page, async () => {
+    await tap(yp0);
+    await wait(200);
+    yp1 = await page.evaluate(() => document.querySelector('.cal-viewport').dataset.view + ' ' + document.querySelector('#cal-title').textContent);
+  })));
+  check(yp0.w >= 44 && yp0.h >= 44 && yp0.across === 1 && yp0.wide <= width && /^day /.test(yp1) && inTime(ytap),
+    `Pixel 7: the year is one month a row, days ${yp0.w}x${yp0.h} px, no sideways scroll (${yp0.wide} px); a tap on a day of ${yp0.title} opens it (“${yp1}”; ${ytap.over33} of ${ytap.n} over 33 ms)`);
   await context.close();
 }
 

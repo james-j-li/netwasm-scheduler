@@ -235,4 +235,210 @@ public class CalendarViewsTests
             }
         }
     }
+
+    // ---- the year -----------------------------------------------------------------------------------------------------
+
+    // A year's loads, the brute way: for each display day, the events that show on it and their real hours inside it.
+    private static (double[] Hours, int[] Count) BruteYear(CalendarModel c, int year)
+    {
+        var first = new DateTime(year, 1, 1);
+        var n = DateTime.IsLeapYear(year) ? 366 : 365;
+        var hours = new double[n];
+        var count = new int[n];
+        for (var i = 0; i < n; i++)
+        {
+            var day = first.AddDays(i);
+            var from = c.Back(day);
+            var to = c.Back(day.AddDays(1));
+            foreach (var e in c.EventsOn(day))
+            {
+                count[i]++;
+                var a = e.Start > from ? e.Start : from;
+                var b = e.End < to ? e.End : to;
+                hours[i] += b > a ? (b - a).TotalHours : 0;
+            }
+        }
+
+        return (hours, count);
+    }
+
+    private static Schedule YearSchedule(TimeZoneRules? zone, int seed, int events)
+    {
+        var always = new WorkCalendar(TimeSpan.Zero, TimeSpan.FromHours(24), Enum.GetValues<DayOfWeek>());
+        var s = new Schedule(always, new DateTime(2026, 12, 1)) { TimeKind = zone is null ? TimeKind.Local : TimeKind.Utc, DisplayTimeZone = zone };
+        var a = s.AddResource("A").Id;
+        var b = s.AddResource("B").Id;
+        var rnd = new Random(seed);
+        for (var i = 0; i < events; i++)
+        {
+            // Over the whole year and its edges: short, across midnight, several days, milestones.
+            var start = new DateTime(2026, 12, 20).AddMinutes(15 * rnd.Next(0, 4 * 24 * 390));
+            var kind = rnd.Next(10);
+            var work = kind == 0 ? TimeSpan.FromHours(rnd.Next(24, 100)) : kind == 1 ? TimeSpan.Zero : TimeSpan.FromMinutes(15 * rnd.Next(1, 40));
+            s.AddEvent("E" + i, i % 3 == 0 ? b : a, work, start);
+        }
+
+        s.ScheduleAll();
+        return s;
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Europe/Stockholm")]
+    [InlineData("Pacific/Auckland")]
+    public void The_years_loads_match_the_brute_way_in_every_zone(string? zone)
+    {
+        var s = YearSchedule(zone is null ? null : Zone(zone), 11, 2500);
+        var c = Calendar(s, new CalendarOptions { View = CalendarViewKind.Year, Date = new DateTime(2027, 6, 1), YearScale = YearScale.Hours() });
+        var (hours, count) = c.YearLoadOf(2027);
+        var (bh, bc) = BruteYear(c, 2027);
+        Assert.Equal(bc, count);
+        for (var i = 0; i < bh.Length; i++)
+        {
+            Assert.True(Math.Abs(bh[i] - hours[i]) < 1e-6, "day " + i + ": " + bh[i] + " against " + hours[i]);
+        }
+
+        // The tints: five steps of the busiest day, by hours, by count, by the host's own value.
+        CheckLevels(c, bh, 0);
+        c.SetYearScale(YearScale.Count());
+        CheckLevels(c, bc.Select(x => (double)x).ToArray(), 0);
+        c.SetYearScale(YearScale.Count(full: 4));
+        CheckLevels(c, bc.Select(x => (double)x).ToArray(), 4);
+        c.SetYearScale(YearScale.Custom(d => d.Day % 7, full: 6));
+        CheckLevels(c, Enumerable.Range(0, bh.Length).Select(i => (double)(new DateTime(2027, 1, 1).AddDays(i).Day % 7)).ToArray(), 6);
+
+        // One resource only: its events alone.
+        c.SetResources([1]);
+        var (_, oneCount) = c.YearLoadOf(2027);
+        Assert.Equal(BruteYear(c, 2027).Count, oneCount);
+        Assert.All(c.EventsOn(new DateTime(2027, 3, 3)), e => Assert.Equal(1, e.ResourceId));
+    }
+
+    private static void CheckLevels(CalendarModel c, double[] values, double full)
+    {
+        var layout = c.Layout.Value;
+        Assert.Equal(CalendarViewKind.Year, layout.View);
+        Assert.Equal(12, layout.YearMonths.Count);
+        var top = full > 0 ? full : values.Max();
+        var i = 0;
+        foreach (var month in layout.YearMonths)
+        {
+            Assert.Equal(DateTime.DaysInMonth(month.Date.Year, month.Date.Month), month.Days.Count);
+            foreach (var day in month.Days)
+            {
+                Assert.Equal(i, day.Index);
+                var v = values[i];
+                var expected = v <= 0 ? 0 : Math.Min(5, 1 + (int)(4.9999 * v / top));
+                Assert.Equal(expected, day.Level);
+                Assert.InRange(day.Level, 0, 5);
+                i++;
+            }
+        }
+    }
+
+    [Fact]
+    public void The_years_loads_are_bucketed_once_a_change()
+    {
+        var s = YearSchedule(null, 3, 600);
+        var c = Calendar(s, new CalendarOptions { View = CalendarViewKind.Year, Date = new DateTime(2027, 6, 1), YearScale = YearScale.Hours() });
+        var first = c.YearLoadOf(2027);
+        Assert.Same(first.Hours, c.YearLoadOf(2027).Hours);
+        // A month box keeps its object while none of its days changed.
+        var march = c.Layout.Value.YearMonths[2];
+        c.FocusDay.Value = new DateTime(2027, 3, 4);
+        Assert.Same(march, c.Layout.Value.YearMonths[2]);
+        // An edit buckets again.
+        var e = s.Events.First(x => !x.IsMilestone && c.Shown(x.Start).Year == 2027 && c.Shown(x.Start).Month == 5);
+        c.Timeline.MoveCore(e.Id, new DateTime(2027, 3, 10, 9, 0, 0), e.ResourceId, true, "drop");
+        Assert.NotSame(first.Hours, c.YearLoadOf(2027).Hours);
+        Assert.Equal(BruteYear(c, 2027).Count, c.YearLoadOf(2027).Count);
+        Assert.NotSame(march, c.Layout.Value.YearMonths[2]);
+    }
+
+    [Fact]
+    public void The_year_navigates_titles_opens_days_and_months_and_picks_ranges()
+    {
+        var s = YearSchedule(null, 4, 300);
+        NavLinkArgs? link = null;
+        SelectArgs? picked = null;
+        var c = Calendar(s, new CalendarOptions { View = CalendarViewKind.Year, Date = new DateTime(2027, 6, 1), YearScale = YearScale.Count() },
+            new TimelineOptions { OnSelect = a => picked = a });
+        Assert.Equal("2027", c.Title);
+        Assert.Equal((new DateTime(2027, 1, 1), new DateTime(2028, 1, 1)), c.VisibleRange);
+        c.Next();
+        Assert.Equal("2028", c.Title);
+        Assert.Equal(366, c.Layout.Value.YearMonths.Sum(m => m.Days.Count));
+        c.Previous();
+        c.Previous();
+        Assert.Equal("2026", c.Title);
+        c.Timeline.SetLocale(TimelineLocales.Japanese);
+        Assert.Equal("2026年", c.Title);
+        Assert.Contains("日", c.Layout.Value.YearMonths[2].Days[11].Tip);
+        c.Timeline.SetLocale(TimelineLocale.English);
+        Assert.Equal("12 March: " + c.Layout.Value.YearMonths[2].Days[11].Count + " events, " + (int)Math.Round(c.Layout.Value.YearMonths[2].Days[11].Hours) + " h",
+            c.Layout.Value.YearMonths[2].Days[11].Tip);
+
+        // A day opens (no OnNavLink: the day view); a month's name opens the month.
+        c.Command("yday:70:0");
+        Assert.Equal(CalendarViewKind.Day, c.View.Peek());
+        Assert.Equal(new DateTime(2026, 3, 12), c.Date.Peek());
+        c.SetView(CalendarViewKind.Year);
+        c.Command("ymonth:4");
+        Assert.Equal(CalendarViewKind.Month, c.View.Peek());
+        Assert.Equal(new DateTime(2026, 5, 1), c.Date.Peek());
+
+        // A drag over days: OnSelect gets them, and they show picked.
+        c.SetView(CalendarViewKind.Year);
+        c.Command("yrange:40:33:0");
+        Assert.NotNull(picked);
+        Assert.Equal(c.Back(new DateTime(2026, 2, 3)), picked!.Start);
+        Assert.Equal(c.Back(new DateTime(2026, 2, 11)), picked.End);
+        Assert.Equal(8, c.Layout.Value.YearMonths[1].Days.Count(d => d.Picked));
+        c.Command("key:Escape:0");
+        Assert.Equal(0, c.Layout.Value.YearMonths[1].Days.Count(d => d.Picked));
+
+        // Keys: a day, a week, out of the year and back; Enter opens.
+        c.FocusDay.Value = new DateTime(2026, 12, 30);
+        c.Command("key:ArrowDown:0");
+        Assert.Equal(new DateTime(2027, 1, 6), c.FocusDay.Peek());
+        Assert.Equal("2027", c.Title);
+        c.Command("key:ArrowLeft:0");
+        Assert.Equal(new DateTime(2027, 1, 5), c.FocusDay.Peek());
+        c.Command("key:PageDown:0");
+        Assert.Equal("2028", c.Title);
+
+        // OnNavLink hears a day and a month.
+        var hooked = Calendar(s, new CalendarOptions { View = CalendarViewKind.Year, Date = new DateTime(2027, 6, 1), YearScale = YearScale.Count(), OnNavLink = a => link = a });
+        hooked.Command("yday:0:1");
+        Assert.Equal((new DateTime(2027, 1, 1), CalendarViewKind.Day), (link!.Date, link.View));
+        hooked.Command("ymonth:11");
+        Assert.Equal((new DateTime(2027, 12, 1), CalendarViewKind.Month), (link!.Date, link.View));
+        Assert.Equal(CalendarViewKind.Year, hooked.View.Peek());
+
+        // No YearScale: no year view (the month instead).
+        var plain = Calendar(s, new CalendarOptions { View = CalendarViewKind.Year, Date = new DateTime(2027, 6, 1) });
+        Assert.Equal(CalendarViewKind.Month, plain.View.Peek());
+        plain.SetView(CalendarViewKind.Week);
+        plain.SetView(CalendarViewKind.Year);
+        Assert.Equal(CalendarViewKind.Month, plain.View.Peek());
+    }
+
+    [Fact]
+    public void The_year_of_20000_events_lays_out_quickly()
+    {
+        var s = YearSchedule(null, 8, 20000);
+        var c = Calendar(s, new CalendarOptions { View = CalendarViewKind.Year, Date = new DateTime(2027, 6, 1), YearScale = YearScale.Hours() });
+        _ = c.Layout.Value;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 5; i++)
+        {
+            c.Next();
+            _ = c.Layout.Value;
+            c.Previous();
+            _ = c.Layout.Value;
+        }
+
+        // Ten navigations (the bench measures the page: under 16 ms each in the browser).
+        Assert.InRange(watch.ElapsedMilliseconds, 0, 1500);
+    }
 }
