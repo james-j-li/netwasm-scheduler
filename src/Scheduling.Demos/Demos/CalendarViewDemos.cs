@@ -245,6 +245,7 @@ internal static class CalendarViewDemos
             DaysOnPhone = options.DaysOnPhone, NarrowBelow = options.NarrowBelow, MilestonesAllDay = options.MilestonesAllDay,
             ListSpan = options.ListSpan, ShowEmptyDays = options.ShowEmptyDays, NoEventsText = options.NoEventsText, DayCount = options.DayCount,
             WeekCount = options.WeekCount, YearScale = options.YearScale, ResourceColumns = options.ResourceColumns, ResourceColumnWidth = options.ResourceColumnWidth,
+            DragWithTimeline = options.DragWithTimeline, OnDragAcross = options.OnDragAcross,
             OnVisibleRangeChanged = r =>
             {
                 if (r.End - r.Start != span)
@@ -730,7 +731,7 @@ internal static class CalendarViewDemos
         });
         var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
         {                                                                                         // snippet-hide
-            View = CalendarViewKind.Days, DayCount = 3, Date = WorkingDay(ctx), ScrollToHour = 8, // snippet-hide
+            View = CalendarViewKind.Day, Date = WorkingDay(ctx), ScrollToHour = 8,                // snippet-hide
             DragWithTimeline = true,                                                              // snippet-hide
             OnDragAcross = a =>                                                                   // snippet-hide
             {                                                                                     // snippet-hide
@@ -739,14 +740,14 @@ internal static class CalendarViewDemos
         }));                                                                                      // snippet-hide
         // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions
         // snippet-show: {
-        // snippet-show:     View = CalendarViewKind.Days, DayCount = 3,
+        // snippet-show:     View = CalendarViewKind.Day,
         // snippet-show:     DragWithTimeline = true,                          // blocks out to the timeline, bars in from it
         // snippet-show:     OnDragAcross = a => Log(a.Name, a.ToTimeline, a.Start, a.ResourceId, a.Moved, a.Refused),
         // snippet-show: });
         ExternalDrag.Connect(timeline);                     // Scheduling.Sources carries the drag (mouse, pen, a long press)
-        var sync = calendar.Sync(timeline);                 // and both show the same days
+        var sync = calendar.Sync(timeline);                 // and both show the same day
         // </snippet>
-        timeline.SetScale(10);
+        timeline.SetScale(36);
         Keep(calendar);
         _ = sync;
 
@@ -754,7 +755,7 @@ internal static class CalendarViewDemos
         {
             Calendars = [calendar],
             CalendarWithTimeline = true,
-            CalendarViews = [CalendarViewKind.Days, CalendarViewKind.Week, CalendarViewKind.Month],
+            CalendarViews = [CalendarViewKind.Day, CalendarViewKind.Week, CalendarViewKind.Month],
             Notes = () => calendar.Status.Value,
             Controls = [.. Kit.UndoRedo(timeline)],
         };
