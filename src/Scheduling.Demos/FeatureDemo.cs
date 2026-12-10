@@ -1,5 +1,6 @@
 using NetWasm.UI.Reactive;
 using Scheduling.Calendar;
+using Scheduling.MySchedule;
 using Scheduling.Timeline;
 
 namespace Scheduling.Demos;
@@ -178,6 +179,15 @@ public sealed class DemoInstance(Schedule schedule, TimelineModel model)
     /// side (one per resource), with the host's own title, arrows and view switcher above them driving every one of them.
     /// Each shares <see cref="Model"/>'s schedule, selection and undo.
     /// </summary>
+    /// <summary>0.9.0: a list of results the demo keeps up to date (answers, slots, facts); the host draws each as a button.</summary>
+    public Func<IReadOnlyList<DemoResult>>? Results { get; init; }
+
+    /// <summary>0.9.0: the result list's heading (reactive).</summary>
+    public Func<string>? ResultsTitle { get; init; }
+
+    /// <summary>0.9.0: My schedule, drawn in the demo's box in place of the timeline (a phone-sized screen on a desktop).</summary>
+    public MyScheduleModel? MySchedule { get; init; }
+
     public IReadOnlyList<CalendarModel> Calendars { get; init; } = [];
 
     /// <summary>0.8.0: headings over the <see cref="Calendars"/> (one each), or null.</summary>

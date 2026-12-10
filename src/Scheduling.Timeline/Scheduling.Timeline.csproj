@@ -19,6 +19,10 @@
     <ProjectReference Include="../Scheduling.Engine/Scheduling.Engine.csproj" />
     <!-- 0.8.0: the calendar (Scheduling.Calendar) edits through the same model: its edit routes are internal, not public. -->
     <InternalsVisibleTo Include="Scheduling.Calendar" />
+    <!-- 0.9.0: the assistant accepts a proposal through the timeline's edit path (animated) and finds the calendar's element. -->
+    <InternalsVisibleTo Include="Scheduling.Assistant" />
+    <!-- 0.9.0: My schedule sets progress through the timeline's edit path (flags, CanEdit) and reads the calendar's day index. -->
+    <InternalsVisibleTo Include="Scheduling.MySchedule" />
   </ItemGroup>
   <!-- TimelineModel.Version: the package version, written at build so an app can show it. -->
   <Target Name="WritePackageVersion" BeforeTargets="CoreCompile">

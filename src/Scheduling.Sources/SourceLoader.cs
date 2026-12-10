@@ -454,6 +454,34 @@ public sealed class SourceLoader : IEventKeys
 
         var (from, to) = Wanted(t, _options.Margin);
         var (keepFrom, keepTo) = Wanted(t, _options.Margin + 1);
+        WantRange(from, to, keepFrom, keepTo);
+    }
+
+    /// <summary>
+    /// 0.9.0: loads the time from <paramref name="from"/> to <paramref name="to"/> without a timeline on screen (a person's
+    /// own schedule, a calendar of a few days): what is held or asked for already is not asked again, and requests for time
+    /// well away from it (more than the span again each side) are cancelled. Call it whenever the days shown change.
+    /// </summary>
+    public void Show(DateTime from, DateTime to)
+    {
+        if (to <= from)
+        {
+            return;
+        }
+
+        var span = to - from;
+        var min = _options.Start ?? DateTime.MinValue;
+        from = from < min ? min : from;
+        if (_options.End is { } max && to > max)
+        {
+            to = max;
+        }
+
+        WantRange(Floor(from), Ceiling(to), Floor(from - span), Ceiling(to + span));
+    }
+
+    private void WantRange(DateTime from, DateTime to, DateTime keepFrom, DateTime keepTo)
+    {
         foreach (var s in _sources)
         {
             // Requests for time the user has scrolled well away from: cancelled.

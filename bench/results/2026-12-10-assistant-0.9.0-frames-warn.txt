@@ -1,0 +1,40 @@
+20,000 events: loaded in 387 ms
+q-find         first    24.6 ms  then 2.1, 2.9, 2.8        best 2.1 ms  (172 results)
+q-late         first    12.1 ms  then 2.2, 2.8, 5.8        best 2.2 ms  (2387 results)
+q-free         first     1.5 ms  then 0.2, 0.2, 0.2        best 0.2 ms  (14 results)
+q-load         first    14.4 ms  then 7.7, 6.6, 6.8        best 6.6 ms  (1000 results)
+q-conflicts    first    75.8 ms  then 2.0, 3.1, 5.1        best 2.0 ms  (2503 results)
+q-critical     first    35.8 ms  then 12.1, 12.5, 13.0     best 12.1 ms  (4 results)
+q-changed      first     0.4 ms  then 0.0, 0.0, 0.0        best 0.0 ms  (0 results)
+q-explain      first     6.6 ms  then 4.5, 3.9, 3.9        best 3.9 ms  (6 results)
+propose + preview levelling (530 events)     avg   22.3  p50   16.7  p95   33.3  max  233.3  >33ms   1/47
+  propose_level: 230.7 ms in WebAssembly for 530 changed events; 530 ghosts drawn
+accept (one undo step)                       avg   17.8  p50   16.7  p95   16.8  max   66.7  >33ms   1/45
+  accept: 57.0 ms; “Accepted: Level 530 events: 530 events changed. Engine 55.5 ms, re-render 0.1 ms.”
+Pixel 7: tap Propose levelling               avg   25.3  p50   16.7  p95   16.7  max  433.4  >33ms   1/50
+Pixel 7: tap Accept                          avg   18.8  p50   16.7  p95   16.8  max  116.7  >33ms   1/47
+My schedule, 5,000 events for one person: loaded in 636 ms (“5000 events · 2026-12-10 · 25 that day”)
+Pixel 7: My schedule agenda scrolled         avg   16.7  p50   16.7  p95   16.7  max   33.4  >33ms   1/218
+Pixel 7: My schedule week strip swiped       avg   16.7  p50   16.7  p95   16.7  max   16.8  >33ms   0/339
+
+ok   q-find on 20,000 events: best of three after the first 2.1 ms (under 16 ms; first 24.6 ms, 172 results)
+ok   q-late on 20,000 events: best of three after the first 2.2 ms (under 16 ms; first 12.1 ms, 2387 results)
+ok   q-free on 20,000 events: best of three after the first 0.2 ms (under 16 ms; first 1.5 ms, 14 results)
+ok   q-load on 20,000 events: best of three after the first 6.6 ms (under 16 ms; first 14.4 ms, 1000 results)
+ok   q-conflicts on 20,000 events: best of three after the first 2.0 ms (under 16 ms; first 75.8 ms, 2503 results)
+ok   q-critical on 20,000 events: best of three after the first 12.1 ms (under 16 ms; first 35.8 ms, 4 results)
+ok   q-changed on 20,000 events: best of three after the first 0.0 ms (under 16 ms; first 0.4 ms, 0 results)
+ok   q-explain on 20,000 events: best of three after the first 3.9 ms (under 16 ms; first 6.6 ms, 6 results)
+ok   a levelling proposal touching 530 events (500 or more) is previewed with 530 ghosts; 1 of 47 frames from the click on over 33 ms (max 233.3)
+ok   accepting it applies all 530 changes and clears the ghosts; 1 of 45 frames from the click on over 33 ms (max 66.7)
+ok   one Undo puts the bars on screen back where they were
+ok   Pixel 7 by touch: a tap proposes and previews the levelling (“propose-level 426.3 ms 530”), a tap accepts it (“accept 103.4 ms 530”); 2 frames from the taps on over 33 ms
+ok   Pixel 7 by touch: the agenda of a day with 28 events scrolls (0 to 626 px); 1 of 218 frames over 33 ms (max 33.4)
+ok   Pixel 7 by touch: eight swipes on the week strip and four back move 4 weeks on (2026-12-10 to 2027-01-07), every day with its load dots; 0 of 339 frames over 33 ms (max 16.8)
+ok   no page errors
+WARN preview: 1 frames over 33 ms
+WARN accept: 1 frames over 33 ms
+WARN Pixel 7: 2 frames over 33 ms
+WARN My schedule agenda scroll: 1 frames over 33 ms
+
+15 of 15 checks passed

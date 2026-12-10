@@ -306,5 +306,140 @@ internal static class GermanWords
         Pfeiltasten wechseln den Tag, Eingabe öffnet ihn, Bild auf und Bild ab wechseln das Jahr
         {0} Tage
         {0} Wochen
+        Keine Termine passen
+        Ein Termin: {0}
+        {0} Termine
+        Keine freie Zeit von {0} oder mehr
+        Ein freier Zeitraum: {0}
+        {0} freie Zeiträume von {1} oder mehr, der erste {2}
+        {0} Std. gebucht von {1} Std. ({2} %)
+        Überlastet: {0} (bis zu {1} Tage)
+        Niemand ist überlastet
+        Keine Konflikte
+        {0} Konflikte
+        „{0}“ und „{1}“ überschneiden sich bei {2}
+        „{0}“ beginnt, bevor „{1}“ es zulässt, um {2}
+        „{0}“ endet {1}, nach seiner Frist {2}
+        „{0}“ kann seine Datumsregel nicht halten: {1}
+        „{0}“ liegt außerhalb der erlaubten Daten
+        „{0}“ liegt außerhalb seines erlaubten Bereichs
+        {0} Termine auf dem kritischen Pfad; das Projekt endet {1}
+        Kein kritischer Pfad
+        Nichts geändert
+        {0} Termine geändert
+        hinzugefügt
+        entfernt
+        verschoben von {0}
+        endet jetzt {0} (vorher {1})
+        verschoben von {0} zu {1}
+        umbenannt von „{0}“
+        „{0}“ läuft von {1} bis {2}
+        Er darf nicht vor {0} beginnen
+        Seine Datumsregel: {0}
+        Er ist fixiert auf {0}
+        Er wartet auf „{0}“ ({1})
+        Er beginnt mit dem Projektbeginn
+        Er wartet bis {1} auf Arbeitszeit im Kalender von {0}
+        Seine {0} Arbeit erstrecken sich über {1}, mit der freien Zeit dazwischen
+        Er kann sich um {0} verschieben, bevor sich das Projektende verschiebt
+        Er liegt auf dem kritischen Pfad: Jede Verzögerung verschiebt das Projektende
+        Er hält {0} auf
+        Er hält seine Frist {0} ein
+        Er verpasst seine Frist {0} um {1}
+        Konflikt: {0}
+        {0} % erledigt
+        nicht begonnen
+        in Arbeit
+        erledigt
+        verspätet
+        gefährdet
+        „{0}“ auf {1} verschieben
+        „{0}“ an {1} geben
+        „{0}“ auf {1} ändern
+        „{0}“ für {1} am {2} hinzufügen
+        „{0}“ entfernen
+        {0} Termine ausgleichen
+        „{0}“ in die freie Zeit am {1} verschieben
+        {0} weitere Termine bewegen sich mit
+        löst {0} Konflikte
+        schafft {0} neue Konflikte
+        Nicht möglich: {0}
+        der Plan ist schreibgeschützt
+        „{0}“ ist gesperrt
+        „{0}“ kann zeitlich nicht verschoben werden
+        „{0}“ bleibt bei {1}
+        die Dauer von „{0}“ ist fest
+        die Anwendung erlaubt es nicht
+        es läge außerhalb der erlaubten Daten
+        es brächte „{0}“ außerhalb seines erlaubten Bereichs
+        „{0}“ darf keinen anderen Termin überschneiden
+        Es gibt keinen Termin {0}
+        Es gibt keine Ressource {0}
+        Nichts auszugleichen
+        Nichts zu lösen
+        Wartet darauf, dass die Person zustimmt
+        Angenommen: {0}
+        Abgelehnt: {0}
+        Es gibt keinen Vorschlag zum Annehmen
+        Vorgeschlagen
+        Mein Plan
+        Als Nächstes
+        Beginnt in {0}
+        Endet in {0}
+        Läuft
+        Frei {0}
+        Nichts geplant
+        Heute nichts mehr
+        An diesem Tag nichts
+        Freier Tag
+        Urlaub
+        Wartet auf Antwort
+        Genehmigt
+        Abgelehnt
+        Beginnen
+        Erledigt
+        „{0}“ begonnen
+        „{0}“ erledigt
+        „{0}“ zu {1} % erledigt
+        Notiz
+        Notiz zu „{0}“ gespeichert
+        Speichern
+        Abbrechen
+        Schließen
+        Tausch anfragen
+        Tausch für „{0}“ angefragt
+        Tausch: {0}
+        Verstanden
+        Gesehen: „{0}“
+        Neu
+        Verschoben
+        Vorher {0}
+        Entfällt: „{0}“
+        1 Änderung seit deinem letzten Blick
+        {0} Änderungen seit deinem letzten Blick
+        Keine Änderungen seit deinem letzten Blick
+        Alle als gesehen markieren
+        Alle Änderungen gesehen
+        Urlaub beantragen
+        Grund
+        Senden
+        Urlaub beantragt: {0}
+        {0} verplant
+        Vorige Woche
+        Nächste Woche
+        Voriger Monat
+        Nächster Monat
+        Agenda
+        3 Tage
+        Fortschritt
+        Von
+        Bis
+        „{0}“ beginnt in {1}
+        Jetzt
+        Mit {0}
+        Vorbei
+        {0}: {1}
+        Heute, die Woche und der Monat. Wische über die Wochenleiste, um die Woche zu wechseln; tippe auf einen Termin, um zu sehen, was du tun kannst.
+        Nicht erlaubt: „{0}“
         """, dayMonth: "{d}. {m}", dayTick: "{w} {d}.");
 }

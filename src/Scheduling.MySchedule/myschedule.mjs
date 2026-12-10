@@ -1,0 +1,103 @@
+// 0.9.0: My schedule's small browser side: the minute timer (it stops while the page is hidden, and ticks at once when it
+// is shown again, so a phone in a pocket pays nothing), sideways swipes on the week strip and the month, scrolling the
+// now marker into view, and a local storage sample for IMyScheduleCache. C# hears about a swipe once, when it ends.
+const timers = new Map();
+const roots = new Map();
+
+export function startTimer(key, tick) {
+  stopTimer(key);
+  const t = { handle: 0 };
+  const arm = () => {
+    clearTimeout(t.handle);
+    if (document.hidden) return;
+    // At the next whole minute (and a little after, so the clock has turned).
+    t.handle = setTimeout(() => { tick("minute"); arm(); }, 60000 - (Date.now() % 60000) + 40);
+  };
+  t.onVisible = () => {
+    if (document.hidden) { clearTimeout(t.handle); return; }
+    tick("shown");
+    arm();
+  };
+  document.addEventListener("visibilitychange", t.onVisible);
+  arm();
+  timers.set(key, t);
+}
+
+export function stopTimer(key) {
+  const t = timers.get(key);
+  if (!t) return;
+  clearTimeout(t.handle);
+  document.removeEventListener("visibilitychange", t.onVisible);
+  timers.delete(key);
+}
+
+// A finger moved sideways across a strip ([data-my-swipe="week"|"month"]) by 48 px or more, and more sideways than down:
+// "swipe:next:week" (towards the end of the line: left in left to right, right in right to left) or "swipe:prev:week".
+export function attach(root, key, send) {
+  detach(key);
+  let start = null;
+  const down = (e) => {
+    const area = e.target.closest?.("[data-my-swipe]");
+    if (!area || e.touches.length !== 1) { start = null; return; }
+    start = { x: e.touches[0].clientX, y: e.touches[0].clientY, area: area.dataset.mySwipe, t: performance.now() };
+  };
+  const up = (e) => {
+    if (!start) return;
+    const p = e.changedTouches[0];
+    const dx = p.clientX - start.x, dy = p.clientY - start.y;
+    const s = start;
+    start = null;
+    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.5 || performance.now() - s.t > 900) return;
+    const rtl = getComputedStyle(root).direction === "rtl";
+    const next = rtl ? dx > 0 : dx < 0;
+    // The tap that a short swipe may end in is not a pick.
+    root.dataset.swiped = String(performance.now());
+    send("swipe:" + (next ? "next" : "prev") + ":" + s.area);
+  };
+  const cancel = () => { start = null; };
+  // A click straight after a swipe (the finger ended on a chip) is not a pick of that day.
+  const click = (e) => {
+    const at = Number(root.dataset.swiped || 0);
+    if (at && performance.now() - at < 350 && e.target.closest?.("[data-my-swipe]")) { e.stopPropagation(); e.preventDefault(); }
+  };
+  root.addEventListener("touchstart", down, { passive: true });
+  root.addEventListener("touchend", up, { passive: true });
+  root.addEventListener("touchcancel", cancel, { passive: true });
+  root.addEventListener("click", click, true);
+  roots.set(key, { root, down, up, cancel, click });
+}
+
+export function detach(key) {
+  const r = roots.get(key);
+  if (!r) return;
+  r.root.removeEventListener("touchstart", r.down);
+  r.root.removeEventListener("touchend", r.up);
+  r.root.removeEventListener("touchcancel", r.cancel);
+  r.root.removeEventListener("click", r.click, true);
+  roots.delete(key);
+}
+
+// Scrolls the body so that the element (the now marker, the picked day) is in view, without moving the page.
+export function reveal(key, selector) {
+  const r = roots.get(key);
+  const el = r?.root.querySelector(selector);
+  const body = r?.root.querySelector(".my-body");
+  if (!el || !body) return;
+  const top = el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+  body.scrollTop = Math.max(0, top - body.clientHeight / 3);
+}
+
+// Puts the focus in the panel that just opened (and back where it was when it closes).
+export function focusIn(key, selector) {
+  const r = roots.get(key);
+  const el = r?.root.querySelector(selector);
+  el?.focus({ preventScroll: true });
+}
+
+export function storageGet(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+export function storageSet(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* full or blocked: only this visit remembers */ }
+}

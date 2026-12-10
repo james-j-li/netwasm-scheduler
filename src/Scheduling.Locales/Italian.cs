@@ -306,5 +306,140 @@ internal static class ItalianWords
         Le frecce cambiano giorno, Invio apre il giorno, Pag su e Pag giù cambiano anno
         {0} giorni
         {0} settimane
+        Nessun evento corrisponde
+        Un evento: {0}
+        {0} eventi
+        Nessun tempo libero di {0} o più
+        Una fascia libera: {0}
+        {0} fasce libere di {1} o più, la prima {2}
+        {0} h prenotate su {1} h ({2} %)
+        Sovraccarico: {0} (fino a {1} giorni)
+        Nessuno è sovraccarico
+        Nessun conflitto
+        {0} conflitti
+        «{0}» e «{1}» si sovrappongono su {2}
+        «{0}» inizia prima di quanto «{1}» consenta, di {2}
+        «{0}» finisce {1}, dopo la sua scadenza {2}
+        «{0}» non può rispettare la sua regola di data: {1}
+        «{0}» è fuori dalle date consentite
+        «{0}» è fuori dalla sua area consentita
+        {0} eventi sul percorso critico; il progetto finisce {1}
+        Nessun percorso critico
+        Non è cambiato niente
+        {0} eventi cambiati
+        aggiunto
+        rimosso
+        spostato da {0}
+        ora finisce {0} (prima {1})
+        spostato da {0} a {1}
+        rinominato da «{0}»
+        «{0}» va da {1} a {2}
+        Non può iniziare prima di {0}
+        La sua regola di data: {0}
+        È fissato a {0}
+        Aspetta «{0}» ({1})
+        Inizia all’inizio del progetto
+        Aspetta l’orario di lavoro nel calendario di {0} fino a {1}
+        Le sue {0} di lavoro coprono {1} con il tempo libero in mezzo
+        Può slittare di {0} prima che la fine del progetto si sposti
+        È sul percorso critico: ogni ritardo sposta la fine del progetto
+        Trattiene {0}
+        Rispetta la sua scadenza {0}
+        Manca la sua scadenza {0} di {1}
+        Conflitto: {0}
+        {0} % fatto
+        non iniziato
+        in corso
+        fatto
+        in ritardo
+        a rischio
+        Spostare «{0}» a {1}
+        Dare «{0}» a {1}
+        Far durare «{0}» {1}
+        Aggiungere «{0}» per {1} il {2}
+        Rimuovere «{0}»
+        Livellare {0} eventi
+        Spostare «{0}» nel tempo libero del {1}
+        Altri {0} eventi si spostano con esso
+        risolve {0} conflitti
+        crea {0} nuovi conflitti
+        Non possibile: {0}
+        il piano è di sola lettura
+        «{0}» è bloccato
+        «{0}» non può spostarsi nel tempo
+        «{0}» resta su {1}
+        la durata di «{0}» è fissa
+        l’applicazione non lo consente
+        sarebbe fuori dalle date consentite
+        porterebbe «{0}» fuori dalla sua area consentita
+        «{0}» non può sovrapporsi a un altro evento
+        Non esiste l’evento {0}
+        Non esiste la risorsa {0}
+        Niente da livellare
+        Niente da risolvere
+        In attesa che la persona accetti
+        Accettato: {0}
+        Rifiutato: {0}
+        Non c’è nessuna proposta da accettare
+        Proposto
+        La mia agenda
+        Prossimo
+        Inizia tra {0}
+        Finisce tra {0}
+        In corso
+        Libero {0}
+        Niente in programma
+        Nient’altro oggi
+        Niente in questo giorno
+        Giorno libero
+        Assenza
+        In attesa di risposta
+        Approvato
+        Rifiutato
+        Inizia
+        Fatto
+        «{0}» iniziato
+        «{0}» finito
+        «{0}» al {1}%
+        Nota
+        Nota salvata per «{0}»
+        Salva
+        Annulla
+        Chiudi
+        Chiedi uno scambio
+        Scambio chiesto per «{0}»
+        Scambio: {0}
+        Ho capito
+        Visto: «{0}»
+        Nuovo
+        Spostato
+        Prima {0}
+        Rimosso: «{0}»
+        1 modifica dall’ultima visita
+        {0} modifiche dall’ultima visita
+        Nessuna modifica dall’ultima visita
+        Segna tutto come visto
+        Tutte le modifiche viste
+        Chiedi un’assenza
+        Motivo
+        Invia
+        Assenza chiesta: {0}
+        {0} occupate
+        Settimana precedente
+        Settimana successiva
+        Mese precedente
+        Mese successivo
+        Agenda
+        3 giorni
+        Avanzamento
+        Dal
+        Al
+        «{0}» inizia tra {1}
+        Adesso
+        Con {0}
+        Passato
+        {0}: {1}
+        Oggi, la settimana e il mese. Scorri la striscia della settimana per cambiarla; tocca un evento per vedere cosa puoi fare.
+        Non consentito: «{0}»
         """);
 }

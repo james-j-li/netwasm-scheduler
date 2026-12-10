@@ -1,0 +1,27 @@
+<Project Sdk="NetWasm.Sdk">
+  <!--
+    0.9.0: questions and proposals over a schedule, for a search box or for a host that wires them to a model of its own:
+    ScheduleAssistant (find events, free time, load, conflicts, the critical path, what changed, why an event sits where it
+    does), Proposal (a change worked out on a copy, previewed as ghosts, accepted as one undo step), ScheduleTools (tool
+    definitions with JSON Schemas and a JSON entry point) and QuickAsk (a small rule-based reader of everyday questions).
+    No model, no network: deterministic code. Its own assembly, so an app that does not ask questions pays nothing for it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Scheduling.Assistant</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageId>NetWasmScheduler.Assistant</PackageId>
+    <Description>Questions, proposals and tool definitions over a NetWasmScheduler schedule: find events and free time, load and conflicts, explain an event, propose a change, preview it as ghosts and accept it as one undo step. No model or network inside: a host wires the tools to its own.</Description>
+    <PackageTags>netwasm;netwasm-ui;scheduler;assistant;tools;json-schema</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
+    <ProjectReference Include="../Scheduling.Calendar/Scheduling.Calendar.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <NwUiAsset Include="assistant.mjs" Module="assistant" />
+    <NwUiAsset Include="wwwroot/scheduler-assistant.css" />
+  </ItemGroup>
+</Project>

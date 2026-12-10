@@ -1305,6 +1305,83 @@ public sealed class Schedule
         EndChanges();
     }
 
+    /// <summary>
+    /// 0.9.0: an independent copy with the same ids, inputs (resources and their calendars, work, rules, links, flags, areas,
+    /// progress, names) and results, for trying an edit out ("what if") without touching this one. Calendars are shared,
+    /// not copied; the copy has no listeners, keys or history.
+    /// </summary>
+    public Schedule Copy()
+    {
+        var c = new Schedule(Calendar, ProjectStart)
+        {
+            TimeKind = TimeKind,
+            DisplayTimeZone = DisplayTimeZone,
+            EditableByDefault = EditableByDefault,
+        };
+        foreach (var r in _resources)
+        {
+            c.AddResource(r.Name, r.Calendar).Tag = r.Tag;
+        }
+
+        foreach (var e in _events)
+        {
+            var copy = c.AddEvent(e.Name, e.ResourceId, e.Work);
+            c.SetInputsCore(copy, EventInputs.Of(e));
+            copy.PercentDone = e.PercentDone;
+            copy.Editable = e.Editable;
+            copy.StartEditable = e.StartEditable;
+            copy.DurationEditable = e.DurationEditable;
+            copy.ResourceEditable = e.ResourceEditable;
+            copy.AllowOverlap = e.AllowOverlap;
+            copy.ConstrainTo = e.ConstrainTo;
+            copy.SeriesId = e.SeriesId;
+            copy.SeriesName = e.SeriesName;
+            copy.OccurrenceDate = e.OccurrenceDate;
+        }
+
+        foreach (var e in _events)
+        {
+            if (!e.IsRemoved)
+            {
+                foreach (var d in _successors[e.Id])
+                {
+                    c.AddDependency(d.From, d.To, d.Lag, d.Type);
+                }
+            }
+        }
+
+        if (Direction == ScheduleDirection.Backward)
+        {
+            c.Direction = Direction;
+            c.ProjectDeadline = ProjectDeadline;
+        }
+
+        if (_rulesMark is not null)
+        {
+            c.RulesInUse();
+        }
+
+        c.ScheduleAll();
+        foreach (var e in _events)
+        {
+            if (e.IsRemoved)
+            {
+                c.RemoveEvent(e.Id);
+            }
+        }
+
+        foreach (var r in _resources)
+        {
+            if (r.IsRemoved)
+            {
+                c.RemoveResource(r.Id);
+            }
+        }
+
+        c.TrackCriticalPath = TrackCriticalPath;
+        return c;
+    }
+
     /// <summary>0.7.0: where the event may be dropped or resized to (null: anywhere). Nothing is rescheduled.</summary>
     public void SetConstrainTo(int eventId, EventArea? area)
     {

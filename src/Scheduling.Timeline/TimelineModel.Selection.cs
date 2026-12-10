@@ -645,6 +645,9 @@ public sealed partial class TimelineModel
     /// <summary>Sets how much of an event is done (0 to 1, clamped) from code. Undoable. Returns whether it changed.</summary>
     public bool SetPercentDone(int eventId, double percentDone) => SetPercentDoneCore(eventId, percentDone, fromUi: false);
 
+    // 0.9.0: progress a person sets in My schedule (Scheduling.MySchedule): asked of the flags and CanEdit like the grip.
+    internal bool SetPercentDoneByUser(int eventId, double percentDone) => SetPercentDoneCore(eventId, percentDone, fromUi: true);
+
     private bool SetPercentDoneCore(int eventId, double percentDone, bool fromUi)
     {
         if (!Live(eventId) || Schedule.Events[eventId].IsMilestone)

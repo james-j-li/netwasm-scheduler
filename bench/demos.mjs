@@ -110,7 +110,7 @@ if (process.env.PHONE) {
     const open = async (id) => {
       await page.goto(`${base}/?demo=${id}`);
       await page.waitForSelector(`[data-demo-page="${id}"]`, { timeout: 60000 });
-      if (!noTimeline.has(id)) await page.waitForSelector('[data-demo-box] .bar, [data-demo-box] .cal-ev', { timeout: 10000 }).catch(() => {});
+      if (!noTimeline.has(id)) await page.waitForSelector('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .my-item', { timeout: 10000 }).catch(() => {});
       await settle();
     };
     // The middle of an element, scrolled to the middle of the screen first.
@@ -227,10 +227,11 @@ if (process.env.PHONE) {
       const w = await sideways();
       const box = noTimeline.has(id) ? null : await page.evaluate(() => {
         // 0.8.0: a calendar demo's box holds a calendar (.cal-viewport, its events .cal-ev) in place of the timeline.
-        const v = document.querySelector('[data-demo-box] .tl-viewport, [data-demo-box] .cal-viewport');
+        // 0.9.0: a My schedule demo's box holds .my-root (its events .my-item).
+        const v = document.querySelector('[data-demo-box] .tl-viewport, [data-demo-box] .cal-viewport, [data-demo-box] .my-root');
         if (!v) return null;
         const r = v.getBoundingClientRect();
-        return { left: r.left, right: r.right, height: r.height, bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .cal-dot, [data-demo-box] .cal-lrow, [data-demo-box] .cal-yday').length };
+        return { left: r.left, right: r.right, height: r.height, bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .cal-dot, [data-demo-box] .cal-lrow, [data-demo-box] .cal-yday, [data-demo-box] .my-item').length };
       });
       const what = [];
       if (errors.length) what.push(`errors: ${errors.join(' | ')}`);
@@ -1030,6 +1031,108 @@ if (process.env.PHONE) {
     const xdWide = await page.evaluate(() => document.documentElement.scrollWidth);
     check(!!xdBar && xd1 && xdT1 !== xdT0 && !!xdBlock && xd2 && xdB1 !== xdB0 && await tick(3) && xdWide <= width,
       `${tag} Calendar (calendar-timeline-drag): a held bar dragged up into the calendar (${xdT0} to ${xdT1}), a held block dragged down onto its row of the timeline (${xdB0} to ${xdB1}), Undo; each ticks its step`);
+    // 0.9.0: the Assistant demos by touch: a tap asks, a tap on a result selects it; results are 44 px buttons; no sideways scroll.
+    const tapOn = async (sel) => { const p = await at(sel); if (p) await tap(p); await settle(); return !!p; };
+    const resultH = () => page.evaluate(() => Math.min(...[...document.querySelectorAll('.g-result')].map((r) => r.getBoundingClientRect().height)));
+    const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+    await open('assistant-ask');
+    await button('ask'); await settle();
+    const aqN = await page.evaluate(() => document.querySelectorAll('.g-result').length);
+    const aqH = await resultH();
+    await tapOn('.g-result');
+    await button('another-question');
+    check(aqN > 0 && aqH >= 44 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} Assistant (assistant-ask): a tap on Ask lists ${aqN} results (${aqH} px high), a tap on one selects it, Another question asks again; each ticks its step`);
+    await open('assistant-load');
+    await button('range', 'This week');
+    await tapOn('.g-result[data-result^="c"]');
+    await tapOn('[data-result^="l"]');
+    check(await tick(1) && await tick(2) && await tick(3) && await wide() <= width, `${tag} Assistant (assistant-load): a range, a conflict and a person tapped tick the three steps`);
+    await open('assistant-free');
+    await button('ben'); await button('length', '1 h');
+    const afN = await page.evaluate(() => document.querySelectorAll('.g-result').length);
+    await tapOn('.g-result');
+    const afBand = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-range').length);
+    check(afN > 0 && afBand > 0 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} Assistant (assistant-free): two people and a length give ${afN} slots, a tap on one shows it as a band; each ticks its step`);
+    await open('assistant-explain');
+    const exBar = (await visible(1))[0];
+    if (exBar) await tap(exBar);
+    await settle();
+    const exN = await page.evaluate(() => document.querySelectorAll('.g-result').length);
+    await button('explain-testing');
+    await tapOn('.g-result:has(.g-result-detail)');
+    check(!!exBar && exN > 0 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} Assistant (assistant-explain): a tapped bar is explained in ${exN} facts, a tap on a fact that names another event goes to it; each ticks its step`);
+    await open('assistant-preview');
+    await button('propose-a-fix');
+    const pvG = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length);
+    await button('accept'); await settle();
+    const pvG2 = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length);
+    await button('undo');
+    check(pvG > 0 && pvG2 === 0 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} Assistant (assistant-preview): Propose a fix draws ${pvG} ghosts, Accept applies them, Undo takes it back; each ticks its step`);
+    await open('assistant-tools');
+    await tapOn('[data-result="tpropose_move"]'); await button('run');
+    await tapOn('[data-result="taccept_proposal"]'); await button('run');
+    const tlLog = await page.evaluate(() => document.querySelector('#g-log').textContent);
+    check(/waiting_for_person/.test(tlLog) && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} Assistant (assistant-tools): propose_move then accept_proposal by touch answers “waiting_for_person”; each ticks its step`);
+    // 0.9.0: My schedule by touch: a tap opens an event's panel (a bottom sheet), its buttons are 44 px, a swipe moves the
+    // week strip; no sideways scroll at the phone's width. Each demo's three steps played with a finger.
+    const myTap = async (sel) => { const pt = await at(sel); if (pt) { await tap(pt); await settle(); } return !!pt; };
+    const minH = (sel) => page.evaluate((sel) => Math.min(...[...document.querySelectorAll(sel)].map((b) => b.getBoundingClientRect().height)), sel);
+    await open('my-day');
+    const mdOpen = await myTap('[data-demo-box] .my-next-main');
+    const mdSheet = await page.evaluate(() => !!document.querySelector('[data-demo-box] .my-sheet'));
+    const mdBtn = await minH('[data-demo-box] .my-sheet .my-btn');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="start"]');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="close"]');
+    await myTap('[data-demo-box] [data-my-tab="week"]');
+    const mdTabH = await minH('[data-demo-box] .my-tab');
+    check(mdOpen && mdSheet && mdBtn >= 44 && mdTabH >= 44 && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} My schedule (my-day): a tap on next up opens a bottom sheet (buttons ${mdBtn} px), Start marks it started, the Week tab (${mdTabH} px) opens; each ticks its step`);
+    await open('my-week');
+    await page.waitForSelector('[data-demo-box] .my-chipday', { timeout: 10000 }).catch(() => {});
+    await myTap('[data-demo-box] .my-chipday:not(.selected)');
+    const mwStrip = await at('[data-demo-box] .my-strip');
+    const mwBefore = await page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day);
+    if (mwStrip) await drag({ x: mwStrip.x + 100, y: mwStrip.y }, { x: mwStrip.x - 100, y: mwStrip.y });
+    await settle();
+    const mwAfter = await page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day);
+    await myTap('[data-demo-box] [data-my-view="three"]');
+    const mwCal = await page.evaluate(() => !!document.querySelector('[data-demo-box] .cal-viewport'));
+    check(!!mwStrip && mwAfter > mwBefore && mwCal && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} My schedule (my-week): a tap picks a day, a swipe moves the strip a week on (${mwBefore} to ${mwAfter}), 3 days shows the calendar's grid; each ticks its step`);
+    await open('my-progress');
+    await myTap('[data-demo-box] .my-item:not(.past)');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="start"]');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="done"]');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="close"]');
+    await button('undo'); await settle();
+    check(await tick(1) && await tick(2) && await tick(3) && await wide() <= width, `${tag} My schedule (my-progress): Start, Done and Undo by touch tick the three steps`);
+    await open('my-swap');
+    await myTap('[data-demo-box] .my-item:not(.past)');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="swap"]');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="close"]');
+    await button('approve'); await settle();
+    await myTap('[data-demo-box] .my-item:not(.past):not([data-id="' + (await page.evaluate(() => document.querySelector('[data-demo-box] .my-item:not(.past)')?.dataset.id)) + '"])');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="swap"]');
+    check(await tick(1) && await tick(2) && await tick(3) && await wide() <= width, `${tag} My schedule (my-swap): ask, the planner's answer, ask again, by touch; each ticks its step`);
+    await open('my-time-off');
+    await myTap('[data-demo-box] [data-my-action="time-off"]');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="send-time-off"]');
+    await button('approve'); await settle();
+    const toNotes = await page.evaluate(() => document.querySelector('#g-notes').textContent);
+    check(/^0 waiting · 2 approved/.test(toNotes) && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
+      `${tag} My schedule (my-time-off): the form, Send and the planner's Approve by touch (“${toNotes}”); each ticks its step`);
+    await open('my-changes');
+    await myTap('[data-demo-box] .my-change[data-id]');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="acknowledge"]');
+    await myTap('[data-demo-box] .my-sheet [data-my-action="close"]');
+    await button('planner-moves-an-event'); await settle();
+    await myTap('[data-demo-box] [data-my-action="mark-seen"]');
+    check(await tick(1) && await tick(2) && await tick(3) && await wide() <= width, `${tag} My schedule (my-changes): Got it, the planner's move and Mark all seen by touch; each ticks its step`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1056,7 +1159,7 @@ const settle = async () => {
 const open = async (id) => {
   await page.goto(`${base}/?demo=${id}`);
   await page.waitForSelector(`[data-demo-page="${id}"]`, { timeout: 60000 });
-  if (!noTimeline.has(id)) await page.waitForSelector('[data-demo-box] .bar, [data-demo-box] .cal-ev', { timeout: 10000 }).catch(() => {});
+  if (!noTimeline.has(id)) await page.waitForSelector('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .my-item', { timeout: 10000 }).catch(() => {});
   await settle();
 };
 const done = (n) => page.evaluate((n) => document.querySelector(`.g-step[data-step="${n}"]`)?.classList.contains('done') ?? false, n);
@@ -1101,7 +1204,7 @@ for (const { id } of catalog) {
     return {
       title: document.title,
       h1: document.querySelector('.g-demo h1')?.textContent ?? '',
-      bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .cal-lrow, [data-demo-box] .cal-yday').length,
+      bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .cal-lrow, [data-demo-box] .cal-yday, [data-demo-box] .my-item').length,
       box: !!document.querySelector('[data-demo-box]'),
       controls: document.querySelectorAll('.g-demo [data-control]').length,
       expected: Number(pageEl?.getAttribute('data-controls') ?? -1),
@@ -2642,6 +2745,154 @@ check(!!xdBar && xdGhost && xd1 && xdT1 !== xdT0 && xdSeen === 'open' && xd2 && 
   `Calendar (calendar-timeline-drag): a bar dragged into the calendar with a ghost (${xdT0} to ${xdT1}), a block onto its row of the timeline (${xdB0} to ${xdB1}), one onto Chen's row refused (“${xdSaid}”), Undo puts it back; each ticks its step (${[!!xdBar, xdGhost, xd1, xdSeen, xd2, xdNo, xd3]})`);
 check(errors.length === 0, `the calendar demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
+// ---- 0.9.0: the assistant -------------------------------------------------------------------------------------------
+errors = [];
+await open('assistant-ask');
+const aqStart = await page.evaluate(() => document.querySelectorAll('.g-result').length);
+await page.fill('[data-control="question"] input', 'late tasks');
+await page.press('[data-control="question"] input', 'Enter'); await settle();
+const aqLate = await page.evaluate(() => ({ n: document.querySelectorAll('.g-result').length, notes: document.querySelector('#g-notes').textContent }));
+await page.click('.g-result'); await settle();
+const aqSel = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar.selected').length);
+await page.fill('[data-control="question"] input', 'move Support rota to Thursday 10:00');
+await page.press('[data-control="question"] input', 'Enter'); await settle();
+const aqGhost = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length);
+await page.click('[data-control="another-question"]'); await settle();
+const aqGone = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .asst-ghost').length);
+check(aqStart > 0 && aqLate.n > 0 && aqSel > 0 && aqGhost > 0 && aqGone === 0 && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-ask): ${aqStart} suggestions; “late tasks” lists ${aqLate.n} (“${aqLate.notes.slice(0, 50)}”), a click selects; a move question previews a ghost, the next question drops it; each ticks its step`);
+await open('assistant-load');
+const alNotes0 = await page.evaluate(() => document.querySelector('#g-notes').textContent);
+await page.click('[data-control="range"] [data-option="This week"]'); await settle();
+const alNotes1 = await page.evaluate(() => document.querySelector('#g-notes').textContent);
+await page.click('.g-result[data-result^="c"]'); await settle();
+const alSel = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .bar.selected').length);
+await page.click('.g-result[data-result^="l"]'); await settle();
+check(alNotes0 !== alNotes1 && alSel === 2 && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-load): “${alNotes1.slice(0, 70)}”; a conflict selects its ${alSel} events; each ticks its step`);
+await open('assistant-free');
+const afSlots = () => page.evaluate(() => [...document.querySelectorAll('.g-result-text')].map((r) => r.textContent));
+const af0 = await afSlots();
+await page.click('[data-control="ben"]'); await page.click('[data-control="chen"]'); await settle();
+const af1 = await afSlots();
+await page.click('[data-control="length"] [data-option="4 h"]'); await settle();
+await page.click('.g-result'); await settle();
+const afBand = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .tl-range').length);
+check(af0.length > 0 && af1.join() !== af0.join() && afBand > 0 && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-free): Ana alone first ${af0[0]}, with Ben and Chen ${af1[0]}; a picked slot shows as a band; each ticks its step`);
+await open('assistant-explain');
+await page.click('[data-control="explain-testing"]'); await settle();
+const exFacts = await page.evaluate(() => [...document.querySelectorAll('.g-result-text')].map((r) => r.textContent));
+const exBuild = await bar('Build');
+if (exBuild) { await page.mouse.click(exBuild.x, exBuild.y); await settle(); }
+await page.click('.g-result:has(.g-result-detail)'); await settle();
+check(exFacts.some((f) => /waits for “Build”/.test(f)) && exFacts.some((f) => /deadline/.test(f)) && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-explain): Testing has ${exFacts.length} facts (“${exFacts[1]}”), another event and a fact's link tick the steps`);
+await open('assistant-preview');
+const pvBefore = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.style.left + b.style.top).join());
+await page.click('[data-control="propose-a-fix"]'); await settle();
+const pv = await page.evaluate(() => ({ ghosts: document.querySelectorAll('[data-demo-box] .asst-ghost').length, notes: document.querySelector('#g-notes').textContent, bars: [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.style.left + b.style.top).join() }));
+await page.click('[data-control="accept"]'); await settle();
+const pvAfter = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.style.left + b.style.top).join());
+await page.click('[data-control="undo"]'); await settle();
+const pvUndone = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .bar')].map((b) => b.style.left + b.style.top).join());
+check(pv.ghosts > 0 && pv.bars === pvBefore && pvAfter !== pvBefore && pvUndone === pvBefore && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-preview): “${pv.notes.slice(0, 60)}”: ${pv.ghosts} ghosts and nothing moved; Accept moves, one Undo puts all back; each ticks its step`);
+await open('assistant-tools');
+const tlN = await page.evaluate(() => document.querySelectorAll('.g-result').length);
+await page.click('[data-result="tfind_events"]'); await page.click('[data-control="run"]'); await settle();
+const tlFind = await page.evaluate(() => document.querySelector('#g-log').textContent);
+await page.click('[data-result="tpropose_move"]'); await page.click('[data-control="run"]'); await settle();
+await page.click('[data-result="taccept_proposal"]'); await page.click('[data-control="run"]'); await settle();
+const tlAcc = await page.evaluate(() => ({ log: document.querySelector('#g-log').textContent, ghosts: document.querySelectorAll('[data-demo-box] .asst-ghost').length }));
+check(tlN === 19 && /"events"/.test(tlFind) && /waiting_for_person/.test(tlAcc.log) && tlAcc.ghosts > 0 && await tick(1) && await tick(2) && await tick(3),
+  `Assistant (assistant-tools): ${tlN} tools; find_events answers JSON, propose_move then accept_proposal waits for the person with the proposal shown; each ticks its step`);
+check(errors.length === 0, `the assistant demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
+// ---- 0.9.0: My schedule -------------------------------------------------------------------------------------------------
+errors = [];
+await open('my-day');
+const md0 = await page.evaluate(() => ({ next: document.querySelector('[data-demo-box] .my-next-name')?.textContent ?? '', count: document.querySelector('[data-demo-box] .my-next-count')?.textContent ?? '', now: document.querySelectorAll('[data-demo-box] .my-now').length, free: document.querySelectorAll('[data-demo-box] .my-free').length, tomorrow: document.querySelectorAll('[data-demo-box] .my-tomorrow .my-item').length }));
+await page.click('[data-demo-box] .my-next-main'); await settle();
+await page.click('[data-demo-box] .my-sheet [data-my-action="start"]'); await settle();
+const mdPct = await page.evaluate(() => document.querySelector('[data-demo-box] .my-sheet-pct')?.textContent);
+await page.click('[data-demo-box] .my-sheet [data-my-action="close"]'); await settle();
+await page.click('[data-demo-box] [data-my-tab="week"]'); await settle();
+await page.click('[data-control="language"] [data-option="العربية"]'); await settle();
+const mdAr = await page.evaluate(() => ({ dir: document.querySelector('[data-demo-box] .my-root').getAttribute('dir'), title: document.querySelector('[data-demo-box] .my-title').textContent, wide: document.documentElement.scrollWidth <= innerWidth }));
+check(md0.next.length > 0 && /\d/.test(md0.count) && md0.now === 1 && md0.free > 0 && md0.tomorrow > 0 && mdPct === '10%' && mdAr.dir === 'rtl' && mdAr.title === 'جدولي' && mdAr.wide
+  && await tick(1) && await tick(2) && await tick(3),
+  `My schedule (my-day): next up “${md0.next}” (${md0.count}), a now marker, ${md0.free} free stretches, ${md0.tomorrow} of tomorrow's; Start sets ${mdPct}; Week; in Arabic right to left (“${mdAr.title}”); each ticks its step`);
+await open('my-week');
+await page.waitForSelector('[data-demo-box] .my-item', { timeout: 10000 }).catch(() => {});
+const mwN = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .my-item').length);
+await page.click('[data-demo-box] .my-chipday:not(.selected)'); await settle();
+const mwD0 = await page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday').dataset.day);
+await page.click('[data-demo-box] [data-my-action="next-week"]'); await settle();
+const mwD1 = await page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday').dataset.day);
+await page.waitForFunction(() => document.querySelectorAll('[data-demo-box] .my-chipday .my-load .on').length > 0, null, { timeout: 5000 }).catch(() => {});
+const mwLoaded = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .my-chipday .my-load .on').length);
+await page.click('[data-demo-box] .my-chipday:has(.my-load .on)'); await settle();
+await page.click('[data-demo-box] [data-my-view="day"]'); await settle();
+await page.waitForSelector('[data-demo-box] .cal-viewport .cal-ev', { timeout: 5000 }).catch(() => {});
+const mwCal = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-viewport .cal-ev').length);
+const [mwIcs] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('[data-control="download-the-week-ics"]')]);
+const mwIcsText = mwIcs ? await readFile(await mwIcs.path(), 'utf8') : '';
+check(mwN > 0 && mwD1 > mwD0 && mwLoaded > 0 && mwCal > 0 && /BEGIN:VEVENT/.test(mwIcsText) && /X-WR-CALNAME:Maya/.test(mwIcsText) && await tick(1) && await tick(2) && await tick(3),
+  `My schedule (my-week): ${mwN} events loaded from a source; a day picked, the next week (${mwD0} to ${mwD1}) loaded with load dots, the day grid shows ${mwCal} blocks, the week as a .ics (${(mwIcsText.match(/BEGIN:VEVENT/g) ?? []).length} events); each ticks its step`);
+await open('my-progress');
+const lockedId = await page.evaluate(() => [...document.querySelectorAll('[data-demo-box] .my-item')].find((b) => /locked/.test(b.textContent))?.dataset.id);
+await page.click(`[data-demo-box] .my-item[data-id="${lockedId}"]`); await settle();
+await page.click('[data-demo-box] .my-sheet [data-my-action="start"]'); await settle();
+const mpLocked = await page.evaluate(() => ({ pct: document.querySelector('[data-demo-box] .my-sheet-pct')?.textContent, said: document.querySelector('#g-notes').textContent }));
+await page.click('[data-demo-box] .my-sheet [data-my-action="close"]'); await settle();
+await page.click('[data-demo-box] .my-item:not(.past)'); await settle();
+await page.click('[data-demo-box] .my-sheet [data-my-action="start"]'); await settle();
+await page.click('[data-demo-box] .my-sheet [data-pct="50"]'); await settle();
+await page.click('[data-demo-box] .my-sheet [data-my-action="done"]'); await settle();
+const mpDone = await page.evaluate(() => document.querySelector('[data-demo-box] .my-sheet-pct')?.textContent);
+await page.click('[data-demo-box] .my-sheet [data-my-action="close"]'); await settle();
+await page.click('[data-control="undo"]'); await settle();
+const mpUndone = await page.evaluate(() => document.querySelector('[data-demo-box] .my-item:not(.past) .my-state')?.textContent ?? '');
+check(mpLocked.pct === '0%' && /Not allowed/.test(mpLocked.said) && mpDone === '100%' && /50%/.test(mpUndone) && await tick(1) && await tick(2) && await tick(3),
+  `My schedule (my-progress): the locked event refuses (“${mpLocked.said}”); Start, 50% and Done reach ${mpDone}; one Undo is back at “${mpUndone}”; each ticks its step`);
+await open('my-swap');
+const swId = await page.evaluate(() => document.querySelector('[data-demo-box] .my-item:not(.past)').dataset.id);
+await page.click(`[data-demo-box] .my-item[data-id="${swId}"]`); await settle();
+await page.click('[data-demo-box] .my-sheet [data-my-action="swap"]'); await settle();
+const swPending = await page.evaluate(() => document.querySelector('[data-demo-box] .my-sheet [data-swap]')?.dataset.swap);
+await page.click('[data-control="decline"]'); await settle();
+const swDeclined = await page.evaluate(() => document.querySelector('[data-demo-box] .my-sheet [data-swap]')?.dataset.swap);
+await page.click('[data-demo-box] .my-sheet [data-my-action="close"]'); await settle();
+const swRow = await page.evaluate((id) => document.querySelector(`[data-demo-box] .my-item[data-id="${id}"] .my-state`)?.textContent ?? '', swId);
+await page.click(`[data-demo-box] .my-item:not(.past):not([data-id="${swId}"])`); await settle();
+await page.click('[data-demo-box] .my-sheet [data-my-action="swap"]'); await settle();
+check(swPending === 'pending' && swDeclined === 'declined' && /Declined/.test(swRow) && await tick(1) && await tick(2) && await tick(3),
+  `My schedule (my-swap): asked (${swPending}), declined by the planner (${swDeclined}, the row says “${swRow}”), another asked; each ticks its step`);
+await open('my-time-off');
+await page.click('[data-demo-box] [data-my-action="time-off"]'); await settle();
+const toFrom = await page.inputValue('[data-demo-box] [data-my-field="from"]').catch(() => '');
+await page.fill('[data-demo-box] [data-my-field="reason"]', 'Moving house');
+await page.click('[data-demo-box] [data-my-action="send-time-off"]'); await settle();
+const toAsked = await page.evaluate(() => document.querySelector('#g-notes').textContent);
+await page.click('[data-control="approve"]'); await settle();
+const toDone = await page.evaluate(() => document.querySelector('#g-notes').textContent);
+check(/^1 waiting · 1 approved/.test(toAsked) && /^0 waiting · 2 approved/.test(toDone) && await tick(1) && await tick(2) && await tick(3),
+  `My schedule (my-time-off): a request from ${toFrom} (“${toAsked}”), then approved by the planner (“${toDone}”); each ticks its step`);
+await open('my-changes');
+const ch0 = await page.evaluate(() => ({ text: document.querySelector('[data-demo-box] .my-changes-text')?.textContent ?? '', kinds: [...document.querySelectorAll('[data-demo-box] .my-changes .my-chip')].map((c) => c.textContent) }));
+await page.click('[data-demo-box] .my-change[data-id]'); await settle();
+const chWas = await page.evaluate(() => document.querySelector('[data-demo-box] .my-sheet .my-change-was')?.textContent ?? '');
+await page.click('[data-demo-box] .my-sheet [data-my-action="acknowledge"]'); await settle();
+await page.click('[data-demo-box] .my-sheet [data-my-action="close"]'); await settle();
+const ch1 = await page.evaluate(() => document.querySelector('[data-demo-box] .my-changes-text')?.textContent ?? '');
+await page.click('[data-control="planner-moves-an-event"]'); await settle();
+const ch2 = await page.evaluate(() => document.querySelector('[data-demo-box] .my-changes-text')?.textContent ?? '');
+await page.click('[data-demo-box] [data-my-action="mark-seen"]'); await settle();
+check(/^3 changes/.test(ch0.text) && ch0.kinds.length === 3 && /^Was /.test(chWas) && /^2 changes/.test(ch1) && /^3 changes/.test(ch2) && await tick(1) && await tick(2) && await tick(3),
+  `My schedule (my-changes): “${ch0.text}” (${ch0.kinds.join(', ')}); Got it on a moved one (“${chWas}”) leaves “${ch1}”; the planner's move makes “${ch2}”; Mark all seen; each ticks its step`);
+check(errors.length === 0, `the My schedule demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+
 // ---- the gallery's own download, and the performance demo's links -------------------------------------
 const wasm = (await readdir(join(root, 'browser'))).find((f) => f.endsWith('.wasm'));
 const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
@@ -2669,7 +2920,10 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // switcher, and the ?bench=calendar page), plus 1%.
 // 0.8.0 part 2: 3,259 KB (108 demos: the list, year, days, weeks and resource views, sync with a timeline, print pages,
 // the drag between a calendar and a timeline, the eight new demos and the bench pages for them), plus 1%.
-const GALLERY_BUDGET_KB = 3292;
+// 0.9.0: 4,267 KB (120 demos: Scheduling.Assistant (queries, proposals with preview ghosts, the 19 tools and their own small
+// JSON) and Scheduling.MySchedule (today, week and month, actions, changes since, time off), their words in ten languages,
+// the twelve demos and the ?bench=assistant and ?bench=my pages), plus 1%. The performance demo references neither.
+const GALLERY_BUDGET_KB = 4310;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

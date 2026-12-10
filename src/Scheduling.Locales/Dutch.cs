@@ -306,5 +306,140 @@ internal static class DutchWords
         Pijltjes wisselen van dag, Enter opent de dag, Page Up en Page Down wisselen van jaar
         {0} dagen
         {0} weken
+        Geen afspraken gevonden
+        Eén afspraak: {0}
+        {0} afspraken
+        Geen vrije tijd van {0} of meer
+        Eén vrij moment: {0}
+        {0} vrije momenten van {1} of meer, het eerste {2}
+        {0} u geboekt van {1} u ({2}%)
+        Overbelast: {0} (tot {1} dagen)
+        Niemand is overbelast
+        Geen conflicten
+        {0} conflicten
+        ‘{0}’ en ‘{1}’ overlappen op {2}
+        ‘{0}’ begint eerder dan ‘{1}’ toestaat, met {2}
+        ‘{0}’ eindigt {1}, na de deadline {2}
+        ‘{0}’ kan zich niet aan de datumregel houden: {1}
+        ‘{0}’ valt buiten de toegestane data
+        ‘{0}’ valt buiten het toegestane gebied
+        {0} afspraken op het kritieke pad; het project eindigt {1}
+        Geen kritiek pad
+        Niets veranderd
+        {0} afspraken veranderd
+        toegevoegd
+        verwijderd
+        verplaatst van {0}
+        eindigt nu {0} (was {1})
+        verplaatst van {0} naar {1}
+        hernoemd van ‘{0}’
+        ‘{0}’ loopt van {1} tot {2}
+        Hij mag niet beginnen vóór {0}
+        De datumregel: {0}
+        Hij is vastgezet op {0}
+        Hij wacht op ‘{0}’ ({1})
+        Hij begint als het project begint
+        Hij wacht tot {1} op werktijd in de agenda van {0}
+        De {0} werk beslaat {1}, met de vrije tijd ertussen
+        Hij kan {0} uitlopen voordat het projecteinde verschuift
+        Hij ligt op het kritieke pad: elke vertraging verschuift het projecteinde
+        Hij houdt {0} op
+        Hij haalt de deadline {0}
+        Hij mist de deadline {0} met {1}
+        Conflict: {0}
+        {0}% klaar
+        niet begonnen
+        bezig
+        klaar
+        te laat
+        in gevaar
+        ‘{0}’ verplaatsen naar {1}
+        ‘{0}’ aan {1} geven
+        ‘{0}’ {1} laten duren
+        ‘{0}’ toevoegen voor {1} op {2}
+        ‘{0}’ verwijderen
+        {0} afspraken nivelleren
+        ‘{0}’ verplaatsen naar de vrije tijd op {1}
+        Nog {0} afspraken schuiven mee
+        lost {0} conflicten op
+        maakt {0} nieuwe conflicten
+        Niet mogelijk: {0}
+        de planning is alleen-lezen
+        ‘{0}’ is vergrendeld
+        ‘{0}’ kan niet in de tijd verschuiven
+        ‘{0}’ blijft bij {1}
+        de duur van ‘{0}’ ligt vast
+        de toepassing staat het niet toe
+        het zou buiten de toegestane data vallen
+        het zou ‘{0}’ buiten het toegestane gebied brengen
+        ‘{0}’ mag geen andere afspraak overlappen
+        Er is geen afspraak {0}
+        Er is geen middel {0}
+        Niets te nivelleren
+        Niets op te lossen
+        Wacht tot de persoon akkoord gaat
+        Aanvaard: {0}
+        Afgewezen: {0}
+        Er is geen voorstel om te aanvaarden
+        Voorgesteld
+        Mijn rooster
+        Hierna
+        Begint over {0}
+        Eindigt over {0}
+        Bezig
+        Vrij {0}
+        Niets gepland
+        Vandaag niets meer
+        Niets op deze dag
+        Vrije dag
+        Verlof
+        Wacht op antwoord
+        Goedgekeurd
+        Afgewezen
+        Beginnen
+        Klaar
+        ‘{0}’ begonnen
+        ‘{0}’ klaar
+        ‘{0}’ voor {1}% klaar
+        Notitie
+        Notitie opgeslagen bij ‘{0}’
+        Opslaan
+        Annuleren
+        Sluiten
+        Ruil vragen
+        Ruil gevraagd voor ‘{0}’
+        Ruil: {0}
+        Begrepen
+        Gezien: ‘{0}’
+        Nieuw
+        Verplaatst
+        Eerst {0}
+        Vervallen: ‘{0}’
+        1 wijziging sinds je laatste bezoek
+        {0} wijzigingen sinds je laatste bezoek
+        Geen wijzigingen sinds je laatste bezoek
+        Alles als gezien markeren
+        Alle wijzigingen gezien
+        Verlof aanvragen
+        Reden
+        Versturen
+        Verlof aangevraagd: {0}
+        {0} ingepland
+        Vorige week
+        Volgende week
+        Vorige maand
+        Volgende maand
+        Agenda
+        3 dagen
+        Voortgang
+        Van
+        Tot
+        ‘{0}’ begint over {1}
+        Nu
+        Met {0}
+        Voorbij
+        {0}: {1}
+        Vandaag, de week en de maand. Veeg over de weekstrook om van week te wisselen; tik op een afspraak om te zien wat je kunt doen.
+        Niet toegestaan: ‘{0}’
         """);
 }

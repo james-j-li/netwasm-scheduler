@@ -306,5 +306,140 @@ internal static class PortugueseWords
         As setas mudam de dia, Enter abre o dia, Page Up e Page Down mudam de ano
         {0} dias
         {0} semanas
+        Nenhum evento corresponde
+        Um evento: {0}
+        {0} eventos
+        Sem tempo livre de {0} ou mais
+        Um intervalo livre: {0}
+        {0} intervalos livres de {1} ou mais, o primeiro {2}
+        {0} h reservadas de {1} h ({2} %)
+        Sobrecarga: {0} (até {1} dias)
+        Ninguém está sobrecarregado
+        Sem conflitos
+        {0} conflitos
+        “{0}” e “{1}” sobrepõem-se em {2}
+        “{0}” começa antes de “{1}” o permitir, por {2}
+        “{0}” termina {1}, depois do seu prazo {2}
+        “{0}” não pode cumprir a sua regra de data: {1}
+        “{0}” está fora das datas permitidas
+        “{0}” está fora da sua área permitida
+        {0} eventos no caminho crítico; o projeto termina {1}
+        Sem caminho crítico
+        Nada mudou
+        {0} eventos mudaram
+        adicionado
+        removido
+        movido de {0}
+        agora termina {0} (antes {1})
+        movido de {0} para {1}
+        renomeado de “{0}”
+        “{0}” vai de {1} a {2}
+        Não pode começar antes de {0}
+        A sua regra de data: {0}
+        Está fixado em {0}
+        Espera por “{0}” ({1})
+        Começa quando o projeto começa
+        Espera por horário de trabalho no calendário de {0} até {1}
+        As suas {0} de trabalho estendem-se por {1} com o tempo livre pelo meio
+        Pode atrasar {0} antes de o fim do projeto mudar
+        Está no caminho crítico: qualquer atraso move o fim do projeto
+        Atrasa {0}
+        Cumpre o seu prazo {0}
+        Falha o seu prazo {0} por {1}
+        Conflito: {0}
+        {0} % feito
+        não iniciado
+        em curso
+        feito
+        atrasado
+        em risco
+        Mover “{0}” para {1}
+        Dar “{0}” a {1}
+        Fazer “{0}” durar {1}
+        Adicionar “{0}” para {1} em {2}
+        Remover “{0}”
+        Nivelar {0} eventos
+        Mover “{0}” para o tempo livre de {1}
+        Mais {0} eventos movem-se com ele
+        resolve {0} conflitos
+        cria {0} novos conflitos
+        Não é possível: {0}
+        o plano é só de leitura
+        “{0}” está bloqueado
+        “{0}” não pode mover-se no tempo
+        “{0}” fica em {1}
+        a duração de “{0}” é fixa
+        a aplicação não o permite
+        ficaria fora das datas permitidas
+        poria “{0}” fora da sua área permitida
+        “{0}” não pode sobrepor-se a outro evento
+        Não existe o evento {0}
+        Não existe o recurso {0}
+        Nada para nivelar
+        Nada para resolver
+        À espera de que a pessoa aceite
+        Aceite: {0}
+        Recusado: {0}
+        Não há proposta para aceitar
+        Proposto
+        Minha agenda
+        A seguir
+        Começa em {0}
+        Termina em {0}
+        Em andamento
+        Livre {0}
+        Nada marcado
+        Nada mais hoje
+        Nada neste dia
+        Dia de folga
+        Ausência
+        Aguardando resposta
+        Aprovado
+        Recusado
+        Começar
+        Concluído
+        “{0}” começado
+        “{0}” concluído
+        “{0}” com {1}% feito
+        Nota
+        Nota salva para “{0}”
+        Salvar
+        Cancelar
+        Fechar
+        Pedir troca
+        Troca pedida para “{0}”
+        Troca: {0}
+        Entendi
+        Visto: “{0}”
+        Novo
+        Movido
+        Antes {0}
+        Removido: “{0}”
+        1 mudança desde a sua última visita
+        {0} mudanças desde a sua última visita
+        Nenhuma mudança desde a sua última visita
+        Marcar tudo como visto
+        Todas as mudanças vistas
+        Pedir ausência
+        Motivo
+        Enviar
+        Ausência pedida: {0}
+        {0} ocupadas
+        Semana anterior
+        Próxima semana
+        Mês anterior
+        Próximo mês
+        Agenda
+        3 dias
+        Progresso
+        De
+        Até
+        “{0}” começa em {1}
+        Agora
+        Com {0}
+        Encerrado
+        {0}: {1}
+        Hoje, a semana e o mês. Deslize a faixa da semana para mudar de semana; toque num evento para ver o que pode fazer.
+        Não permitido: “{0}”
         """, dayMonth: "{d} de {m}");
 }

@@ -1,6 +1,7 @@
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
 using Scheduling.Calendar;
+using Scheduling.MySchedule;
 using Scheduling.Demos;
 using Scheduling.Timeline;
 using static NetWasm.UI.Html;
@@ -320,7 +321,15 @@ internal static class Gallery
                 : Spread(),
             run.Titles is { } titles ? El("h2", Class("g-box-title"), titles.First) : Spread(),
             run.Calendars.Count > 0 ? Calendars(demo, run) : Spread(),
-            demo.HasTimeline && run.Calendars.Count == 0
+            // 0.9.0: My schedule in the demo's box, in place of the timeline.
+            run.MySchedule is { } my
+                ? Div(
+                    Class("g-box g-my-box"),
+                    Attr("data-demo-box", ""),
+                    Style("height:" + TimeText.Int(demo.Height) + "px"),
+                    new MyScheduleView(my).Render())
+                : Spread(),
+            demo.HasTimeline && run.Calendars.Count == 0 && run.MySchedule is null
                 ? Div(
                     Class(() => "g-box " + (run.BoxClass?.Invoke() ?? "")),
                     Attr("data-demo-box", ""),
@@ -338,6 +347,7 @@ internal static class Gallery
                 : Spread(),
             run.Css is { } css ? El("style", Text(css)) : Spread(),
             run.Notes is { } notes ? P(Class("g-notes"), Id("g-notes"), Attr("role", "status"), Attr("aria-live", "polite"), Text(notes)) : Spread(),
+            run.Results is { } results ? Results(run, results) : Spread(),
             run.Preview is { } preview ? new PreviewBox(preview).Render() : Spread(),
             run.Log is { } log ? El("pre", Class("g-log"), Id("g-log"), Text(log)) : Spread(),
             Each(() => run.Popup?.Invoke() is { } p ? [p] : Array.Empty<DemoPopup>(), p => p, Popup),
@@ -361,6 +371,31 @@ internal static class Gallery
                 prev is null ? Span() : A(Href("?demo=" + prev.Id), Attr("data-nav", ""), Id("g-prev"), Class("g-prev"), Span(Class("g-pager-dir"), "Previous"), Span(prev.Title)),
                 next is null ? Span() : A(Href("?demo=" + next.Id), Attr("data-nav", ""), Id("g-next"), Class("g-next"), Span(Class("g-pager-dir"), "Next"), Span(next.Title))));
     }
+
+    /// <summary>0.9.0: a demo's answers as a plain list of buttons (a pick selects or shows what it names).</summary>
+    private static Node Results(DemoInstance run, Func<IReadOnlyList<DemoResult>> results) =>
+        Div(
+            Class("g-results-wrap"),
+            run.ResultsTitle is { } title ? El("h2", Class("g-items-title"), Text(title)) : Spread(),
+            El("ul",
+                Class("g-results"),
+                Id("g-results"),
+                Attr("aria-label", "Results"),
+                Each(results, r => r.Key + (r.Picked ? "*" : "") + r.Tone + r.Text + r.Detail, r => El("li",
+                    r.Pick is { } pick
+                        ? Button(
+                            Type("button"),
+                            Class("g-result" + (r.Tone.Length > 0 ? " g-tone-" + r.Tone : "") + (r.Picked ? " active" : "")),
+                            Attr("data-result", r.Key),
+                            Attr("aria-pressed", r.Picked ? "true" : "false"),
+                            OnClick(pick),
+                            Span(Class("g-result-text"), r.Text),
+                            r.Detail.Length > 0 ? Span(Class("g-result-detail"), r.Detail) : Spread())
+                        : Div(
+                            Class("g-result g-result-static" + (r.Tone.Length > 0 ? " g-tone-" + r.Tone : "")),
+                            Attr("data-result", r.Key),
+                            Span(Class("g-result-text"), r.Text),
+                            r.Detail.Length > 0 ? Span(Class("g-result-detail"), r.Detail) : Spread())))));
 
     /// <summary>The demo's controls, as the page's plain buttons, segmented groups, text boxes, sliders and links.</summary>
     private static List<Content> Controls(IReadOnlyList<DemoControl> controls)
@@ -451,7 +486,7 @@ internal static class Gallery
                         Class("find"),
                         Maybe("placeholder", x.Placeholder),
                         Maybe("title", c.Title),
-                        Value(x.Get()),
+                        Value(() => x.Get()),
                         OnInput(e => x.Set(e.Value ?? "")),
                         OnKeyDown(e =>
                         {

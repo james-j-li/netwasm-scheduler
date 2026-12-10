@@ -611,9 +611,103 @@ New tokens (both themes; a host may set them; the calendar also uses the timelin
 | `--cal-load-1` … `--cal-load-5` (part 2) | `#ece8fb`, `#d3c8f6`, `#b29ef0`, `#8b6ce6`, `#6539d6` | `#2b2744`, `#3d3373`, `#5443a3`, `#7259d2`, `#9a7ef6` | The year's five steps of load, lightest to busiest. |
 | `--cal-load-ink` (part 2) | `#ffffff` | `#120f22` | A day's number on the two busiest steps. |
 
+## Assistant
+
+0.9.0 adds `Scheduling.Assistant` (package `NetWasmScheduler.Assistant`): questions and proposals over a schedule, with
+**no model, no network call and no key inside**. It answers in plain words and in data, proposes a change worked out on a
+copy of the schedule, previews it as ghosts on the timeline or the calendar, and applies it as one undo step only when a
+person accepts. `ScheduleTools` describes every question and proposal as a tool with a JSON Schema and runs a call from
+JSON, so a host can hand the tools to whatever model it uses; `QuickAsk` reads short English questions by rule, for a
+page with no model at all. It is its own assembly: the performance demo does not reference it, and the timeline did not
+grow for it (it edits through the timeline's internal routes, shared through `InternalsVisibleTo`; its 76 words live after
+the calendar's in the shipped languages).
+
+| Type | Public API |
+|---|---|
+| `ScheduleAssistant` | `new ScheduleAssistant(timeline, AssistantOptions?)` or `new ScheduleAssistant(schedule, AssistantOptions?)`. `Schedule`, `Model`, `History`, `Options`, `Locale`, `Now`, `Revision`. Questions: `FindEvents(EventQuery)` → `EventResult`, `FindFreeTime(FreeTimeQuery)` → `FreeTimeResult`, `LoadSummary(from, to, resources?)` → `LoadResult`, `Conflicts(from?, to?)` → `ConflictResult`, `CriticalPath()` → `CriticalPathResult`, `WhatChanged(sinceRevision)` and `WhatChanged(sinceTime)` → `ChangesResult`, `Explain(eventId)` → `Explanation`; `StatusOf(eventId)`, `StatusWord(status)`, `Span(start, end)`, `ChangeText(change)`. Proposals (each a `Proposal`, nothing changes): `ProposeMove(eventId, newStart, resourceId?)`, `ProposeReassign(eventId, resourceId)`, `ProposeResize(eventId, work)`, `ProposeCreate(name, resourceId, start, work)`, `ProposeRemove(eventId)`, `ProposeLevel(from?, to?, resources?)`, `ProposeResolve(conflict)` or `ProposeResolve(conflictKey)`, `ProposeFit(eventId, FreeTimeQuery)`; `FindProposal(id)`, `Accept(proposal, touch)` (one undo step, labelled with the proposal), `Reject(proposal, touch)`. |
+| `AssistantOptions` | `Now`, `Locale`, `NotesOf` (text `explain_event` and the search read), `CanEdit` (asked of every change a proposal makes), `ValidRange`, `AtRiskMargin` (1 day), `MaxResults` (50); hooks `OnProposalPreview`, `OnProposalAccepted`, `OnProposalRejected` (`ProposalArgs`: `Proposal`, `Touch`). |
+| `EventQuery` | `Text`, `ResourceIds`, `From`, `To`, `Status` (`EventStatus`: `Late`, `AtRisk`, `InProgress`, `Done`, `NotStarted`, flags), `HasConflict`, `IsCritical`, `IsMilestone`, `Repeating`, `MinDuration`, `MaxDuration`, `Where`, `Sort` (`EventSort`), `Descending`, `Limit`, `Offset`. |
+| `FreeTimeQuery` | `ResourceIds` (all of them free at once), `Duration` (1 h), `From`, `To`, `WorkingTimeOnly` (true: each person's working calendar), `Hours`, `Limit`. |
+| Results | All `AssistantResult`: `Summary` (a sentence in the locale), `EventIds`, `ResourceIds`. `EventResult.Events` (`EventMatch`) and `Total`; `FreeTimeResult.Slots` (`FreeSlot`: `Start`, `End`, `Length`, `ResourceIds`); `LoadResult` (`Resources` of `ResourceLoadLine`: `Booked`, `Capacity`, `Percent`, `OverloadedDays`; `TotalBooked`, `TotalCapacity`, `Busiest`, `Quietest`); `ConflictResult` (`ScheduleConflict`: overlaps, broken links, missed deadlines, each with a `Key`); `CriticalPathResult` (`CriticalStep`s); `ChangesResult` (`EventChange`s); `Explanation` (`ExplainFact`s: what it waits for, what waits for it, its calendar, its constraint, its deadline, its lane, with the event each points to). |
+| `Proposal` | `Id`, `Kind` (`ProposalKind`), `Label`, `Summary`, `Changes` (`ProposalChange`: `EventId`, `Name`, `Kind`, `KnockOn`, `Before`, `After`), `Removes` and `Creates` (conflicts), `EndBefore`, `EndAfter`, `BaseRevision`, `IsStale`, `Refused`, `Reason`. |
+| `ProposalPreview` | `timeline.Preview(proposal)` or `calendar.Preview(proposal)` (extension methods in `ProposalPreviews`): ghosts where each change would land (`--tl-proposal`), the bars it moves outlined. `Current`, `Changed` (a signal), `Proposal`, `IsOpen`, `Accept(touch)`, `Reject(touch)`. Any edit, or another preview, drops it. |
+| `ScheduleTools` | `new ScheduleTools(assistant, ScheduleToolsOptions?)`. `Describe()` (`ToolDefinition`: `Name`, `Description`, `InputSchema`, `SampleInput`), `DescribeJson()`, `Invoke(name, jsonArguments)` → compact JSON (paged, at most `MaxItems` items and `MaxChars` characters), `LastResult`, `FindResource(text)`. Bad input answers `{"error":{"code":"bad_input","message":…,"field":…}}` (also `unknown_tool`, `bad_json`, `not_found`, `failed`); it never throws. |
+| `ScheduleToolsOptions` | `RequireHumanAccept` (true: `accept_proposal` answers `waiting_for_person` and calls `OnAcceptRequested`), `OnAcceptRequested`, `MaxItems` (20), `MaxChars` (8,000), `Calendar` (previews and `go_to_date` there too), `OnSelect`, `OnGoToDate`. |
+| `QuickAsk` | `Parse(text, assistant, words?)` → `QuickAskResult` (`Understood`, `Tool`, `Arguments`, `Message`, `Suggestions`), `Run(text, tools, words?)`, `Suggestions(assistant or timeline, words?)` (questions built from the schedule's own names). `QuickAskWords` (`English`, `Register`, `Find`) for a host's own phrasings. |
+| `AssistantText`, `AssistantWords` | The 76 words (`Of(locale, text)`, `With(locale, lines)`, `Complete(locale)`); the ten shipped languages carry them. |
+
+**The 19 tools**: `find_events`, `find_free_time`, `load_summary`, `list_conflicts`, `critical_path`, `what_changed`,
+`explain_event` (questions); `propose_move`, `propose_reassign`, `propose_resize`, `propose_create`, `propose_remove`,
+`propose_level`, `propose_resolve`, `propose_fit` (proposals, previewed, nothing changed); `select_events`, `go_to_date`
+(the view); `accept_proposal`, `reject_proposal`. Each schema is plain JSON Schema (types, `required`, `enum`, `minimum`,
+`maximum`, descriptions), and each validates its own sample. Times go in and out as ISO 8601 in the schedule's zone.
+
+**A proposal is the same edit on a copy.** `Schedule.Copy()` (the engine's, new in 0.9.0) takes the schedule as it is,
+the proposal makes its edit there with the same rules, and the difference is the list of changes: the event asked for
+and everything that moves with it (knock-on), the conflicts it removes and makes, and where the plan ends. Accept applies
+the same edits through the timeline's own routes (flags, `CanEdit`, the valid range) as one undo step, labelled with the
+proposal; Undo puts everything back exactly. A proposal made before another edit (`IsStale`) is applied as its inputs say
+(the event's new place, the levelling's options), so it still does what it said, from where things are now.
+
+**Wiring a model.** Hand `tools.Describe()` to the model as its tool list; when it calls one, pass the name and the JSON to
+`tools.Invoke` and give it the answer. Leave `RequireHumanAccept` on: the model can propose and preview, but the change waits
+for a person's Accept (`OnAcceptRequested` shows the card). The gallery's `assistant-tools` demo plays the model's part by hand.
+
+| Demo | `?demo=` | What to try |
+|---|---|---|
+| Find events by a question | `assistant-ask` | Ask "late tasks" or tap a suggestion; a move question previews a ghost |
+| Load and conflict summary | `assistant-load` | Pick a range; a conflict selects its events |
+| Find free time | `assistant-free` | Add people and a length; a slot shows as a band |
+| Explain an event | `assistant-explain` | Explain Testing; a fact's link jumps to the event |
+| Preview a proposal | `assistant-preview` | Propose a fix, Accept, then one Undo |
+| Tools for a model | `assistant-tools` | Run a tool's sample; `propose_move` then `accept_proposal` waits for the person |
+
+## My schedule
+
+0.9.0 adds `Scheduling.MySchedule` (package `NetWasmScheduler.MySchedule`): one person's own schedule, made for a phone.
+**Today** is a next-up card (a minute timer, "Starts in 20 min", a bar while it runs) and an agenda: whole-day items on
+top, the free time between events, a now marker, and a few of tomorrow's. **Week** is a strip of seven days with a load
+of one to three dots (swipe it by a week, tap a day) over the day's agenda, or the calendar's day or three-day grid.
+**Month** is a grid of days with a dot per event. What the planner changed since the person last looked is marked (New,
+Moved with where it was, Removed) until they tap "Got it" or "Mark all seen". Actions go to the host through hooks:
+progress, notes, a swap request, time off. It is its own assembly on the timeline and the calendar: the performance demo
+does not reference it, and its 59 words live after the assistant's in the shipped languages.
+
+| Type | Public API |
+|---|---|
+| `MyScheduleModel` | `new MyScheduleModel(timeline, MyScheduleOptions)` or `new MyScheduleModel(schedule, options, timelineOptions?)`. `Timeline`, `Schedule`, `Calendar` (its day and three-day grid), `Options`, `ResourceId`, `Name`, `Locale`, `Rtl`, `Now`, `Today`, `LastLooked`, `Count`; signals `Tab`, `DayView`, `Day`, `Month`, `Minute`, `Open`, `TimeOffOpen`, `Status`. Reading: `IsMine(e)`, `EventsOn(day)`, `NextUp()` → `MyNext`, `Agenda(day)` and `Tomorrow()` → `MyItem`s (`Kind`: `TimeOff`, `AllDay`, `Event`, `Free`, `Now`, `Empty`), `Week(anyDay)` and `MonthDays()` → `MyDay`s (`Load` 0 to 3, `Over`, `Dots`, `Off`, `Pending`), `WeekdayNames()`, `DayTitle(day)`, `WeekTitle(day)`, `MonthTitle`, `Detail(e)`, `Duration(span)`, `Word(text)`. Moving: `SetTab(tab)`, `GoTo(day)`, `SetDayView(view)`, `ShiftWeek(n)`, `ShiftMonth(n)`, `WeekStart(day)`. Changes: `Changes()` → `MyChange`s (`Kind`, `EventId`, `Key`, `Name`, `OldStart`, `OldEnd`), `MarkOf(eventId)`, `ChangesText()`, `MarkSeen()`, `Acknowledge(eventId, touch)`, `Forget(key)`. Actions: `CanProgress(eventId)`, `Start(eventId, touch)`, `Finish(eventId, touch)`, `SetProgress(eventId, percentDone, touch)`, `NoteOf(eventId)`, `SaveNote(eventId, text, touch)`, `SwapState(eventId)`, `AskSwap(eventId, note, touch)`, `TimeOff()`, `AskTimeOff(first, last, reason, touch)`, `Tap(eventId, touch)`, `Close()`, `Tick()`, `Refresh()`. |
+| `MyScheduleOptions` | `ResourceId`, `Now`, `StartView` (`Today`), `DayView` (`Agenda`; `Day`, `ThreeDays`), `Days` (14: the days the index holds around the shown one), `UpcomingMinutes` (10) and `OnUpcoming(args, minutes)`, `OnRangeNeeded(from, to)` (for `SourceLoader.Show`), `Cache` and `CacheKey`, `EventKey` (a key that survives reloads, such as `SourceLoader.KeyOf`), `DetailOf`, `OnEventTap`, `Progress` (true) and `OnProgress`, `OnNote` and `NoteOf`, `OnAcknowledge`, `OnSwapRequest` and `SwapStateOf`, `OnTimeOffRequest` and `TimeOff` (`MyTimeOff`: `Start`, `End`, `State`, `Reason`), `ShowFree` (true), `MinFree` (30 min), `TomorrowCount` (3). |
+| `MyScheduleView` | `new MyScheduleView(model).Render()`: the screen, with `myschedule.mjs` and `scheduler-my.css` (`--my-*` tokens over the timeline's `--tl-*`, light and dark). Tabs at the bottom under 560 px, an event's sheet from the bottom, 44 px targets, right to left in Arabic. |
+| `IMyScheduleCache`, `MyScheduleCache` | `Get(key)`, `Set(key, value)`: what the person last saw, kept between visits. `MyScheduleCache.LocalStorage(prefix)` (the browser's) and `Memory()`. |
+| `MyText`, `MyWords` | The 59 words (`Of(locale, text)`, `With(locale, lines)`, `Complete(locale)`). |
+| Related, outside the assembly | `SourceLoader.Show(from, to)` (Scheduling.Sources: load a range with no timeline on screen) and `Ics.ExportPerson(schedule, resourceId, range?, options?)` (Scheduling.Ics: a person's own and assigned events as one `.ics`, named after them). |
+
+**Progress goes through the timeline's own edit path.** Start sets 10 %, the chips 25, 50 and 75 %, Done 100 %; each is
+asked of the event's flags, `CanEdit` and read-only, is one undo step, and calls `OnProgress`. A refusal says "Not
+allowed" in the status line and changes nothing. A note, a swap and time off change nothing in the schedule: they go to
+the host (`OnNote`, `OnSwapRequest`, `OnTimeOffRequest`), and the host's answer comes back through `NoteOf`, `SwapStateOf`
+and `TimeOff` (waiting, approved, declined); approved time off is a day off on the person's row, a waiting one is hatched.
+
+**Changed since I looked.** With a `Cache`, the model keeps what the person saw (each event's key, start and end, and the
+range they had loaded). On the next visit an event they had not seen in that range is New, one with another start or end
+is Moved ("Was Thu 13:30"), and one gone from it is Removed; the first visit sees everything. "Got it" (`Acknowledge`,
+`OnAcknowledge`) clears one mark, "Mark all seen" (`MarkSeen`) all of them.
+
+**The clock.** The next-up card ticks at each whole minute (`myschedule.mjs`), pauses while the page is hidden and catches
+up when it is shown again; `OnUpcoming` is called once per event when it comes within `UpcomingMinutes`.
+
+| Demo | `?demo=` | What to try |
+|---|---|---|
+| My day | `my-day` | Tap next up, Start it, open the week; switch to العربية or 日本語 |
+| Week strip | `my-week` | Swipe the strip a week (loaded from a source as it goes), tap a day, the 3-day grid, the week as a `.ics` |
+| Mark progress | `my-progress` | Start, 50 %, Done, Undo; the locked audit and Training refuse |
+| Ask to swap | `my-swap` | Ask to swap; the planner approves or declines in the controls |
+| Time off request | `my-time-off` | Ask for days off; the planner approves: the days turn off |
+| What changed since I looked | `my-changes` | Got it on a moved event; the planner moves another; Mark all seen |
+
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 108 small demos, one feature
+**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 120 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them (worded for a finger on a touch screen), the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -729,6 +823,18 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Calendar follows the timeline](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-sync) | `calendar-sync` |
 |  | [Print a calendar](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-print) | `calendar-print` |
 |  | [Drag between calendar and timeline](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-timeline-drag) | `calendar-timeline-drag` |
+| Assistant | [Find events by a question](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-ask) | `assistant-ask` |
+|  | [Load and conflict summary](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-load) | `assistant-load` |
+|  | [Find free time](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-free) | `assistant-free` |
+|  | [Explain an event](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-explain) | `assistant-explain` |
+|  | [Preview a proposal](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-preview) | `assistant-preview` |
+|  | [Tools for a model](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-tools) | `assistant-tools` |
+| My schedule | [My day](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-day) | `my-day` |
+|  | [Week strip](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-week) | `my-week` |
+|  | [Mark progress](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-progress) | `my-progress` |
+|  | [Ask to swap](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-swap) | `my-swap` |
+|  | [Time off request](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-time-off) | `my-time-off` |
+|  | [What changed since I looked](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-changes) | `my-changes` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of
@@ -747,11 +853,13 @@ them in Chromium on each CI run, on a desktop and on two phones by touch (see [R
 | `src/Scheduling.TimeZones` | 0.7.0 part 3: `TimeZones.Find`, IANA zones from `TimeZoneInfo` or, in a browser with no zone data, from `Intl` (`zones.mjs`). |
 | `src/Scheduling.Locales` | 0.7.0 part 3: `TimelineLocales`, ten languages for the timeline (de, fr, es, it, pt, nl, sv, zh-Hans, ja, ar), and since 0.8.0 the calendar's words in each. |
 | `src/Scheduling.Calendar` | 0.8.0: the calendar (package `NetWasmScheduler.Calendar`): `CalendarModel` and `CalendarView` on a `TimelineModel` (week, day and month; since part 2 the list, the year, resource columns, days and weeks, `Sync` with a timeline and drags between them), with `calendar.mjs` and `scheduler-calendar.css`. `CalendarPrint` is in `Scheduling.Export`. |
-| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 108 small demos in eighteen groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
+| `src/Scheduling.Assistant` | 0.9.0: questions, proposals and tools over a schedule (package `NetWasmScheduler.Assistant`): `ScheduleAssistant`, `ProposalPreview`, `ScheduleTools` (19 tools, JSON Schemas, its own small JSON reader and writer), `QuickAsk`, with `assistant.mjs` and `scheduler-assistant.css`. No model, no network. |
+| `src/Scheduling.MySchedule` | 0.9.0: one person's own schedule on a phone (package `NetWasmScheduler.MySchedule`): `MyScheduleModel` and `MyScheduleView` (today, week, month, changes since, actions through hooks), with `myschedule.mjs` and `scheduler-my.css`. |
+| `src/Scheduling.Demos` | The feature demos (`DemoCatalog`): 120 small demos in twenty groups, each a schedule, a model, controls, steps that tick themselves and its own code. Host-neutral: no page, no styles. |
 | `src/Scheduling.Web` | The performance demo at `/` (a generated project, plus a toolbar and a status bar around the component). It does not carry the feature demos, so its download stays the timeline's own. |
 | `src/Scheduling.Gallery` | The feature demo gallery at `/demos/` (`?demo=<id>`), its own app (`Gallery.cs`, `wwwroot/app.css`): every demo in `Scheduling.Demos`, in plain HTML. |
 | `samples/Scheduling.Server` | The engine on a server. You POST a project as JSON and get it back scheduled, or levelled if you ask; since 0.7.0 part 2 it also serves an event feed of 100,000 events by range and takes the edits back. |
-| `tests/` | 128 engine tests, 15 server tests and 196 demo catalog tests (see [Tests](#tests)). |
+| `tests/` | 128 engine tests, 15 server tests and 350 demo tests (see [Tests](#tests)). |
 | `bench/timeline.mjs` | The browser benchmark (Playwright). It has 150 correctness checks, so it cannot measure a broken page: drops, undo, Level, the keyboard, find, the hover card, Ctrl+wheel zoom, the end marker, that reduced motion animates nothing, Focus and All lines, create, rename, delete and undo, the left edge, read-only, the veto, both hooks, density; and since 0.4: linking by dragging the handle, the loop refusal, selecting a line and Delete and undo, the progress grip and keys, milestone create and move, the rubber band, a group move as one undo, copy and paste with links, `Edit` as one undo, ranges (global, deadline, resource) and their toggle, pinch zoom, `SelectMany` and `BarContent`; and since 0.5: sorting (and `aria-sort`), column and pane resize, the row filter and its count, Dim and the rubber band, Hide, Pack and Overlap row heights, Load values, folding a group in one frame, the grid's keyboard, a drag while grouped, sorted and filtered, the tree, and the download's size budget; and since 0.5's navigation: the header's units at ten scales, the five presets, Fit, the snap step, a drag between presets, a zoom sweep, the minimap's frame (drag, edge, click, keys), the summary row against an independent count, a histogram's toggle, H and over-capacity part, the Load sort and the pane's edge half way down; and since 0.6: the four link types by the half of the target, an Alt-drag pin and its undo, bars on second resources, split events in parts and buffers, dragging a part and a second resource's bar, and a drop at 100,000 events with every rule in play (assignments, effort, splits and buffers included) under 16 ms; and since 0.6.1, on a Pixel 7 by touch: the page fits, a swipe on a bar scrolls and changes nothing, a long press moves a bar, the end handle resizes, a dot links, a pinch zooms, a long press held still opens the menu in selection mode, and swiping at 20,000 events keeps every frame under 33 ms; and since 0.7.0, on the gallery's bench page (`?bench=callbacks`, every callback set and logged): each callback's order and arguments for a mouse drag, a resize, Escape, `Revert()`, a click, an arrow key and a scroll, no frame over 33 ms while `OnDragMove` runs, and by touch on a Pixel 7 the tap, empty-space tap, long-press range, long-press drag and swipe, each with `Touch`; and on a folded axis (`?bench=timeline&hidden=1`: no weekends, 7–19, a valid range): no weekend or night ticks, flings, Ctrl+wheel zooms and drags under 33 ms, drops that land on shown time, a bar dragged one day from a Friday that starts on the Monday at the same time of day, and the scroll stopping at the valid range; and since 0.7.0 part 2, on `?bench=sources` and `?bench=drag`: scrolling through a year of 100,000 lazily loaded events with every frame under 33 ms, the events held never past the cap and no request for time already held, five list items carried over 20,000 events under 33 ms, and on a Pixel 7 a swipe on the list that scrolls it and a long press that drops an item on a row; and since 0.7.0 part 3, on `?bench=repeats`, `?bench=timeline&zone=Europe/Stockholm` and `?bench=timeline&locale=ar`: five years of a never-ending daily series on each of 200 rows scrolled with every frame under 33 ms and the occurrences held bounded, the recurring chooser by touch on a Pixel 7, a scroll across Stockholm's 23-hour day (drawn 23/24 as wide and marked) and drags aimed at 02:30 of it that land after the change, and in Arabic the names on the right, a scroll, drags to the left that move bars later, and on a Pixel 7 a long-press drag to the left and a swipe. `bench/screenshots.mjs` retakes the pictures in `docs/`. `bench/demos.mjs` checks the feature demos (it runs in CI; the benchmark does not). |
 
 ### How the timeline divides the work
@@ -798,6 +906,7 @@ one machine.
 | Level everything (engine; until the glide starts) | 68 ms; 189 ms (10,285 overlaps) | 440 ms; 596 ms (51,443 overlaps) |
 | 0.8.0 part 1, the calendar (`*-calendar-0.8.0-part1.txt`, `bench/calendar.mjs`): a month of 20,000 events, twelve months on and back and a drag; a week of 2,000 (1,824 blocks), a scroll, a drag, a resize and a drawn event; on a Pixel 7 by touch, a swipe, a long press that draws, a handle, a long press that moves and "+n more": frames over 33 ms | 0 of 241; 0 of 564; 0 of 324 | - |
 | 0.8.0 part 2, the calendar's new views (`*-calendar-0.8.0-part2.txt`): a list of 20,000 events in a month scrolled top to bottom (at most 51 rows drawn); a year of 20,000 events over five years, four years on and back and a drag across five days; a resource day of 40 columns over 2,000 events scrolled both ways and a drag to the next column; on a Pixel 7 the list, a day of the year and a long press into the next column: frames over 33 ms; the year's navigation (C# + patch) | 0 of 504; 0 of 31, 10.5 ms at most; 0 of 504; 0 of 222 | - |
+| 0.9.0, the assistant and My schedule (`*-assistant-0.9.0*.txt`, `bench/assistant.mjs`): each of eight questions on 20,000 events, best of three after the first (find, late, free time, load, conflicts, critical path, what changed, explain); a levelling proposal over 530 events previewed (530 ghosts) and accepted, then one Undo; on a Pixel 7 by touch the same, then My schedule with 5,000 events for one person: the agenda scrolled and the week strip swiped eight weeks on and four back: frames over 33 ms | 2.6, 2.6, 0.2, 8.3, 1.5, 10.5, 0.0 and 6.4 ms; 1 of 46 (the proposal: a copy, a level and two conflict passes, 295 ms in one frame) and 1 of 44 (Accept, 76 ms); 1 of 49 and 1 of 47; 0 of 218 and 0 of 340 | - |
 
 Native .NET, for comparison (the 20,000-event test):
 
@@ -1037,7 +1146,13 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
    from code now), and ranges the engine schedules around.
 6. **Roll-ups:** a group's bars summarised into one bar on its header row, and a histogram per group.
 7. **The minimap's detail:** the critical path and the selection marked on it.
-8. **Size.** 986 KB after 0.8.0 part 2 (1,009,863 bytes against a 992 KB budget: the calendar is not in the performance
+   **The assistant's levelling off the frame:** a levelling proposal over about 500 events (a copy, a level and two
+   conflict passes, about 300 ms in WebAssembly) and its Accept (about 75 ms) each take one long frame; working them
+   out in slices across frames, or in a worker, would keep every frame under 33 ms.
+8. **Size.** 986 KB after 0.9.0 (1,009,863 bytes against a 992 KB budget, the same as 0.8.0 part 2: neither the
+   assistant nor My schedule is in the performance demo). The gallery is 4,369,483 bytes (4,267 KB) against 4,310 KB with
+   the 120 demos: the assistant, My schedule, their words in ten languages, the twelve demos and two bench pages added
+   about 1,008 KB of WebAssembly. 986 KB after 0.8.0 part 2 (1,009,863 bytes against a 992 KB budget: the calendar is not in the performance
    demo; the timeline's hooks for it, a scroll report and a shared reassign, cost 32 bytes). The gallery is 3,336,896
    bytes (3,259 KB) against 3,292 KB with the 108 demos. 986 KB after 0.7.0 part 3 (1,009,831 bytes against a 992 KB budget, 1,015,808 bytes: the three new
    assemblies are not in the performance demo, and putting every word in `TimelineLocale.Words`, with English as one
@@ -1178,6 +1293,15 @@ with every event on its calendar after each edit, the header's 23- and 25-hour d
 middle and a second zone's row, and a local schedule untouched; and every shipped language complete with its
 placeholders, no English left in another language, a host's word used in the messages, the header and texts in the
 language, the first day and the 12-hour clock, and `SetLocale` keeping the middle.
+
+Since 0.9.0: each assistant question against a brute-force answer on random schedules (events by every filter, free
+time that never overlaps work and keeps to each person's calendar, load, conflicts, the critical path, what changed);
+300 random proposals each equal to the same edit made on a copy, with Accept then Undo back to the exact original;
+every tool's schema validating its own sample input and bad input answering structured errors; `QuickAsk` on a table
+of 46 phrasings; and for My schedule, the agenda, the free time, the week's load and next up against a brute force on
+random rotas with the clock on a Saturday, a Sunday and a Monday, the changed-since marks through a cache, progress
+refused by the flags, `CanEdit` and read-only, each hook's arguments, `SourceLoader.Show` and `Ics.ExportPerson`; and
+every shipped language carrying the assistant's 76 words and My schedule's 59, with no English left.
 
 ## Releasing
 
