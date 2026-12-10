@@ -6,7 +6,7 @@
 //
 // Each query (find by text, late, free time for three people, load, conflicts, the critical path, what changed, explain)
 // is run once to warm up and then three times, timed inside WebAssembly; the best of the three must be under 16 ms. A
-// levelling proposal over the first 120 rows and three weeks (hundreds of events) is proposed, previewed as ghosts and
+// levelling proposal over the first 140 rows and three weeks (hundreds of events) is proposed, previewed as ghosts and
 // accepted, with every frame timed from the click on (the click's own frame of work included): none may be over 33 ms.
 // Then Undo puts every event back. On a Pixel 7 the same preview and accept by touch.
 // Headless Chromium in a container is slower than a laptop: run a failing check again on its own before concluding. CI
@@ -113,8 +113,8 @@ const watch = (page) => {
   lines.push(`  accept: ${ms(accepted?.ms ?? NaN)} ms; “${after.status.slice(0, 90)}”`);
   await result(page, 'undo'); await frame(page);
   const undone = await page.evaluate(() => [...document.querySelectorAll('.g-box .bar')].slice(0, 400).map((b) => b.dataset.id + '@' + b.style.left).join('|'));
-  check(proposed?.count >= 300 && ghosts > 0 && inTime(prop.over33 === 0, `preview: ${prop.over33} frames over 33 ms`),
-    `a levelling proposal touching ${proposed?.count} events (300 or more) is previewed with ${ghosts} ghosts; ${prop.over33} of ${prop.n} frames from the click on over 33 ms (max ${ms(prop.max)})`);
+  check(proposed?.count >= 500 && ghosts > 0 && inTime(prop.over33 === 0, `preview: ${prop.over33} frames over 33 ms`),
+    `a levelling proposal touching ${proposed?.count} events (500 or more) is previewed with ${ghosts} ghosts; ${prop.over33} of ${prop.n} frames from the click on over 33 ms (max ${ms(prop.max)})`);
   check(accepted?.count === proposed?.count && after.ghosts === 0 && inTime(acc.over33 === 0, `accept: ${acc.over33} frames over 33 ms`),
     `accepting it applies all ${accepted?.count} changes and clears the ghosts; ${acc.over33} of ${acc.n} frames from the click on over 33 ms (max ${ms(acc.max)})`);
   check(undone === before, `one Undo puts the bars on screen back where they were`);

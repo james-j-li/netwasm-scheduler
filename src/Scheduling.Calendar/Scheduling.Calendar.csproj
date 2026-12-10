@@ -23,6 +23,8 @@
     <InternalsVisibleTo Include="Scheduling.Export" />
     <!-- 0.9.0: the assistant accepts a proposal through the timeline's edit path (animated) and finds the calendar's element. -->
     <InternalsVisibleTo Include="Scheduling.Assistant" />
+    <!-- 0.9.0: My schedule sets progress through the timeline's edit path (flags, CanEdit) and reads the calendar's day index. -->
+    <InternalsVisibleTo Include="Scheduling.MySchedule" />
   </ItemGroup>
   <ItemGroup>
     <NwUiAsset Include="calendar.mjs" Module="calendar" />

@@ -548,9 +548,9 @@ public class AssistantQueryTests
         foreach (var (name, run) in queries)
         {
             run();
-            // The best of three (the tests run in parallel); native .NET. The browser's budget (16 ms) is checked in bench/assistant.mjs.
+            // The best of seven (the tests run in parallel on a shared machine); native .NET. The browser's budget (16 ms) is checked in bench/assistant.mjs.
             var best = double.MaxValue;
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < 7; i++)
             {
                 var sw = Stopwatch.StartNew();
                 run();

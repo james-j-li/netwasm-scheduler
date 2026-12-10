@@ -262,9 +262,9 @@ public class AssistantProposalTests
         var s = DemoProject.Create(1000, 20);
         var a = new ScheduleAssistant(s, new AssistantOptions { Now = () => s.ProjectStart });
         var before = State(s);
-        var p = a.ProposeLevel(s.ProjectStart, s.ProjectStart.AddDays(21), Enumerable.Range(0, 120).ToArray());
+        var p = a.ProposeLevel(s.ProjectStart, s.ProjectStart.AddDays(21), Enumerable.Range(0, 140).ToArray());
         Assert.False(p.Refused, p.Reason);
-        Assert.InRange(p.Changes.Count, 300, 2000);
+        Assert.InRange(p.Changes.Count, 500, 2000);
         Assert.Equal(before, State(s));      // nothing changed yet
         Assert.True(a.Accept(p));
         Assert.NotEqual(before, State(s));

@@ -1,0 +1,28 @@
+<Project Sdk="NetWasm.Sdk">
+  <!--
+    0.9.0: one person's own schedule on a phone: today (the next thing up, an agenda with the free time between, tomorrow's
+    start), a week strip and a month of dots, what changed since they last looked, and what they may do about their own work
+    (start it, finish it, a note, ask to swap it, ask for time off), each through a hook the host answers. It references
+    neither Scheduling.Sources nor Scheduling.Ics: a host loads days through OnRangeNeeded and writes a person's file with
+    Ics.ExportPerson. Its own assembly,
+    so an app without it pays nothing for it; it shows the shared model, so the planner's edits and theirs are one history.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Scheduling.MySchedule</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageId>NetWasmScheduler.MySchedule</PackageId>
+    <Description>A person's own schedule on a phone for NetWasmScheduler: today, a week strip and a month, what changed since they looked, and progress, notes, swaps and time off through the host's hooks.</Description>
+    <PackageTags>netwasm;netwasm-ui;scheduler;employee;my-schedule;mobile</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
+    <ProjectReference Include="../Scheduling.Calendar/Scheduling.Calendar.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <NwUiAsset Include="myschedule.mjs" Module="myschedule" />
+    <NwUiAsset Include="wwwroot/scheduler-my.css" />
+  </ItemGroup>
+</Project>

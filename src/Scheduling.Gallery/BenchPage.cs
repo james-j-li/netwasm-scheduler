@@ -279,7 +279,7 @@ internal static class BenchPage
     // 0.9.0: ?bench=assistant&resources=1000&events=20: the assistant over DemoProject's schedule (20,000 events), for
     // bench/assistant.mjs. A button per query (#q-find, #q-late, #q-free, #q-load, #q-conflicts, #q-critical, #q-changed,
     // #q-explain) runs it and writes "<name> <ms> ms <count>" into #bench-out, timed in WebAssembly; #propose-level proposes
-    // levelling the first &level=120 rows over three weeks and previews it as ghosts, #accept and #reject end it, #undo undoes.
+    // levelling the first &level=140 rows over three weeks and previews it as ghosts, #accept and #reject end it, #undo undoes.
     private static Node AssistantBench(string search)
     {
         var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
@@ -290,7 +290,7 @@ internal static class BenchPage
         var assistant = new Scheduling.Assistant.ScheduleAssistant(model);
         var revision = schedule.Revision;
         var output = new Signal<string>("");
-        var rows = Math.Clamp(Number(search, "level", 120), 1, resources);
+        var rows = Math.Clamp(Number(search, "level", 140), 1, resources);
         Scheduling.Assistant.Proposal? proposal = null;
         void Time(string name, Func<int> run)
         {
