@@ -2832,7 +2832,9 @@ await page.click('[data-demo-box] [data-my-action="next-week"]'); await settle()
 const mwD1 = await page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday').dataset.day);
 await page.waitForFunction(() => document.querySelectorAll('[data-demo-box] .my-chipday .my-load .on').length > 0, null, { timeout: 5000 }).catch(() => {});
 const mwLoaded = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .my-chipday .my-load .on').length);
+await page.click('[data-demo-box] .my-chipday:has(.my-load .on)'); await settle();
 await page.click('[data-demo-box] [data-my-view="day"]'); await settle();
+await page.waitForSelector('[data-demo-box] .cal-viewport .cal-ev', { timeout: 5000 }).catch(() => {});
 const mwCal = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-viewport .cal-ev').length);
 const [mwIcs] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('[data-control="download-the-week-ics"]')]);
 const mwIcsText = mwIcs ? await readFile(await mwIcs.path(), 'utf8') : '';
@@ -2918,7 +2920,10 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // switcher, and the ?bench=calendar page), plus 1%.
 // 0.8.0 part 2: 3,259 KB (108 demos: the list, year, days, weeks and resource views, sync with a timeline, print pages,
 // the drag between a calendar and a timeline, the eight new demos and the bench pages for them), plus 1%.
-const GALLERY_BUDGET_KB = 3292;
+// 0.9.0: 4,267 KB (120 demos: Scheduling.Assistant (queries, proposals with preview ghosts, the 19 tools and their own small
+// JSON) and Scheduling.MySchedule (today, week and month, actions, changes since, time off), their words in ten languages,
+// the twelve demos and the ?bench=assistant and ?bench=my pages), plus 1%. The performance demo references neither.
+const GALLERY_BUDGET_KB = 4310;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
   await page.goto(`${origin}/?resources=40&events=5`);

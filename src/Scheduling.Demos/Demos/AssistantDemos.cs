@@ -83,7 +83,7 @@ internal static class AssistantDemos
     {
         var now = NowOf(ctx);
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId, Now = () => now });
-        timeline.SetScale(5);
+        timeline.SetScale(6);
         return timeline;
     }
 
@@ -111,7 +111,7 @@ internal static class AssistantDemos
             return tools.LastResult!.Summary;                            // and the ids: tools.LastResult.EventIds
         }
         // </snippet>
-        timeline.SetScale(5); // snippet-hide
+        timeline.SetScale(6); // snippet-hide
         var p = ctx.Probe;
         var question = new Signal<string>("What is late");
         var said = new Signal<string>("");
@@ -275,7 +275,7 @@ internal static class AssistantDemos
         // problems.Conflicts[0].Reason: "“Design review” and “Client call” overlap on Ana"
         // </snippet>
         _ = (load, problems);
-        timeline.SetScale(5);
+        timeline.SetScale(6);
         timeline.ShowAllHistograms(true);
         var p = ctx.Probe;
         var weeks = new Signal<int>(1);
@@ -332,7 +332,7 @@ internal static class AssistantDemos
             Limit = 8,
         });
         // </snippet>
-        timeline.SetScale(5);
+        timeline.SetScale(6);
         var p = ctx.Probe;
         var picked = new Signal<string>("");
         DemoToggle Person(string name, int bit) => new(name, () => (people.Value & bit) != 0, on =>
@@ -380,7 +380,7 @@ internal static class AssistantDemos
         Explanation? Why() => timeline.Selected.Value is int id ? assistant.Explain(id) : null;
         // Why()?.Summary: "“Testing” runs from Tue 10:00 to Thu 12:00. It waits for “Build” (finish to start)."
         // </snippet>
-        timeline.SetScale(5);
+        timeline.SetScale(6);
         var p = ctx.Probe;
         var seen = new HashSet<int>();
         _ = new Effect(() =>
@@ -433,7 +433,7 @@ internal static class AssistantDemos
         }
         // Accept: ProposalPreview.Current.Accept() (one undo step, labelled with the proposal); Reject: .Reject().
         // </snippet>
-        timeline.SetScale(5);
+        timeline.SetScale(6);
         var open = () => { _ = ProposalPreview.Changed.Value; return ProposalPreview.Current is not null; };
         return new DemoInstance(schedule, timeline)
         {
@@ -483,7 +483,7 @@ internal static class AssistantDemos
         // and each call it makes back to: tools.Invoke(name, jsonArguments) -> JSON for the model
         // </snippet>
         _ = definitions;
-        timeline.SetScale(5);
+        timeline.SetScale(6);
         var name = new Signal<string>("find_events");
         var input = new Signal<string>(tools.Describe()[0].SampleInput);
         var output = new Signal<string>("");
