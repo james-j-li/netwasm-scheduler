@@ -714,4 +714,133 @@ public class CalendarViewsTests
         Assert.Equal(15, hw.Layout.Value.Cells.Count);
         Assert.Equal("15 March to 4 April 2027", hw.Title);
     }
+
+    // ---- the calendar and the timeline in step ------------------------------------------------------------------------
+
+    // The browser's part: a scroll asked for is reported back, as many times as it takes to settle (once here).
+    private static int Settle(TimelineModel t, double width)
+    {
+        var asked = 0;
+        while (TimelineJs.ScrollTos > 0 && asked < 10)
+        {
+            TimelineJs.ScrollTos = 0;
+            asked++;
+            t.OnScroll(Math.Max(0, TimelineJs.LastScrollTo), 0, width, 600);
+        }
+
+        return asked;
+    }
+
+    [Fact]
+    public void A_synced_calendar_and_timeline_follow_each_other_without_a_loop()
+    {
+        var s = Rooms(3, 3, 60, assignments: false);
+        var t = new TimelineModel(s);
+        const double width = 1400;
+        t.OnScroll(0, 0, width, 600);
+        var c = new CalendarModel(t, new CalendarOptions { View = CalendarViewKind.Week, Date = new DateTime(2027, 4, 14) });
+        c.Command("size:1000:700");
+        TimelineJs.ScrollTos = 0;
+        DateTime Centre() => c.Shown(t.CentreTime!.Value).Date;
+        bool Holds()
+        {
+            var (a, b) = c.PeekRange();
+            return Centre() >= a && Centre() < b;
+        }
+
+        using (c.Sync(t))
+        {
+            // At the start the timeline goes to the calendar's week (once), and that is all.
+            Assert.Equal(1, Settle(t, width));
+            Assert.Equal(new DateTime(2027, 4, 14), c.Date.Peek());
+            Assert.True(Holds());
+
+            var rnd = new Random(12);
+            var views = new[] { CalendarViewKind.Week, CalendarViewKind.Day, CalendarViewKind.Month, CalendarViewKind.Days, CalendarViewKind.List, CalendarViewKind.Weeks };
+            for (var k = 0; k < 300; k++)
+            {
+                var date = c.Date.Peek();
+                switch (rnd.Next(6))
+                {
+                    case 0:
+                        // The timeline scrolled by hand: the calendar follows, and asks nothing of the timeline back.
+                        var x = t.X(t.CentreTime!.Value) - (width - t.GridWidth.Peek()) / 2 + rnd.Next(-3000, 3000);
+                        t.OnScroll(Math.Max(0, x), 0, width, 600);
+                        Assert.Equal(0, TimelineJs.ScrollTos);
+                        break;
+                    case 1:
+                        c.Next();
+                        Assert.InRange(Settle(t, width), 0, 1);
+                        Assert.NotEqual(date, c.Date.Peek());
+                        break;
+                    case 2:
+                        c.Previous();
+                        Assert.InRange(Settle(t, width), 0, 1);
+                        break;
+                    case 3:
+                        c.SetView(views[rnd.Next(views.Length)]);
+                        Assert.InRange(Settle(t, width), 0, 1);
+                        break;
+                    case 4:
+                        c.GoTo(new DateTime(2027, 1, 1).AddDays(rnd.Next(0, 300)));
+                        Assert.InRange(Settle(t, width), 0, 1);
+                        break;
+                    default:
+                        // A zoom: the scale changes under the same left edge.
+                        t.SetScale(rnd.Next(2) == 0 ? 6 : 40);
+                        t.OnScroll(Math.Max(0, t.X(t.CentreTime!.Value) - (width - t.GridWidth.Peek()) / 2), 0, width, 600);
+                        Assert.InRange(Settle(t, width), 0, 1);
+                        break;
+                }
+
+                Assert.True(Holds(), $"step {k}: the timeline's middle {Centre():d} is in the calendar's {c.PeekRange()}");
+            }
+        }
+
+        // Stopped: neither follows.
+        var before = c.Date.Peek();
+        t.OnScroll(t.X(t.CentreTime!.Value) + 20000, 0, width, 600);
+        Assert.Equal(before, c.Date.Peek());
+        c.Next();
+        Assert.Equal(0, TimelineJs.ScrollTos);
+
+        // One way only.
+        using (c.Sync(t, new CalendarSync { TimelineFollows = false }))
+        {
+            Assert.True(Holds());
+            c.Next();
+            c.Next();
+            Assert.Equal(0, TimelineJs.ScrollTos);
+            Assert.False(Holds());
+        }
+
+        using (c.Sync(t, new CalendarSync { CalendarFollows = false }))
+        {
+            Settle(t, width);
+            var at = c.Date.Peek();
+            t.OnScroll(t.X(t.CentreTime!.Value) + 20000, 0, width, 600);
+            Assert.Equal(at, c.Date.Peek());
+        }
+    }
+
+    [Fact]
+    public void A_sync_made_before_either_is_on_screen_places_the_timeline_at_the_calendars_week()
+    {
+        // As a page builds them: the calendar has not reported its range, and the timeline's first report has no width.
+        var s = Rooms(3, 3, 60, assignments: false);
+        var t = new TimelineModel(s);
+        var c = new CalendarModel(t, new CalendarOptions { View = CalendarViewKind.Week, Date = new DateTime(2027, 4, 14) });
+        using var sync = c.Sync(t);
+        TimelineJs.ScrollTos = 0;
+        t.OnScroll(0, 0, 0, 0);
+        Assert.Equal(0, TimelineJs.ScrollTos);
+        Assert.Equal(new DateTime(2027, 4, 14), c.Date.Peek());
+
+        // With its width: the timeline goes to the calendar's week, and the calendar stays.
+        t.OnScroll(0, 0, 1400, 600);
+        Assert.Equal(1, Settle(t, 1400));
+        Assert.Equal(new DateTime(2027, 4, 14), c.Date.Peek());
+        var centre = c.Shown(t.CentreTime!.Value).Date;
+        Assert.InRange(centre, new DateTime(2027, 4, 12), new DateTime(2027, 4, 18));
+    }
 }

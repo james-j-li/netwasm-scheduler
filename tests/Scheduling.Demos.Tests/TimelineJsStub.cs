@@ -26,7 +26,15 @@ internal static class TimelineJs
     public static void MinimapSet(double[] density, double axisHours, double nowHours, double endHours, double[] ranges) { }
     public static void SummarySet(double[] cells, int hours) { }
     public static void HistogramSet(double[] strips) { }
-    public static void ScrollTo(double left, double top, bool smooth) { }
+    public static void ScrollTo(double left, double top, bool smooth)
+    {
+        ScrollTos++;
+        LastScrollTo = left;
+    }
+
+    // 0.8.0 part 2: the scrolls asked for (CalendarModel.Sync's tests play the browser: they report the scroll back).
+    public static int ScrollTos;
+    public static double LastScrollTo;
     public static void Detach() { }
     public static void ScrollToLeft(double left) => LastScrollLeft = left;
 

@@ -135,6 +135,14 @@ internal static class CalendarViewDemos
             new DemoStep("Drag an event to another day: it keeps its time", (m, p) => p.Moved > 0 || Cal(m)?.PhoneDay.Value is not null) { Touch = "Tap a day: its events are listed under the weeks" },
             new DemoStep("Drag across empty days to add an event over them", (m, p) => p.EventsAdded > 0) { Touch = "Hold an empty day until it is marked, then drag across days" })
         { Height = 520 },
+
+        new("calendar-sync", DemoCatalog.Calendars, "Calendar follows the timeline",
+            "CalendarModel.Sync keeps a calendar and a timeline on the same dates: scroll the timeline past the calendar's days and the calendar goes with it; go to other days in the calendar and the timeline scrolls there.",
+            Synced,
+            new DemoStep("Scroll the timeline on past these days: the calendar follows", (m, p) => p.Count("next") > 0) { Touch = "Swipe the timeline to the left past these days: the calendar follows" },
+            new DemoStep("Go back to last week with ‹ in the calendar: the timeline follows", (m, p) => p.Count("back") > 0) { Touch = "Tap ‹ in the calendar until last week shows: the timeline follows" })
+        { Height = 560 },
+
     ];
 
     // The calendar of a demo's timeline, for the steps (a step reads the timeline).
@@ -635,6 +643,43 @@ internal static class CalendarViewDemos
             Calendars = [calendar],
             CalendarWithTimeline = true,
             Notes = () => timeline.LastAction.Value,
+            Controls = [.. Kit.UndoRedo(timeline)],
+        };
+    }
+
+    // ---- in step with the timeline ------------------------------------------------------------------------------------
+
+    private static DemoInstance Synced(DemoContext ctx)
+    {
+        var schedule = Office(ctx, ["Ana", "Ben", "Chen"], weeks: 3, firstWeek: -3);
+        schedule.ScheduleAll();
+        var monday = ThisMonday(ctx);
+        var probe = ctx.Probe;
+
+        // <snippet calendar-sync>
+        var timeline = ctx.Model(schedule, new TimelineOptions
+        {
+            ColourOf = e => e.ResourceId,
+            // The second step: the timeline's middle is back before this week.                // snippet-hide
+            OnVisibleRangeChanged = r => { if (r.Start + (r.End - r.Start) / 2 < monday) probe.Mark("back"); }, // snippet-hide
+        });
+        var calendar = new CalendarModel(timeline, Watch(ctx, new CalendarOptions                 // snippet-hide
+        {                                                                                         // snippet-hide
+            View = CalendarViewKind.Week, Date = ctx.Today, ScrollToHour = 8,                     // snippet-hide
+        }));                                                                                      // snippet-hide
+        // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { View = CalendarViewKind.Week });
+        var sync = calendar.Sync(timeline);  // both ways; new CalendarSync { TimelineFollows = false } for one
+        // Dispose sync to let them go their own ways again.
+        // </snippet>
+        timeline.SetScale(6);
+        Keep(calendar);
+        _ = sync;
+
+        return new DemoInstance(schedule, timeline)
+        {
+            Calendars = [calendar],
+            CalendarWithTimeline = true,
+            Notes = () => calendar.Title,
             Controls = [.. Kit.UndoRedo(timeline)],
         };
     }

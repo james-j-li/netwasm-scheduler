@@ -230,7 +230,7 @@ if (process.env.PHONE) {
         const v = document.querySelector('[data-demo-box] .tl-viewport, [data-demo-box] .cal-viewport');
         if (!v) return null;
         const r = v.getBoundingClientRect();
-        return { left: r.left, right: r.right, height: r.height, bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .cal-dot').length };
+        return { left: r.left, right: r.right, height: r.height, bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .cal-dot, [data-demo-box] .cal-lrow, [data-demo-box] .cal-yday').length };
       });
       const what = [];
       if (errors.length) what.push(`errors: ${errors.join(' | ')}`);
@@ -952,6 +952,23 @@ if (process.env.PHONE) {
     const wpWide = await page.evaluate(() => document.documentElement.scrollWidth);
     check(wpT0 !== wpT1 && wpNext && !!wpDay && wpListed && !!wpEmpty && await tick(3) && wpWide <= width,
       `${tag} Calendar (calendar-weeks): a swipe goes from “${wpT0}” to “${wpT1}”, a tap lists a day, a held drag across two empty days adds an event; each ticks its step`);
+    // 0.8.0 part 2: Sync: a swipe on the timeline moves the calendar on, taps on ‹ in the calendar scroll the timeline back.
+    await open('calendar-sync');
+    await page.evaluate(() => document.querySelector('[data-demo-box2]').scrollIntoView({ block: 'center' }));
+    await wait(600);
+    const syL = () => page.evaluate(() => document.querySelector('[data-demo-box2] .tl-viewport')?.scrollLeft);
+    const syDone = (n) => page.evaluate((n) => document.querySelector(`.g-step[data-step="${n}"]`)?.classList.contains('done'), n);
+    const syT0 = await calTitle();
+    const syVp = await page.evaluate(() => { const r = document.querySelector('[data-demo-box2] .tl-viewport').getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.85), y: Math.round(r.top + Math.min(r.height / 2, 70)), l: Math.round(r.left + r.width * 0.15) }; });
+    for (let i = 0; i < 4 && !(await syDone(1)); i++) { await drag(syVp, { x: syVp.l, y: syVp.y }); await wait(500); }
+    const syNext = await tick(1);
+    const syT1 = await calTitle(), syL1 = await syL();
+    for (let i = 0; i < 6 && !(await syDone(2)); i++) { const p = await at('.g-cal-prev'); if (p) await tap(p); await wait(400); }
+    const syBack = await tick(2);
+    const syT2 = await calTitle(), syL2 = await syL();
+    const syWide = await page.evaluate(() => document.documentElement.scrollWidth);
+    check(syT1 !== syT0 && syNext && syBack && syL2 < syL1 && syWide <= width,
+      `${tag} Calendar (calendar-sync): a swipe on the timeline takes the calendar from “${syT0}” to “${syT1}”, taps on ‹ take it to “${syT2}” and the timeline back (${syL1} to ${syL2} px); each ticks its step`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1023,7 +1040,7 @@ for (const { id } of catalog) {
     return {
       title: document.title,
       h1: document.querySelector('.g-demo h1')?.textContent ?? '',
-      bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev').length,
+      bars: document.querySelectorAll('[data-demo-box] .bar, [data-demo-box] .cal-ev, [data-demo-box] .cal-lrow, [data-demo-box] .cal-yday').length,
       box: !!document.querySelector('[data-demo-box]'),
       controls: document.querySelectorAll('.g-demo [data-control]').length,
       expected: Number(pageEl?.getAttribute('data-controls') ?? -1),
@@ -2335,7 +2352,8 @@ check(ctSel && !!ctBar && ctMoved && ctTop1 !== ctTop0 && ctUndo && Math.abs(ctT
 // ---- 0.8.0 part 2 ----
 // Agenda list: a click selects a row (whatever the day: the first row on screen), the keyboard walks on, › and Month.
 await open('calendar-list');
-const liRow = await page.evaluate(() => { const r = [...document.querySelectorAll('[data-demo-box] .cal-lrow')].find((x) => { const b = x.getBoundingClientRect(); return b.top > 0 && b.bottom < innerHeight; }); if (!r) return null; r.scrollIntoView({ block: 'nearest' }); const b = r.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+// A row whose middle is its own (not under the page's bar or a sticky day heading).
+const liRow = await page.evaluate(() => { document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' }); const r = [...document.querySelectorAll('[data-demo-box] .cal-lrow')].find((x) => { const b = x.getBoundingClientRect(); return b.top > 0 && b.bottom < innerHeight && x.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }); if (!r) return null; const b = r.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
 if (liRow) await page.mouse.click(liRow.x, liRow.y);
 const liSel = await tick(1) && await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-lrow.selected[aria-selected="true"]').length >= 1);
 await page.keyboard.press('ArrowDown');
@@ -2448,6 +2466,25 @@ const gwEmpty = await page.evaluate(() => {
 if (gwEmpty) await calDrag(gwEmpty, { x: gwEmpty.x2, y: gwEmpty.y });
 check(gwCells.n === 14 && gwCells.quiet === 0 && gwCells.rows === 2 && gwNext && gwT0 !== gwT1 && !!gwItem && gwMoved && !!gwEmpty && await tick(3),
   `Calendar (calendar-weeks): ${gwCells.rows} weeks of ${gwCells.n} days (none quiet), › goes from “${gwT0}” to “${gwT1}”, a drag moves an item a day, a drag across two empty days adds an event; each ticks its step`);
+// 0.8.0 part 2: Sync: the wheel scrolls the timeline on and the calendar follows; ‹ in the calendar scrolls the timeline back.
+await open('calendar-sync');
+await page.evaluate(() => document.querySelector('[data-demo-box2]').scrollIntoView({ block: 'center' }));
+await page.waitForTimeout(600);
+const syL = () => page.evaluate(() => document.querySelector('[data-demo-box2] .tl-viewport')?.scrollLeft);
+const syDone = (n) => page.evaluate((n) => document.querySelector(`.g-step[data-step="${n}"]`)?.classList.contains('done'), n);
+const syT0 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent), syL0 = await syL();
+const syVp = await page.evaluate(() => { const r = document.querySelector('[data-demo-box2] .tl-viewport').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(r.height / 2, 60)) }; });
+await page.mouse.move(syVp.x, syVp.y);
+for (let i = 0; i < 12; i++) { await page.mouse.wheel(80, 0); await page.waitForTimeout(40); }
+await page.waitForTimeout(400); await settle();
+const syNext = await tick(1);
+const syT1 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent), syL1 = await syL();
+for (let i = 0; i < 8 && !(await syDone(2)); i++) { await page.click('[data-demo-box] .g-cal-prev, .g-cal-prev'); await page.waitForTimeout(300); }
+await settle();
+const syBack = await tick(2);
+const syT2 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent), syL2 = await syL();
+check(syT0 !== syT1 && syNext && syBack && syL1 > syL0 && syL2 < syL1,
+  `Calendar (calendar-sync): the timeline opens on the calendar's days (${syL0} px), a wheel on it takes the calendar from “${syT0}” to “${syT1}”, ‹ takes it to “${syT2}” and the timeline back (${syL1} to ${syL2} px); each ticks its step`);
 check(errors.length === 0, `the calendar demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------
