@@ -834,6 +834,19 @@ if (process.env.PHONE) {
     if (ctEv) await tap(ctEv);
     const ctSel = await tick(1);
     check(ctStack && !!ctEv && ctSel, `${tag} Calendar (calendar-and-timeline): the calendar and the timeline stack, a tap in the calendar selects in both`);
+    // 0.8.0 part 2: the agenda list by touch: 44 px rows or more, a tap selects, a swipe changes the week.
+    await open('calendar-list');
+    const lpRow = await calMid('.cal-lrow');
+    const lpH = await page.evaluate(() => Math.round(document.querySelector('[data-demo-box] .cal-lrow')?.getBoundingClientRect().height ?? 0));
+    if (lpRow) await tap(lpRow);
+    const lpSel = await tick(1);
+    const lpT0 = await calTitle();
+    const lpY = await page.evaluate(() => { const r = document.querySelector('[data-demo-box] .cal-list-scroll').getBoundingClientRect(); return Math.round(Math.max(r.top, 0) + Math.min(r.height, innerHeight - Math.max(r.top, 0)) / 2); });
+    await drag({ x: width - 30, y: lpY }, { x: 40, y: lpY });
+    await wait(400);
+    const lpT1 = await calTitle();
+    const lpNext = await tick(2);
+    check(!!lpRow && lpH >= 44 && lpSel && lpT0 !== lpT1 && lpNext, `${tag} Calendar (calendar-list): rows ${lpH} px high, a tap selects, a swipe goes on (“${lpT0}” to “${lpT1}”); each ticks its step`);
     check(errors.length === 0, `${tag} the played steps raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -2214,6 +2227,24 @@ await page.click('[data-control="undo"]', { timeout: 3000 }).catch(() => {});
 const ctUndo = await tick(3);
 const ctTop2 = (await calEv(ctName))?.top;
 check(ctSel && !!ctBar && ctMoved && ctTop1 !== ctTop0 && ctUndo && Math.abs(ctTop2 - ctTop0) < 2, `Calendar (calendar-and-timeline): a click on ${ctName} in the calendar selects the bar, a drag of the bar moves the block (${ctTop0?.toFixed(0)} to ${ctTop1?.toFixed(0)} px), Undo puts it back (${[ctSel, !!ctBar, ctMoved, ctUndo, ctTop2?.toFixed(0)]})`);
+// ---- 0.8.0 part 2 ----
+// Agenda list: a click selects a row (whatever the day: the first row on screen), the keyboard walks on, › and Month.
+await open('calendar-list');
+const liRow = await page.evaluate(() => { const r = [...document.querySelectorAll('[data-demo-box] .cal-lrow')].find((x) => { const b = x.getBoundingClientRect(); return b.top > 0 && b.bottom < innerHeight; }); if (!r) return null; r.scrollIntoView({ block: 'nearest' }); const b = r.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+if (liRow) await page.mouse.click(liRow.x, liRow.y);
+const liSel = await tick(1) && await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-lrow.selected[aria-selected="true"]').length >= 1);
+await page.keyboard.press('ArrowDown');
+const liActive = await page.evaluate(() => document.querySelector('[data-demo-box] .cal-list').getAttribute('aria-activedescendant'));
+const liHeads = await page.evaluate(() => document.querySelectorAll('[data-demo-box] .cal-lhead').length);
+const liT0 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+await page.click('.g-cal-next');
+const liNext = await tick(2);
+const liT1 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+await page.click('[data-control="span"] [data-option="Month"]');
+const liMonth = await tick(3);
+const liT2 = await page.evaluate(() => document.querySelector('.g-cal-title').textContent);
+check(!!liRow && liSel && !!liActive && liHeads > 2 && liNext && liT0 !== liT1 && liMonth && !/ to /.test(liT2),
+  `Calendar (calendar-list): ${liHeads} day headings, a click selects a row, ↓ moves on (${liActive}), › goes from “${liT0}” to “${liT1}”, Month shows “${liT2}”; each ticks its step`);
 check(errors.length === 0, `the calendar demos raise no errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 // ---- the gallery's own download, and the performance demo's links -------------------------------------

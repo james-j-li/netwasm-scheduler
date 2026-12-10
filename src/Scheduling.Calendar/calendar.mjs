@@ -48,7 +48,8 @@ export function attach(root, send) {
   on(root, "click", (e) => click(st, e));
   on(root, "pointerover", (e) => hoverIn(st, e));
   // Once something is lifted, a finger moving must not scroll the page.
-  on(root, "touchmove", (e) => { if (st.drag?.lifted || st.swipe?.on) e.preventDefault(); }, { passive: false });
+  // (Not while a fling of the list or the grid is still scrolling: that touchmove cannot be cancelled.)
+  on(root, "touchmove", (e) => { if ((st.drag?.lifted || st.swipe?.on) && e.cancelable) e.preventDefault(); }, { passive: false });
   on(window, "keydown", (e) => { if (e.key === "Escape" && st.drag) { e.preventDefault(); cancel(st); } }, true);
   // 0.8.0 part 2: the list draws the rows near the screen; C# hears when its scroll crosses a chunk (data-chunk px).
   st.chunk = 0;

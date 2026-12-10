@@ -78,8 +78,12 @@ const watch = (page) => {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 };
 
+// ONLY=month,week,list,... runs those parts alone (while working on one).
+const only = process.env.ONLY?.split(',');
+const part = (name) => !only || only.includes(name);
+
 // ---- the month: 20,000 events ----------------------------------------------------------------------------
-{
+if (part('month')) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   watch(page);
   const t0 = Date.now();
@@ -128,7 +132,7 @@ const watch = (page) => {
 }
 
 // ---- the week: 2,000 events -------------------------------------------------------------------------------
-{
+if (part('week')) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   watch(page);
   const t0 = Date.now();
@@ -211,8 +215,48 @@ const watch = (page) => {
   await page.close();
 }
 
+// ---- 0.8.0 part 2: the list, 20,000 events in a month ------------------------------------------------------------
+if (part('list')) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  watch(page);
+  const t0 = Date.now();
+  await page.goto(`${base}?bench=calendar&view=list&events=20000`);
+  await page.waitForSelector('.cal-list .cal-lrow', { timeout: 120000 });
+  const loadMs = Date.now() - t0;
+  const l0 = await page.evaluate(() => ({ rows: document.querySelectorAll('.cal-lrow').length, days: document.querySelectorAll('.cal-lday').length, height: document.querySelector('.cal-list').offsetHeight, title: document.querySelector('#cal-title').textContent }));
+  lines.push(`list, 20,000 events in ${l0.title}: loaded in ${loadMs} ms; ${l0.days} days, ${l0.rows} rows drawn of a list ${l0.height} px high`);
+  // Top to bottom in 500 frames (about 1,600 px a frame), then a look at what is drawn at the bottom.
+  let seen = { most: 0, end: 0, last: '', head: '' };
+  const scroll = row('list: top to bottom (20,000 rows)', stats(await record(page, async () => { seen = await page.evaluate(async () => {
+    const sc = document.querySelector('.cal-list-scroll');
+    sc.scrollTop = 0;
+    let most = 0;
+    const step = Math.ceil((sc.scrollHeight - sc.clientHeight) / 500);
+    for (let i = 0; i < 500; i++) { await new Promise((r) => requestAnimationFrame(r)); sc.scrollTop += step; most = Math.max(most, document.querySelectorAll('.cal-lrow').length); }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const rows = [...document.querySelectorAll('.cal-lrow')].filter((r) => { const b = r.getBoundingClientRect(), s = sc.getBoundingClientRect(); return b.top >= s.top && b.bottom <= s.bottom; });
+    const heads = [...document.querySelectorAll('.cal-lhead')].filter((h) => { const b = h.getBoundingClientRect(), s = sc.getBoundingClientRect(); return b.top >= s.top - 1 && b.top < s.top + 2; });
+    return { most, end: sc.scrollTop + sc.clientHeight - sc.scrollHeight, last: rows.length, head: heads[0]?.textContent ?? '' };
+  }); })));
+  check(inTime(scroll) && seen.most < 200 && seen.last > 10 && Math.abs(seen.end) < 2 && seen.head.length > 0,
+    `list: scrolling 20,000 rows top to bottom paints every frame in time (${scroll.over33} of ${scroll.n} over 33 ms, max ${ms(scroll.max)}; at most ${seen.most} rows drawn, ${seen.last} on screen at the bottom under “${seen.head}”)`);
+  // A click selects a row; the arrows walk on; › shows the next month.
+  const r1 = await page.evaluate(() => { const r = [...document.querySelectorAll('.cal-lrow')].find((x) => x.getBoundingClientRect().top > 200); const b = r.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), id: r.dataset.id }; });
+  await page.mouse.click(r1.x, r1.y);
+  await frame(page);
+  await page.keyboard.press('ArrowDown');
+  await frame(page);
+  const sel = await page.evaluate(() => ({ n: document.querySelectorAll('.cal-lrow.selected').length, active: document.querySelector('.cal-list').getAttribute('aria-activedescendant') }));
+  const t1 = await page.evaluate(() => document.querySelector('#cal-title').textContent);
+  await page.click('#cal-next');
+  await frame(page);
+  const t2 = await page.evaluate(() => document.querySelector('#cal-title').textContent);
+  check(sel.n >= 1 && !!sel.active && t1 !== t2, `list: a click selects a row, ↓ moves on (${sel.active}), › goes from ${t1} to ${t2}`);
+  await page.close();
+}
+
 // ---- a Pixel 7, by touch ---------------------------------------------------------------------------------------
-{
+if (part('pixel')) {
   const device = devices['Pixel 7'];
   const context = await browser.newContext({ ...device });
   const page = await context.newPage();
@@ -290,6 +334,25 @@ const watch = (page) => {
   const sheet = await page.evaluate(() => { const s = document.querySelector('.cal-pop.cal-sheet'); if (!s) return null; const r = s.getBoundingClientRect(); const i = s.querySelector('.cal-pop-item')?.getBoundingClientRect(); return { bottom: Math.round(r.bottom), item: i ? Math.round(i.height) : 0, items: s.querySelectorAll('.cal-pop-item').length }; });
   check(!!more && !!sheet && sheet.items > 2 && sheet.item >= 44 && Math.abs(sheet.bottom - (await page.evaluate(() => document.querySelector('.cal-viewport').getBoundingClientRect().bottom))) < 2,
     `Pixel 7: a tap on “+n more” opens a bottom panel of ${sheet?.items} events, ${sheet?.item} px rows`);
+  // 0.8.0 part 2: the list by touch: full-width rows of 44 px or more, a swipe up scrolls, a swipe sideways changes the month.
+  await page.goto(`${base}?bench=calendar&view=list&events=4000`);
+  await page.waitForSelector('.cal-list .cal-lrow', { timeout: 120000 });
+  const lp0 = await page.evaluate(() => { const r = document.querySelector('.cal-lrow').getBoundingClientRect(), l = document.querySelector('.cal-list').getBoundingClientRect(); return { h: Math.round(r.height), full: Math.abs(r.width - l.width) < 2, title: document.querySelector('#cal-title').textContent, wide: document.documentElement.scrollWidth, top: document.querySelector('.cal-list-scroll').scrollTop }; });
+  const listY = await page.evaluate(() => { const r = document.querySelector('.cal-list-scroll').getBoundingClientRect(); return Math.round(r.top + r.height / 2); });
+  await path({ x: 200, y: listY + 120 }, { x: 200, y: listY - 120 }, 12, 20);
+  await wait(1200); // the fling ends
+  const lpScrolled = await page.evaluate(() => document.querySelector('.cal-list-scroll').scrollTop);
+  let lp1 = '';
+  const lswipe = row('Pixel 7: a swipe on the list', stats(await record(page, async () => {
+    await path({ x: width - 30, y: listY }, { x: 40, y: listY }, 16, 20);
+    await wait(400);
+    lp1 = await page.evaluate(() => document.querySelector('#cal-title').textContent);
+  })));
+  const lrow = await page.evaluate(() => { const r = [...document.querySelectorAll('.cal-lrow')].find((x) => x.getBoundingClientRect().top > 200); if (!r) return null; const b = r.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+  if (lrow) await tap(lrow);
+  const lsel = await page.evaluate(() => document.querySelectorAll('.cal-lrow.selected').length);
+  check(lp0.h >= 44 && lp0.full && lp0.wide <= width && lpScrolled > lp0.top + 60 && lp1 !== lp0.title && lsel >= 1 && inTime(lswipe),
+    `Pixel 7: the list's rows are ${lp0.h} px and full width, a swipe up scrolls (${lp0.top} to ${lpScrolled} px), a swipe sideways goes from ${lp0.title} to ${lp1} (${lswipe.over33} of ${lswipe.n} over 33 ms), a tap selects (${lsel})`);
   await context.close();
 }
 
