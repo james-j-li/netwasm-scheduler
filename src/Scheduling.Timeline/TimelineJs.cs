@@ -141,8 +141,9 @@ internal static partial class TimelineJs
     [JSImport("scrollTo", Module)]
     public static partial void ScrollTo(double left, double top, bool smooth);
 
+    /// <summary>0.9.2: lets go of the timeline whose viewport has <c>data-tl</c> <paramref name="key"/> (not whichever is attached).</summary>
     [JSImport("detach", Module)]
-    public static partial void Detach();
+    public static partial void Detach(string key);
 
     [JSImport("scrollToLeft", Module)]
     public static partial void ScrollToLeft(double left);

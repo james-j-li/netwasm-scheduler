@@ -53,6 +53,11 @@ internal static class BenchPage
             return MyBench(search);
         }
 
+        if (name == "two")
+        {
+            return TwoTimelines();
+        }
+
         var resources = Math.Clamp(Number(search, "resources", 1000), 1, 5000);
         var perResource = Math.Clamp(Number(search, "events", 20), 1, 200);
         var today = TimelineModel.LocalNow().Date;
@@ -352,6 +357,24 @@ internal static class BenchPage
 
     // 0.9.0: ?bench=my&events=5000: My schedule for one person with &events= events (25 a day from 100 days back, so today
     // and the weeks around it are full), for bench/assistant.mjs: the agenda scrolled, the week strip swiped, by touch.
+    // 0.9.2: ?bench=two: two timelines on one page; "Remove the first" unmounts the first. The second must keep working (it was
+    // the one attached, and an unmount used to let go of whichever timeline was attached).
+    private static Node TwoTimelines()
+    {
+        var monday = TimelineModel.LocalNow().Date;
+        monday = monday.AddDays(-(((int)monday.DayOfWeek + 6) % 7)).AddHours(8);
+        var first = new TimelineModel(DemoProject.Create(8, 4, start: monday));
+        var second = new TimelineModel(DemoProject.Create(8, 4, start: monday));
+        var showFirst = new Signal<bool>(true);
+        GalleryJs.SetTitle("Bench: two timelines");
+        return Div(
+            Class("gallery"),
+            Button(Id("bench-drop-first"), OnClick(_ => showFirst.Value = false), "Remove the first"),
+            Html.When(() => showFirst.Value, () => Div(Class("g-box"), Attr("data-bench-first", ""), Style("height:320px"), new TimelineView(first).Render())),
+            Div(Class("g-box"), Attr("data-bench-second", ""), Style("height:320px"), new TimelineView(second).Render()),
+            P(Id("bench-status"), Text(() => second.Selected.Value is int id ? "selected " + TimeText.Int(id) : "none")));
+    }
+
     private static Node MyBench(string search)
     {
         var count = Math.Clamp(Number(search, "events", 5000), 1, 50000);

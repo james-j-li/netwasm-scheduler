@@ -202,7 +202,8 @@ public sealed class TimelineView(TimelineModel model) : Component
                 TimelineJs.HistogramSet([]);
             }
         });
-        OnCleanup(TimelineJs.Detach);
+        var key = TimeText.Int(m.InstanceKey);
+        OnCleanup(() => TimelineJs.Detach(key));
         return viewport;
     }
 

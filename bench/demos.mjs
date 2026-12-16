@@ -3059,6 +3059,20 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 // 0.9.1: 4,386 KB (121 demos: the assistant's proposals and the engine's copy, scheduling and levelling a slice a frame (as
 // iterators: about 78 KB of the 119 KB added), the plural forms of the count words in eleven languages, the Plural forms
 // demo and the Language choices of three export demos), plus 1%. The performance demo carries none of the slicing.
+// 0.9.2: two timelines on a page, the first unmounted: the second still answers a click (?bench=two). Before, the unmount let go
+// of whichever timeline was attached, so the second went deaf.
+{
+  await page.goto(`${base}/?bench=two`);
+  await page.waitForSelector('[data-bench-second] .bar', { timeout: 60000 });
+  // The second is the one attached (the pointer over it), and the first goes without the pointer crossing it.
+  await page.hover('[data-bench-second] .tl-viewport');
+  await page.evaluate(() => document.querySelector('#bench-drop-first').click());
+  await page.waitForFunction(() => !document.querySelector('[data-bench-first]'), null, { timeout: 5000 }).catch(() => {});
+  const bar = await page.$('[data-bench-second] .bar');
+  if (bar) await bar.click();
+  const status = await page.waitForFunction(() => document.querySelector('#bench-status')?.textContent.startsWith('selected'), null, { timeout: 3000 }).then(() => true, () => false);
+  check(status, `two timelines (?bench=two): with the first removed, the second (the one attached) still selects a clicked bar (${await page.textContent('#bench-status')})`);
+}
 const GALLERY_BUDGET_KB = 4430;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
 if (hasWeb) {
