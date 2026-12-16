@@ -1364,9 +1364,24 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   });
 }
 
-export function detach() {
-  if (current) timelines.delete(current);
+// 0.9.2: the timeline that unmounts, by its data-tl key (once its viewport may already be out of the page). Another
+// timeline still on the page keeps working: when the one going was attached, the first one left takes over.
+export function detach(key) {
+  let viewport = null;
+  for (const v of timelines.keys()) if (v.dataset.tl === String(key)) { viewport = v; break; }
+  if (!viewport) return;
+  timelines.delete(viewport);
+  viewport.__tlDirWatch?.disconnect();
+  viewport.__tlDirWatch = null;
+  if (viewport.__tlRtl) { viewport.__tlRtl = false; rtlCount--; }
+  if (viewport !== current) return;
   detachCore();
+  for (const [v, t] of timelines) {
+    if (!v.isConnected) continue;
+    attachCore(...t.args);
+    ({ fx, overview, mini, aux } = t);
+    break;
+  }
 }
 
 function detachCore() {
