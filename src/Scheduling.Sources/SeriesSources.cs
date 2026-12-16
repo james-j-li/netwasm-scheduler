@@ -44,14 +44,46 @@ public static class SeriesTimeline
             timeline.Refresh(rows);
             refreshMs = Math.Min(FrameBudget / 2, (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
         };
-        void More() => SourcesJs.NextFrame(spent =>
-        {
-            if (!series.ContinueShowing(Math.Max(1, FrameBudget - spent / 2 - refreshMs)))
-            {
-                More();
-            }
-        });
 
+        // 0.9.2: the range the screen moved to, held for the next frame. The scroll handler that moves the rendered window
+        // already redraws the bars of a chunk (10 ms and more on a busy chart), so the occurrences are expanded in the next
+        // animation frame instead of on top of that redraw; and a frame whose own scroll work has spent most of it is passed over
+        // (a few at most in a row, so that a long fling still fills in).
+        (DateTime From, DateTime To)? pending = null;
+        var waiting = false;
+        var skipped = 0;
+        void More()
+        {
+            if (waiting)
+            {
+                return;
+            }
+
+            waiting = true;
+            SourcesJs.NextFrame(spent =>
+            {
+                waiting = false;
+                if (spent > BusyFrame && skipped < MaxSkipped)
+                {
+                    skipped++;
+                    More();
+                    return;
+                }
+
+                skipped = 0;
+                var budget = Math.Max(1, FrameBudget - spent / 2 - refreshMs);
+                var done = pending is { } p
+                    ? series.ShowRange(p.From, p.To, budget)
+                    : series.ContinueShowing(budget);
+                pending = null;
+                if (!done)
+                {
+                    More();
+                }
+            });
+        }
+
+        var first = true;
         _ = new Effect(() =>
         {
             _ = timeline.Rendered.Value;
@@ -64,16 +96,35 @@ public static class SeriesTimeline
             // The screen (and what the timeline renders around it); the set adds its own margin (SeriesSetOptions.Margin).
             var (start, end) = timeline.VisibleTime;
             var (rStart, rEnd) = timeline.RenderedTime;
-            var from = start < rStart ? start : rStart;
-            var to = end > rEnd ? end : rEnd;
+            var from = (start < rStart ? start : rStart).Date;
+            var to = (end > rEnd ? end : rEnd).Date.AddDays(1);
 
-            // Whole days, a few milliseconds a frame (the rest in the next frames): a long scroll never waits for a big expansion.
-            if (!series.ShowRange(from.Date, to.Date.AddDays(1), Math.Max(1, FrameBudget - refreshMs)))
+            // The first range at once (the chart opens with its occurrences); later ones in the next frames, a few milliseconds
+            // a frame: a long scroll never waits for a big expansion.
+            if (first)
             {
-                More();
+                first = false;
+                if (!series.ShowRange(from, to, Math.Max(1, FrameBudget - refreshMs)))
+                {
+                    More();
+                }
+
+                return;
             }
+
+            pending = (from, to);
+            More();
         });
     }
+
+    /// <summary>
+    /// 0.9.2: a frame that has already spent more than this (milliseconds, its scroll and redraw) expands nothing; the work waits
+    /// for a quieter frame, at most <see cref="MaxSkipped"/> frames in a row.
+    /// </summary>
+    public static double BusyFrame { get; set; } = 8;
+
+    /// <summary>0.9.2: how many busy frames in a row the expansion may wait (then it does a little anyway).</summary>
+    public static int MaxSkipped { get; set; } = 3;
 
     /// <summary>The time a frame may spend holding occurrences, in milliseconds (4 by default).</summary>
     public static double FrameBudget { get; set; } = 4;
