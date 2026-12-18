@@ -168,7 +168,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         });
         // The canvas gets the window's bars whenever they change (in Weeks zoom; otherwise none, which
         // hides it). Before the canvas exists, timeline.mjs keeps them for when it does.
-        _ = new Effect(() => TimelineJs.OverviewSet(m.OverviewRects()));
+        _ = new Effect(() => TimelineJs.OverviewSet(m.JsKey, m.OverviewRects()));
         // The minimap's density follows the schedule (worked out after the next frame, once).
         _ = new Effect(() =>
         {

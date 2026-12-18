@@ -178,6 +178,23 @@ function activate(viewport) {
   keepState();
   attachCore(...t.args);
   ({ fx, overview, mini, aux } = t);
+  caughtUp(t);
+}
+
+// 0.9.2: a timeline's own entry by its data-tl key (C# names the timeline a call is for).
+function entryOf(key) {
+  for (const [v, t] of timelines) if (v.dataset.tl === String(key)) return [v, t];
+  return null;
+}
+
+// 0.9.2: what was asked of a timeline while another was attached: its overview drawn with what came meanwhile, its
+// minimap placed, and the work it queued after a paint (minimap, aux, catchup) run now that its commands land on it.
+function caughtUp(t) {
+  drawOverview();
+  minimapPlace();
+  const later = t.later;
+  t.later = null;
+  if (later) for (const cmd of later) command?.(cmd);
 }
 
 function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
@@ -1681,18 +1698,26 @@ export function localOffset(utcMs) {
   return -new Date(utcMs).getTimezoneOffset();
 }
 
-export function afterPaint(cmd) {
-  const send = command;
-  requestAnimationFrame(() => setTimeout(() => { if (send && send === command) send(cmd); }, 0));
+// 0.9.2: for the timeline with data-tl key; if another is attached by then, the command waits for this one's turn (its
+// C# answer draws on whichever timeline is attached), so it is never lost and never lands on the other.
+export function afterPaint(key, cmd) {
+  requestAnimationFrame(() => setTimeout(() => {
+    const e = entryOf(key);
+    if (!e) return;
+    const [v, t] = e;
+    if (v === current) { command?.(cmd); return; }
+    (t.later ??= new Set()).add(cmd);
+  }, 0));
 }
 
-export function scrollTo(left, top, smooth) {
-  const v = current;
+export function scrollTo(key, left, top, smooth) {
+  // 0.9.2: the timeline named, attached or not.
+  const v = entryOf(key)?.[0];
   if (!v) return;
   // 0.8.0 part 2: asked before the content has its width (a sync placing a timeline as it mounts), the browser would stop
   // short at 0: try again once it is laid out.
   if (left > v.scrollWidth - v.clientWidth + 1) {
-    requestAnimationFrame(() => v === current && v.scrollTo({ left, top, behavior: "instant" }));
+    requestAnimationFrame(() => v.isConnected && v.scrollTo({ left, top, behavior: "instant" }));
     return;
   }
   v.scrollTo({ left, top, behavior: smooth && !still() ? "smooth" : "instant" });
@@ -2293,7 +2318,14 @@ export function overviewAttach(host, labelWidth, headerHeight) {
   refreshHandle();
 }
 
-export function overviewSet(rects) {
+export function overviewSet(key, rects) {
+  // 0.9.2: for a timeline not attached now, kept on its entry and drawn when it is.
+  const e = entryOf(key);
+  if (e && e[0] !== current) {
+    const t = e[1];
+    if (t.overview) t.overview.rects = rects; else t.overview = { rects };
+    return;
+  }
   if (rects.length) hideHandle();
   if (!overview) {
     overview = { rects }; // attach will pick these up

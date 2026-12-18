@@ -27,7 +27,7 @@ internal static partial class TimelineJs
 
     /// <summary>The bars to draw: x, y, width, flags, id for each; empty hides the canvas.</summary>
     [JSImport("overviewSet", Module)]
-    public static partial void OverviewSet([JSMarshalAs<JSType.Array<JSType.Number>>] double[] rects);
+    public static partial void OverviewSet(string key, [JSMarshalAs<JSType.Array<JSType.Number>>] double[] rects);
 
     /// <summary>
     /// Gives timeline.mjs the layer it owns inside the body (the drag ghost, the hover card, the drag
@@ -92,7 +92,7 @@ internal static partial class TimelineJs
 
     /// <summary>Sends <paramref name="command"/> back (to <see cref="TimelineModel.Command"/>) once the next frame is painted.</summary>
     [JSImport("afterPaint", Module)]
-    public static partial void AfterPaint(string command);
+    public static partial void AfterPaint(string key, string command);
 
     /// <summary>
     /// Glides over <paramref name="ms"/> to <paramref name="scale"/> px an hour with <paramref name="leftHours"/>
@@ -139,7 +139,7 @@ internal static partial class TimelineJs
     public static partial void HookSay(string what);
 
     [JSImport("scrollTo", Module)]
-    public static partial void ScrollTo(double left, double top, bool smooth);
+    public static partial void ScrollTo(string key, double left, double top, bool smooth);
 
     /// <summary>0.9.2: lets go of the timeline whose viewport has <c>data-tl</c> <paramref name="key"/> (not whichever is attached).</summary>
     [JSImport("detach", Module)]

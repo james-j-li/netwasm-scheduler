@@ -14,6 +14,11 @@ public sealed partial class TimelineModel
     /// </summary>
     public int InstanceKey { get; } = ++_instances;
 
+    // 0.9.2: the key timeline.mjs finds this timeline by (its viewport's data-tl), for the calls that must reach it.
+    internal string JsKey => _jsKey ??= TimeText.Int(InstanceKey);
+
+    private string? _jsKey;
+
     /// <summary>
     /// 0.7.0 part 2: the schedule changed outside the timeline (events added, rescheduled or unloaded by an event source, or
     /// by code that called the engine directly): rows, lanes, the axis end, the conflict counts and the bars on screen are
