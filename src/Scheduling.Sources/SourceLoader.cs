@@ -110,11 +110,14 @@ public sealed class SourceLoader : IEventKeys
     private bool _frameAsked;
     private bool _wasLoading;
     private TimelineModel? _timeline;
+    private readonly IEventKeys? _previousKeys;
 
     public SourceLoader(Schedule schedule, SourceLoaderOptions? options = null)
     {
         _schedule = schedule ?? throw new ArgumentNullException(nameof(schedule));
         _options = options ?? new SourceLoaderOptions();
+        // 0.9.2: the holder already there (a series set, an import) still answers for the events this loader does not hold.
+        _previousKeys = _schedule.EventKeys;
         _schedule.EventKeys = this;
         _schedule.Changed += Watch;
     }
@@ -265,11 +268,11 @@ public sealed class SourceLoader : IEventKeys
 
     /// <summary>The source's own id of an event (also of one removed and not saved yet), or null for an event made in the timeline.</summary>
     public string? KeyOf(int eventId) =>
-        (uint)eventId < (uint)_keyOf.Length && _keyOf[eventId] is { } key ? key : _removed.TryGetValue(eventId, out var r) ? r.Key : null;
+        (uint)eventId < (uint)_keyOf.Length && _keyOf[eventId] is { } key ? key : _removed.TryGetValue(eventId, out var r) ? r.Key : _previousKeys?.KeyOf(eventId);
 
     /// <summary>The id of the source an event came from, or null.</summary>
     public string? SourceOf(int eventId) =>
-        (uint)eventId < (uint)_sourceOf.Length && _sourceOf[eventId] is { } s ? s.Source.Id : _removed.TryGetValue(eventId, out var r) ? r.Source : null;
+        (uint)eventId < (uint)_sourceOf.Length && _sourceOf[eventId] is { } s ? s.Source.Id : _removed.TryGetValue(eventId, out var r) ? r.Source : _previousKeys?.SourceOf(eventId);
 
     /// <summary>The engine's id of a source's event while it is held, or null.</summary>
     public int? IdOf(string sourceId, string key) => _byKey.TryGetValue(Key(sourceId, key), out var id) ? id : null;
@@ -664,7 +667,14 @@ public sealed class SourceLoader : IEventKeys
         }
         catch (Exception ex)
         {
-            Failed(s, default, ex);
+            // 0.9.2: a retry asks for the resources again (not for events over an empty range).
+            _options.OnSourceFailed?.Invoke(new SourceFailedArgs(s.Source.Id, default, ex, () =>
+            {
+                if (_sources.Contains(s) && s.Enabled)
+                {
+                    AskResources(s, rs);
+                }
+            }));
         }
     }
 

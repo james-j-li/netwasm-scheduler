@@ -88,6 +88,24 @@ public interface IEventKeys
     string? SourceOf(int eventId);
 }
 
+/// <summary>0.9.2: outside ids from more than one holder (a loader, a series set, an import), asked in order.</summary>
+public static class EventKeys
+{
+    /// <summary>
+    /// <paramref name="first"/>, then <paramref name="then"/> for the events it does not know; <paramref name="first"/> alone
+    /// when there is nothing before it. Use it to set <see cref="Schedule.EventKeys"/> without losing the holder already there.
+    /// </summary>
+    public static IEventKeys Chain(IEventKeys first, IEventKeys? then) =>
+        first is null ? throw new ArgumentNullException(nameof(first)) : then is null || ReferenceEquals(then, first) ? first : new Chained(first, then);
+
+    private sealed class Chained(IEventKeys first, IEventKeys then) : IEventKeys
+    {
+        public string? KeyOf(int eventId) => first.KeyOf(eventId) ?? then.KeyOf(eventId);
+
+        public string? SourceOf(int eventId) => first.SourceOf(eventId) ?? then.SourceOf(eventId);
+    }
+}
+
 /// <summary>
 /// Collects what an edit touches, with the state each thing had when it was first touched, and works out
 /// the net change at the end. Exists only while someone listens to <see cref="Schedule.Changed"/>.

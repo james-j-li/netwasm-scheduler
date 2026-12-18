@@ -410,6 +410,15 @@ public class SourceLoaderTests
         Assert.Single(JsonFeedSource.Parse("""[ { "id": 1, "name": "A", "resource": "0", "start": "2027-01-04", "workHours": 1 } ]""").Events);
         Assert.Throws<FormatException>(() => JsonFeedSource.Parse("{ \"events\": [ "));
 
+        // 0.9.2: hostile input: one bad event is left out (year 0, years of work), deep nesting is refused, not a crash.
+        var hostile = JsonFeedSource.Parse("""
+            [ { "id": "y0", "resource": "0", "start": "0000-01-01T08:00", "workHours": 1 },
+              { "id": "huge", "resource": "0", "start": "2027-01-04T08:00", "workHours": 1e300 },
+              { "id": "ok", "resource": "0", "start": "2027-01-04T08:00", "workHours": 2 } ]
+            """);
+        Assert.Equal("ok", Assert.Single(hostile.Events).Id);
+        Assert.Throws<FormatException>(() => JsonFeedSource.Parse(new string('[', 10_000) + new string(']', 10_000)));
+
         var feed = new JsonFeedSource("feed", "/events?start={start}&end={end}");
         Assert.Equal("/events?start=2027-01-04T08%3A00%3A00&end=2027-01-05T00%3A00%3A00", feed.UrlFor(new SourceRange(Start.AddHours(8), Start.AddDays(1))));
     }
@@ -489,5 +498,32 @@ public class SourceLoaderTests
         Assert.NotEqual(b.Id, d.Id);
         h.Undo();
         Assert.Equal("B", s.Events[b.Id].Name);
+    }
+
+    [Fact]
+    public void Event_keys_chain_so_a_loader_or_an_import_keeps_the_holder_already_there()
+    {
+        var s = new Schedule(WorkCalendar.Standard(), Start);
+        var r = s.AddResource("Crew").Id;
+        var a = s.AddEvent("Series", r, TimeSpan.FromHours(1), Start.AddHours(8)).Id;
+        s.EventKeys = new Keys(a, "s1@2027", "series");
+        var loader = new SourceLoader(s);
+        Assert.Same(loader, s.EventKeys);
+        Assert.Equal("s1@2027", loader.KeyOf(a));
+        Assert.Equal("series", loader.SourceOf(a));
+        Assert.Null(loader.KeyOf(a + 1));
+
+        var first = new Keys(1, "x", "one");
+        Assert.Same(first, EventKeys.Chain(first, null));
+        var chained = EventKeys.Chain(first, new Keys(2, "y", "two"));
+        Assert.Equal(("x", "y"), (chained.KeyOf(1), chained.KeyOf(2)));
+        Assert.Equal("two", chained.SourceOf(2));
+    }
+
+    private sealed class Keys(int id, string key, string source) : IEventKeys
+    {
+        public string? KeyOf(int eventId) => eventId == id ? key : null;
+
+        public string? SourceOf(int eventId) => eventId == id ? source : null;
     }
 }

@@ -189,7 +189,7 @@ For data that comes and goes (the `SourceLoader` in `Scheduling.Sources`, see th
 `schedule.AddLoaded(name, resourceId, work, notBefore)` adds an event in a slot `Unload(ids)` gave up (a new event
 under a reused id), so memory stays bounded; never unload an event an `EditHistory` step refers to. Changes made
 between `BeginLoad()` and `EndLoad()` raise sets with `IsLoad` true (data arriving, not an edit to save).
-`schedule.EventKeys` (`IEventKeys`: `KeyOf(id)`, `SourceOf(id)`) holds the outside ids; every `ChangeSet` carries
+`schedule.EventKeys` (`IEventKeys`: `KeyOf(id)`, `SourceOf(id)`) holds the outside ids (0.9.2: a `SourceLoader`, a `SeriesSet` and an ICS import each keep the holder already there and ask it for the events they do not know; `EventKeys.Chain(first, then)` does the same for your own); every `ChangeSet` carries
 them (`set.KeyOf(id)`, `set.SourceOf(id)`), also for removed events, so a save can name them.
 
 ### iCalendar on a server

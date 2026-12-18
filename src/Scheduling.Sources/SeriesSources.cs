@@ -158,7 +158,13 @@ public static class SeriesJson
                 continue;
             }
 
-            var s = new RecurringSeries(id, Json.Text(o, "name") ?? "", -1, start, TimeSpan.FromHours(Math.Max(0, Json.Number(o, "workHours"))), rule!)
+            var hours = Json.Number(o, "workHours");
+            if (double.IsNaN(hours) || hours > JsonFeedSource.MaxWorkHours)
+            {
+                continue;
+            }
+
+            var s = new RecurringSeries(id, Json.Text(o, "name") ?? "", -1, start, TimeSpan.FromHours(Math.Max(0, hours)), rule!)
                 .WithExceptions(Dates(o, "exdates"))
                 .WithExtraDates(Dates(o, "rdates"))
                 .WithSkipNonWorking(o.TryGetValue("skipNonWorking", out var skip) && skip is true);
@@ -171,7 +177,7 @@ public static class SeriesJson
                         s = s.WithOverride(date, new OccurrenceOverride
                         {
                             Start = Json.Text(c, "start") is { } t && Json.TryDate(t, out var at) ? at : null,
-                            Work = c.TryGetValue("workHours", out var w) && w is double hours ? TimeSpan.FromHours(Math.Max(0, hours)) : null,
+                            Work = c.TryGetValue("workHours", out var w) && w is double oh && oh <= JsonFeedSource.MaxWorkHours ? TimeSpan.FromHours(Math.Max(0, oh)) : null,
                             Name = Json.Text(c, "name"),
                         });
                     }

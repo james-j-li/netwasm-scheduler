@@ -5,6 +5,9 @@ namespace Scheduling.Sources;
 internal static class SourcesJs
 {
     private static readonly Queue<Action> Frames = new();
+    private static int _requests;
+
+    public static int NextRequest() => ++_requests;
 
     public static Dictionary<string, string> Feeds { get; } = new();
 
