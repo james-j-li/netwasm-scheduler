@@ -8,7 +8,7 @@ namespace Scheduling.Timeline;
 
 internal static class TimelineJs
 {
-    public static void OverviewSet(double[] rects) { }
+    public static void OverviewSet(string key, double[] rects) { }
     public static void FlipRows(bool before) { }
     public static void FlipBefore() { }
     public static void FlipAfter(string kind, int focus) { }
@@ -21,12 +21,12 @@ internal static class TimelineJs
     public static string ClientPoint(double x, double y) => "0,0";
     public static double LocalNowMs() => 1.8e12;
     public static double LocalOffset(double utcMs) => 60;
-    public static void AfterPaint(string command) { }
+    public static void AfterPaint(string key, string command) { }
     public static void Glide(double scale, double leftHours, int ms) { }
     public static void MinimapSet(double[] density, double axisHours, double nowHours, double endHours, double[] ranges) { }
     public static void SummarySet(double[] cells, int hours) { }
     public static void HistogramSet(double[] strips) { }
-    public static void ScrollTo(double left, double top, bool smooth)
+    public static void ScrollTo(string key, double left, double top, bool smooth)
     {
         ScrollTos++;
         LastScrollTo = left;
