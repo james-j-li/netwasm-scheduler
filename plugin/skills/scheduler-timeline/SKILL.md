@@ -76,7 +76,7 @@ var run = demo.Start(new DemoContext(today, options => options));
 
 Not on a NuGet feed yet. Add the repository as a git submodule and reference
 `src/Scheduling.Timeline/Scheduling.Timeline.csproj` (it brings the engine). The app needs
-`NetWasm.Sdk` 0.16.0 in `global.json`, .NET SDK 10.0.303+, and `NwUi.Browser` 0.20.x, as any
+`NetWasm.Sdk` 0.17.0 in `global.json`, .NET SDK 10.0.303+, and `NwUi.Browser` 0.22.x, as any
 NetWasm.UI app. `timeline.mjs` and `scheduler-timeline.css` are linked automatically.
 It needs no services: `new Services()` is enough, and it also works beside `AddBlaizio()`.
 
