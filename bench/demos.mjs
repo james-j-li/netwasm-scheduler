@@ -779,7 +779,7 @@ if (process.env.PHONE) {
     check(cwDays === 3 && !!cwGrid && cwT0 !== cwT1 && cwSwiped && !!cwEv && cwSel && !!cwEv2 && cwMoved,
       `${tag} Calendar (calendar-week): ${cwDays} days on a phone, a swipe goes on (“${cwT0}” to “${cwT1}”), a tap selects, a long press lifts and moves; each ticks its step (${[!!cwGrid, cwSwiped, !!cwEv, cwSel, !!cwEv2, cwMoved].map(Number).join('')})`);
     await open('calendar-create-move');
-    const ccEmpty = await page.evaluate(() => {
+    const ccFree = () => page.evaluate(() => {
       document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' });
       const g = document.querySelector('[data-demo-box] .cal-grid');
       const r = g.getBoundingClientRect(), w = +g.dataset.colW;
@@ -802,6 +802,12 @@ if (process.env.PHONE) {
       }
       return null;
     });
+    // A Friday's three days are Friday (no hour and a half free on screen) and the weekend: go on to Monday's three.
+    let ccEmpty = await ccFree();
+    if (!ccEmpty) {
+      const nx = await at('.g-cal-next');
+      if (nx) { await tap(nx); await settle(); ccEmpty = await ccFree(); }
+    }
     if (ccEmpty) await press(ccEmpty, [[ccEmpty.x, ccEmpty.y + 24]]);
     const ccDrawn = await tick(1);
     const ccSelEv = await calMid('.cal-block.selected');
