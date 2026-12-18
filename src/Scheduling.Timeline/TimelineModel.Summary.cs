@@ -116,7 +116,7 @@ public sealed partial class TimelineModel
         }
 
         _auxPending = true;
-        TimelineJs.AfterPaint("aux");
+        TimelineJs.AfterPaint(JsKey, "aux");
     }
 
     /// <summary>

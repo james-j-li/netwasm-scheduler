@@ -10,7 +10,6 @@ namespace Scheduling.Sources;
 /// </summary>
 public sealed class IcsFeedSource : EventSource
 {
-    private static int _requests;
     private readonly string? _url;
     private string? _text;
     private IcsImportResult? _read;
@@ -138,7 +137,7 @@ public sealed class IcsFeedSource : EventSource
     private Task<IcsImportResult> Download(string url, CancellationToken cancel)
     {
         var done = new TaskCompletionSource<IcsImportResult>();
-        var request = ++_requests;
+        var request = SourcesJs.NextRequest();
         SourcesJs.FetchText(url, request, (ok, status, text) =>
         {
             if (ok > 0)

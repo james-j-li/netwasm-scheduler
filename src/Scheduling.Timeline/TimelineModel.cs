@@ -1000,7 +1000,7 @@ public sealed partial class TimelineModel
     internal void CentreOn(DateTime time)
     {
         var body = Math.Max(0, _viewport.Width - GridWidth.Peek());
-        TimelineJs.ScrollTo(ClampLeft(X(time) - body / 2), _viewport.Top, false);
+        TimelineJs.ScrollTo(JsKey, ClampLeft(X(time) - body / 2), _viewport.Top, false);
     }
 
     private int Colour(ScheduledEvent e) => Options.ColourOf(e) & 7;
@@ -1010,7 +1010,7 @@ public sealed partial class TimelineModel
     {
         var bodyWidth = Math.Max(0, _viewport.Width - GridWidth.Peek());
         var left = ClampLeft(X(time) - bodyWidth / 3);
-        TimelineJs.ScrollTo(left, _viewport.Top, true);
+        TimelineJs.ScrollTo(JsKey, left, _viewport.Top, true);
     }
 
     /// <summary>Scrolls to now: <see cref="TimelineOptions.Now"/>, else the clock.</summary>
@@ -1381,7 +1381,7 @@ public sealed partial class TimelineModel
 
         if (_stale.Count > 0)
         {
-            TimelineJs.AfterPaint("catchup");
+            TimelineJs.AfterPaint(JsKey, "catchup");
         }
     }
 
@@ -3029,7 +3029,7 @@ public sealed partial class TimelineModel
 
         if (newLeft != left || newTop != top)
         {
-            TimelineJs.ScrollTo(newLeft, newTop, true);
+            TimelineJs.ScrollTo(JsKey, newLeft, newTop, true);
         }
     }
 
@@ -3104,7 +3104,7 @@ public sealed partial class TimelineModel
         _deferOffscreen = false;
         if (_stale.Count > 0 && !hadStale)
         {
-            TimelineJs.AfterPaint("catchup");
+            TimelineJs.AfterPaint(JsKey, "catchup");
         }
 
         var totalMs = sw.Elapsed.TotalMilliseconds;

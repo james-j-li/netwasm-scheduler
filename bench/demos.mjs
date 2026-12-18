@@ -779,7 +779,7 @@ if (process.env.PHONE) {
     check(cwDays === 3 && !!cwGrid && cwT0 !== cwT1 && cwSwiped && !!cwEv && cwSel && !!cwEv2 && cwMoved,
       `${tag} Calendar (calendar-week): ${cwDays} days on a phone, a swipe goes on (“${cwT0}” to “${cwT1}”), a tap selects, a long press lifts and moves; each ticks its step (${[!!cwGrid, cwSwiped, !!cwEv, cwSel, !!cwEv2, cwMoved].map(Number).join('')})`);
     await open('calendar-create-move');
-    const ccEmpty = await page.evaluate(() => {
+    const ccFree = () => page.evaluate(() => {
       document.querySelector('[data-demo-box]').scrollIntoView({ block: 'start' });
       const g = document.querySelector('[data-demo-box] .cal-grid');
       const r = g.getBoundingClientRect(), w = +g.dataset.colW;
@@ -802,6 +802,12 @@ if (process.env.PHONE) {
       }
       return null;
     });
+    // A Friday's three days are Friday (no hour and a half free on screen) and the weekend: go on to Monday's three.
+    let ccEmpty = await ccFree();
+    if (!ccEmpty) {
+      const nx = await at('.g-cal-next');
+      if (nx) { await tap(nx); await settle(); ccEmpty = await ccFree(); }
+    }
     if (ccEmpty) await press(ccEmpty, [[ccEmpty.x, ccEmpty.y + 24]]);
     const ccDrawn = await tick(1);
     const ccSelEv = await calMid('.cal-block.selected');
@@ -2604,14 +2610,17 @@ await page.waitForFunction(ctFind, ctName, { timeout: 4000 }).catch(() => {});
 await settle();
 const ctSel = ctTicked && await page.evaluate(() => !!document.querySelector('[data-demo-box2] .bar.selected'));
 const ctBar = await page.evaluate(ctFind, ctName);
-const ctTop0 = (await calEv(ctName))?.top;
+// The block's times from its label: its top in pixels moves with the page (the notes above it change height), and on a
+// Friday "Focus time" moved by exactly the notes' growth, so the top stayed put although the block had moved.
+const ctWhen = (name) => page.evaluate((name) => [...document.querySelectorAll('[data-demo-box] .cal-ev')].map((e) => e.getAttribute('aria-label') ?? '').find((l) => l.startsWith(name)) ?? null, name);
+const ctTop0 = await ctWhen(ctName);
 if (ctBar) await calDrag(ctBar, { x: ctBar.x + 30, y: ctBar.y }, 8);
 const ctMoved = await tick(2);
-const ctTop1 = (await calEv(ctName))?.top;
+const ctTop1 = await ctWhen(ctName);
 await page.click('[data-control="undo"]', { timeout: 3000 }).catch(() => {});
 const ctUndo = await tick(3);
-const ctTop2 = (await calEv(ctName))?.top;
-check(ctSel && !!ctBar && ctMoved && ctTop1 !== ctTop0 && ctUndo && Math.abs(ctTop2 - ctTop0) < 2, `Calendar (calendar-and-timeline): a click on ${ctName} in the calendar selects the bar, a drag of the bar moves the block (${ctTop0?.toFixed(0)} to ${ctTop1?.toFixed(0)} px), Undo puts it back (${[ctSel, !!ctBar, ctMoved, ctUndo, ctTop2?.toFixed(0)]})`);
+const ctTop2 = await ctWhen(ctName);
+check(ctSel && !!ctBar && ctMoved && !!ctTop0 && ctTop1 !== ctTop0 && ctUndo && ctTop2 === ctTop0, `Calendar (calendar-and-timeline): a click on ${ctName} in the calendar selects the bar, a drag of the bar moves the block (${ctTop0} to ${ctTop1}), Undo puts it back (${[ctSel, !!ctBar, ctMoved, ctUndo, ctTop2]})`);
 // ---- 0.8.0 part 2 ----
 // Agenda list: a click selects a row (whatever the day: the first row on screen), the keyboard walks on, › and Month.
 await open('calendar-list');

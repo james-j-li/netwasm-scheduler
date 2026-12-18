@@ -30,7 +30,7 @@ public static partial class Ics
     /// <summary>
     /// Puts imported events in a schedule: each on the resource <paramref name="resourceOf"/> gives (null leaves it out), from its
     /// start (each is placed at once), with the working time its span covers on that resource's calendar as its work. Each event's UID becomes its outside
-    /// id: the result is set as the schedule's <see cref="Schedule.EventKeys"/> when it has none, so an export writes the same UIDs.
+    /// id: the result is set as the schedule's <see cref="Schedule.EventKeys"/> (0.9.2: chained before the holder already there), so an export writes the same UIDs.
     /// </summary>
     public static IcsPlaced AddTo(Schedule schedule, IReadOnlyList<IcsEvent> events, Func<IcsEvent, int?> resourceOf, string sourceId = "ics")
     {
@@ -75,7 +75,8 @@ public static partial class Ics
             schedule.Reschedule(placed.EventIds);
         }
 
-        schedule.EventKeys ??= placed;
+        // 0.9.2: after the holder already there (a loader, a series set), not instead of it.
+        schedule.EventKeys = EventKeys.Chain(placed, schedule.EventKeys);
         return placed;
     }
 

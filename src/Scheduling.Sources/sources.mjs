@@ -7,14 +7,25 @@ export function nextFrame(callback) {
 }
 
 const requests = new Map();
+// 0.9.2: the largest feed answer read (characters): 64 MB, far beyond a year of 100,000 events.
+const MAX_FEED = 64 * 1024 * 1024;
 
 export function fetchText(url, request, done) {
   const ctrl = new AbortController();
   requests.set(request, ctrl);
   fetch(url, { signal: ctrl.signal, headers: { accept: "application/json, text/calendar, text/plain" } })
     .then(async (r) => {
+      // 0.9.2: a feed larger than MAX_FEED is refused (by its Content-Length before reading it, else after).
+      const length = Number(r.headers.get("content-length") ?? 0);
+      if (length > MAX_FEED) {
+        ctrl.abort();
+        requests.delete(request);
+        done(0, "too large", "");
+        return;
+      }
       const text = await r.text();
       requests.delete(request);
+      if (text.length > MAX_FEED) { done(0, "too large", ""); return; }
       done(r.ok ? 1 : 0, r.ok ? "ok" : `HTTP ${r.status}`, text);
     })
     .catch((e) => {

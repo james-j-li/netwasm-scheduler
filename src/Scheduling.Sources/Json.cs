@@ -13,7 +13,7 @@ internal static class Json
     public static object? Parse(string text)
     {
         var at = 0;
-        var value = Value(text, ref at);
+        var value = Value(text, ref at, 0);
         Space(text, ref at);
         if (at < text.Length)
         {
@@ -23,8 +23,16 @@ internal static class Json
         return value;
     }
 
-    private static object? Value(string s, ref int at)
+    // 0.9.2: nesting deeper than this is refused (a feed is a few levels deep; a hostile one could overflow the stack).
+    private const int MaxDepth = 64;
+
+    private static object? Value(string s, ref int at, int depth)
     {
+        if (depth > MaxDepth)
+        {
+            throw new FormatException("The JSON is nested more than " + TimeText.Int(MaxDepth) + " levels deep.");
+        }
+
         Space(s, ref at);
         if (at >= s.Length)
         {
@@ -50,7 +58,7 @@ internal static class Json
                         var key = Str(s, ref at);
                         Space(s, ref at);
                         Expect(s, ref at, ':');
-                        o[key] = Value(s, ref at);
+                        o[key] = Value(s, ref at, depth + 1);
                         Space(s, ref at);
                         if (at < s.Length && s[at] == ',')
                         {
@@ -76,7 +84,7 @@ internal static class Json
 
                     while (true)
                     {
-                        list.Add(Value(s, ref at));
+                        list.Add(Value(s, ref at, depth + 1));
                         Space(s, ref at);
                         if (at < s.Length && s[at] == ',')
                         {
@@ -229,7 +237,7 @@ internal static class Json
             return false;
         }
 
-        if (!Digits(s, 0, 4, out var y) || !Digits(s, 5, 2, out var mo) || !Digits(s, 8, 2, out var d) || mo is < 1 or > 12 || d < 1 || d > DateTime.DaysInMonth(Math.Max(1, y), mo))
+        if (!Digits(s, 0, 4, out var y) || !Digits(s, 5, 2, out var mo) || !Digits(s, 8, 2, out var d) || y < 1 || mo is < 1 or > 12 || d < 1 || d > DateTime.DaysInMonth(y, mo))
         {
             return false;
         }

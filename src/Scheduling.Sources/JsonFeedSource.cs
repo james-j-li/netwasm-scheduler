@@ -9,7 +9,9 @@ namespace Scheduling.Sources;
 /// </summary>
 public sealed class JsonFeedSource(string id, string urlTemplate) : EventSource(id)
 {
-    private static int _requests;
+
+    // Ten years of hours: more is not an event's work, and TimeSpan.FromHours would overflow far beyond it.
+    internal const double MaxWorkHours = 24 * 366 * 10;
 
     public string UrlTemplate { get; } = urlTemplate ?? throw new ArgumentNullException(nameof(urlTemplate));
 
@@ -22,7 +24,7 @@ public sealed class JsonFeedSource(string id, string urlTemplate) : EventSource(
     public override ValueTask<SourceResult> Fetch(SourceRange range, CancellationToken cancel)
     {
         var done = new TaskCompletionSource<SourceResult>();
-        var request = ++_requests;
+        var request = SourcesJs.NextRequest();
         SourcesJs.FetchText(UrlFor(range), request, (ok, status, text) =>
         {
             if (ok > 0)
@@ -80,7 +82,14 @@ public sealed class JsonFeedSource(string id, string urlTemplate) : EventSource(
                 continue;
             }
 
-            var work = TimeSpan.FromHours(Json.Number(e, "workHours", -1));
+            // 0.9.2: an event whose work cannot be a span (NaN, years of hours) is left out, not the whole answer.
+            var hours = Json.Number(e, "workHours", -1);
+            if (double.IsNaN(hours) || hours > MaxWorkHours)
+            {
+                continue;
+            }
+
+            var work = TimeSpan.FromHours(hours);
             if (work < TimeSpan.Zero)
             {
                 work = Json.Text(e, "end") is { } endText && Json.TryDate(endText, out var end) && end > start ? end - start : TimeSpan.Zero;

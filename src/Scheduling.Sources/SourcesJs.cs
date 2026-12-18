@@ -7,6 +7,11 @@ internal static partial class SourcesJs
 {
     private const string Module = "sources";
 
+    private static int _requests;
+
+    /// <summary>0.9.2: the next request id for <see cref="FetchText"/>, shared by every source (sources.mjs keeps one map of them).</summary>
+    public static int NextRequest() => ++_requests;
+
     /// <summary>Calls <paramref name="callback"/> in the next animation frame, with the milliseconds the frame has spent already.</summary>
     [JSImport("nextFrame", Module)]
     public static partial void NextFrame([JSMarshalAs<JSType.Function<JSType.Number>>] Action<double> callback);

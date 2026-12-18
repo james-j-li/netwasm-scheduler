@@ -335,7 +335,7 @@ Their callbacks, besides the timeline's `OnEventLeave`, `OnEventReceive` and `On
 |---|---|---|
 | `SourceLoaderOptions.OnLoading` | `bool` | Loading started (true) or everything asked for has come (false): for a host's spinner. |
 | `SourceLoaderOptions.OnSourceLoaded` | `SourceLoadedArgs` | A source answered for a range: `SourceId`, `Range`, `Count`. |
-| `SourceLoaderOptions.OnSourceFailed` | `SourceFailedArgs` | A fetch failed: `SourceId`, `Range`, `Error`, and `Retry()` for a host's retry button. |
+| `SourceLoaderOptions.OnSourceFailed` | `SourceFailedArgs` | A fetch failed: `SourceId`, `Range`, `Error`, and `Retry()` for a host's retry button (0.9.2: for a failed resource list, `Range` is empty and `Retry()` asks for the resources again). |
 | `ExternalDragOptions.AcceptDrop` | `ExternalDropArgs` → `bool` | While an item is over a row: false draws it refused, and letting go does nothing. |
 | `ExternalDragOptions.OnExternalDragEnter`, `OnExternalDragLeave` | `ExternalDropArgs` | The item came onto a timeline or left it. |
 | `ExternalDragOptions.OnExternalDrop` | `ExternalDropArgs` | It was let go on a row: `ItemKey`, `Label`, `Payload`, `Time`, `SnappedTime`, `ResourceId`, `Touch`, `Keyboard`. Set `Create = new ExternalCreate(name, work)` to make the event (one undo; `CreatedId`). |

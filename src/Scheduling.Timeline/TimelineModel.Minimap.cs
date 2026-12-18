@@ -79,7 +79,7 @@ public sealed partial class TimelineModel
         }
 
         _minimapPending = true;
-        TimelineJs.AfterPaint("minimap");
+        TimelineJs.AfterPaint(JsKey, "minimap");
     }
 
     /// <summary>
