@@ -5,8 +5,15 @@
     timeline.mjs does the per-frame work (scroll reports, dragging, the zoomed-out canvas) and
     scheduler-timeline.css styles it from its own tokens, which default to a Blaizio-style theme.
   -->
+  <!--
+    0.10.0: two builds of the same assembly (docs/server-rendering.md). net10.0-netwasm is the browser's, as before: the
+    [JSImport]s of TimelineJs.cs and the view's DOM handles. net10.0 is a server's (NwUi.Server renders it per request on
+    ASP.NET Core): the same public API and markup, with Server/TimelineJs.cs (no page: every call does nothing) and render-local
+    counters. An app picks the build of its own target framework; a server-rendered app's shared project (net10.0) is
+    compiled against the net10.0 one and runs on the browser's in the browser, which has the same API.
+  -->
   <PropertyGroup>
-    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <TargetFrameworks>net10.0-netwasm;net10.0</TargetFrameworks>
     <OutputType>Library</OutputType>
     <RootNamespace>Scheduling.Timeline</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -14,8 +21,17 @@
     <Description>A virtualized resource timeline for NetWasm.UI: drag, resize, lanes, dependency lines, critical path, levelling and undo, over NetWasmScheduler.Engine.</Description>
     <PackageTags>netwasm;netwasm-ui;scheduler;gantt;timeline;resource-scheduling</PackageTags>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-netwasm'">
     <PackageReference Include="NwUi.Browser" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0-netwasm'">
+    <PackageReference Include="NwUi" />
+    <Compile Remove="TimelineJs.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-netwasm'">
+    <Compile Remove="Server/**" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Scheduling.Engine/Scheduling.Engine.csproj" />
     <!-- 0.8.0: the calendar (Scheduling.Calendar) edits through the same model: its edit routes are internal, not public. -->
     <InternalsVisibleTo Include="Scheduling.Calendar" />

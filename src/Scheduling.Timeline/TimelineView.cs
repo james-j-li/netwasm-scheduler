@@ -1,6 +1,8 @@
 using System.Globalization;
 using NetWasm.UI;
+#if NETWASM
 using NetWasm.UI.Browser;
+#endif
 using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
 
@@ -23,10 +25,18 @@ public sealed class TimelineView(TimelineModel model) : Component
     /// </summary>
     public static bool HasPage => s_hasPage ??= TimelineJs.PageAvailable();
 
+#if NETWASM
     private static int s_instances;
 
     // Element ids for aria-activedescendant, unique per timeline on the page.
     private readonly string _ids = "tl" + TimeText.Int(Interlocked.Increment(ref s_instances));
+#else
+    // 0.10.0: one count per server render (see TimelineModel.InstanceKey).
+    private static readonly RenderLocal<int[]> s_instances = new(() => new int[1]);
+
+    // Element ids for aria-activedescendant, unique per timeline on the page.
+    private readonly string _ids = "tl" + TimeText.Int(++s_instances.Value[0]);
+#endif
 
     protected override Node Build()
     {
@@ -164,6 +174,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                         Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), Text(() => m.Word(TimelineText.Overview))),
                         minimapHost))));
 
+#if NETWASM
         OnMount(() =>
         {
             if (!HasPage)
@@ -186,6 +197,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             m.QueueAfterMount();
             TimelineJs.Mark("sched:mounted");
         });
+#endif
         // The canvas gets the window's bars whenever they change (in Weeks zoom; otherwise none, which
         // hides it). Before the canvas exists, timeline.mjs keeps them for when it does.
         _ = new Effect(() => TimelineJs.OverviewSet(m.JsKey, m.OverviewRects()));

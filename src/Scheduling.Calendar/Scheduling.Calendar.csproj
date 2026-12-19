@@ -5,8 +5,10 @@
     demo) pays nothing for it. calendar.mjs does the per-frame work; scheduler-calendar.css styles it from the timeline tokens
     and a few calendar tokens of its own.
   -->
+  <!-- 0.10.0: a browser build and a server build, as Scheduling.Timeline (docs/server-rendering.md); Server/CalendarJs.cs is the
+       server's twin of CalendarJs.cs. -->
   <PropertyGroup>
-    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <TargetFrameworks>net10.0-netwasm;net10.0</TargetFrameworks>
     <OutputType>Library</OutputType>
     <RootNamespace>Scheduling.Calendar</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -14,8 +16,15 @@
     <Description>Week, day and month calendar views for NetWasm.UI on the NetWasmScheduler timeline's model: drag, resize, draw, all-day strip, overlap layout, "+n more", week numbers, phones.</Description>
     <PackageTags>netwasm;netwasm-ui;scheduler;calendar;week-view;month-view</PackageTags>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-netwasm'">
     <PackageReference Include="NwUi.Browser" />
+    <Compile Remove="Server/**" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0-netwasm'">
+    <PackageReference Include="NwUi" />
+    <Compile Remove="CalendarJs.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Scheduling.Timeline/Scheduling.Timeline.csproj" />
   </ItemGroup>
   <ItemGroup>

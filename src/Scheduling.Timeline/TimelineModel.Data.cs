@@ -6,6 +6,7 @@ namespace Scheduling.Timeline;
 // Scheduling.Export); an app that does not call these carries none of them.
 public sealed partial class TimelineModel
 {
+#if NETWASM
     private static int _instances;
 
     /// <summary>
@@ -13,6 +14,17 @@ public sealed partial class TimelineModel
     /// timeline that finds its element: a loader's shimmer, an export, a second timeline.
     /// </summary>
     public int InstanceKey { get; } = ++_instances;
+#else
+    // 0.10.0: on a server, one count per render (NwUi's RenderLocal), so that two renders at once never share it and each
+    // page's numbers start where the browser's first render starts them (hydration keeps data-tl as it is).
+    private static readonly NetWasm.UI.RenderLocal<int[]> s_instances = new(() => new int[1]);
+
+    /// <summary>
+    /// 0.7.0 part 2: this timeline's number on the page (its viewport's <c>data-tl</c> attribute), for code outside the
+    /// timeline that finds its element: a loader's shimmer, an export, a second timeline.
+    /// </summary>
+    public int InstanceKey { get; } = ++s_instances.Value[0];
+#endif
 
     // 0.9.2: the key timeline.mjs finds this timeline by (its viewport's data-tl), for the calls that must reach it.
     internal string JsKey => _jsKey ??= TimeText.Int(InstanceKey);

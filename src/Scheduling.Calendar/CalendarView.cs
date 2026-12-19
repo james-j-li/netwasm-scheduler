@@ -1,5 +1,7 @@
 using NetWasm.UI;
+#if NETWASM
 using NetWasm.UI.Browser;
+#endif
 using NetWasm.UI.Reactive;
 using Scheduling.Timeline;
 using static NetWasm.UI.Html;
@@ -46,8 +48,10 @@ public sealed partial class CalendarView(CalendarModel model) : Component
                 return; // prerender or server render: markup only
             }
 
+#if NETWASM
             using var handle = BrowserDom.GetHandle(root);
             CalendarJs.Attach(handle, m.Command);
+#endif
             m._mounted = true;
             m.ScrollToStart();
         });

@@ -4,8 +4,9 @@
     Dutch, Swedish, Simplified Chinese, Japanese and Arabic (right to left). Plain data, no .NET culture data (ICU). A separate
     assembly: an app in English carries none of it.
   -->
+  <!-- 0.10.0: a browser build and a server build, as Scheduling.Timeline (docs/server-rendering.md); the same code in both. -->
   <PropertyGroup>
-    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <TargetFrameworks>net10.0-netwasm;net10.0</TargetFrameworks>
     <OutputType>Library</OutputType>
     <RootNamespace>Scheduling.Locales</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>

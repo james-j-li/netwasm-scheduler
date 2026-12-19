@@ -15,10 +15,18 @@ namespace Scheduling.Calendar;
 //     grid: it starts where it was dropped with an hour of work. Each is one edit (EditHistory.Update): one undo.
 public sealed partial class CalendarModel
 {
+#if NETWASM
     private static int s_instances;
 
     /// <summary>Unique on the page: calendar.mjs finds this calendar's element by it (data-cal).</summary>
     internal string InstanceKey { get; } = "cal" + TimeText.Int(Interlocked.Increment(ref s_instances));
+#else
+    // 0.10.0: one count per server render (NwUi's RenderLocal), as TimelineModel.InstanceKey.
+    private static readonly NetWasm.UI.RenderLocal<int[]> s_instances = new(() => new int[1]);
+
+    /// <summary>Unique on the page: calendar.mjs finds this calendar's element by it (data-cal).</summary>
+    internal string InstanceKey { get; } = "cal" + TimeText.Int(++s_instances.Value[0]);
+#endif
 
     private int _enterArmed = -1;
     private DragArgs? _drag;
