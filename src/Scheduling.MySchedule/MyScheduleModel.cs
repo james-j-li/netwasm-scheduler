@@ -176,7 +176,7 @@ public sealed class MyNext
 /// own), so an edit by either is one history, and it draws the day and three-day grids with the calendar
 /// (<see cref="Calendar"/>, limited to the person). <see cref="MyScheduleView"/> draws it.
 /// </summary>
-public sealed class MyScheduleModel
+public sealed class MyScheduleModel : IDisposable
 {
     private readonly Signal<int> _host = new(0);
     private readonly Signal<int> _changed = new(0);
@@ -186,6 +186,10 @@ public sealed class MyScheduleModel
     private readonly Computed<IReadOnlyList<MyChange>> _changes;
     private Dictionary<string, Seen> _seen = new();
     private DateTime _lastLooked;
+    private readonly Action<ChangeSet> _onChanged;
+    private Effect? _drawTimeOff;
+    private Effect? _askRange;
+    private bool _disposed;
 
     // The stretch of time the person had seen at their last look: an event outside it (days loaded later, a month not looked
     // at) is not "new", and one gone from outside the days shown now is not "removed" (a source let it go).
@@ -216,7 +220,8 @@ public sealed class MyScheduleModel
         Month = new Signal<DateTime>(new DateTime(today.Year, today.Month, 1));
         // Every change of the schedule (an edit by anyone, an undo, events a source loaded) rebuilds the person's index when it
         // is next read.
-        Schedule.Changed += _ => _changed.Value = _changed.Peek() + 1;
+        _onChanged = _ => _changed.Value = _changed.Peek() + 1;
+        Schedule.Changed += _onChanged;
         _mine = new Computed<Mine>(() =>
         {
             _ = _changed.Value;
@@ -229,12 +234,32 @@ public sealed class MyScheduleModel
             return FindChanges(_mine.Value);
         });
         LoadSeen();
-        _ = new Effect(DrawTimeOff);
-        _ = new Effect(() =>
+        _drawTimeOff = new Effect(DrawTimeOff);
+        _askRange = new Effect(() =>
         {
             var (from, to) = ShownRange();
             Options.OnRangeNeeded?.Invoke(from, to);
         });
+    }
+
+    /// <summary>
+    /// 0.9.2: stops: no longer listens to <see cref="Schedule.Changed"/>, and its effects (time off drawn, the range asked of
+    /// <see cref="MyScheduleOptions.OnRangeNeeded"/>) stop. The timeline model and the schedule are left as they are. Calling
+    /// it again does nothing.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Schedule.Changed -= _onChanged;
+        (_drawTimeOff as IDisposable)?.Dispose();
+        (_askRange as IDisposable)?.Dispose();
+        _drawTimeOff = null;
+        _askRange = null;
     }
 
     /// <summary>My schedule with a timeline model of its own over <paramref name="schedule"/>.</summary>

@@ -42,12 +42,18 @@ public sealed class AssistantOptions
 /// What a query needs (the text of each event, the critical path) is worked out once per schedule revision, not per query.
 /// Proposals (<see cref="ProposeMove"/> and the rest) are worked out on a copy and change nothing until accepted.
 /// </summary>
-public sealed partial class ScheduleAssistant
+public sealed partial class ScheduleAssistant : IDisposable
 {
     private readonly AssistantOptions _options;
     private readonly Func<EditRequest, bool>? _canEdit;
     private readonly TimeWindow? _valid;
     private readonly ChangeJournal _journal;
+
+    /// <summary>
+    /// 0.9.2: stops recording what changes (the journal behind <see cref="WhatChanged(long)"/> no longer listens to
+    /// <see cref="Schedule.Changed"/>; what it recorded still answers). Calling it again does nothing.
+    /// </summary>
+    public void Dispose() => _journal.Dispose();
 
     /// <summary>An assistant over a schedule alone (no timeline: no edit rules but the events' own flags and areas).</summary>
     public ScheduleAssistant(Schedule schedule, AssistantOptions? options = null)

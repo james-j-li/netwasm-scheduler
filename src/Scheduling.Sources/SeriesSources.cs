@@ -23,8 +23,12 @@ public sealed class SourceSeries(RecurringSeries series, string resource)
 /// </summary>
 public static class SeriesTimeline
 {
-    /// <summary>Starts it: now, and whenever the timeline scrolls or zooms.</summary>
-    public static void Attach(SeriesSet series, TimelineModel timeline)
+    /// <summary>
+    /// Starts it: now, and whenever the timeline scrolls or zooms. 0.9.2: dispose what it answers to stop (the timeline goes,
+    /// the set is replaced): it stops following the timeline and the set's <see cref="SeriesSet.RowsChanged"/>, and a frame
+    /// already asked for does nothing. The set itself is not disposed (<see cref="SeriesSet.Dispose"/>).
+    /// </summary>
+    public static IDisposable Attach(SeriesSet series, TimelineModel timeline)
     {
         if (series is null)
         {
@@ -38,12 +42,19 @@ public static class SeriesTimeline
 
         // The timeline's refresh after a piece counts in the next frame's budget (as the loader's does).
         var refreshMs = 0.0;
-        series.RowsChanged += rows =>
+        var stopped = false;
+        Action<IReadOnlyCollection<int>> onRows = rows =>
         {
+            if (stopped)
+            {
+                return;
+            }
+
             var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             timeline.Refresh(rows);
             refreshMs = Math.Min(FrameBudget / 2, (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
         };
+        series.RowsChanged += onRows;
 
         // 0.9.2: the range the screen moved to, held for the next frame. The scroll handler that moves the rendered window
         // already redraws the bars of a chunk (10 ms and more on a busy chart), so the occurrences are expanded in the next
@@ -63,6 +74,11 @@ public static class SeriesTimeline
             SourcesJs.NextFrame(spent =>
             {
                 waiting = false;
+                if (stopped)
+                {
+                    return;
+                }
+
                 if (spent > BusyFrame && skipped < MaxSkipped)
                 {
                     skipped++;
@@ -84,8 +100,13 @@ public static class SeriesTimeline
         }
 
         var first = true;
-        _ = new Effect(() =>
+        var effect = new Effect(() =>
         {
+            if (stopped)
+            {
+                return;
+            }
+
             _ = timeline.Rendered.Value;
             _ = timeline.Scale.Value;
             if (timeline.Rendered.Peek().X1 <= 0)
@@ -115,6 +136,26 @@ public static class SeriesTimeline
             pending = (from, to);
             More();
         });
+        return new Stop(() =>
+        {
+            stopped = true;
+            pending = null;
+            series.RowsChanged -= onRows;
+            (effect as IDisposable)?.Dispose();
+        });
+    }
+
+    // Runs its action once, on the first Dispose.
+    private sealed class Stop(Action stop) : IDisposable
+    {
+        private Action? _stop = stop;
+
+        public void Dispose()
+        {
+            var s = _stop;
+            _stop = null;
+            s?.Invoke();
+        }
     }
 
     /// <summary>

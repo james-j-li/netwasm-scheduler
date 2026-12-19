@@ -32,9 +32,24 @@ internal static class SourcesJs
 
     public static void Shimmer(int key, string bands) => LastShimmer = bands;
 
+    /// <summary>0.9.2: a fetch of a URL that starts with "hold:" waits in <see cref="Waiting"/> until a test answers it.</summary>
+    public static List<(int Request, string Url, Action<int, string, string> Done)> Waiting { get; } = new();
+
+    public static List<int> Aborted { get; } = new();
+
     public static void FetchText(string url, int request, Action<int, string, string> done)
     {
         Fetched.Add(url);
+        if (url.StartsWith("hold:", StringComparison.Ordinal))
+        {
+            lock (Waiting)
+            {
+                Waiting.Add((request, url, done));
+            }
+
+            return;
+        }
+
         foreach (var pair in Feeds)
         {
             if (url.StartsWith(pair.Key, StringComparison.Ordinal))
@@ -47,7 +62,13 @@ internal static class SourcesJs
         done(0, "HTTP 404", "");
     }
 
-    public static void Abort(int request) { }
+    public static void Abort(int request)
+    {
+        lock (Aborted)
+        {
+            Aborted.Add(request);
+        }
+    }
 }
 
 /// <summary>external.mjs, recorded: what C# showed and said.</summary>

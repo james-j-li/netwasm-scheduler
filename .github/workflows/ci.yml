@@ -5,14 +5,18 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 0.9.2: read-only by default (the jobs check out code and upload artifacts; notify-family uses its own token).
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # NetWasm needs SDK 10.0.303 or newer, pinned in global.json with the NetWasm.Sdk version.
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -27,6 +31,20 @@ jobs:
       # It also checks that drops land and the names column stays pinned; run it locally:
       #   dotnet publish src/Scheduling.Web -c Release -o artifacts/web && node bench/timeline.mjs artifacts/web
       - run: dotnet publish src/Scheduling.Web -c Release -o artifacts/web
+      # 0.9.2: the performance demo's WebAssembly download stays within its budget (bench/timeline.mjs's WASM_BUDGET_KB, kept
+      # under 1,000 KB). The bench checks it too, but the bench is not run here.
+      - name: Performance demo size budget
+        shell: bash
+        run: |
+          budget_kb=992
+          wasm=$(ls artifacts/web/browser/*.wasm | head -n 1)
+          bytes=$(stat -c %s "$wasm")
+          kb=$(( (bytes + 1023) / 1024 ))
+          echo "$wasm: $kb KB of $budget_kb KB"
+          if [ "$kb" -gt "$budget_kb" ]; then
+            echo "::error title=size budget::$wasm is $kb KB, over its $budget_kb KB budget (bench/timeline.mjs WASM_BUDGET_KB)"
+            exit 1
+          fi
       - run: dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
 
       # The feature demo gallery (src/Scheduling.Gallery, served at /demos/ beside the performance demo),
@@ -34,7 +52,7 @@ jobs:
       # per newer demo) played with the mouse ticks (0.8.0 part 2: an event dragged between a calendar and a timeline
       # both ways, and a refused drop), the gallery's size budget, and the links between the two apps. Nothing is timed here. A FAIL line becomes an annotation; each demo's screenshot is kept
       # for 7 days.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Install Playwright
@@ -74,7 +92,7 @@ jobs:
         run: |
           set -o pipefail
           FRAMES=warn node bench/assistant.mjs artifacts/gallery 2>&1 | sed -u -e "s|^FAIL |::error title=assistant.mjs::FAIL |" -e "s|^WARN |::warning title=assistant.mjs::|"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: demo-screenshots
@@ -85,7 +103,7 @@ jobs:
 
       # The two packages, as a build artifact (not published to a feed).
       - run: dotnet pack src/Scheduling.Engine -c Release -o artifacts/packages && dotnet pack src/Scheduling.Timeline -c Release -o artifacts/packages
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packages
           path: artifacts/packages/*.nupkg
@@ -96,15 +114,15 @@ jobs:
   family:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: james-j-li/blaizio-netwasm
           path: family
       # This commit, where the site's submodule would be.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: family/external/netwasm-scheduler
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: family/global.json
       - run: node tools/scheduler-sync.mjs check

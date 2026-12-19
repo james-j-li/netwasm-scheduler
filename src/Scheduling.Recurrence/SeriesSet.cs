@@ -100,7 +100,7 @@ public sealed class SeriesSetOptions
 /// earlier than"), on its row, with conflicts, load and links like any other. An edit of an occurrence through the
 /// <see cref="EditHistory"/> asks <see cref="SeriesSetOptions.OnRecurringEdit"/> for this one, this and following, or all.
 /// </summary>
-public sealed class SeriesSet : IEventKeys
+public sealed class SeriesSet : IEventKeys, IDisposable
 {
     private readonly Schedule _schedule;
     private readonly EditHistory? _history;
@@ -133,6 +133,8 @@ public sealed class SeriesSet : IEventKeys
     private bool _haveRange;
     private bool _busy;
     private RecurringEditArgs? _pending;
+    private Action<ChangeSet>? _onChanged;
+    private bool _disposed;
 
     public SeriesSet(Schedule schedule, EditHistory? history = null, SeriesSetOptions? options = null)
     {
@@ -146,15 +148,54 @@ public sealed class SeriesSet : IEventKeys
             history.StepRecorded += Scan;
 
             // An undo that brings back a deleted occurrence: held again at once.
-            schedule.Changed += _ =>
+            _onChanged = _ =>
             {
                 if (!_busy)
                 {
                     Reclaim();
                 }
             };
+            schedule.Changed += _onChanged;
         }
     }
+
+    /// <summary>
+    /// 0.9.2: lets go of the schedule and the history: no longer listens to <see cref="Schedule.Changed"/> or
+    /// <see cref="EditHistory.StepRecorded"/>, drops the work still queued, and gives <see cref="Schedule.EventKeys"/> back to
+    /// the holder before it (when this set is still the holder). The occurrences already held stay in the schedule as plain
+    /// events. <see cref="ShowRange(DateTime, DateTime, double)"/> and <see cref="ContinueShowing"/> do nothing after it.
+    /// Calling it again does nothing.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        if (_history is not null)
+        {
+            _history.StepRecorded -= Scan;
+        }
+
+        if (_onChanged is not null)
+        {
+            _schedule.Changed -= _onChanged;
+            _onChanged = null;
+        }
+
+        _jobs.Clear();
+        _dropPending = false;
+        _pending = null;
+        if (ReferenceEquals(_schedule.EventKeys, this))
+        {
+            _schedule.EventKeys = _previousKeys;
+        }
+    }
+
+    /// <summary>Whether <see cref="Dispose"/> has been called.</summary>
+    public bool IsDisposed => _disposed;
 
     /// <summary>Rows (resource ids) whose events this set added, moved or dropped: a timeline refreshes them (<c>TimelineModel.Refresh</c>).</summary>
     public event Action<IReadOnlyCollection<int>>? RowsChanged;
@@ -354,6 +395,11 @@ public sealed class SeriesSet : IEventKeys
     /// </summary>
     public bool ShowRange(DateTime from, DateTime to, double budgetMs)
     {
+        if (_disposed)
+        {
+            return true;
+        }
+
         if (to <= from)
         {
             return _jobs.Count == 0;
@@ -422,7 +468,7 @@ public sealed class SeriesSet : IEventKeys
     /// <summary>Goes on with the work <see cref="ShowRange(DateTime, DateTime, double)"/> left: true when it is all done.</summary>
     public bool ContinueShowing(double budgetMs)
     {
-        if (_jobs.Count == 0 && !_dropPending)
+        if (_disposed || (_jobs.Count == 0 && !_dropPending))
         {
             return true;
         }
