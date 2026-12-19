@@ -4,7 +4,7 @@ namespace Scheduling.Assistant;
 /// 0.9.0: what happened to each event since a revision or a time: it listens to <see cref="Schedule.Changed"/> and keeps, per
 /// change, the event's place before and after (bounded: the oldest half goes past <see cref="Capacity"/> entries).
 /// </summary>
-internal sealed class ChangeJournal
+internal sealed class ChangeJournal : IDisposable
 {
     internal const int Capacity = 100_000;
 
@@ -12,6 +12,7 @@ internal sealed class ChangeJournal
     private readonly Func<DateTime> _now;
     private EventState?[] _known;
     private readonly List<Entry> _entries = new();
+    private bool _disposed;
 
     private readonly struct Entry
     {
@@ -50,6 +51,20 @@ internal sealed class ChangeJournal
 
         schedule.Changed += OnChanged;
     }
+
+    /// <summary>0.9.2: stops listening to the schedule (what it has recorded is kept); calling it again does nothing.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _schedule.Changed -= OnChanged;
+    }
+
+    public bool IsDisposed => _disposed;
 
     private void OnChanged(ChangeSet set)
     {

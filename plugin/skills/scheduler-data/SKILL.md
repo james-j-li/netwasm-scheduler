@@ -27,7 +27,7 @@ var loader = new SourceLoader(schedule, new SourceLoaderOptions
     OnSourceFailed = a => failed.Value = a,      // a.SourceId, a.Range, a.Error, a.Retry()
     ResourceOf = key => rows.TryGetValue(key, out var id) ? id : null,   // or loader.MapResource(key, id)
 });
-loader.Add(new JsonFeedSource("jobs", "/events?start={start}&end={end}&resources={resources}"));
+loader.Add(new JsonFeedSource("jobs", "/events?start={start}&end={end}"));   // {resources}: reserved, always empty
 loader.Add(new FunctionSource("plan", range => myStore.Between(range.Start, range.End)));   // IReadOnlyList<SourceEvent>
 loader.Add(new IcsFeedSource("holidays", "/holidays.ics") { DefaultResource = "Site", OnWarnings = w => log(w) });
 loader.Attach(timeline);                         // fetches the visible time now and whenever it changes

@@ -13,7 +13,7 @@ public sealed class IcsFeedSource : EventSource
     private readonly string? _url;
     private string? _text;
     private IcsImportResult? _read;
-    private Task<IcsImportResult>? _pending;
+    private Download? _pending;
 
     /// <summary>A feed at <paramref name="url"/>.</summary>
     public IcsFeedSource(string id, string url)
@@ -110,16 +110,46 @@ public sealed class IcsFeedSource : EventSource
             return Keep(Ics.Import(_text ?? "", ImportOptions));
         }
 
-        // Ranges asked for together share one download.
-        _pending ??= Download(_url, cancel);
+        // Ranges asked for together share one download. 0.9.2: the download is no caller's own: a caller that cancels stops
+        // waiting for it, and it is aborted only when every caller waiting for it has cancelled.
+        var d = _pending ??= Start(_url);
+        d.Waiting++;
         try
         {
-            return Keep(await _pending);
+            if (cancel.CanBeCanceled && !d.Task.IsCompleted)
+            {
+                var stop = new TaskCompletionSource<IcsImportResult>();
+                using (cancel.Register(() => stop.TrySetCanceled()))
+                {
+                    if (await Task.WhenAny(d.Task, stop.Task) != d.Task)
+                    {
+                        throw new OperationCanceledException(cancel);
+                    }
+                }
+            }
+
+            return Keep(await d.Task);
         }
-        catch
+        catch when (d.Task.IsFaulted || d.Task.IsCanceled)
         {
-            _pending = null;
+            // The download itself failed (or was aborted): the next fetch tries again.
+            if (_pending == d)
+            {
+                _pending = null;
+            }
+
             throw;
+        }
+        finally
+        {
+            if (--d.Waiting == 0 && !d.Task.IsCompleted)
+            {
+                d.Abort();
+                if (_pending == d)
+                {
+                    _pending = null;
+                }
+            }
         }
     }
 
@@ -134,25 +164,52 @@ public sealed class IcsFeedSource : EventSource
         return read;
     }
 
-    private Task<IcsImportResult> Download(string url, CancellationToken cancel)
+    private Download Start(string url)
     {
-        var done = new TaskCompletionSource<IcsImportResult>();
-        var request = SourcesJs.NextRequest();
-        SourcesJs.FetchText(url, request, (ok, status, text) =>
+        var d = new Download(SourcesJs.NextRequest());
+        SourcesJs.FetchText(url, d.Request, (ok, status, text) =>
         {
             if (ok > 0)
             {
-                done.TrySetResult(Ics.Import(text, ImportOptions));
+                try
+                {
+                    d.Done.TrySetResult(Ics.Import(text, ImportOptions));
+                }
+                catch (Exception ex)
+                {
+                    d.Done.TrySetException(ex);
+                }
             }
-            else if (cancel.IsCancellationRequested)
+            else if (d.Aborted)
             {
-                done.TrySetCanceled();
+                d.Done.TrySetCanceled();
             }
             else
             {
-                done.TrySetException(new InvalidOperationException("The calendar feed did not answer: " + status + "."));
+                d.Done.TrySetException(new InvalidOperationException("The calendar feed did not answer: " + status + "."));
             }
         });
-        return done.Task;
+        return d;
+    }
+
+    // One download of the feed, shared by the fetches waiting for it.
+    private sealed class Download(int request)
+    {
+        public int Request { get; } = request;
+
+        public TaskCompletionSource<IcsImportResult> Done { get; } = new();
+
+        public Task<IcsImportResult> Task => Done.Task;
+
+        public int Waiting { get; set; }
+
+        public bool Aborted { get; private set; }
+
+        public void Abort()
+        {
+            Aborted = true;
+            SourcesJs.Abort(Request);
+            Done.TrySetCanceled();
+        }
     }
 }
