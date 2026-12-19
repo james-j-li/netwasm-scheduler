@@ -6,6 +6,8 @@
 // first cell. Mouse: drag at once. Touch: a swipe scrolls (or, sideways, changes the days), a tap selects, a long press lifts
 // an event or draws a range; the edges of a selected event resize at once.
 
+// no page (a publish-time prerender in Node, a server render): the exports do nothing.
+const hasPage = typeof window !== "undefined" && typeof document !== "undefined" && typeof document.createElement === "function";
 const cals = new Map(); // key -> state
 let answer = "ok";
 // 0.8.0 part 2: what external.mjs (Scheduling.Sources) carries may be dropped here (see acrossSurface).
@@ -17,6 +19,7 @@ const buzz = () => { try { if (navigator.userActivation?.hasBeenActive) navigato
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function attach(root, send) {
+  if (!hasPage) return; // no page (prerender, server render)
   const key = root.getAttribute("data-cal");
   // A test may watch what is sent (window.__calLog = []).
   const command = (c) => { globalThis.__calLog?.push(c); send(c); };
@@ -73,6 +76,7 @@ export function attach(root, send) {
 }
 
 export function detach(key) {
+  if (!hasPage) return; // no page (prerender, server render)
   const st = cals.get(key);
   if (!st) return;
   cancel(st);
@@ -85,6 +89,7 @@ function rootOf(key) { return cals.get(key)?.root; }
 const evOf = (root, id) => root?.querySelector(`.cal-ev[data-id="${id}"], .cal-lrow[data-id="${id}"]`);
 
 export function shake(key, id) {
+  if (!hasPage) return; // no page (prerender, server render)
   const el = evOf(rootOf(key), id);
   if (!el || still()) return;
   el.classList.remove("shake");
@@ -94,6 +99,7 @@ export function shake(key, id) {
 }
 
 export function rect(key, id) {
+  if (!hasPage) return ""; // no page (prerender, server render)
   const el = evOf(rootOf(key), id);
   if (!el) return "";
   const r = el.getBoundingClientRect();
@@ -103,6 +109,7 @@ export function rect(key, id) {
 // The time grid scrolled to a wall-clock minute (ScrollToHour), 10 px above it so the hour's label is not cut by the
 // header; a frame later when the grid is not drawn yet (a switch from the month).
 export function scrollTo(key, minute) {
+  if (!hasPage) return; // no page (prerender, server render)
   const go = () => {
     const sc = rootOf(key)?.querySelector(".cal-scroll");
     const grid = sc?.querySelector(".cal-grid");
@@ -115,6 +122,7 @@ export function scrollTo(key, minute) {
 }
 
 export function reveal(key, id) {
+  if (!hasPage) return; // no page (prerender, server render)
   const root = rootOf(key);
   const el = root && document.getElementById(id);
   if (!el) return;
@@ -131,6 +139,7 @@ export function reveal(key, id) {
 
 // The year scrolled so that a month is at its top (-1: the top), once it is drawn.
 export function yearReveal(key, month) {
+  if (!hasPage) return; // no page (prerender, server render)
   let tries = 0;
   const go = () => {
     const sc = rootOf(key)?.querySelector(".cal-year-scroll");
@@ -219,6 +228,7 @@ function yearUp(st, d, e) {
 // 0.8.0 part 2: the list scrolled so that [top, top + height) shows under the sticky day heading (top -1: today's heading,
 // or the top, a frame later once the new dates are drawn).
 export function listReveal(key, top, height) {
+  if (!hasPage) return; // no page (prerender, server render)
   let tries = 0;
   const go = () => {
     const sc = rootOf(key)?.querySelector(".cal-list-scroll");
@@ -232,6 +242,7 @@ export function listReveal(key, top, height) {
 }
 
 export function renameStart(key, id, name) {
+  if (!hasPage) return; // no page (prerender, server render)
   const st = cals.get(key);
   if (!st) return;
   st.root.querySelector(".cal-rename")?.remove();

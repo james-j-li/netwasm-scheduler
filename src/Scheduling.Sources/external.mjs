@@ -14,6 +14,8 @@
 // transfer), over:<timeline>:<body x>:<body y>, out, drop:<timeline>:<body x>:<body y>, cancel, kpick:<source>:<key>:<label>,
 // kmove:<dx>:<dy>, kdrop, kcancel.
 
+// no page (a publish-time prerender in Node, a server render): the exports do nothing.
+const hasPage = typeof window !== "undefined" && typeof document !== "undefined" && typeof document.createElement === "function";
 let send = null;
 const sources = new Map(); // id -> { selector, press }
 let targets = []; // the data-tl keys a carried item may land on
@@ -26,6 +28,7 @@ const viewportOf = (key) => document.querySelector(`.tl-viewport[data-tl="${key}
 const buzz = () => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); } catch { /* none */ } };
 
 export function install(callback) {
+  if (!hasPage) return; // no page (prerender, server render)
   send = callback;
   if (globalThis.__tlTransfer) return;
   globalThis.__tlTransfer = (info) => {
@@ -60,6 +63,7 @@ export function install(callback) {
 
 /** A list's items: what the selector matches, now and later (focusable, marked for touch). */
 export function source(id, selector, press) {
+  if (!hasPage) return; // no page (prerender, server render)
   sources.set(id, { selector, press });
   mark();
   if (!observer) {
@@ -69,10 +73,12 @@ export function source(id, selector, press) {
 }
 
 export function removeSource(id) {
+  if (!hasPage) return; // no page (prerender, server render)
   sources.delete(id);
 }
 
 export function setTargets(keys) {
+  if (!hasPage) return; // no page (prerender, server render)
   targets = keys ? keys.split(",") : [];
 }
 
@@ -313,6 +319,7 @@ function onKey(e) {
 
 /** The preview in timeline key: the row (top, height) tinted, the bar (x, width) outlined; refused draws them refused. */
 export function show(key, top, height, x, width, refused, label) {
+  if (!hasPage) return; // no page (prerender, server render)
   const vp = viewportOf(key);
   const body = vp?.querySelector(".tl-body");
   if (!body) return;
@@ -337,11 +344,13 @@ export function show(key, top, height, x, width, refused, label) {
 }
 
 export function clear() {
+  if (!hasPage) return; // no page (prerender, server render)
   for (const el of document.querySelectorAll(".tl-drop-row, .tl-drop-bar")) el.remove();
 }
 
 /** Keyboard: the timeline key is scrolled so that body point (x, y) shows. */
 export function reveal(key, x, y) {
+  if (!hasPage) return; // no page (prerender, server render)
   const vp = viewportOf(key);
   if (!vp) return;
   const grid = vp.querySelector(".tl-labels")?.offsetWidth ?? 0;
@@ -362,11 +371,13 @@ export function say(text) {
 
 /** Attaches timeline key in timeline.mjs (several on a page: one is attached at a time) before C# changes it. */
 export function activate(key) {
+  if (!hasPage) return; // no page (prerender, server render)
   globalThis.__tlActivate?.(String(key));
 }
 
 /** Ends a keyboard carry from C# (nothing to carry, or no timeline). */
 export function stop() {
+  if (!hasPage) return; // no page (prerender, server render)
   const item = carry?.item;
   end();
   item?.focus();

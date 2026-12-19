@@ -7,6 +7,10 @@ internal static partial class TimelineJs
 {
     private const string Module = "timeline";
 
+    /// <summary>whether there is a page: false in a publish-time prerender (Node) or a server render.</summary>
+    [JSImport("pageAvailable", Module)]
+    public static partial bool PageAvailable();
+
     /// <summary>
     /// Starts reporting the viewport's scroll position ("left,top,width,height") and lets bars in
     /// <paramref name="body"/> be dragged ("id,move|resize|start,dx,dy" on drop) or clicked (the id).

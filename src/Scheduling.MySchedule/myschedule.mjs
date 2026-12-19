@@ -1,10 +1,13 @@
 // 0.9.0: My schedule's small browser side: the minute timer (it stops while the page is hidden, and ticks at once when it
 // is shown again, so a phone in a pocket pays nothing), sideways swipes on the week strip and the month, scrolling the
 // now marker into view, and a local storage sample for IMyScheduleCache. C# hears about a swipe once, when it ends.
+// no page (a publish-time prerender in Node, a server render): the exports do nothing.
+const hasPage = typeof window !== "undefined" && typeof document !== "undefined" && typeof document.createElement === "function";
 const timers = new Map();
 const roots = new Map();
 
 export function startTimer(key, tick) {
+  if (!hasPage) return; // no page (prerender, server render)
   stopTimer(key);
   const t = { handle: 0 };
   const arm = () => {
@@ -24,6 +27,7 @@ export function startTimer(key, tick) {
 }
 
 export function stopTimer(key) {
+  if (!hasPage) return; // no page (prerender, server render)
   const t = timers.get(key);
   if (!t) return;
   clearTimeout(t.handle);
@@ -34,6 +38,7 @@ export function stopTimer(key) {
 // A finger moved sideways across a strip ([data-my-swipe="week"|"month"]) by 48 px or more, and more sideways than down:
 // "swipe:next:week" (towards the end of the line: left in left to right, right in right to left) or "swipe:prev:week".
 export function attach(root, key, send) {
+  if (!hasPage) return; // no page (prerender, server render)
   detach(key);
   let start = null;
   const down = (e) => {
@@ -68,6 +73,7 @@ export function attach(root, key, send) {
 }
 
 export function detach(key) {
+  if (!hasPage) return; // no page (prerender, server render)
   const r = roots.get(key);
   if (!r) return;
   r.root.removeEventListener("touchstart", r.down);
@@ -79,6 +85,7 @@ export function detach(key) {
 
 // Scrolls the body so that the element (the now marker, the picked day) is in view, without moving the page.
 export function reveal(key, selector) {
+  if (!hasPage) return; // no page (prerender, server render)
   const r = roots.get(key);
   const el = r?.root.querySelector(selector);
   const body = r?.root.querySelector(".my-body");
@@ -89,15 +96,18 @@ export function reveal(key, selector) {
 
 // Puts the focus in the panel that just opened (and back where it was when it closes).
 export function focusIn(key, selector) {
+  if (!hasPage) return; // no page (prerender, server render)
   const r = roots.get(key);
   const el = r?.root.querySelector(selector);
   el?.focus({ preventScroll: true });
 }
 
 export function storageGet(key) {
+  if (!hasPage) return null; // no page (prerender, server render)
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
 export function storageSet(key, value) {
+  if (!hasPage) return; // no page (prerender, server render)
   try { localStorage.setItem(key, value); } catch { /* full or blocked: only this visit remembers */ }
 }

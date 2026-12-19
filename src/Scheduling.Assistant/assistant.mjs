@@ -1,6 +1,9 @@
 // 0.9.0: the assistant's proposal preview: ghost boxes in a layer of their own, appended to the timeline's body or the
 // calendar's grid (C# works out every place; nothing here runs per frame).
+// no page (a publish-time prerender in Node, a server render): the exports do nothing.
+const hasPage = typeof window !== "undefined" && typeof document !== "undefined" && typeof document.createElement === "function";
 export function draw(rootSelector, hostSelector, boxes, logical) {
+  if (!hasPage) return; // no page (prerender, server render)
   const root = document.querySelector(rootSelector);
   const host = root?.querySelector(hostSelector);
   for (const old of document.querySelectorAll(".asst-layer")) {
