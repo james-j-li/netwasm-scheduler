@@ -359,20 +359,30 @@ internal static class BenchPage
     // and the weeks around it are full), for bench/assistant.mjs: the agenda scrolled, the week strip swiped, by touch.
     // 0.9.2: ?bench=two: two timelines on one page; "Remove the first" unmounts the first. The second must keep working (it was
     // the one attached, and an unmount used to let go of whichever timeline was attached).
+    // 0.9.3: the first has a summary row; the buttons change the second from code (scroll to its end, zoom it, make its box
+    // narrow) while the first stays the attached one: the second must render where it went and at its new size, and the
+    // first's summary must stay (the second's summary is off, and clearing it used to clear the attached one's).
     private static Node TwoTimelines()
     {
         var monday = TimelineModel.LocalNow().Date;
         monday = monday.AddDays(-(((int)monday.DayOfWeek + 6) % 7)).AddHours(8);
-        var first = new TimelineModel(DemoProject.Create(8, 4, start: monday));
+        var first = new TimelineModel(DemoProject.Create(8, 4, start: monday), new TimelineOptions { Summary = SummaryMode.Events });
         var second = new TimelineModel(DemoProject.Create(8, 4, start: monday));
         var showFirst = new Signal<bool>(true);
+        var narrow = new Signal<bool>(false);
         GalleryJs.SetTitle("Bench: two timelines");
         return Div(
             Class("gallery"),
-            Button(Id("bench-drop-first"), OnClick(_ => showFirst.Value = false), "Remove the first"),
+            Div(
+                Style("display:flex;flex-wrap:wrap;gap:0.5rem"),
+                Button(Id("bench-drop-first"), OnClick(_ => showFirst.Value = false), "Remove the first"),
+                Button(Id("bench-goto-second"), OnClick(_ => second.GoTo(second.Horizon.Peek().AddDays(-3))), "Second: to its end"),
+                Button(Id("bench-zoom-second"), OnClick(_ => second.SetScale(second.Scale.Peek() * 1.5)), "Second: zoom in"),
+                Button(Id("bench-narrow-second"), OnClick(_ => narrow.Value = !narrow.Value), "Second: narrow")),
             Html.When(() => showFirst.Value, () => Div(Class("g-box"), Attr("data-bench-first", ""), Style("height:320px"), new TimelineView(first).Render())),
-            Div(Class("g-box"), Attr("data-bench-second", ""), Style("height:320px"), new TimelineView(second).Render()),
-            P(Id("bench-status"), Text(() => second.Selected.Value is int id ? "selected " + TimeText.Int(id) : "none")));
+            Div(Class("g-box"), Attr("data-bench-second", ""), Style(() => narrow.Value ? "height:320px;width:380px" : "height:320px"), new TimelineView(second).Render()),
+            P(Id("bench-status"), Text(() => second.Selected.Value is int id ? "selected " + TimeText.Int(id) : "none")),
+            P(Id("bench-second"), Text(() => second.Compact.Value ? "compact" : "wide")));
     }
 
     private static Node MyBench(string search)
