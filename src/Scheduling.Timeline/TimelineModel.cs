@@ -330,7 +330,7 @@ public sealed class RowContextMenuArgs(int? resourceId, string? group, double cl
 public sealed record EditRequestArgs(int EventId, double Left, double Top, double Width, double Height)
 {
     /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
-    public override string ToString() => "EditRequestArgs " + EventId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public override string ToString() => "EditRequestArgs " + TimeText.Int(EventId);
 }
 
 /// <summary>How a timeline shows its events, and the hooks it calls.</summary>
@@ -2263,7 +2263,7 @@ public sealed partial class TimelineModel
 
         if (resourceId != e.ResourceId && e.IsAssignedTo(resourceId))
         {
-            Refuse(eventId, $"“{e.Name}” is on {Schedule.Resources[resourceId].Name} already");
+            Refuse(eventId, "“" + e.Name + "” is on " + Schedule.Resources[resourceId].Name + " already");
             return false;
         }
 
@@ -3281,7 +3281,7 @@ public sealed partial class TimelineModel
         var totalMs = sw.Elapsed.TotalMilliseconds;
 
         LastAction.Value = refused ? what : F(changed.Count == 1 ? TimelineText.ChangedOne : TimelineText.ChangedMany, what, TimeText.Num(engineMs, 1), TimeText.Num(totalMs - engineMs, 1), TimeText.Int(changed.Count));
-        TimelineJs.Report($"{{\"lastEngineMs\":{Fmt(engineMs)},\"lastRenderMs\":{Fmt(totalMs - engineMs)},\"lastChanged\":{changed.Count}}}");
+        TimelineJs.Report("{\"lastEngineMs\":" + Fmt(engineMs) + ",\"lastRenderMs\":" + Fmt(totalMs - engineMs) + ",\"lastChanged\":" + TimeText.Int(changed.Count) + "}");
         if (Animating)
         {
             TimelineJs.FlipAfter(JsKey, kind, focus);

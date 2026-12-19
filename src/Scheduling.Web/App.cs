@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
 using Scheduling.Timeline;
@@ -27,8 +26,7 @@ public sealed class App : Component
         AddMilestonesAndProgress(schedule);
         var createMs = sw.Elapsed.TotalMilliseconds;
         AppJs.Mark("sched:data");
-        AppJs.Report(string.Create(CultureInfo.InvariantCulture,
-            $"{{\"createMs\":{TimeText.Num(createMs)},\"events\":{schedule.EventCount},\"dependencies\":{schedule.DependencyCount}}}"));
+        AppJs.Report("{\"createMs\":" + TimeText.Num(createMs) + ",\"events\":" + TimeText.Int(schedule.EventCount) + ",\"dependencies\":" + TimeText.Int(schedule.DependencyCount) + "}");
 
         var menu = new Signal<ContextMenuArgs?>(null);
         var editor = new Signal<EditRequestArgs?>(null);
@@ -213,7 +211,7 @@ public sealed class App : Component
                     {
                         var ms = m.ToggleCritical();
                         critical.Value = m.ShowCritical.Peek()
-                            ? string.Create(CultureInfo.InvariantCulture, $"computed in {TimeText.Num(ms, 1)} ms, then kept current on every drop")
+                            ? "computed in " + TimeText.Num(ms, 1) + " ms, then kept current on every drop"
                             : "";
                     }),
                     "Critical path"),
@@ -245,7 +243,7 @@ public sealed class App : Component
                         count += e.Critical ? 1 : 0;
                     }
 
-                    return string.Create(CultureInfo.InvariantCulture, $"Critical path: {TimeText.Thousands(count)} events, {critical.Value}");
+                    return "Critical path: " + TimeText.Thousands(count) + " events, " + critical.Value;
                 }))),
             new TimelineView(m).Render(),
             Footer(
@@ -289,7 +287,7 @@ public sealed class App : Component
         for (var j = 0; j < jobs; j += step)
         {
             var inspect = schedule.Events[j * 4 + 3];
-            var ship = schedule.AddEvent($"Job {j + 1} · Ship", inspect.ResourceId, TimeSpan.Zero);
+            var ship = schedule.AddEvent("Job " + TimeText.Int(j + 1) + " · Ship", inspect.ResourceId, TimeSpan.Zero);
             schedule.AddDependency(inspect.Id, ship.Id);
             schedule.Reschedule(ship.Id);
         }
@@ -318,8 +316,8 @@ public sealed class App : Component
         {
             var start = day.AddDays(i * 3 % 70).AddHours(8);
             ranges.Add(i % 4 == 0
-                ? new($"extra-{i}", $"Window {i}", start, start.AddDays(1), null, RangeTone.Accent)
-                : new($"extra-{i}", $"Away {i}", start, start.AddDays(1 + i % 2), i * 37 % count, (RangeTone)(i % 4)));
+                ? new("extra-" + TimeText.Int(i), "Window " + TimeText.Int(i), start, start.AddDays(1), null, RangeTone.Accent)
+                : new("extra-" + TimeText.Int(i), "Away " + TimeText.Int(i), start, start.AddDays(1 + i % 2), i * 37 % count, (RangeTone)(i % 4)));
         }
 
         return ranges;
@@ -360,7 +358,7 @@ public sealed class App : Component
             Form(
                 Class("editor link-editor"),
                 Attr("role", "dialog"),
-                Attr("aria-label", $"Link from {s.Events[a.From].Name} to {s.Events[a.To].Name}"),
+                Attr("aria-label", "Link from " + s.Events[a.From].Name + " to " + s.Events[a.To].Name),
                 Style(Place(a.ClientX, a.ClientY + 10)),
                 OnSubmit(_ => Save()),
                 OnKeyDown(ev =>
@@ -370,7 +368,7 @@ public sealed class App : Component
                         Close();
                     }
                 }),
-                Div(Class("menu-title"), $"{s.Events[a.To].Name} waits for {s.Events[a.From].Name}"),
+                Div(Class("menu-title"), s.Events[a.To].Name + " waits for " + s.Events[a.From].Name),
                 El("label", Span("Lag (working hours)"), Input(Type("number"), Id("link-lag"), Attr("step", "0.25"), Value(() => hours), OnInput(ev => hours = ev.Value ?? ""))),
                 Div(Class("editor-actions"),
                     Button(Type("button"), Id("link-remove"), Class("btn"), OnClick(() =>
@@ -446,14 +444,14 @@ public sealed class App : Component
             // (Plain calls rather than RunTouchAction keep this download small; a.Actions says what applies.)
             items.Add(Item("menu-several", "Select several (Ctrl+click)", () => m.SetSelectionMode(true)));
             items.Add(Item("menu-pin", "Pin it where it is", () => m.Pin(eventId), (a.Actions & TouchActions.PinHere) != 0));
-            items.Add(Item("menu-predecessor", predecessor is null ? "Waits for nothing" : $"Go to what it waits for: {predecessor.Name}", () =>
+            items.Add(Item("menu-predecessor", predecessor is null ? "Waits for nothing" : "Go to what it waits for: " + predecessor.Name, () =>
             {
                 if (predecessor is not null)
                 {
                     m.Reveal(predecessor.Id);
                 }
             }, predecessor is not null));
-            items.Add(Item("menu-successor", successor is null ? "Nothing waits for it" : $"Go to what waits for it: {successor.Name}", () =>
+            items.Add(Item("menu-successor", successor is null ? "Nothing waits for it" : "Go to what waits for it: " + successor.Name, () =>
             {
                 if (successor is not null)
                 {
@@ -464,7 +462,7 @@ public sealed class App : Component
         else
         {
             var at = new DateTime(a.Time.Year, a.Time.Month, a.Time.Day, a.Time.Hour, 0, 0);
-            title = $"{s.Resources[a.ResourceId].Name}, {TimeText.DateAndTime(at)}";
+            title = s.Resources[a.ResourceId].Name + ", " + TimeText.DateAndTime(at);
             items.Add(Item("menu-new", "New event here (4 h)", () => m.Create(a.ResourceId, at, TimeSpan.FromHours(4)), !m.ReadOnly.Peek()));
             items.Add(Item("menu-milestone", "Milestone here (Alt+click)", () => m.Create(a.ResourceId, at, TimeSpan.Zero, "Milestone"), (a.Actions & TouchActions.Milestone) != 0));
             items.Add(Item("menu-paste", "Paste here (Ctrl+V)", () => m.Paste(a.ResourceId, at), (a.Actions & TouchActions.Paste) != 0));
@@ -629,8 +627,8 @@ public sealed class App : Component
     }
 
     /// <summary>Fixed at a client point, kept inside the window.</summary>
-    private static string Place(double x, double y) => string.Create(CultureInfo.InvariantCulture,
-        $"left:min({TimeText.Num(x, 0)}px, calc(100vw - 17rem));top:min({TimeText.Num(y, 0)}px, calc(100vh - 16rem))");
+    private static string Place(double x, double y) =>
+        "left:min(" + TimeText.Num(x, 0) + "px, calc(100vw - 17rem));top:min(" + TimeText.Num(y, 0) + "px, calc(100vh - 16rem))";
 
     /// <summary>Row height, bar style, zebra rows, read-only and the CanEdit demo, in a plain disclosure.</summary>
     private static Node ViewMenu(TimelineModel m, Signal<bool> protect) => El(
@@ -764,7 +762,7 @@ public sealed class App : Component
         Attr("title", () =>
         {
             _ = m.Revision.Value;
-            return next() is { } what ? $"{label} “{what}” ({keys})" : $"Nothing to {Lower(label)} ({keys})";
+            return next() is { } what ? label + " “" + what + "” (" + keys + ")" : "Nothing to " + Lower(label) + " (" + keys + ")";
         }),
         OnClick(run),
         label);
@@ -844,8 +842,8 @@ public sealed class App : Component
     {
         _ = m.Revision.Value;
         var s = m.Schedule;
-        return string.Create(CultureInfo.InvariantCulture,
-            $"{TimeText.Thousands(s.EventCount)} events · {TimeText.Thousands(s.DependencyCount)} dependencies · {TimeText.Thousands(s.ConflictCount)} overlapping · generated and scheduled in {TimeText.Num(createMs, 0)} ms");
+        return TimeText.Thousands(s.EventCount) + " events · " + TimeText.Thousands(s.DependencyCount) + " dependencies · " + TimeText.Thousands(s.ConflictCount)
+            + " overlapping · generated and scheduled in " + TimeText.Num(createMs, 0) + " ms";
     }
 
     private static Node SelectedDetails(TimelineModel m, int id)
@@ -876,9 +874,8 @@ public sealed class App : Component
                 }
 
                 var count = m.Selection.Value.Count;
-                return string.Create(CultureInfo.InvariantCulture,
-                    $"{(count > 1 ? $"{count} selected; primary: " : "Selected: ")}{e.Name} on {s.Resources[e.ResourceId].Name}, {TimeText.DateAndTime(e.Start)} – {TimeText.DateAndTime(e.End)}" +
-                    $"{(e.IsMilestone ? " (milestone)" : e.PercentDone > 0 ? $", {TimeText.Num(e.PercentDone * 100, 0)}% done" : "")}{(e.Conflict ? ", overlaps" : "")}. After: {Join(preds)}. Before: {Join(succs)}.");
+                return (count > 1 ? TimeText.Int(count) + " selected; primary: " : "Selected: ") + e.Name + " on " + s.Resources[e.ResourceId].Name + ", " + TimeText.DateAndTime(e.Start) + " – " + TimeText.DateAndTime(e.End) +
+                    (e.IsMilestone ? " (milestone)" : e.PercentDone > 0 ? ", " + TimeText.Num(e.PercentDone * 100, 0) + "% done" : "") + (e.Conflict ? ", overlaps" : "") + ". After: " + Join(preds) + ". Before: " + Join(succs) + ".";
             }));
     }
 

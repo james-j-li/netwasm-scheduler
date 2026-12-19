@@ -10,7 +10,7 @@ public sealed record DependencyRequestArgs(int From, int To, double ClientX, dou
     public DependencyType Type { get; init; }
 
     /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
-    public override string ToString() => "DependencyRequestArgs " + From.ToString(System.Globalization.CultureInfo.InvariantCulture) + " → " + To.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public override string ToString() => "DependencyRequestArgs " + TimeText.Int(From) + " → " + TimeText.Int(To);
 }
 
 /// <summary>

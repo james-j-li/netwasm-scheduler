@@ -563,9 +563,21 @@ public enum ScheduleDirection
 public sealed class DependencyCycleException : InvalidOperationException
 {
     public DependencyCycleException(int[] eventIds)
-        : base("The dependencies form a cycle through events " + string.Join(", ", eventIds) + ".")
+        : base("The dependencies form a cycle through events " + Ids(eventIds) + ".")
     {
         EventIds = eventIds;
+    }
+
+    // 0.9.4: the ids joined by hand: string.Join over numbers brings a formatting helper (about 3 KB) into a WebAssembly download.
+    private static string Ids(int[] ids)
+    {
+        var text = "";
+        for (var i = 0; i < ids.Length; i++)
+        {
+            text += (i == 0 ? "" : ", ") + ids[i].ToString();
+        }
+
+        return text;
     }
 
     /// <summary>Events that are on, or wait behind, a cycle.</summary>
