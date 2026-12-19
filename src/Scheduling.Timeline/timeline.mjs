@@ -310,7 +310,7 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   };
 
   // ---- scrolling ------------------------------------------------------------------------------
-  // 0.9.3: the scroll and resize reports are the timeline's own for its whole life (watch, below), not the attached one's.
+  // 0.9.3: the scroll and resize reports are the timeline's own for its whole life (watch, above), not the attached one's.
   // OnSelectionChanged and OnVisibleRangeChanged say whether a finger did it: the last input, told when it changes.
   let inputTouch = false;
   const inputIs = (touch) => { if (touch !== inputTouch) { inputTouch = touch; command === onCommand && onCommand(touch ? "h:in:1" : "h:in:0"); } };
