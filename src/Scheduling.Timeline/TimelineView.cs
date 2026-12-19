@@ -58,15 +58,15 @@ public sealed class TimelineView(TimelineModel model) : Component
             // 0.7.0: a folded axis (hidden days, visible hours) and the valid range, for timeline.mjs.
             Attr("data-fold", () => m.FoldAttr),
             Attr("data-valid", () => m.ValidAttr),
-            Style(() => $"width:{TimelineModel.Fmt(m.Width)}px;" + BodyStyle(m)),
+            Style(() => "width:" + TimelineModel.Fmt(m.Width) + "px;" + BodyStyle(m)),
             // First, so the rows' backgrounds are under them and every bar over them.
-            Div(Class("tl-today"), Attr("aria-hidden", "true"), Style(() => m.TodayColumn is { } c ? $"transform:translateX({c.X}px);width:{c.Width}px" : "display:none")),
+            Div(Class("tl-today"), Attr("aria-hidden", "true"), Style(() => m.TodayColumn is { } c ? "transform:translateX(" + TimeText.Int(c.X) + "px);width:" + TimeText.Int(c.Width) + "px" : "display:none")),
             // 0.7.0: hatched outside the valid range (its ::before and ::after).
             Div(Class("tl-out-of-range"), Attr("aria-hidden", "true"), Style(() => m.OutOfRangeStyle)),
             // Time ranges across every row: over the rows' shading, under every bar.
             Each(m.GlobalRanges, b => b.Key, RenderBand),
-            Div(Class("tl-marker end"), Attr("aria-hidden", "true"), Style(() => $"transform:translateX({m.ProjectEndX}px)")),
-            Div(Class("tl-marker now"), Attr("aria-hidden", "true"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none")),
+            Div(Class("tl-marker end"), Attr("aria-hidden", "true"), Style(() => "transform:translateX(" + TimeText.Int(m.ProjectEndX) + "px)")),
+            Div(Class("tl-marker now"), Attr("aria-hidden", "true"), Style(() => m.NowX is int x ? "transform:translateX(" + TimeText.Int(x) + "px)" : "display:none")),
             Each(() => rows.Value, r => r.Key, RenderRowBody),
             // The Weeks-zoom canvas lives in here; timeline.mjs creates it, so this element has no children
             // of NetWasm's for it to disturb.
@@ -90,13 +90,13 @@ public sealed class TimelineView(TimelineModel model) : Component
             Div(
                 Class(() => m.DependencyChip is { } c ? (c.Text.Length == 0 ? "tl-dep-chip dot" : "tl-dep-chip") : "tl-dep-chip"),
                 Attr("aria-hidden", "true"),
-                Style(() => m.DependencyChip is { } c ? $"transform:translate({c.X}px,{c.Y}px)" : "display:none"),
+                Style(() => m.DependencyChip is { } c ? "transform:translate(" + TimeText.Int(c.X) + "px," + TimeText.Int(c.Y) + "px)" : "display:none"),
                 Text(() => m.DependencyChip?.Text ?? "")));
 
         var viewport = Div(
             Class(() => ViewportClasses(m)),
             // The row and bar sizes, for the stylesheet: set from the density, not to be overridden.
-            Style(() => $"--tl-row-height:{Px(m, d => d.Row)}px;--tl-bar-height:{Px(m, d => d.Bar)}px;--tl-group-height:{Px(m, d => (int)Math.Round(28.0 * d.Row / TimelineModel.RowHeight))}px" + GridStyle(m)),
+            Style(() => "--tl-row-height:" + Px(m, d => d.Row) + "px;--tl-bar-height:" + Px(m, d => d.Bar) + "px;--tl-group-height:" + Px(m, d => (int)Math.Round(28.0 * d.Row / TimelineModel.RowHeight)) + "px" + GridStyle(m)),
             Attr("tabindex", "0"),
             Attr("role", "application"),
             Attr("aria-roledescription", () => m.Word(TimelineText.RoleDescription)),
@@ -119,7 +119,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("data-initial", () => m.ShowsInitialViewport ? "" : null),
             Div(
                 Class("tl-canvas"),
-                Style(() => $"width:{TimelineModel.Fmt(m.GridWidth.Value + m.Width)}px"),
+                Style(() => "width:" + TimelineModel.Fmt(m.GridWidth.Value + m.Width) + "px"),
                 // Two full-width rows, each with a sticky-left cell. (Not one grid: a sticky grid item
                 // cannot leave its own grid cell, so the names scrolled away once you scrolled right.)
                 Div(
@@ -129,14 +129,14 @@ public sealed class TimelineView(TimelineModel model) : Component
                     Div(
                         Class("tl-header"),
                         Attr("aria-hidden", "true"),
-                        Style(() => $"width:{TimelineModel.Fmt(m.Width)}px"),
+                        Style(() => "width:" + TimelineModel.Fmt(m.Width) + "px"),
                         Each(m.VisibleTicks, t => t.Key, RenderTick),
                         Each(m.RangeLabels, b => b.Key, RenderRangeLabel),
-                        Span(Class("tl-flag end"), Style(() => $"transform:translateX({m.ProjectEndX}px)"), Text(() => m.ProjectEndLabel)),
-                        Span(Class("tl-flag now"), Style(() => m.NowX is int x ? $"transform:translateX({x}px)" : "display:none"), Text(() => m.Word(TimelineText.Now))))),
+                        Span(Class("tl-flag end"), Style(() => "transform:translateX(" + TimeText.Int(m.ProjectEndX) + "px)"), Text(() => m.ProjectEndLabel)),
+                        Span(Class("tl-flag now"), Style(() => m.NowX is int x ? "transform:translateX(" + TimeText.Int(x) + "px)" : "display:none"), Text(() => m.Word(TimelineText.Now))))),
                 Div(
                     Class("tl-body-row"),
-                    Style(() => $"height:{TimelineModel.Fmt(m.Height)}px"),
+                    Style(() => "height:" + TimelineModel.Fmt(m.Height) + "px"),
                     // The grid: a tree grid of rows (a group header or a resource), one tab stop; arrows move
                     // between rows, Left and Right fold and unfold, Enter toggles (timeline.mjs).
                     Div(
@@ -274,7 +274,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                 return "left:" + TimelineModel.Fmt(bar.X) + "px;top:" + TimelineModel.Fmt(bar.Y) + "px";
             }));
             parts.Add(Span(Class("tl-diamond")));
-            parts.Add(Span(Class("bar-label"), Style($"max-width:{bar.LabelRoom}px"), label));
+            parts.Add(Span(Class("bar-label"), Style("max-width:" + TimeText.Int(bar.LabelRoom) + "px"), label));
             return Div([.. parts]);
         }
 
@@ -296,7 +296,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         }
         else if (bar.Done > 0)
         {
-            parts.Add(Span(Class("bar-done"), Style($"width:{bar.Done}%")));
+            parts.Add(Span(Class("bar-done"), Style("width:" + TimeText.Int(bar.Done) + "%")));
         }
 
         if (bar.BufferBefore is { } b)
@@ -317,7 +317,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         if (bar.Classes.Contains(" primary", StringComparison.Ordinal))
         {
             // The progress grip, on the selected bar only (hidden while read-only).
-            parts.Add(Span(Class("bar-grip"), Attr("title", model.T(TimelineText.DragDone)), Style($"left:{bar.Done}%")));
+            parts.Add(Span(Class("bar-grip"), Attr("title", model.T(TimelineText.DragDone)), Style("left:" + TimeText.Int(bar.Done) + "%")));
         }
 
         parts.Add(content is { Detail: { Length: > 0 } detail }
@@ -372,25 +372,25 @@ public sealed class TimelineView(TimelineModel model) : Component
     private static Node RenderBand(RangeBand b) => Div(
         Class(b.Classes),
         Attr("aria-hidden", "true"),
-        Style($"left:{b.X}px;width:{b.Width}px"));
+        Style("left:" + TimeText.Int(b.X) + "px;width:" + TimeText.Int(b.Width) + "px"));
 
     /// <summary>A range's name on a pill hanging from the header, kept readable while the range is on screen.</summary>
     private static Node RenderRangeLabel(RangeBand b) => Div(
         Class(b.Classes),
-        Style($"left:{b.X}px;width:{b.Width}px"),
+        Style("left:" + TimeText.Int(b.X) + "px;width:" + TimeText.Int(b.Width) + "px"),
         Span(Attr("title", RangeTitle(b.Range)), b.Range.Name));
 
     /// <summary>A range of one resource, inside its row: hatched, its name at its top-left.</summary>
     private static Node RenderRowRange(RangeBand b) => Div(
         Class(b.Classes),
         Attr("title", RangeTitle(b.Range)),
-        Style($"left:{b.X}px;width:{b.Width}px"),
+        Style("left:" + TimeText.Int(b.X) + "px;width:" + TimeText.Int(b.Width) + "px"),
         Span(Class("tl-row-range-label"), b.Range.Name));
 
     // A range's own times (in the schedule's time, not converted to a display zone).
     private static string RangeTitle(TimeRange r) => r.IsDeadline
-        ? $"{r.Name}: {TimeText.DateAndTime(r.Start)}"
-        : $"{r.Name}: {TimeText.DateAndTime(r.Start)} – {TimeText.DateAndTime(r.End)}";
+        ? r.Name + ": " + TimeText.DateAndTime(r.Start)
+        : r.Name + ": " + TimeText.DateAndTime(r.Start) + " – " + TimeText.DateAndTime(r.End);
 
     /// <summary>
     /// The hover card's lines (timeline.mjs lays them out): the name, the resource, the times, the
@@ -602,7 +602,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("aria-rowindex", () => TimeText.Int((row.Position.Value + 1))),
             Attr("aria-level", TimeText.Int((row.Level + 1))),
             Attr("aria-expanded", row.HasChildren ? () => row.Expanded.Value == 1 ? "true" : "false" : () => null),
-            Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
+            Style(() => "top:" + TimeText.Int(row.Top.Value) + "px;height:" + TimeText.Int(row.Height.Value) + "px"),
         };
         for (var i = 0; i < columns.Count; i++)
         {
@@ -622,7 +622,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                 return Div(
                     Class(cls + " tl-cell-name"),
                     Attr("role", "gridcell"),
-                    Style(row.Level > 0 ? $"padding-left:calc(0.75rem + {16 * row.Level}px)" : ""),
+                    Style(row.Level > 0 ? "padding-left:calc(0.75rem + " + TimeText.Int(16 * row.Level) + "px)" : ""),
                     Chevron(row),
                     Span(Class("tl-row-name"), column.Value is null ? resource.Name : Text(() => Value(m, column, resource))),
                     CalendarTag(resource.Calendar),
@@ -634,7 +634,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                     Span(
                         Class("tl-lanes"),
                         Attr("title", () => row.Lanes.Value > 1 ? m.F(TimelineText.RowLanes, TimeText.Int(row.Lanes.Value)) : null),
-                        Text(() => row.Lanes.Value > 1 ? $"×{row.Lanes.Value}" : "")));
+                        Text(() => row.Lanes.Value > 1 ? "×" + TimeText.Int(row.Lanes.Value) : "")));
             case ColumnKind.Number:
                 return Div(Class(cls + " tl-cell-number"), Attr("role", "gridcell"), Text(() => Value(m, column, resource)));
             case ColumnKind.Badge:
@@ -648,7 +648,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                 return Div(
                     Class(cls + " tl-cell-avatar"),
                     Attr("role", "gridcell"),
-                    Style(row.Level > 0 ? $"padding-left:calc(0.75rem + {16 * row.Level}px)" : ""),
+                    Style(row.Level > 0 ? "padding-left:calc(0.75rem + " + TimeText.Int(16 * row.Level) + "px)" : ""),
                     Chevron(row),
                     Span(
                         Class(() => { _ = m.GridRevision.Value; return "tl-avatar step-" + TimeText.Int(((column.Colour?.Invoke(resource) ?? NameColour(resource.Name)) & 7)); }),
@@ -666,8 +666,8 @@ public sealed class TimelineView(TimelineModel model) : Component
                     Attr("title", () => LoadTitle(m, resource.Id)),
                     Span(
                         Class("tl-load-track"),
-                        Span(Class("tl-load-fill"), Style(() => $"width:{m.LoadCell(resource.Id).Fill}%")),
-                        Span(Class("tl-load-over"), Style(() => m.LoadCell(resource.Id).Over is var o and > 0 ? $"width:{o}%" : "display:none"))),
+                        Span(Class("tl-load-fill"), Style(() => "width:" + TimeText.Int(m.LoadCell(resource.Id).Fill) + "%")),
+                        Span(Class("tl-load-over"), Style(() => m.LoadCell(resource.Id).Over is var o and > 0 ? "width:" + TimeText.Int(o) + "%" : "display:none"))),
                     Span(Class(() => m.LoadCell(resource.Id).Over > 0 ? "tl-load-pct over" : "tl-load-pct"), Text(() => m.LoadCell(resource.Id).Label)));
             default:
                 return Div(Class(cls + " tl-cell-text"), Attr("role", "gridcell"), Text(() => Value(m, column, resource)));
@@ -758,7 +758,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         Attr("aria-level", "1"),
         Attr("aria-expanded", () => row.Expanded.Value == 1 ? "true" : "false"),
         Attr("aria-label", model.F(TimelineText.GroupLabel, row.Group!.Length == 0 ? model.T(TimelineText.NoGroup) : row.Group)),
-        Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
+        Style(() => "top:" + TimeText.Int(row.Top.Value) + "px;height:" + TimeText.Int(row.Height.Value) + "px"),
         Button(
             Type("button"),
             Class(() => row.Expanded.Value == 1 ? "tl-chevron open" : "tl-chevron"),
@@ -802,7 +802,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                 Class("tl-row tl-group-row"),
                 Attr("data-key", TimeText.Int(row.Key)),
                 Attr("aria-hidden", "true"),
-                Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"),
+                Style(() => "top:" + TimeText.Int(row.Top.Value) + "px;height:" + TimeText.Int(row.Height.Value) + "px"),
                 Div(Class("tl-group-load"), Style(() => model.GroupLoadStyle(row))));
         }
 
@@ -815,7 +815,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             Attr("aria-label", model.Schedule.Resources[row.Index].Name),
             Attr("data-row", TimeText.Int(row.Index)),
             Attr("data-key", TimeText.Int(row.Key)),
-            Style(() => $"top:{row.Top.Value}px;height:{row.Height.Value}px"
+            Style(() => "top:" + TimeText.Int(row.Top.Value) + "px;height:" + TimeText.Int(row.Height.Value) + "px"
                 + (calendar is null ? "" : ";" + CalendarBackground(model, calendar))),
             Each(() => model.RangesIn(row), b => b.Key, RenderRowRange),
             Each(() => model.BarsIn(row), b => b.Key, RenderBar));
@@ -825,7 +825,7 @@ public sealed class TimelineView(TimelineModel model) : Component
     // row has a key that starts with "z".
     private static Node RenderTick(Tick t) => Div(
         Class((t.Major ? "tl-tick major" : t.Key.StartsWith('z') ? "tl-tick zone2" : "tl-tick") + (t.Today ? " today" : "") + (t.Weekend ? " weekend" : "") + (t.Mark is null ? "" : " dst")),
-        Style($"left:{TimelineModel.Fmt(t.X)}px;width:{TimelineModel.Fmt(t.Width)}px"),
+        Style("left:" + TimelineModel.Fmt(t.X) + "px;width:" + TimelineModel.Fmt(t.Width) + "px"),
         t.Mark is null ? Span(t.Label) : Span(t.Label, Span(Class("tl-dst"), t.Mark)));
 
     /// <summary>The standard calendar's nights and days off, behind every row.</summary>

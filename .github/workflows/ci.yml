@@ -32,11 +32,11 @@ jobs:
       #   dotnet publish src/Scheduling.Web -c Release -o artifacts/web && node bench/timeline.mjs artifacts/web
       - run: dotnet publish src/Scheduling.Web -c Release -o artifacts/web
       # 0.9.2: the performance demo's WebAssembly download stays within its budget (bench/timeline.mjs's WASM_BUDGET_KB, kept
-      # under 1,000 KB). The bench checks it too, but the bench is not run here.
+      # under 1,000 KB). The bench checks it too, but the bench is not run here. 0.9.4: 927 KB, the measured 918 KB plus 1%.
       - name: Performance demo size budget
         shell: bash
         run: |
-          budget_kb=992
+          budget_kb=927
           wasm=$(ls artifacts/web/browser/*.wasm | head -n 1)
           bytes=$(stat -c %s "$wasm")
           kb=$(( (bytes + 1023) / 1024 ))

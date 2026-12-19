@@ -281,8 +281,9 @@ check(weeksBars.diamonds > 0 && weeksBars.done > 0, `the Weeks canvas draws mile
 // actions, the compact grid; cut from 999 KB: the demo's menu calls the plain API, not RunTouchAction, and its
 // selection bar is one button), plus about 0.7% to stay under 1,000 KB. 0.7.0 part 3: 982.5 KB after the headroom cuts
 // (hand-written sorts instead of List.Sort/Array.Sort: 11.4 KB; no enum ToString, ToLowerInvariant or format strings: 4.5 KB),
-// plus 1%.
-const WASM_BUDGET_KB = 992;
+// plus 1%. 0.9.4: 918 KB (939,849 bytes; 938 KB in 0.9.3) after the English words went to UTF-8, the interpolated-string
+// handler and culture lookups left, and a calendar's zone code became pay-for-play, plus 1%.
+const WASM_BUDGET_KB = 927;
 check(wasmSize / 1024 <= WASM_BUDGET_KB, `the WebAssembly download is within its budget (${(wasmSize / 1024).toFixed(0)} KB of ${WASM_BUDGET_KB} KB)`);
 // Lines default to Focus (only the selected and hovered events' chains); All draws every line on screen.
 const pathSegments = (selector) => page.evaluate((sel) => (document.querySelector(sel)?.getAttribute('d') ?? '').split('M').length - 1, selector);

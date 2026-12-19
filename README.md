@@ -1017,6 +1017,16 @@ Native .NET, for comparison (the 20,000-event test):
      moved.
    - A resize walks upstream and stops where a late start comes out unchanged.
    - Only a new project end costs the full pass.
+7. **One long event made every query on its row slow** (0.9.4). A window query searched by start from the window's
+   start less the row's longest event, so a 646-day booking beside 50,000 short jobs made each query read everything
+   after it: 890 µs a query near the end of the row, against 10 µs without it (native .NET). The few events far longer
+   than the rest (up to 16, when they are more than twice as long as the next) are now kept apart and read first:
+   11.6 µs, the same hits in the same order.
+8. **A re-render's garbage was mostly strings for bars that had not changed** (0.9.4). Each pass rebuilt every bar's
+   class string and shape and sent the bench a JSON string from every row. Comparing the inputs as bits and
+   reporting once after paint took a scroll's re-render of 100,000 events from 42.4 KB allocated to 15.7 KB, and the
+   same window again from 33.9 KB to 5.7 KB (native .NET); in the browser at a quarter of the CPU, a re-render while
+   scrolling down or diagonally takes about 12% less C# time, and none less sideways, where most bars are new.
 
 ## Use it
 
@@ -1234,7 +1244,19 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
 6. **The minimap's detail:** the critical path and the selection marked on it.
    **Plural forms for more words:** the count words take their forms (0.9.1); a host's own words with a number still
    go through `Plural` by hand.
-7. **Size.** 986 KB after 0.9.1 (1,009,987 bytes against a 992 KB budget, 124 bytes more than 0.9.0: the count words'
+7. **Size.** 918 KB after 0.9.4 (939,849 bytes against a 927 KB budget; 938 KB, 960,834 bytes, in 0.9.3; 301 KB
+   gzipped and 233 KB with brotli, from 306 KB and 236 KB): the English words are UTF-8 bytes decoded once (a string
+   literal is two bytes a character; 8.2 KB), no interpolated string, `string.Create` with a culture or `string.Join`
+   over numbers is left in the timeline or the demo (the formatting handler and culture lookups, 11.7 KB), and a
+   calendar's zone arithmetic is reached through `TimeZoneRules`, so an app that makes no zone carries none of it
+   (4.2 KB); the window queries and re-render work of 0.9.4 cost about 3 KB of that back. What is left, biggest first:
+   the timeline's model and view (about 289 KB of code), the engine (128 KB), the .NET library (132 KB: generic
+   collections about 47 KB), the demo page (76 KB), NetWasm.UI (65 KB), the lambdas' delegate dispatch (49 KB), the
+   virtual `Equals`, `GetHashCode` and `ToString` of every record and type that overrides them (31 KB, kept because
+   NetWasm.UI's keyed lists call them through `object`), and 89 KB of data (strings and tables). `TimelineModel.Scale`
+   is a `Signal<double>`, whose `ToString` keeps the double formatting (about 14 KB of code and its tables); changing
+   it would change the API. The gallery is 4,474,306 bytes.
+   986 KB after 0.9.1 (1,009,987 bytes against a 992 KB budget, 124 bytes more than 0.9.0: the count words'
    plural forms, with the other languages' rules left out of an app in English and `data-loc` no longer carrying the
    export's words). The gallery is 4,491,512 bytes (4,386 KB) against 4,430 KB with the 121 demos: the slicing of the
    assistant's proposals and of the engine's copy, scheduling and levelling (iterators, about 78 KB), the plural forms in
@@ -1408,6 +1430,12 @@ again), a cancel, a restart after an edit, `InvokeAsync` equal to `Invoke`, and 
 far events go; each language's count words on 0, 1, 2, 5, 11, 21 and 101 and every plural word with the number of forms
 its rule names; the picture and print pages taking right to left and their words from the model at once; and two
 resource columns on a phone from 300 px.
+
+Since 0.9.4: the window queries (`EventsInWindow`, `LoadOf`, `LoadSeries`) on rows where a few events are far longer than
+the rest, against a full scan after 250 random edits (adds, removes, moves, resizes, assignments, buffers, splits, group
+moves, undo and redo) and after random loads and unloads, in the same order; a row of 50,000 short events beside one of
+646 days timed (printed, not asserted); and a re-render of 100,000 events while scrolling, its bars kept as the same
+instances, with its time and the bytes it allocates printed (`RerenderCostTests`).
 
 ## Releasing
 

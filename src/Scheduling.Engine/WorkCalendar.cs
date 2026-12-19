@@ -341,10 +341,10 @@ public sealed class WorkCalendar
 
     // A calendar in a zone: its working stretches are the zone's wall clock, and work is counted in real (UTC) time, so
     // a round-the-clock day of 23 hours holds 23 hours of work. The zone is set aside for the call, so the code below
-    // is the same as without one and nothing changes where no zone is set.
-    private DateTime Zoned(DateTime t, TimeSpan work, int op)
+    // is the same as without one and nothing changes where no zone is set. 0.9.4: reached through the zone
+    // (TimeZoneRules.Work), so that an app that never makes a zone carries none of this code (about 3.4 KB of WebAssembly).
+    internal DateTime Zoned(TimeZoneRules z, DateTime t, TimeSpan work, int op)
     {
-        var z = _zone!;
         _zone = null;
         try
         {
@@ -355,6 +355,20 @@ public sealed class WorkCalendar
                 2 => ZonedAdd(z, t, work.Ticks),
                 _ => ZonedSubtract(z, t, work.Ticks),
             };
+        }
+        finally
+        {
+            _zone = z;
+        }
+    }
+
+    // WorkBetween in a zone (see Zoned), through TimeZoneRules.Between.
+    internal TimeSpan ZonedWorkBetween(TimeZoneRules z, DateTime from, DateTime to)
+    {
+        _zone = null;
+        try
+        {
+            return to < from ? -TimeSpan.FromTicks(ZonedBetween(z, to, from)) : TimeSpan.FromTicks(ZonedBetween(z, from, to));
         }
         finally
         {
@@ -506,9 +520,9 @@ public sealed class WorkCalendar
     /// <summary>The first instant at or after <paramref name="t"/> when work can start.</summary>
     public DateTime NextWorkingInstant(DateTime t)
     {
-        if (_zone is not null)
+        if (_zone is { } z)
         {
-            return Zoned(t, default, 0);
+            return z.Work(this, t, default, 0);
         }
 
         var day = t.Date;
@@ -529,9 +543,9 @@ public sealed class WorkCalendar
     /// <summary>The last instant at or before <paramref name="t"/> when work can finish.</summary>
     public DateTime PreviousWorkingInstant(DateTime t)
     {
-        if (_zone is not null)
+        if (_zone is { } z)
         {
-            return Zoned(t, default, 1);
+            return z.Work(this, t, default, 1);
         }
 
         var day = t.Date;
@@ -552,9 +566,9 @@ public sealed class WorkCalendar
     /// <summary>When <paramref name="work"/> of working time, started at <paramref name="start"/>, is done.</summary>
     public DateTime AddWork(DateTime start, TimeSpan work)
     {
-        if (_zone is not null)
+        if (_zone is { } z)
         {
-            return Zoned(start, work, 2);
+            return z.Work(this, start, work, 2);
         }
 
         if (work < TimeSpan.Zero)
@@ -597,9 +611,9 @@ public sealed class WorkCalendar
     /// <summary>When work of <paramref name="work"/> must start to be done by <paramref name="end"/>.</summary>
     public DateTime SubtractWork(DateTime end, TimeSpan work)
     {
-        if (_zone is not null)
+        if (_zone is { } z)
         {
-            return Zoned(end, work, 3);
+            return z.Work(this, end, work, 3);
         }
 
         if (work < TimeSpan.Zero)
@@ -652,15 +666,7 @@ public sealed class WorkCalendar
     {
         if (_zone is { } z)
         {
-            _zone = null;
-            try
-            {
-                return to < from ? -TimeSpan.FromTicks(ZonedBetween(z, to, from)) : TimeSpan.FromTicks(ZonedBetween(z, from, to));
-            }
-            finally
-            {
-                _zone = z;
-            }
+            return z.Between(this, from, to);
         }
 
         if (to < from)

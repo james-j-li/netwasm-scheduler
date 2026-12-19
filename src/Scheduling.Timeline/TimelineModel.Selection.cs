@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using NetWasm.UI.Reactive;
 
 namespace Scheduling.Timeline;
@@ -408,7 +407,7 @@ public sealed partial class TimelineModel
         BeginEdit();
         var sw = Stopwatch.StartNew();
         var changed = new HashSet<int>();
-        using (History.Batch(string.Create(CultureInfo.InvariantCulture, $"Delete {ids.Count} events")))
+        using (History.Batch("Delete " + TimeText.Int(ids.Count) + " events"))
         {
             foreach (var id in ids)
             {
@@ -608,7 +607,7 @@ public sealed partial class TimelineModel
         var sw = Stopwatch.StartNew();
         var map = new Dictionary<int, int>();
         var changed = new HashSet<int>();
-        using (History.Batch(string.Create(CultureInfo.InvariantCulture, $"Paste {placed.Count} event{(placed.Count == 1 ? "" : "s")}")))
+        using (History.Batch("Paste " + TimeText.Int(placed.Count) + " event" + (placed.Count == 1 ? "" : "s")))
         {
             foreach (var c in placed)
             {

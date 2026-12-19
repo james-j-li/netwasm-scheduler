@@ -416,8 +416,9 @@ public sealed class TimelineLocale
         _ => TimelineText.ActionDelete,
     }];
 
-    // English, one word a line (one literal, split once: an array initializer would cost code for each word).
-    private static readonly string[] EnglishWords = Lines(
+    // English, one word a line (one literal, split once: an array initializer would cost code for each word). 0.9.4: as UTF-8
+    // bytes, decoded once: a string literal is two bytes a character in the WebAssembly download, this about half that.
+    private static readonly string[] EnglishWords = Lines(System.Text.Encoding.UTF8.GetString(
         """
         Resource
         {0} row|{0} rows
@@ -679,7 +680,7 @@ public sealed class TimelineLocale
         The chart as a picture, part {0} of {1}
         New event
         Page {0} of {1}
-        """);
+        """u8));
 
     // ---- the locales ----------------------------------------------------------------------------------------------------
 

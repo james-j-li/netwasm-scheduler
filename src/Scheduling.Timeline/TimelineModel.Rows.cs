@@ -143,7 +143,7 @@ public sealed partial class TimelineModel
         _inRowBatch = false;
         RebuildRows(animate: true);
         LastSortMs = sw.Elapsed.TotalMilliseconds;
-        TimelineJs.Report($"{{\"lastSortMs\":{Fmt(LastSortMs)}}}");
+        TimelineJs.Report("{\"lastSortMs\":" + Fmt(LastSortMs) + "}");
     }
 
     /// <summary>What the last <see cref="Sort"/> took in C#, building the row list again (milliseconds).</summary>
@@ -834,7 +834,7 @@ public sealed partial class TimelineModel
         Rewindow(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
         RowList.Value = RowList.Peek() + 1;
         Layout.Value = Layout.Peek() + 1;
-        TimelineJs.Report($"{{\"lastRowsMs\":{Fmt(LastFoldMs)},\"rowCount\":{_viewRes.Length},\"renderedRowsMs\":{Fmt(sw.Elapsed.TotalMilliseconds)}}}");
+        TimelineJs.Report("{\"lastRowsMs\":" + Fmt(LastFoldMs) + ",\"rowCount\":" + TimeText.Int(_viewRes.Length) + ",\"renderedRowsMs\":" + Fmt(sw.Elapsed.TotalMilliseconds) + "}");
         if (flip)
         {
             TimelineJs.FlipRows(JsKey, false);
