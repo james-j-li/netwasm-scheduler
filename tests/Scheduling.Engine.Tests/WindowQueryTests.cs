@@ -115,18 +115,21 @@ public class WindowQueryTests(ITestOutputHelper output)
             s.AddResource("R" + r);
         }
 
-        for (var i = 0; i < 60; i++)
+        for (var i = 0; i < 100; i++)
         {
             s.AddEvent("e" + i, rng.Next(4), Work(rng), rng.Next(2) == 0 ? Date(rng) : null);
         }
 
         s.ScheduleAll();
         var h = new EditHistory(s, limit: 1000);
+        var apart = 0;
         for (var step = 0; step < 250; step++)
         {
             var what = Edit(s, h, rng);
-            Check(s, rng, $"seed {seed}, edit {step} ({what})");
+            apart += Check(s, rng, $"seed {seed}, edit {step} ({what})");
         }
+
+        Assert.True(apart > 100, $"rows with long events kept apart: {apart}");
 
         while (h.CanUndo)
         {
@@ -155,6 +158,7 @@ public class WindowQueryTests(ITestOutputHelper output)
 
         s.ScheduleAll();
         var live = new List<int>();
+        var apart = 0;
         for (var round = 0; round < 60; round++)
         {
             s.BeginLoad();
@@ -184,8 +188,10 @@ public class WindowQueryTests(ITestOutputHelper output)
             }
 
             s.EndLoad();
-            Check(s, rng, $"seed {seed}, round {round}");
+            apart += Check(s, rng, $"seed {seed}, round {round}");
         }
+
+        Assert.True(apart > 20, $"rows with long events kept apart: {apart}");
     }
 
     // Mostly short work, now and then very long (weeks to a year), sometimes none (a milestone).
@@ -291,8 +297,13 @@ public class WindowQueryTests(ITestOutputHelper output)
 
     private static readonly MethodInfo BookedIn = typeof(Schedule).GetMethod("BookedIn", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    /// <summary>Every row against a full scan: windows at random, and around the start and end of each long event.</summary>
-    private static void Check(Schedule s, Random rng, string where)
+    private static readonly FieldInfo Apart = typeof(Schedule).GetField("_apartOnResource", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    /// <summary>
+    /// Every row against a full scan: windows at random, and around the start and end of each long event. Returns how many rows
+    /// keep long events apart, so that a test can tell that it reached that path.
+    /// </summary>
+    private static int Check(Schedule s, Random rng, string where)
     {
         var windows = new List<(DateTime, DateTime)>();
         for (var k = 0; k < 6; k++)
@@ -339,5 +350,7 @@ public class WindowQueryTests(ITestOutputHelper output)
                 Assert.True(booked == series[0], $"{where}: load series of row {r}, {from:g} to {to:g}: expected {booked}, got {series[0]}");
             }
         }
+
+        return ((List<ScheduledEvent[]?>)Apart.GetValue(s)!).Count(a => a is not null);
     }
 }

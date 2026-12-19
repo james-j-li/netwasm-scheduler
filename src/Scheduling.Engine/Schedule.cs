@@ -31,7 +31,10 @@ public sealed partial class Schedule
     private readonly List<List<Dependency>> _successors = new();
     private readonly List<List<Dependency>> _predecessors = new();
     private readonly List<List<ScheduledEvent>> _byResource = new();
+    // 0.9.4: per row, the longest span (start to buffer end) of its events outside _apartOnResource, and those few far longer
+    // events, in start order (null when there are none). See SortResource.
     private readonly List<TimeSpan> _longestOnResource = new();
+    private readonly List<ScheduledEvent[]?> _apartOnResource = new();
     private int[]? _topoOrder;
     private int[]? _topoIndex;
     private int _dependencyCount;
@@ -255,6 +258,7 @@ public sealed partial class Schedule
         _resources.Add(r);
         _byResource.Add(new List<ScheduledEvent>());
         _longestOnResource.Add(TimeSpan.Zero);
+        _apartOnResource.Add(null);
         ResourceVersion++;
         return r;
     }
@@ -2584,7 +2588,22 @@ public sealed partial class Schedule
     public void EventsInWindow(int resourceId, DateTime from, DateTime to, List<ScheduledEvent> into)
     {
         var list = _byResource[resourceId];
+        var apart = _apartOnResource[resourceId];
         var earliest = from - _longestOnResource[resourceId];
+        for (int i = SearchFrom(list, earliest), k = 0; Next(list, ref i, apart, ref k, earliest, to) is { } e;)
+        {
+            // A milestone is an instant: it is in the window if it is at or after the window's start.
+            if (e.BufferEnd > from || (e.End == e.Start && e.Start >= from))
+            {
+                into.Add(e);
+            }
+        }
+    }
+
+    // 0.9.4: where a window query starts in a row's start order: the first event that starts at or after `earliest` (the
+    // window's start less the longest span outside the events kept apart).
+    private static int SearchFrom(List<ScheduledEvent> list, DateTime earliest)
+    {
         int lo = 0, hi = list.Count;
         while (lo < hi)
         {
@@ -2599,14 +2618,21 @@ public sealed partial class Schedule
             }
         }
 
-        for (var i = lo; i < list.Count && list[i].Start < to; i++)
+        return lo;
+    }
+
+    // 0.9.4: the next event a window query reads, in the row's order: first the events kept apart that start before the
+    // search's start (they come before it in that order, and may still reach the window), then the row from the search on,
+    // while events start before `to`. Null at the end.
+    private static ScheduledEvent? Next(List<ScheduledEvent> list, ref int i, ScheduledEvent[]? apart, ref int k, DateTime earliest, DateTime to)
+    {
+        if (apart is not null && k < apart.Length && apart[k].Start < earliest && apart[k].Start < to)
         {
-            // A milestone is an instant: it is in the window if it is at or after the window's start.
-            if (list[i].BufferEnd > from || (list[i].End == list[i].Start && list[i].Start >= from))
-            {
-                into.Add(list[i]);
-            }
+            return apart[k++];
         }
+
+        k = int.MaxValue;
+        return i < list.Count && list[i].Start < to ? list[i++] : null;
     }
 
     /// <summary>
@@ -2625,24 +2651,10 @@ public sealed partial class Schedule
         var calendar = _resources[resourceId].Calendar ?? Calendar;
         var booked = TimeSpan.Zero;
         var list = _byResource[resourceId];
+        var apart = _apartOnResource[resourceId];
         var earliest = from - _longestOnResource[resourceId];
-        int lo = 0, hi = list.Count;
-        while (lo < hi)
+        for (int i = SearchFrom(list, earliest), k = 0; Next(list, ref i, apart, ref k, earliest, to) is { } e;)
         {
-            var mid = (lo + hi) >> 1;
-            if (list[mid].Start < earliest)
-            {
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid;
-            }
-        }
-
-        for (var i = lo; i < list.Count && list[i].Start < to; i++)
-        {
-            var e = list[i];
             if (e.End > from && e.End > e.Start)
             {
                 booked += BookedIn(e, resourceId, from, to);
@@ -2754,24 +2766,10 @@ public sealed partial class Schedule
         var from = edges[0];
         var to = edges[count];
         var list = _byResource[resourceId];
+        var apart = _apartOnResource[resourceId];
         var earliest = from - _longestOnResource[resourceId];
-        int lo = 0, hi = list.Count;
-        while (lo < hi)
+        for (int i = SearchFrom(list, earliest), k = 0; Next(list, ref i, apart, ref k, earliest, to) is { } e;)
         {
-            var mid = (lo + hi) >> 1;
-            if (list[mid].Start < earliest)
-            {
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid;
-            }
-        }
-
-        for (var i = lo; i < list.Count && list[i].Start < to; i++)
-        {
-            var e = list[i];
             if (e.End <= from || e.End <= e.Start)
             {
                 continue;
@@ -3502,22 +3500,69 @@ public sealed partial class Schedule
         return c == 0 ? a.Id.CompareTo(b.Id) : c;
     };
 
+    // 0.9.4: how many of a row's longest events may be kept apart from its window queries' search (see SortResource), and the
+    // spans of the longest, longest first, while a row is sorted.
+    private const int KeptApart = 16;
+    private readonly long[] _longestSpans = new long[KeptApart + 1];
+
     private void SortResource(int r)
     {
         var list = _byResource[r];
         Sorting.Events(list, ByStart);
-        var longest = TimeSpan.Zero;
+        var top = _longestSpans;
+        var m = 0;
         foreach (var e in list)
         {
             Shape(e);
-            var span = e.BufferEnd - e.Start;
-            if (span > longest)
+            var span = (e.BufferEnd - e.Start).Ticks;
+            if (m <= KeptApart)
             {
-                longest = span;
+                m++;
             }
+            else if (span <= top[KeptApart])
+            {
+                continue;
+            }
+
+            var k = m - 1;
+            for (; k > 0 && top[k - 1] < span; k--)
+            {
+                top[k] = top[k - 1];
+            }
+
+            top[k] = span;
         }
 
-        _longestOnResource[r] = longest;
+        // A window query searches by start from its window's start less the longest span on the row, then reads on. One
+        // event far longer than the rest (a year-long booking beside thousands of short jobs) would make every query read
+        // from far back; so when the longest few are more than twice as long as the next, they are kept apart (in start
+        // order, read first by each query) and the search goes back only as far as the longest of the others.
+        var longest = m == 0 ? 0 : top[0];
+        ScheduledEvent[]? apart = null;
+        var cut = m > KeptApart ? Math.Max(0, top[KeptApart]) : 0;
+        if (m > KeptApart && longest / 2 > cut)
+        {
+            var n = 0;
+            while (n < KeptApart && top[n] > cut)
+            {
+                n++;
+            }
+
+            apart = new ScheduledEvent[n];
+            n = 0;
+            foreach (var e in list)
+            {
+                if ((e.BufferEnd - e.Start).Ticks > cut)
+                {
+                    apart[n++] = e;
+                }
+            }
+
+            longest = cut;
+        }
+
+        _longestOnResource[r] = TimeSpan.FromTicks(longest);
+        _apartOnResource[r] = apart;
     }
 
     /// <summary>Where its buffers start and end, and where its parts are if it is split (from its start, end and calendar).</summary>
