@@ -951,6 +951,18 @@
 .tl-narrow .tl-count, .tl-narrow:not(.tl-grid-open) .tl-lanes, .tl-narrow .tl-pane-resize, .tl-narrow:not(.tl-grid-open) .tl-col-resize { display: none; }
 .tl-narrow:not(.tl-grid-open) .tl-col-head.c0 { padding-right: 30px; }
 .tl-narrow .tl-foot-corner { padding: 0 0.4rem; overflow: hidden; white-space: nowrap; }
+/* 0.9.3: a first render from TimelineOptions.InitialViewport (a prerender, a server render) is the same HTML on every screen and is
+   drawn at the host's size, a desktop's. Until the page measures the timeline (data-initial goes), a screen under 640 px (the
+   default CompactBelow) draws the folded compact grid from here, so that a phone does not show the wide grid first. */
+@media (max-width: 639.98px) {
+  .tl-viewport[data-initial]:not(.tl-narrow) { --tl-grid-width: max(96px, 34vw) !important; --tl-col-0: max(96px, 34vw) !important; }
+  .tl-viewport[data-initial]:not(.tl-narrow) .tl-col-head:not(.c0), .tl-viewport[data-initial]:not(.tl-narrow) .tl-labels .tl-cell:not(.c0),
+  .tl-viewport[data-initial]:not(.tl-narrow) .tl-count, .tl-viewport[data-initial]:not(.tl-narrow) .tl-lanes,
+  .tl-viewport[data-initial]:not(.tl-narrow) .tl-pane-resize, .tl-viewport[data-initial]:not(.tl-narrow) .tl-col-resize,
+  .tl-viewport[data-initial]:not(.tl-narrow) .tl-cell-name .tl-cal { display: none; }
+  .tl-viewport[data-initial]:not(.tl-narrow) .tl-col-head.c0 { padding-right: 30px; }
+  .tl-viewport[data-initial]:not(.tl-narrow) .tl-foot-corner { padding: 0 0.4rem; overflow: hidden; white-space: nowrap; }
+}
 /* 0.7.0: open with six columns or more: they keep their widths and scroll sideways under the first, which stays. */
 .tl-grid-wide .tl-corner { overflow: hidden; }
 .tl-grid-wide .tl-labels, .tl-grid-wide .tl-corner { touch-action: pan-y; }

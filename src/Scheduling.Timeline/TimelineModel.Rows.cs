@@ -831,7 +831,7 @@ public sealed partial class TimelineModel
         LayoutRows();
         _layoutVersion = Schedule.LayoutVersion;
         LastFoldMs = sw.Elapsed.TotalMilliseconds;
-        OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
+        Rewindow(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
         RowList.Value = RowList.Peek() + 1;
         Layout.Value = Layout.Peek() + 1;
         TimelineJs.Report($"{{\"lastRowsMs\":{Fmt(LastFoldMs)},\"rowCount\":{_viewRes.Length},\"renderedRowsMs\":{Fmt(sw.Elapsed.TotalMilliseconds)}}}");

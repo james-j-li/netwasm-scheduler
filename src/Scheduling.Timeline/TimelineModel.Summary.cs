@@ -99,7 +99,7 @@ public sealed partial class TimelineModel
     private void HistogramsChanged(string what)
     {
         LayoutRows();
-        OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
+        Rewindow(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
         Histograms.Value = Histograms.Peek() + 1;
         Layout.Value = Layout.Peek() + 1;
         LastAction.Value = what;

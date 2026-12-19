@@ -41,7 +41,7 @@ public sealed partial class TimelineModel
         var moved = EnsureLayout();
         if (moved)
         {
-            OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
+            Rewindow(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
             Layout.Value = Layout.Peek() + 1;
         }
 

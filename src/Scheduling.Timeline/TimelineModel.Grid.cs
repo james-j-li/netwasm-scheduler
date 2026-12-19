@@ -86,7 +86,7 @@ public sealed partial class TimelineModel
         if (px != GridWidth.Peek())
         {
             GridWidth.Value = px;
-            OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
+            Rewindow(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
         }
     }
 
@@ -108,7 +108,7 @@ public sealed partial class TimelineModel
         _eventLayout = layout;
         EventLayout.Value = layout;
         LayoutRows();
-        OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
+        Rewindow(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
         Layout.Value = Layout.Peek() + 1;
         Revision.Value = Revision.Peek() + 1;
     }

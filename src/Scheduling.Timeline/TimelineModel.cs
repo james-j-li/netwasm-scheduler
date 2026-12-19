@@ -656,6 +656,18 @@ public sealed class TimelineOptions
     /// <see cref="TimelineModel.SetGridExpanded"/>).
     /// </summary>
     public int CompactBelow { get; init; } = 640;
+
+    /// <summary>
+    /// 0.9.3: the timeline's size before the page has measured it, so that its first render already has the rows, the header
+    /// ticks and the bars of the start of the axis (scrolled to the top left, where a page's scroll box is before its scripts
+    /// run): a publish-time prerender or a server render then shows the schedule, not only its frame, and the browser's own
+    /// first render is the same markup (so hydration keeps it). The first report from the page replaces it. Null (the
+    /// default): nothing is rendered in the time area until then, as before. Pick a desktop size (1280 x 800, say): wider
+    /// or taller only renders more; a size under <see cref="CompactBelow"/> would draw the compact grid on every screen (the
+    /// stylesheet draws it on a screen under 640 px wide until the page measures the timeline). The now line and today's mark
+    /// wait for the measure, since a prerender's "now" is when it was made. See README, "Prerendering and server rendering".
+    /// </summary>
+    public TimelineViewport? InitialViewport { get; init; }
 }
 
 /// <summary>
@@ -747,6 +759,16 @@ public sealed partial class TimelineModel
         {
             // 0.7.0: levelling keeps the events these defaults lock where they are.
             schedule.EditableByDefault = false;
+        }
+
+        if (Options.InitialViewport is { Width: > 0, Height: > 0 } first)
+        {
+            // 0.9.3: as if timeline.mjs had reported the scroll box at its start with this size: the first render (a prerender,
+            // a server render, and the browser's own first render, which must be the same markup to be adopted) has rows,
+            // header ticks and bars. The first real report replaces it.
+            _firstView = new Signal<bool>(true);
+            _window = (first.Width, first.Height);
+            Rewindow(0, 0, first.Width, first.Height);
         }
     }
 
@@ -913,7 +935,7 @@ public sealed partial class TimelineModel
         Density.Value = density;
         _layoutVersion = -1;
         EnsureLayout();
-        OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
+        Rewindow(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
         Layout.Value = Layout.Peek() + 1;
         Revision.Value = Revision.Peek() + 1;
     }
@@ -957,7 +979,30 @@ public sealed partial class TimelineModel
         return v;
     }
 
+    /// <summary>
+    /// The scroll box's place and size, as timeline.mjs reports them (a test or a host without a page may call it too). The
+    /// first report replaces <see cref="TimelineOptions.InitialViewport"/>.
+    /// </summary>
     public void OnScroll(double left, double top, double width, double height)
+    {
+        if (_firstView?.Peek() == true)
+        {
+            _firstView.Value = false;
+        }
+
+        Rewindow(left, top, width, height);
+    }
+
+    // 0.9.3: true while the window is the one TimelineOptions.InitialViewport gave (nothing measured yet); null without one,
+    // so that a timeline without it reads nothing new. While true, nothing that depends on the clock is drawn (the now line,
+    // today's column and header mark): a publish-time prerender would show them where they were when it was made.
+    private readonly Signal<bool>? _firstView;
+
+    /// <summary>0.9.3: true while the timeline shows <see cref="TimelineOptions.InitialViewport"/> and no measured viewport.</summary>
+    public bool ShowsInitialViewport => _firstView?.Value == true;
+
+    // The window for a viewport: from a report (OnScroll), or again after something changed the geometry (a zoom, a fold).
+    private void Rewindow(double left, double top, double width, double height)
     {
         _viewport = (left, top, width, height);
         UpdateCompact(width);
@@ -1454,6 +1499,11 @@ public sealed partial class TimelineModel
                 return null;
             }
 
+            if (_firstView?.Value == true)
+            {
+                return null; // 0.9.3: not before the page has measured the timeline (InitialViewport)
+            }
+
             var now = Options.Now();
             return now < Origin || now > Horizon.Value ? null : F(X(now));
         }
@@ -1466,6 +1516,11 @@ public sealed partial class TimelineModel
         {
             _ = Scale.Value;
             _ = _axisVersion.Value;
+            if (_firstView?.Value == true)
+            {
+                return null; // 0.9.3: as NowX
+            }
+
             var today = Now().Date;
             return today < Origin || today >= Horizon.Value ? null : (F(X(today)), _fold is null ? F(24 * _pph) : F(X(today.AddDays(1))) - F(X(today)));
         }
@@ -3083,7 +3138,7 @@ public sealed partial class TimelineModel
         if (EnsureLayout())
         {
             // Rows below a grown row moved: the rows on screen are found again at the new heights.
-            OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
+            Rewindow(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
             Layout.Value = Layout.Peek() + 1;
         }
 

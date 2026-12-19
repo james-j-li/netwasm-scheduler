@@ -1,0 +1,131 @@
+using Scheduling.Timeline;
+
+namespace Scheduling.Demos.Tests;
+
+/// <summary>
+/// 0.9.3: TimelineOptions.InitialViewport. A timeline's first render has rows, header ticks and bars without a report from
+/// timeline.mjs (a prerender, a server render), the same as the report of that size would give; the first real report
+/// replaces it; without the option nothing changes.
+/// </summary>
+public class InitialViewportTests
+{
+    private static readonly DateTime Monday = new(2027, 3, 15, 8, 0, 0);
+    private static readonly DateTime Now = new(2027, 3, 16, 10, 0, 0);
+
+    private static TimelineModel Model(TimelineViewport? first) =>
+        new(DemoProject.Create(40, 6, start: Monday), new TimelineOptions { InitialViewport = first, Now = () => Now });
+
+    private static List<Bar> Bars(TimelineModel m)
+    {
+        var bars = new List<Bar>();
+        foreach (var row in m.VisibleRows())
+        {
+            bars.AddRange(m.BarsIn(row));
+        }
+
+        return bars;
+    }
+
+    private static string Shape(TimelineModel m) =>
+        string.Join("|", m.VisibleRows().Select(r => r.Key)) + "#" + string.Join("|", Bars(m).Select(b => $"{b.Key}:{b.X:0.###}:{b.Y}:{b.Width:0.###}:{b.Classes}"))
+        // (Today's mark aside: it waits for the measure, see below.)
+        + "#" + string.Join("|", m.VisibleTicks().Select(t => $"{t.Key.Replace("|today", "", StringComparison.Ordinal)}:{t.X:0.###}"));
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(1920, 1080)]
+    [InlineData(360, 740)]
+    public void The_first_render_has_rows_ticks_and_bars_as_a_report_of_that_size_would_give(double width, double height)
+    {
+        var first = Model(new TimelineViewport(width, height));
+        Assert.True(first.ShowsInitialViewport);
+        Assert.NotEmpty(first.VisibleRows());
+        Assert.NotEmpty(Bars(first));
+        Assert.NotEmpty(first.VisibleTicks());
+
+        var reported = Model(null);
+        reported.OnScroll(0, 0, width, height);
+        Assert.Equal(reported.Rendered.Peek(), first.Rendered.Peek());
+        Assert.Equal(Shape(reported), Shape(first));
+        Assert.Equal(reported.Compact.Peek(), first.Compact.Peek());
+        Assert.Equal(reported.GridWidth.Peek(), first.GridWidth.Peek());
+        Assert.Equal(width < 640, first.Compact.Peek());
+    }
+
+    [Fact]
+    public void Without_it_nothing_is_rendered_before_the_first_report_as_before()
+    {
+        var m = Model(null);
+        Assert.False(m.ShowsInitialViewport);
+        Assert.Equal(default, m.Rendered.Peek());
+        Assert.Empty(m.VisibleRows());
+        Assert.NotNull(m.NowX); // the now line does not wait for anything
+        Assert.NotNull(m.TodayColumn);
+    }
+
+    [Fact]
+    public void The_first_report_of_the_same_size_keeps_every_bar_and_brings_the_now_line()
+    {
+        var m = Model(new TimelineViewport(1280, 800));
+        var window = m.Rendered.Peek();
+        var before = Bars(m);
+        // Nothing on the clock is drawn yet: a prerender's now is when it was made.
+        Assert.Null(m.NowX);
+        Assert.Null(m.TodayColumn);
+        Assert.DoesNotContain(m.VisibleTicks(), t => t.Today);
+
+        m.OnScrollMessage("0,0,1280,800,1280,800");
+
+        Assert.False(m.ShowsInitialViewport);
+        Assert.Equal(window, m.Rendered.Peek());
+        var after = Bars(m);
+        Assert.Equal(before.Count, after.Count);
+        for (var i = 0; i < before.Count; i++)
+        {
+            Assert.Same(before[i], after[i]); // the same instances: the view keeps the server's elements
+        }
+
+        Assert.NotNull(m.NowX);
+        Assert.NotNull(m.TodayColumn);
+        Assert.Contains(m.VisibleTicks(), t => t.Today);
+    }
+
+    [Fact]
+    public void A_smaller_screen_reported_first_renders_its_own_window()
+    {
+        var m = Model(new TimelineViewport(1280, 800));
+        m.OnScroll(0, 0, 360, 740);
+        var phone = Model(null);
+        phone.OnScroll(0, 0, 360, 740);
+        Assert.Equal(Shape(phone), Shape(m));
+        Assert.True(m.Compact.Peek());
+    }
+
+    [Fact]
+    public void A_go_to_right_after_mount_aims_with_the_initial_size()
+    {
+        var m = Model(new TimelineViewport(1280, 800));
+        var measured = Model(null);
+        measured.OnScroll(0, 0, 1280, 800);
+        var day = Monday.AddDays(9);
+
+        measured.GoTo(day);
+        var aim = TimelineJs.LastScrollTo;
+        m.GoTo(day);
+        Assert.Equal(aim, TimelineJs.LastScrollTo);
+        Assert.True(aim > 0);
+    }
+
+    [Fact]
+    public void At_weeks_zoom_the_first_render_has_rows_and_ticks_and_the_bars_for_the_canvas()
+    {
+        var m = Model(new TimelineViewport(1280, 800));
+        m.SetScale(2); // a host's zoom before the page measures: still the initial size
+        Assert.True(m.ShowsInitialViewport);
+        Assert.True(m.OverviewMode);
+        Assert.NotEmpty(m.VisibleRows());
+        Assert.NotEmpty(m.VisibleTicks());
+        Assert.Empty(Bars(m)); // drawn on the canvas, once the page runs timeline.mjs
+        Assert.NotEmpty(m.OverviewRects());
+    }
+}

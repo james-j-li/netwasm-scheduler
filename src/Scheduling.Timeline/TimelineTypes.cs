@@ -163,3 +163,13 @@ public sealed class ConflictArgs
     /// <summary>See <see cref="ClientX"/>.</summary>
     public double ClientY { get; internal set; }
 }
+
+/// <summary>
+/// 0.9.3: a size for <see cref="TimelineOptions.InitialViewport"/>: the timeline's whole box (the grid and the time area), in
+/// CSS pixels.
+/// </summary>
+public sealed record TimelineViewport(double Width, double Height)
+{
+    /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>
+    public override string ToString() => "TimelineViewport " + TimeText.Num(Width, 0) + " x " + TimeText.Num(Height, 0);
+}

@@ -271,7 +271,7 @@ public sealed partial class TimelineModel
             _hooks?.Zoomed();
         }
 
-        OnScroll(newLeft, top, width, height);
+        Rewindow(newLeft, top, width, height);
     }
 
     private static Zoom? PresetAt(double scale)
@@ -371,7 +371,8 @@ public sealed partial class TimelineModel
         var (minor, major) = UnitsAt(pph);
         var from = TimeAt(w.X0);
         var to = TimeAt(w.X1);
-        var today = Shown(Now()).Date;
+        // 0.9.3: no day marked as today before the page has measured the timeline (InitialViewport: a prerender's today is old).
+        var today = _firstView?.Value == true ? DateTime.MinValue : Shown(Now()).Date;
         var ticks = new List<Tick>();
         _ = _zoneVersion.Value;
         var zone = _fold is null ? DisplayZone : null;
