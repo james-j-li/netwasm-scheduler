@@ -1539,6 +1539,21 @@ await page.click('[data-control="resources"] [data-option="Lathe"]');
 await page.click('[data-control="level"]');
 check(await tick(3) && (await page.$$('[data-demo-box] .bar.conflict')).length >= 2, 'Engine (level-options): levelling the Lathe only leaves the Mill overlapping and ticks its step');
 
+// 0.9.3, Engine (initial-viewport): the first render with InitialViewport has rows, ticks and bars (without it, none); the phone
+// size folds the grid; at Weeks the bars wait for the canvas.
+await open('initial-viewport');
+const ivLog = () => page.evaluate(() => document.querySelector('#g-log')?.textContent ?? '');
+const iv0 = await ivLog();
+const ivWith = /With InitialViewport[^:]*: (\d+) rows, (\d+) header ticks, (\d+) bars, the full grid/.exec(iv0);
+const ivWithout = /Without it: 0 rows, (\d+) header ticks, 0 bars/.exec(iv0);
+await page.click('[data-control="initial-size"] [data-option="Phone 360 x 740"]');
+const iv1 = await ivLog();
+const ivPhone = /With InitialViewport \(Phone[^:]*: (\d+) rows, \d+ header ticks, (\d+) bars, the compact grid/.exec(iv1);
+await page.click('[data-control="zoom"] [data-option="Weeks"]');
+const iv2 = await ivLog();
+check(!!ivWith && Number(ivWith[1]) > 0 && Number(ivWith[3]) > 0 && !!ivWithout && !!ivPhone && Number(ivPhone[2]) > 0 && /Weeks: \d+ bars wait for the canvas/.test(iv2) && await tick(1) && await tick(2),
+  `Engine (initial-viewport): the first render with InitialViewport has ${ivWith?.[1]} rows and ${ivWith?.[3]} bars (without it 0), the phone size ${ivPhone?.[2]} bars and the compact grid, Weeks leaves the bars to the canvas; both steps tick`);
+
 // Rules (conflict-prompts): each broken rule opens the host's chooser; a fix is picked; undo takes edit and fix back.
 await open('conflict-prompts');
 const choose = async (label) => {

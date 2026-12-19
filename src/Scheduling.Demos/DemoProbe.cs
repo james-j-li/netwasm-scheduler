@@ -335,6 +335,7 @@ public static class DemoOptions
             EventLongPressDelay = o.EventLongPressDelay,
             SelectLongPressDelay = o.SelectLongPressDelay,
             CompactBelow = o.CompactBelow,
+            InitialViewport = o.InitialViewport,
             // 0.7.0: set only when the demo sets them, so a demo without callbacks carries none of their code paths.
             OnEventClick = o.OnEventClick,
             OnEventDoubleClick = o.OnEventDoubleClick,

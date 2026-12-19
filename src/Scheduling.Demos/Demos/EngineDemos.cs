@@ -38,6 +38,12 @@ internal static class EngineDemos
             ServerDemo,
             new DemoStep("Drag a bar: its notBefore appears in the request", (m, p) => p.Moved > 0) { Touch = "Hold a bar and drag it: its notBefore appears in the request" },
             new DemoStep("Ask the server to level, and compare the answer", (m, p) => p.Count("level") > 0)),
+
+        new("initial-viewport", DemoCatalog.Engine, "The first render, before the page measures",
+            "InitialViewport gives a timeline a size before the page has measured it, so a prerendered or server-rendered page already shows rows, the header and bars, not only the frame.",
+            InitialViewportDemo,
+            new DemoStep("Pick the phone size: the first render folds the grid to its first column", (m, p) => p.Count("phone") > 0),
+            new DemoStep("Pick Weeks: rows and header come first, the bars with the page's scripts (they are drawn on a canvas)", (m, p) => p.Count("weeks") > 0)),
     ];
 
     private static DemoInstance Calendars(DemoContext ctx)
@@ -216,6 +222,76 @@ internal static class EngineDemos
                 }),
             ],
         };
+    }
+
+    private static DemoInstance InitialViewportDemo(DemoContext ctx)
+    {
+        // <snippet initial-viewport>
+        var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
+        string[] crews = ["Framing crew", "Electricians", "Plumbers", "Painters", "Inspectors"];
+        for (var r = 0; r < crews.Length; r++)
+        {
+            schedule.AddResource(crews[r]);
+            for (var i = 0; i < 4; i++)
+            {
+                schedule.AddEvent(crews[r] + " " + (i + 1), r, TimeSpan.FromHours(10 + 4 * ((r + i) % 3)), ctx.Now.AddDays(2 * i + r % 2));
+            }
+        }
+
+        schedule.ScheduleAll();
+        // The size the first render assumes (a desktop's): a prerender or a server render of this page has the rows, the header
+        // ticks and the bars of the start of the axis; the page's first report of its real size replaces it.
+        var timeline = ctx.Model(schedule, new TimelineOptions { InitialViewport = new TimelineViewport(1280, 800), ColourOf = e => e.ResourceId });
+        // </snippet>
+        var p = ctx.Probe;
+        var size = new Signal<string>("Desktop 1280 x 800");
+        var zoom = new Signal<string>("Days");
+        return new DemoInstance(schedule, timeline)
+        {
+            Notes = () => "The page here measured the timeline at once; the lines below are what a model with that InitialViewport renders "
+                + "before any measure, as a prerender writes it into the page's first HTML.",
+            Log = () =>
+            {
+                var phone = size.Value.StartsWith("Phone", StringComparison.Ordinal);
+                // On copies, so that these models (made again on each choice) do not stay attached to the demo's schedule.
+                var first = new TimelineModel(schedule.Copy(), new TimelineOptions { InitialViewport = phone ? new TimelineViewport(360, 740) : new TimelineViewport(1280, 800) });
+                if (zoom.Value == "Weeks")
+                {
+                    first.ZoomToPreset("Weeks");
+                }
+
+                var without = new TimelineModel(schedule.Copy());
+                return FirstRender("With InitialViewport (" + size.Value + ", " + zoom.Value + ")", first) + "\n" + FirstRender("Without it", without);
+            },
+            Controls =
+            [
+                new DemoChoice("Initial size", ["Desktop 1280 x 800", "Phone 360 x 740"], () => size.Value, v =>
+                {
+                    size.Value = v;
+                    p.Mark(v.StartsWith("Phone", StringComparison.Ordinal) ? "phone" : "desktop");
+                }),
+                new DemoChoice("Zoom", ["Days", "Weeks"], () => zoom.Value, v =>
+                {
+                    zoom.Value = v;
+                    p.Mark(v == "Weeks" ? "weeks" : "days");
+                }),
+            ],
+        };
+    }
+
+    // What a model's first render holds before timeline.mjs reports anything: its rows, header ticks, bars and grid.
+    private static string FirstRender(string title, TimelineModel m)
+    {
+        var rows = m.VisibleRows();
+        var bars = 0;
+        foreach (var row in rows)
+        {
+            bars += m.BarsIn(row).Count;
+        }
+
+        var drawn = m.OverviewMode ? " (Weeks: " + (m.OverviewRects().Length / 6) + " bars wait for the canvas)" : "";
+        return title + ": " + rows.Count + " rows, " + m.VisibleTicks().Count + " header ticks, " + bars + " bars" + drawn
+            + (m.Compact.Peek() ? ", the compact grid" : ", the full grid");
     }
 
     /// <summary>The project on screen as the server sample's request: resources, events (with what the user set), links.</summary>
