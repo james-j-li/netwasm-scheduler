@@ -1274,7 +1274,7 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
 6. **The minimap's detail:** the critical path and the selection marked on it.
    **Plural forms for more words:** the count words take their forms (0.9.1); a host's own words with a number still
    go through `Plural` by hand.
-7. **Size.** 919 KB after 0.10.0 (940,536 bytes against a 927 KB budget: 683 bytes for opening on a time, nothing for
+7. **Size.** 919 KB after 0.10.0 (940,664 bytes against a 927 KB budget: 815 bytes for opening on a time, nothing for
    the server build); 918 KB after 0.9.4 (939,849 bytes; 938 KB, 960,834 bytes, in 0.9.3; 301 KB
    gzipped and 233 KB with brotli, from 306 KB and 236 KB): the English words are UTF-8 bytes decoded once (a string
    literal is two bytes a character; 8.2 KB), no interpolated string, `string.Create` with a culture or `string.Join`
