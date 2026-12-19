@@ -41,6 +41,11 @@ public sealed partial class CalendarView(CalendarModel model) : Component
 
         OnMount(() =>
         {
+            if (!Scheduling.Timeline.TimelineView.HasPage)
+            {
+                return; // prerender or server render: markup only
+            }
+
             using var handle = BrowserDom.GetHandle(root);
             CalendarJs.Attach(handle, m.Command);
             m._mounted = true;

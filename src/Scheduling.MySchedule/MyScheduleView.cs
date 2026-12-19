@@ -48,6 +48,11 @@ public sealed class MyScheduleView(MyScheduleModel model) : Component
 
         OnMount(() =>
         {
+            if (!Scheduling.Timeline.TimelineView.HasPage)
+            {
+                return; // prerender or server render: markup only
+            }
+
             using var handle = BrowserDom.GetHandle(root);
             MyJs.Attach(handle, _key, Command);
             MyJs.StartTimer(_key, _ => m.Tick());

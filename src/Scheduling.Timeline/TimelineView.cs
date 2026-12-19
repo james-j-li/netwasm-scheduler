@@ -14,6 +14,15 @@ namespace Scheduling.Timeline;
 /// </summary>
 public sealed class TimelineView(TimelineModel model) : Component
 {
+    private static bool? s_hasPage;
+
+    /// <summary>
+    /// whether the app runs on a page. False in a publish-time prerender (NetWasm.UI runs the app in Node against an
+    /// in-memory DOM) and in a server render: views draw their markup but attach no scripts. Hosts' own OnMount code that
+    /// takes DOM handles can check it too.
+    /// </summary>
+    public static bool HasPage => s_hasPage ??= TimelineJs.PageAvailable();
+
     private static int s_instances;
 
     // Element ids for aria-activedescendant, unique per timeline on the page.
@@ -151,6 +160,11 @@ public sealed class TimelineView(TimelineModel model) : Component
 
         OnMount(() =>
         {
+            if (!HasPage)
+            {
+                return; // a prerender or a server render draws the bars; the page attaches when the app starts there
+            }
+
             using var vp = BrowserDom.GetHandle(viewport);
             using var b = BrowserDom.GetHandle(body);
             using var host = BrowserDom.GetHandle(overviewHost);

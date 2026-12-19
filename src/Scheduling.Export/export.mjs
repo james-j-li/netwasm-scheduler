@@ -2,13 +2,17 @@
 // operations, and the print layout. Colours are the theme's --tl-* tokens, read from a probe element the way the timeline
 // itself gets them; for print, the light values, whatever the page shows.
 
+// no page (a publish-time prerender in Node, a server render): the exports do nothing.
+const hasPage = typeof window !== "undefined" && typeof document !== "undefined" && typeof document.createElement === "function";
 export function download(fileName, mediaType, text) {
+  if (!hasPage) return; // no page (prerender, server render)
   const url = URL.createObjectURL(new Blob([text], { type: mediaType }));
   save(fileName, url);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function downloadUrl(fileName, url) {
+  if (!hasPage) return; // no page (prerender, server render)
   save(fileName, url);
 }
 
@@ -124,6 +128,7 @@ function canvas(width, height, scale) {
 }
 
 export function drawPng(key, width, height, scale, tile, ops, preview, done, rtl, alt, altPart) {
+  if (!hasPage) return; // no page (prerender, server render)
   const pal = palette(key, false);
   const cols = Math.ceil(width / tile), rows = Math.ceil(height / tile), count = cols * rows;
   // In a preview the tiles are laid edge to edge, each its share of the width, so that they read as one picture.
@@ -185,6 +190,7 @@ body > .tl-print-root { display: none; }
 `;
 
 export function print(key, pageCss, width, height, chartHeight, title, date, pages, preview) {
+  if (!hasPage) return; // no page (prerender, server render)
   const pal = palette(key, true);
   let style = document.getElementById("tl-print-style");
   if (!style) {

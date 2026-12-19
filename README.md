@@ -379,6 +379,28 @@ New tokens (both themes; a host may set them):
 The picture and the print read the theme's own `--tl-*` colours (`--tl-surface`, `--tl-text`, `--tl-grid`, the
 `--tl-step-*` bar colours and so on) when they are drawn; a print always uses the light ones.
 
+### Event ids
+
+An event's id is its slot in `Schedule.Events`, a plain `int`. The rules (decided 2026-12-19; no API change):
+
+- `AddEvent` always takes a new slot at the end, so ids grow and are never handed out twice by it.
+- `RemoveEvent` keeps the slot: the event stays in `Events[id]` with `IsRemoved = true`, so an undo can bring it back
+  under the same id. A deleted id is never reused. Skip removed events when you walk `Events`.
+- `Unload` gives slots up for good, and `AddLoaded` (what `SourceLoader` uses) puts new events in them, so that a
+  loader that keeps loading and dropping data keeps its memory bounded. After an unload, the same id can name a
+  different event.
+- To hold on to an event across loads (in a URL, a database, a selection you keep), use its outside id:
+  `schedule.EventKeys?.KeyOf(id)` (and `SourceOf(id)`), which sources and imports fill in. Use the `int` id for
+  everything inside one session: it is what every API, callback and change set takes.
+
+### Prerendering and server rendering
+
+The views draw their markup without a page, so a NetWasm.UI publish-time prerender (Node, an in-memory DOM) or a
+server render can include the timeline, the calendar and My schedule in a page's first HTML. With no page, the
+scripts' exports do nothing and the views attach nothing (`TimelineView.HasPage` is false); the page attaches them
+when the app starts there and hydrates. A timeline without a measured viewport draws its header and rows but few or no
+bars until then. Hosts with their own `OnMount` code that takes DOM handles can check `TimelineView.HasPage` too.
+
 ## Repeating, time zones and languages
 
 0.7.0 part 3 adds three optional assemblies beside the timeline. A timeline that uses none of them carries none of

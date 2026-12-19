@@ -46,15 +46,18 @@ let reshowTimer = 0;
 const buzz = () => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); } catch { /* none */ } };
 
 export function search() {
+  if (!hasPage) return ""; // no page (prerender, server render)
   return location.search;
 }
 
 export function mark(name) {
+  if (!hasPage) return; // no page (prerender, server render)
   performance.mark(name);
 }
 
 /** C# publishes its own timings and counts here (JSON), for the benchmark and the console. */
 export function report(json) {
+  if (!hasPage) return; // no page (prerender, server render)
   Object.assign(perf, JSON.parse(json));
 }
 
@@ -68,7 +71,11 @@ export function report(json) {
 // run, a pointer's clientX inside a mirrored viewport and the boxes of what is inside it are mirrored back (about the
 // viewport's middle). Code outside (a host, a test) still sees the page as drawn. Without a mirrored viewport nothing is
 // wrapped and nothing is allocated.
-const nativeRect = Element.prototype.getBoundingClientRect;
+// no page (a publish-time prerender in Node, a server render): the module still loads, and attaching does nothing.
+const hasPage = typeof window !== "undefined" && typeof document !== "undefined" && typeof globalThis.Element === "function";
+/** whether there is a page (false in a publish-time prerender or a server render). */
+export function pageAvailable() { return hasPage; }
+const nativeRect = hasPage ? Element.prototype.getBoundingClientRect : function () { return this.getBoundingClientRect(); };
 let rtlCount = 0; // mirrored viewports on the page
 let mirrorDepth = 0; // > 0 while this file's code runs
 const RTL = '.tl-viewport[data-loc*="|rtl|"]';
@@ -156,6 +163,7 @@ const timelines = new Map(); // viewport -> { args, fx, overview, mini, aux }
 let switching = false;
 
 export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
+  if (!hasPage) return; // no page (prerender, server render)
   keepState();
   timelines.set(viewport, { args: [viewport, body, onScroll, onDrop, onSelect, onCommand], fx: null, overview: null, mini: null, aux: null });
   attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand);
@@ -1392,6 +1400,7 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
 // 0.9.2: the timeline that unmounts, by its data-tl key (once its viewport may already be out of the page). Another
 // timeline still on the page keeps working: when the one going was attached, the first one left takes over.
 export function detach(key) {
+  if (!hasPage) return; // no page (prerender, server render)
   let viewport = null;
   for (const v of timelines.keys()) if (v.dataset.tl === String(key)) { viewport = v; break; }
   if (!viewport) return;
@@ -1448,6 +1457,7 @@ let cardTimer = 0;
 let fxTimers = {};
 
 export function fxAttach(layer, origin) {
+  if (!hasPage) return; // no page (prerender, server render)
   const card = document.createElement("div");
   card.className = "tl-card";
   card.setAttribute("role", "tooltip");
@@ -1485,6 +1495,7 @@ export function fxAttach(layer, origin) {
  */
 let rowSnapshot = null;
 export function flipRows(before) {
+  if (!hasPage) return; // no page (prerender, server render)
   if (before) {
     rowSnapshot = null;
     if (!current || still()) return;
@@ -1528,6 +1539,7 @@ const barKey = (el) => (el.dataset.row ? `${el.dataset.id}@${el.dataset.row}` : 
 
 /** Where every bar on screen is, before an edit (body pixels, so a scroll in between does not matter). */
 export function flipBefore() {
+  if (!hasPage) return; // no page (prerender, server render)
   snapshot = null;
   if (!currentBody || still()) return;
   const b = currentBody.getBoundingClientRect();
@@ -1548,6 +1560,7 @@ export function flipBefore() {
  * bars have settled. In a frame callback, so it measures what C# rendered, before it is painted.
  */
 export function flipAfter(kind, focus) {
+  if (!hasPage) return; // no page (prerender, server render)
   const before = snapshot;
   snapshot = null;
   if (!before || !currentBody) return;
@@ -1595,6 +1608,7 @@ export function flipAfter(kind, focus) {
 
 /** A short-lived class for an effect the stylesheet draws: "zoom" (bars ease in) or "critical" (the rest fades). */
 export function fxClass(kind) {
+  if (!hasPage) return; // no page (prerender, server render)
   const vp = current;
   if (!vp || still()) return;
   const name = `tl-fx-${kind}`;
@@ -1610,6 +1624,7 @@ export function fxClass(kind) {
  * window's 300 px margin since 0.7.0 part 3) for it to be rendered after a scroll.
  */
 export function pulse(id) {
+  if (!hasPage) return; // no page (prerender, server render)
   const body = currentBody;
   if (!body || still()) return;
   let tries = 0;
@@ -1635,12 +1650,14 @@ function shakeBar(el, delay = 0) {
 
 /** The bar shakes: an edit of it was refused. */
 export function shake(id) {
+  if (!hasPage) return; // no page (prerender, server render)
   const el = currentBody?.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
   if (el && !still()) shakeBar(el);
 }
 
 /** "left,top,width,height" of a bar in client pixels, or "" when it is not rendered. */
 export function barRect(id) {
+  if (!hasPage) return ""; // no page (prerender, server render)
   const el = currentBody?.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
   if (!el) return "";
   const r = el.getBoundingClientRect();
@@ -1653,6 +1670,7 @@ export function barRect(id) {
  * to be rendered after a scroll.
  */
 export function renameStart(id, name) {
+  if (!hasPage) return; // no page (prerender, server render)
   const body = currentBody, vp = current;
   if (!body || !fx) return;
   fx.layer.querySelector(".tl-rename")?.remove();
@@ -1709,6 +1727,7 @@ export function localOffset(utcMs) {
 // 0.9.2: for the timeline with data-tl key; if another is attached by then, the command waits for this one's turn (its
 // C# answer draws on whichever timeline is attached), so it is never lost and never lands on the other.
 export function afterPaint(key, cmd) {
+  if (!hasPage) return; // no page (prerender, server render)
   requestAnimationFrame(() => setTimeout(() => {
     const e = entryOf(key);
     if (!e) return;
@@ -1719,6 +1738,7 @@ export function afterPaint(key, cmd) {
 }
 
 export function scrollTo(key, left, top, smooth) {
+  if (!hasPage) return; // no page (prerender, server render)
   // 0.9.2: the timeline named, attached or not.
   const v = entryOf(key)?.[0];
   if (!v) return;
@@ -1789,6 +1809,7 @@ function dropKept(tell) {
  * goes, "vr" when the scale changed (the visible range is reported once it settles).
  */
 export function hookSay(what) {
+  if (!hasPage) return; // no page (prerender, server render)
   if (what === "vr") { settleView?.(); return; }
   hookAnswer = what;
   if (what === "clear") dropKept(false);
@@ -2063,6 +2084,7 @@ function endDragFx(d) {
 
 /** 0.7.0: while a bar with an area (ConstrainTo) is dragged: "x,y,w,h;..." tinted, the rest of x0..x1 (body px) dimmed. */
 export function areaShow(rects, x0, x1, height) {
+  if (!hasPage) return; // no page (prerender, server render)
   if (!fx) return;
   fx.area?.remove();
   const ns = "http://www.w3.org/2000/svg";
@@ -2197,6 +2219,7 @@ function refreshHandle() {
 
 /** From C#, when a link is picked up: the events it may not reach (it would loop) and those already linked. */
 export function linkTargets(text) {
+  if (!hasPage) return; // no page (prerender, server render)
   const [loop = "", linked = ""] = text.split("|");
   const ids = (s) => new Set(s.split(",").filter(Boolean));
   linkInfo = { loop: ids(loop), linked: ids(linked) };
@@ -2204,6 +2227,7 @@ export function linkTargets(text) {
 
 /** "x,y" in client pixels of a point in body pixels. */
 export function clientPoint(x, y) {
+  if (!hasPage) return ""; // no page (prerender, server render)
   const b = currentBody?.getBoundingClientRect();
   return b ? `${(b.left + x).toFixed(1)},${(b.top + y).toFixed(1)}` : "0,0";
 }
@@ -2310,6 +2334,7 @@ function overviewColours(host) {
 }
 
 export function overviewAttach(host, labelWidth, headerHeight) {
+  if (!hasPage) return; // no page (prerender, server render)
   const canvas = document.createElement("canvas");
   host.replaceChildren(canvas);
   overview = {
@@ -2327,6 +2352,7 @@ export function overviewAttach(host, labelWidth, headerHeight) {
 }
 
 export function overviewSet(key, rects) {
+  if (!hasPage) return; // no page (prerender, server render)
   // 0.9.2: for a timeline not attached now, kept on its entry and drawn when it is.
   const e = entryOf(key);
   if (e && e[0] !== current) {
@@ -2491,6 +2517,7 @@ function overviewHit(e) {
 
 /** After a zoom: keep the same moment in the middle of the screen. */
 export function scrollToLeft(left) {
+  if (!hasPage) return; // no page (prerender, server render)
   if (current) current.scrollLeft = left;
   minimapPlace();
 }
@@ -2502,6 +2529,7 @@ export function scrollToLeft(left) {
  */
 let glideFrame = 0;
 export function glide(scale, leftHours, ms) {
+  if (!hasPage) return; // no page (prerender, server render)
   const vp = current, body = currentBody, send = command;
   if (!vp || !body || !send) return;
   cancelAnimationFrame(glideFrame);
@@ -2550,6 +2578,7 @@ function minimapColours(host) {
 }
 
 export function minimapAttach(host) {
+  if (!hasPage) return; // no page (prerender, server render)
   const vp = current, body = currentBody;
   if (!vp || !body) return;
   const canvas = document.createElement("canvas");
@@ -2676,6 +2705,7 @@ export function minimapAttach(host) {
 
 /** From C#: the density (running, over-booked per bucket), the axis length, now and the end (hours), the ranges. */
 export function minimapSet(density, axisHours, nowHours, endHours, ranges) {
+  if (!hasPage) return; // no page (prerender, server render)
   if (!mini) return;
   Object.assign(mini, { data: density, axis: Math.max(1e-6, axisHours), now: nowHours, end: endHours, ranges });
   minimapDraw();
@@ -2786,11 +2816,13 @@ function auxCanvas(host) {
 }
 
 export function auxAttach(summaryHost, histHost) {
+  if (!hasPage) return; // no page (prerender, server render)
   aux = { summary: auxCanvas(summaryHost), hist: auxCanvas(histHost), cells: aux?.cells ?? [], hours: 0, strips: aux?.strips ?? [], colours: null };
   drawAux();
 }
 
 export function summarySet(cells, hours) {
+  if (!hasPage) return; // no page (prerender, server render)
   if (!aux) return;
   aux.cells = cells;
   aux.hours = hours;
@@ -2800,6 +2832,7 @@ export function summarySet(cells, hours) {
 }
 
 export function histogramSet(strips) {
+  if (!hasPage) return; // no page (prerender, server render)
   if (!aux) return;
   aux.strips = strips;
   aux.colours = null;

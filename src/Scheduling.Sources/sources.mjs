@@ -2,7 +2,10 @@
 // and IcsFeedSource (abortable), and the quiet shimmer over the header where the time on screen is not loaded yet.
 
 // The callback gets how long the frame has run already (scroll handlers and the timeline's own work come first).
+// no page (a publish-time prerender in Node, a server render): the exports do nothing.
+const hasPage = typeof window !== "undefined" && typeof document !== "undefined" && typeof document.createElement === "function";
 export function nextFrame(callback) {
+  if (!hasPage) return; // no page (prerender, server render)
   requestAnimationFrame((t) => callback(Math.max(0, performance.now() - t)));
 }
 
@@ -11,6 +14,7 @@ const requests = new Map();
 const MAX_FEED = 64 * 1024 * 1024;
 
 export function fetchText(url, request, done) {
+  if (!hasPage) return; // no page (prerender, server render)
   const ctrl = new AbortController();
   requests.set(request, ctrl);
   fetch(url, { signal: ctrl.signal, headers: { accept: "application/json, text/calendar, text/plain" } })
@@ -35,6 +39,7 @@ export function fetchText(url, request, done) {
 }
 
 export function abort(request) {
+  if (!hasPage) return; // no page (prerender, server render)
   requests.get(request)?.abort();
   requests.delete(request);
 }
@@ -44,6 +49,7 @@ export function abort(request) {
  * never a spinner over the chart. The layer is the timeline's header's last child; its bands are reused.
  */
 export function shimmer(key, bands) {
+  if (!hasPage) return; // no page (prerender, server render)
   const vp = document.querySelector(`.tl-viewport[data-tl="${key}"]`);
   const header = vp?.querySelector(".tl-header");
   if (!header) return;
