@@ -27,7 +27,7 @@ Days diagonal      1.11 1.28 | 1.42 1.19     1.25           1.10 1.14 | 0.98 1.0
                    script 491 505 495 492                   script 432 458 440 487
 Hours right 120    0.59 0.57 | 0.53 0.52     0.55           0.54 0.49 | 0.52 0.44     0.50   (-9%)
                    script 460 427 405 410                   script 429 379 439 434
-Frames over 33 ms (throttled): before 0,0,1,0 | 0,0,2,0 and 0,0,1,0 | 0,0,1,0; after 0,0,0,0 | 0,0,0,0 and 0,0,1,0 | 0,0,1,0.
+Frames over 33 ms (throttled, of 239 a scroll): only on the diagonal, before 1, 1, 2, 1 and after 0, 0, 1, 1.
 
 Plain .NET (tests/Scheduling.Demos.Tests RerenderCostTests: 100,000 events, 172 re-renders over 720 scroll steps):
 before  0.194 ms and 42,410 bytes allocated a re-render, 103 bars a re-render (87% kept); the same window again 0.160 ms, 33,928 bytes
