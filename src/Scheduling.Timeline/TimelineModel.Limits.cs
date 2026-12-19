@@ -87,7 +87,7 @@ public sealed partial class TimelineModel
         Revision.Value = Revision.Peek() + 1;
         var left = ClampLeft(X(centre) - body / 2);
         ApplyScale(ClampScale(_pph), left);
-        TimelineJs.ScrollToLeft(_viewport.Left);
+        TimelineJs.ScrollToLeft(JsKey, _viewport.Left);
     }
 
     /// <summary>A time's x at <paramref name="scale"/> (not the current one).</summary>
@@ -429,7 +429,7 @@ public sealed partial class TimelineModel
             var leftHours = (m.TimeAtScale(Math.Max(0, mid - body / 2), scale) - m.Origin).TotalHours;
             if (m.Options.Animate)
             {
-                TimelineJs.Glide(scale, leftHours, 200);
+                TimelineJs.Glide(m.JsKey, scale, leftHours, 200);
             }
             else
             {

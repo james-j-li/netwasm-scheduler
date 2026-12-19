@@ -123,7 +123,7 @@ public sealed partial class TimelineModel
 
         GridExpanded.Value = expanded;
         GridWidth.Value = expanded ? Math.Max(MinGridWidth, Math.Min(_fullGridWidth, (int)_viewport.Width - 44)) : NarrowGridWidth(_viewport.Width);
-        OnScroll(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
+        Rewindow(_viewport.Left, _viewport.Top, _viewport.Width, _viewport.Height);
     }
 
     // The first column alone: at most its own width, about a third of the timeline (at least 96 px).

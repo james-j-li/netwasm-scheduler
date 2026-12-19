@@ -114,6 +114,9 @@ public sealed class TimelineView(TimelineModel model) : Component
             // 0.7.0 part 3: the display zone of a schedule of UTC instants (the drag pill's times), and the header's height.
             // One attribute for all four: "zone|head|dir|lang|clock|words..." (timeline.mjs reads it; CSS matches its start).
             Attr("data-loc", () => m.LocAttr),
+            // 0.9.3: the first render from TimelineOptions.InitialViewport, before the page has measured the timeline (the
+            // stylesheet draws the compact grid's layout on a narrow screen until then).
+            Attr("data-initial", () => m.ShowsInitialViewport ? "" : null),
             Div(
                 Class("tl-canvas"),
                 Style(() => $"width:{TimelineModel.Fmt(m.GridWidth.Value + m.Width)}px"),
@@ -212,8 +215,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             }
             else
             {
-                TimelineJs.SummarySet([], 0);
-                TimelineJs.HistogramSet([]);
+                TimelineJs.SummarySet(m.JsKey, [], 0);
+                TimelineJs.HistogramSet(m.JsKey, []);
             }
         });
         var key = TimeText.Int(m.InstanceKey);

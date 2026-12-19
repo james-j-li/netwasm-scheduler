@@ -120,7 +120,7 @@ public sealed partial class TimelineModel
                     break;
                 case "sq" when p.Length >= 5:
                     // While a range is drawn: may it be? timeline.mjs styles it at once.
-                    TimelineJs.HookSay(Ask(p) is { } ask && (m.Options.CanSelect?.Invoke(ask) ?? true) ? "ok" : "no");
+                    TimelineJs.HookSay(m.JsKey, Ask(p) is { } ask && (m.Options.CanSelect?.Invoke(ask) ?? true) ? "ok" : "no");
                     break;
                 case "sel" when p.Length >= 10:
                     Report(p);
@@ -130,7 +130,7 @@ public sealed partial class TimelineModel
                     break;
                 case "ds" when p.Length >= 5:
                     // A bar's first movement ("h:ds:id[@row]:move|seg..|start|resize:t"): the answer, at once, says go or stop.
-                    TimelineJs.HookSay(DragStart(p[2], p[3], p[4] == "1") ? "ok" : "no");
+                    TimelineJs.HookSay(m.JsKey, DragStart(p[2], p[3], p[4] == "1") ? "ok" : "no");
                     break;
                 case "dm" when p.Length >= 4 && _drag is { } d && !d.Keyboard:
                     // Once a frame while it moves (sent only when a move callback is set): "h:dm:dx:dy".
@@ -258,7 +258,7 @@ public sealed partial class TimelineModel
         {
             if (m.Options.OnVisibleRangeChanged is not null)
             {
-                TimelineJs.HookSay("vr");
+                TimelineJs.HookSay(m.JsKey, "vr");
             }
         }
 
@@ -463,7 +463,7 @@ public sealed partial class TimelineModel
         {
             if (Ask(p) is not { } args || m.Options.CanSelect?.Invoke(args) == false)
             {
-                TimelineJs.HookSay("clear");
+                TimelineJs.HookSay(m.JsKey, "clear");
                 return;
             }
 
@@ -491,7 +491,7 @@ public sealed partial class TimelineModel
             _range = null;
             if (tellJs)
             {
-                TimelineJs.HookSay("clear");
+                TimelineJs.HookSay(m.JsKey, "clear");
             }
 
             m.Options.OnUnselect?.Invoke(was);

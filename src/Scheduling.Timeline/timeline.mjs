@@ -159,14 +159,17 @@ function placeLeft(el, x) {
 /** The visual (as drawn) box of an element, inside a mirrored viewport or not. */
 const visualRect = (el) => nativeRect.call(el);
 
-const timelines = new Map(); // viewport -> { args, fx, overview, mini, aux }
+const timelines = new Map(); // viewport -> { args, fx, overview, mini, aux, lastTop, unwatch, later }
 let switching = false;
 
 export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   if (!hasPage) return; // no page (prerender, server render)
   keepState();
-  timelines.set(viewport, { args: [viewport, body, onScroll, onDrop, onSelect, onCommand], fx: null, overview: null, mini: null, aux: null });
+  timelines.get(viewport)?.unwatch?.();
+  const t = { args: [viewport, body, onScroll, onDrop, onSelect, onCommand], fx: null, overview: null, mini: null, aux: null, lastTop: viewport.scrollTop, unwatch: null };
+  timelines.set(viewport, t);
   attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand);
+  watch(t);
   if (timelines.size > 1 && !switching) {
     switching = true;
     for (const type of ["pointerdown", "pointerover", "touchstart", "focusin", "wheel"]) {
@@ -203,14 +206,88 @@ function entryOf(key) {
   return null;
 }
 
+// 0.9.3: what a call from C# for the timeline with data-tl key works on: the module's state when that timeline is the
+// attached one, else its own entry (kept there, drawn now where it can be, the rest when it is attached again). Null
+// when no such timeline is attached (it went, or there is no page).
+function stateOf(key) {
+  const e = entryOf(key);
+  if (!e) return null;
+  const [v, t] = e;
+  return v === current
+    ? { v, t, body: currentBody, active: true, fx, mini, aux, command }
+    : { v, t, body: t.args[1], active: false, fx: t.fx, mini: t.mini, aux: t.aux, command: t.args[5] };
+}
+
 // 0.9.2: what was asked of a timeline while another was attached: its overview drawn with what came meanwhile, its
 // minimap placed, and the work it queued after a paint (minimap, aux, catchup) run now that its commands land on it.
 function caughtUp(t) {
   drawOverview();
   minimapPlace();
+  drawAux();
   const later = t.later;
   t.later = null;
   if (later) for (const cmd of later) command?.(cmd);
+}
+
+// 0.9.3: every timeline reports its own scroll and size, attached or not, from attach to detach(key). With one listener
+// set per timeline (not per attach), a timeline that is not the attached one still hears a scroll made from code (GoTo,
+// ScrollTo, CentreOn, a sync) and a resize (a phone turned), so its C# window follows instead of going blank until a
+// pointer touches it; and the attached one is not reported twice. Only what draws through the module's state (the
+// card, the touch card's timer, the visible range's timer, the perf counters) stays with the attached one; its
+// canvases are drawn from its own entry.
+function watch(t) {
+  const [viewport, body, onScroll, , , onCommand] = t.args;
+  // The window's size goes with each report (for the compact grid and popup points); read on resize only.
+  let win = `${innerWidth},${innerHeight}`;
+  const send = () => {
+    // 0.7.0: kept inside the valid range (C# gives its ends in body pixels at this scale); the clamp scrolls again.
+    const valid = body.dataset.valid;
+    if (valid) {
+      const [a, b] = validOf(valid);
+      const grid = parseFloat(viewport.style.getPropertyValue("--tl-grid-width")) || 0;
+      const lo = Math.max(0, a), hi = Math.max(lo, b - (viewport.clientWidth - grid));
+      const left = viewport.scrollLeft;
+      if (left < lo - 1 || left > hi + 1) {
+        viewport.scrollLeft = Math.min(Math.max(left, lo), hi);
+        return;
+      }
+    }
+    t.lastTop = viewport.scrollTop;
+    if (viewport === current) {
+      perf.scrolls++;
+      drawOverview();
+      minimapPlace();
+      drawAux();
+      hideCard();
+      // Touch: the selected bar's card comes back once the scroll rests.
+      if (touchUI) { clearTimeout(reshowTimer); reshowTimer = setTimeout(placeHandle, 200); }
+    } else {
+      drawOverview(t.overview, viewport, body);
+      minimapPlace(t.mini, viewport, body, onCommand);
+      drawAux(t.aux, viewport);
+    }
+    onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight},${win}`);
+    if (viewport === current) settleView?.();
+    else t.settle?.();
+  };
+  // OnVisibleRangeChanged of a timeline that is not attached: once its scroll (from code) has rested, as attachCore's.
+  t.settle = (viewport.dataset.hooks ?? "").includes("w") ? () => { clearTimeout(t.vrTimer); t.vrTimer = setTimeout(() => timelines.get(viewport) === t && onCommand("h:vr"), 120); } : null;
+  viewport.addEventListener("scroll", send, { passive: true });
+  const resized = () => { win = `${innerWidth},${innerHeight}`; send(); };
+  window.addEventListener("resize", resized);
+  const resize = new ResizeObserver(send);
+  resize.observe(viewport);
+  // How many timelines report now (bench/demos.mjs checks that a detach leaves none behind).
+  perf.watched = (perf.watched ?? 0) + 1;
+  t.unwatch = () => {
+    viewport.removeEventListener("scroll", send);
+    window.removeEventListener("resize", resized);
+    resize.disconnect();
+    clearTimeout(t.vrTimer);
+    t.unwatch = null;
+    perf.watched--;
+  };
+  send();
 }
 
 function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
@@ -233,33 +310,7 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   };
 
   // ---- scrolling ------------------------------------------------------------------------------
-  let lastTop = viewport.scrollTop;
-  // The window's size goes with each report (for the compact grid and popup points); read on resize only.
-  let win = `${innerWidth},${innerHeight}`;
-  const send = () => {
-    // 0.7.0: kept inside the valid range (C# gives its ends in body pixels at this scale); the clamp scrolls again.
-    const valid = body.dataset.valid;
-    if (valid) {
-      const [a, b] = validOf(valid);
-      const grid = parseFloat(viewport.style.getPropertyValue("--tl-grid-width")) || 0;
-      const lo = Math.max(0, a), hi = Math.max(lo, b - (viewport.clientWidth - grid));
-      const left = viewport.scrollLeft;
-      if (left < lo - 1 || left > hi + 1) {
-        viewport.scrollLeft = Math.min(Math.max(left, lo), hi);
-        return;
-      }
-    }
-    perf.scrolls++;
-    lastTop = viewport.scrollTop;
-    drawOverview();
-    minimapPlace();
-    drawAux();
-    hideCard();
-    // Touch: the selected bar's card comes back once the scroll rests.
-    if (touchUI) { clearTimeout(reshowTimer); reshowTimer = setTimeout(placeHandle, 200); }
-    onScroll(`${viewport.scrollLeft},${viewport.scrollTop},${viewport.clientWidth},${viewport.clientHeight},${win}`);
-    settleView?.();
-  };
+  // 0.9.3: the scroll and resize reports are the timeline's own for its whole life (watch, above), not the attached one's.
   // OnSelectionChanged and OnVisibleRangeChanged say whether a finger did it: the last input, told when it changes.
   let inputTouch = false;
   const inputIs = (touch) => { if (touch !== inputTouch) { inputTouch = touch; command === onCommand && onCommand(touch ? "h:in:1" : "h:in:0"); } };
@@ -288,12 +339,6 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       if (drag?.hooked) onCommand(`h:dm:${drag.dx}:${drag.dy}`);
     });
   };
-  viewport.addEventListener("scroll", send, { passive: true });
-  const resized = () => { win = `${innerWidth},${innerHeight}`; send(); };
-  window.addEventListener("resize", resized);
-  const resize = new ResizeObserver(send);
-  resize.observe(viewport);
-  send();
   // A finger first (a phone or tablet): the opening hint in touch words.
   if (matchMedia("(pointer: coarse)").matches) onCommand("coarse");
 
@@ -1245,6 +1290,7 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     if (!pane || e.target !== pane) return;
     // The pane itself took focus (Tab): the browser may have scrolled to show it; put that back, and
     // hand the focus to the first row on screen.
+    const lastTop = timelines.get(viewport)?.lastTop ?? viewport.scrollTop;
     if (viewport.scrollTop !== lastTop) viewport.scrollTop = lastTop;
     const top = viewport.getBoundingClientRect().top + headOf(viewport);
     const first = rowsOf().filter((r) => r.getBoundingClientRect().bottom > top).sort((a, b) => indexOf(a) - indexOf(b))[0];
@@ -1352,7 +1398,6 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   window.addEventListener("keyup", W(onKeyUp));
 
   detachers.push(() => {
-    viewport.removeEventListener("scroll", send);
     viewport.removeEventListener("pointerover", W(rowOver));
     themeWatch.disconnect();
     scheme?.removeEventListener?.("change", themeSoon);
@@ -1370,11 +1415,9 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     viewport.removeEventListener("pointerup", W(rowPressEnd));
     viewport.removeEventListener("pointercancel", W(rowPressEnd));
     body.removeEventListener("touchmove", W(onTouchMove));
-    window.removeEventListener("resize", resized);
     rowPressEnd();
     cancelAnimationFrame(edgeFrame);
     clearTimeout(reshowTimer);
-    resize.disconnect();
     lines.disconnect();
     body.removeEventListener("pointerdown", W(onDown));
     body.removeEventListener("pointermove", W(onMove));
@@ -1387,7 +1430,6 @@ function attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand) {
     viewport.removeEventListener("wheel", W(onWheel));
     cancelAnimationFrame(zoomFrame);
     clearTimeout(zoomQuiet);
-    cancelAnimationFrame(glideFrame);
     viewport.removeEventListener("blur", W(onBlur));
     window.removeEventListener("keydown", W(onKey));
     window.removeEventListener("keyup", W(onKeyUp));
@@ -1404,6 +1446,10 @@ export function detach(key) {
   let viewport = null;
   for (const v of timelines.keys()) if (v.dataset.tl === String(key)) { viewport = v; break; }
   if (!viewport) return;
+  const gone = timelines.get(viewport);
+  gone?.unwatch?.();
+  cancelAnimationFrame(gone?.glideFrame ?? 0);
+  clearTimeout(gone?.vrTimer ?? 0);
   timelines.delete(viewport);
   viewport.__tlDirWatch?.disconnect();
   viewport.__tlDirWatch = null;
@@ -1414,6 +1460,7 @@ export function detach(key) {
     if (!v.isConnected) continue;
     attachCore(...t.args);
     ({ fx, overview, mini, aux } = t);
+    caughtUp(t);
     break;
   }
 }
@@ -1435,7 +1482,6 @@ function detachCore() {
   aux = null;
   zoomByHook = null;
   fx = null;
-  snapshot = null;
 }
 
 // ---- motion -----------------------------------------------------------------------------------------
@@ -1446,13 +1492,12 @@ function detachCore() {
 // without layout; a bar whose width changed also animates its width (only the one that was resized).
 
 const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
-const still = () => !!reduced?.matches || !!current?.classList.contains("tl-still");
+const still = (vp = current) => !!reduced?.matches || !!vp?.classList.contains("tl-still");
 const GLIDE = "cubic-bezier(.2, .8, .2, 1)";
 const SPRING = "cubic-bezier(.34, 1.56, .64, 1)";
 const MAX_ANIMATED = 600;
 
 let fx = null; // { layer, card, pill, ghost, origin }
-let snapshot = null;
 let cardTimer = 0;
 let fxTimers = {};
 
@@ -1493,25 +1538,27 @@ export function fxAttach(layer, origin) {
  * key; after (C# has rendered), each row still there glides from its old place, rows new to the screen
  * fade in. Transforms only, so the compositor animates them.
  */
-let rowSnapshot = null;
-export function flipRows(before) {
+// 0.9.3: on the timeline with data-tl key (a sort or a filter from a host's button may change one that is not attached).
+export function flipRows(key, before) {
   if (!hasPage) return; // no page (prerender, server render)
+  const s = stateOf(key);
+  if (!s) return;
+  const vp = s.v;
   if (before) {
-    rowSnapshot = null;
-    if (!current || still()) return;
-    const v = current.getBoundingClientRect();
-    rowSnapshot = new Map();
-    for (const el of current.querySelectorAll(".tl-row[data-key], .tl-row-label, .tl-group-label")) {
+    s.t.rowSnapshot = null;
+    if (still(vp)) return;
+    const v = vp.getBoundingClientRect();
+    const rowSnapshot = (s.t.rowSnapshot = new Map());
+    for (const el of vp.querySelectorAll(".tl-row[data-key], .tl-row-label, .tl-group-label")) {
       const r = el.getBoundingClientRect();
       if (r.bottom < v.top || r.top > v.bottom) continue;
       rowSnapshot.set(`${el.classList.contains("tl-row") ? "b" : "l"}${el.dataset.key}`, r.top);
     }
     return;
   }
-  const old = rowSnapshot;
-  rowSnapshot = null;
-  if (!old || !current) return;
-  const vp = current;
+  const old = s.t.rowSnapshot;
+  s.t.rowSnapshot = null;
+  if (!old) return;
   requestAnimationFrame(() => {
     if (!vp.isConnected) return;
     const t0 = performance.now();
@@ -1538,14 +1585,17 @@ export function flipRows(before) {
 const barKey = (el) => (el.dataset.row ? `${el.dataset.id}@${el.dataset.row}` : el.dataset.id);
 
 /** Where every bar on screen is, before an edit (body pixels, so a scroll in between does not matter). */
-export function flipBefore() {
+export function flipBefore(key) {
   if (!hasPage) return; // no page (prerender, server render)
-  snapshot = null;
-  if (!currentBody || still()) return;
-  const b = currentBody.getBoundingClientRect();
-  const v = current.getBoundingClientRect();
-  snapshot = new Map();
-  for (const el of currentBody.querySelectorAll(".bar")) {
+  // 0.9.3: of the timeline with data-tl key (an edit made from code may change one that is not attached).
+  const s = stateOf(key);
+  if (!s) return;
+  s.t.snapshot = null;
+  if (still(s.v)) return;
+  const b = s.body.getBoundingClientRect();
+  const v = s.v.getBoundingClientRect();
+  const snapshot = (s.t.snapshot = new Map());
+  for (const el of s.body.querySelectorAll(".bar")) {
     const r = el.getBoundingClientRect();
     if (r.right < v.left || r.left > v.right || r.bottom < v.top || r.top > v.bottom) continue;
     snapshot.set(barKey(el), { x: r.left - b.left, y: r.top - b.top, w: r.width });
@@ -1559,12 +1609,14 @@ export function flipBefore() {
  * bars move as a wave across the screen; new bars fade in; the dependency lines fade back in once the
  * bars have settled. In a frame callback, so it measures what C# rendered, before it is painted.
  */
-export function flipAfter(kind, focus) {
+export function flipAfter(key, kind, focus) {
   if (!hasPage) return; // no page (prerender, server render)
-  const before = snapshot;
-  snapshot = null;
-  if (!before || !currentBody) return;
-  const body = currentBody, vpEl = current;
+  const s = stateOf(key);
+  if (!s) return;
+  const before = s.t.snapshot;
+  s.t.snapshot = null;
+  if (!before) return;
+  const body = s.body, vpEl = s.v;
   requestAnimationFrame(() => {
     if (!body.isConnected) return;
     const t0 = performance.now();
@@ -1602,31 +1654,33 @@ export function flipAfter(kind, focus) {
       if (el?.classList.contains("conflict")) shakeBar(el, 440);
     }
     perf.lastFlip = { kind, moved, appeared, ms: performance.now() - t0 };
-    placeHandle();
+    if (vpEl === current) placeHandle();
   });
 }
 
 /** A short-lived class for an effect the stylesheet draws: "zoom" (bars ease in) or "critical" (the rest fades). */
-export function fxClass(kind) {
+export function fxClass(key, kind) {
   if (!hasPage) return; // no page (prerender, server render)
-  const vp = current;
-  if (!vp || still()) return;
+  const vp = entryOf(key)?.[0];
+  if (!vp || still(vp)) return;
   const name = `tl-fx-${kind}`;
-  clearTimeout(fxTimers[name]);
+  clearTimeout(fxTimers[name + key]);
   vp.classList.remove(name);
   void vp.offsetWidth; // restart the animation if it is already running
   vp.classList.add(name);
-  fxTimers[name] = setTimeout(() => vp.classList.remove(name), 520);
+  fxTimers[name + key] = setTimeout(() => vp.classList.remove(name), 520);
 }
 
 /**
  * A ring pulses out of the event's bar; waits (up to three seconds: a long smooth scroll on a busy machine, with the
  * window's 300 px margin since 0.7.0 part 3) for it to be rendered after a scroll.
  */
-export function pulse(id) {
+export function pulse(key, id) {
   if (!hasPage) return; // no page (prerender, server render)
-  const body = currentBody;
-  if (!body || still()) return;
+  // 0.9.3: in the timeline with data-tl key (a host's "show this event" may be for one that is not attached).
+  const s = stateOf(key);
+  const body = s?.body;
+  if (!body || still(s.v)) return;
   let tries = 0;
   const find = () => {
     const el = body.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
@@ -1649,16 +1703,18 @@ function shakeBar(el, delay = 0) {
 }
 
 /** The bar shakes: an edit of it was refused. */
-export function shake(id) {
+export function shake(key, id) {
   if (!hasPage) return; // no page (prerender, server render)
-  const el = currentBody?.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
-  if (el && !still()) shakeBar(el);
+  const s = stateOf(key);
+  const el = s?.body.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
+  if (el && !still(s.v)) shakeBar(el);
 }
 
 /** "left,top,width,height" of a bar in client pixels, or "" when it is not rendered. */
-export function barRect(id) {
+export function barRect(key, id) {
   if (!hasPage) return ""; // no page (prerender, server render)
-  const el = currentBody?.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
+  // 0.9.3: in the timeline with data-tl key: the same event may have a bar in another timeline on the page.
+  const el = stateOf(key)?.body.querySelector(`.bar:not(.assist)[data-id="${id}"]`);
   if (!el) return "";
   const r = el.getBoundingClientRect();
   return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}`;
@@ -1669,9 +1725,11 @@ export function barRect(id) {
  * unchanged name) closes it, and leaving it keeps what was typed. Waits (up to three seconds) for the bar
  * to be rendered after a scroll.
  */
-export function renameStart(id, name) {
+export function renameStart(key, id, name) {
   if (!hasPage) return; // no page (prerender, server render)
-  const body = currentBody, vp = current;
+  // 0.9.3: over the bar in the timeline with data-tl key, and the new name goes to that timeline's C#.
+  const s = stateOf(key);
+  const body = s?.body, vp = s?.v, fx = s?.fx, send = s?.command;
   if (!body || !fx) return;
   fx.layer.querySelector(".tl-rename")?.remove();
   let tries = 0;
@@ -1697,7 +1755,7 @@ export function renameStart(id, name) {
       const value = input.value;
       input.remove();
       vp?.focus({ preventScroll: true });
-      if (keep && value.trim() && value !== name) command?.(`rename:${id}:${value}`);
+      if (keep && value.trim() && value !== name) send?.(`rename:${id}:${value}`);
     };
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
@@ -1748,7 +1806,7 @@ export function scrollTo(key, left, top, smooth) {
     requestAnimationFrame(() => v.isConnected && v.scrollTo({ left, top, behavior: "instant" }));
     return;
   }
-  v.scrollTo({ left, top, behavior: smooth && !still() ? "smooth" : "instant" });
+  v.scrollTo({ left, top, behavior: smooth && !still(v) ? "smooth" : "instant" });
 }
 
 /**
@@ -1808,9 +1866,14 @@ function dropKept(tell) {
  * 0.7.0: C#'s answer for the callbacks: "ok" or "no" while a range is drawn or a drag starts, "clear" when the kept range
  * goes, "vr" when the scale changed (the visible range is reported once it settles).
  */
-export function hookSay(what) {
+export function hookSay(key, what) {
   if (!hasPage) return; // no page (prerender, server render)
-  if (what === "vr") { settleView?.(); return; }
+  // 0.9.3: for the timeline with data-tl key. "vr" (its scale changed) and "clear" (its kept range goes) may come from
+  // code while another timeline is attached; "ok" and "no" answer a gesture, so they are only ever for the attached one.
+  const s = stateOf(key);
+  if (!s) return;
+  if (what === "vr") { if (s.active) settleView?.(); else s.t.settle?.(); return; }
+  if (!s.active) return; // nothing is kept or asked on a timeline that is not attached (they go when it is left)
   hookAnswer = what;
   if (what === "clear") dropKept(false);
 }
@@ -2371,9 +2434,8 @@ export function overviewSet(key, rects) {
   drawOverview();
 }
 
-function drawOverview() {
-  const o = overview;
-  const vp = current;
+// 0.9.3: of the attached timeline, or of another one's own entry (its scroll, while another is attached).
+function drawOverview(o = overview, vp = current, body = currentBody) {
   if (!o?.ctx || !vp) return;
   if (!o.rects.length) {
     o.host.style.display = "none";
@@ -2402,7 +2464,7 @@ function drawOverview() {
   ctx.clearRect(0, 0, o.canvas.width, o.canvas.height);
   ctx.setTransform(dpr, 0, 0, dpr, -left * dpr, -top * dpr);
   const r = o.rects;
-  const barHeight = Number(currentBody?.dataset.barHeight) || 24;
+  const barHeight = Number(body?.dataset.barHeight) || 24;
   let drawn = 0, diamonds = 0, done = 0, merged = 0;
   // Bars under a pixel wide (far out) are not drawn one by one: each adds to its pixel column in its lane,
   // and the columns are drawn once, darker where more bars share them. The work stays O(pixels).
@@ -2495,6 +2557,7 @@ function drawOverview() {
     }
   }
   ctx.globalAlpha = 1;
+  if (vp !== current) return; // the counters are the attached timeline's
   perf.overviewMerged = merged;
   perf.overviewBars = drawn;
   perf.overviewDiamondsSeen = (perf.overviewDiamondsSeen ?? 0) + diamonds;
@@ -2516,10 +2579,13 @@ function overviewHit(e) {
 }
 
 /** After a zoom: keep the same moment in the middle of the screen. */
-export function scrollToLeft(left) {
+export function scrollToLeft(key, left) {
   if (!hasPage) return; // no page (prerender, server render)
-  if (current) current.scrollLeft = left;
-  minimapPlace();
+  // 0.9.3: the timeline with data-tl key (a zoom from a host's button may be for one that is not attached).
+  const s = stateOf(key);
+  if (!s) return;
+  s.v.scrollLeft = left;
+  minimapPlace(s.mini, s.v, s.body, s.command);
 }
 
 /**
@@ -2527,28 +2593,29 @@ export function scrollToLeft(left) {
  * a log scale so each frame zooms by the same factor, the left edge in hours eased with it. C# renders
  * each step ("glide:<px an hour>:<left hours>"); under reduced motion there is one step, the last.
  */
-let glideFrame = 0;
-export function glide(scale, leftHours, ms) {
+// 0.9.3: on the timeline with data-tl key, attached or not; its glide is its own (a switch does not stop it, its detach does).
+export function glide(key, scale, leftHours, ms) {
   if (!hasPage) return; // no page (prerender, server render)
-  const vp = current, body = currentBody, send = command;
-  if (!vp || !body || !send) return;
-  cancelAnimationFrame(glideFrame);
+  const st = stateOf(key);
+  if (!st) return;
+  const vp = st.v, body = st.body, send = st.command, t = st.t;
+  cancelAnimationFrame(t.glideFrame ?? 0);
   const s0 = Number(body.dataset.pxPerHour) || scale;
   const l0 = vp.scrollLeft / s0;
   const t0 = performance.now();
-  const duration = still() ? 0 : ms;
+  const duration = still(vp) ? 0 : ms;
   vp.classList.add("tl-zooming");
-  const step = (t) => {
-    if (send !== command) return;
-    const k = duration > 0 ? Math.min(1, (t - t0) / duration) : 1;
+  const step = (now) => {
+    if (!timelines.has(vp)) return;
+    const k = duration > 0 ? Math.min(1, (now - t0) / duration) : 1;
     const e = 1 - Math.pow(1 - k, 3);
     const s = k >= 1 ? scale : s0 * Math.pow(scale / s0, e);
     const l = k >= 1 ? leftHours : l0 + (leftHours - l0) * e;
     send(`glide:${s}:${l}`);
-    if (k < 1) glideFrame = requestAnimationFrame(step);
-    else { glideFrame = 0; vp.classList.remove("tl-zooming"); refreshHandle(); }
+    if (k < 1) t.glideFrame = requestAnimationFrame(step);
+    else { t.glideFrame = 0; vp.classList.remove("tl-zooming"); if (vp === current) refreshHandle(); }
   };
-  glideFrame = requestAnimationFrame(step);
+  t.glideFrame = requestAnimationFrame(step);
 }
 
 // ---- the minimap --------------------------------------------------------------------------------------
@@ -2704,25 +2771,26 @@ export function minimapAttach(host) {
 }
 
 /** From C#: the density (running, over-booked per bucket), the axis length, now and the end (hours), the ranges. */
-export function minimapSet(density, axisHours, nowHours, endHours, ranges) {
+export function minimapSet(key, density, axisHours, nowHours, endHours, ranges) {
   if (!hasPage) return; // no page (prerender, server render)
-  if (!mini) return;
-  Object.assign(mini, { data: density, axis: Math.max(1e-6, axisHours), now: nowHours, end: endHours, ranges });
-  minimapDraw();
-  minimapPlace();
+  // 0.9.3: into the minimap of the timeline with data-tl key, drawn there whether it is attached or not.
+  const s = stateOf(key);
+  if (!s?.mini) return;
+  Object.assign(s.mini, { data: density, axis: Math.max(1e-6, axisHours), now: nowHours, end: endHours, ranges });
+  minimapDraw(s.mini);
+  minimapPlace(s.mini, s.v, s.body, s.command);
 }
 
 /** Sizes the strip to the visible body (asking C# for a density of that width) and moves the frame over the visible window. */
-function minimapPlace() {
-  const m = mini, vp = current, body = currentBody;
+function minimapPlace(m = mini, vp = current, body = currentBody, send = command) {
   if (!m || !vp || !body || !m.host.isConnected || m.host.offsetParent === null) return;
   const grid = parseFloat(vp.style.getPropertyValue("--tl-grid-width")) || 220;
   const w = Math.max(0, Math.floor(vp.clientWidth - grid));
   if (w !== m.w) {
     m.w = w;
     m.host.style.width = `${w}px`;
-    command?.(`minimap:${w}`);
-    minimapDraw();
+    send?.(`minimap:${w}`);
+    minimapDraw(m);
   }
   const total = parseFloat(body.style.width) || body.offsetWidth || 1;
   const visible = Math.max(1, vp.clientWidth - grid);
@@ -2737,12 +2805,11 @@ function minimapPlace() {
     m.frame.setAttribute("aria-valuetext", text);
     m.frame.setAttribute("aria-valuenow", String(Math.round((100 * vp.scrollLeft) / Math.max(1, total - visible))));
   }
-  perf.minimapFrame = { x: Math.round(x), w: Math.round(fw), strip: w, text };
+  if (vp === current) perf.minimapFrame = { x: Math.round(x), w: Math.round(fw), strip: w, text };
 }
 
 /** Draws the density, the ranges, now and the end: when the data, the size or the theme changes, never per frame. */
-function minimapDraw() {
-  const m = mini;
+function minimapDraw(m = mini) {
   if (!m?.ctx || !m.data || !m.w) return;
   const t0 = performance.now();
   const dpr = devicePixelRatio || 1;
@@ -2789,6 +2856,7 @@ function minimapDraw() {
     ctx.fillStyle = colour;
     ctx.fillRect(Math.round(px(hours)), 0, 1, h);
   }
+  if (m !== mini) return; // the counters are the attached timeline's
   perf.minimapDrawMs = performance.now() - t0;
   perf.minimapMax = max;
 }
@@ -2821,22 +2889,26 @@ export function auxAttach(summaryHost, histHost) {
   drawAux();
 }
 
-export function summarySet(cells, hours) {
+// 0.9.3: both into the strips of the timeline with data-tl key (a timeline whose summary is off clears its own, never the
+// attached one's), drawn there whether it is attached or not.
+export function summarySet(key, cells, hours) {
   if (!hasPage) return; // no page (prerender, server render)
-  if (!aux) return;
-  aux.cells = cells;
-  aux.hours = hours;
-  perf.summaryCells = cells;
-  aux.colours = null;
-  drawAux();
+  const s = stateOf(key);
+  if (!s?.aux) return;
+  s.aux.cells = cells;
+  s.aux.hours = hours;
+  if (s.active) perf.summaryCells = cells;
+  s.aux.colours = null;
+  drawAux(s.aux, s.v);
 }
 
-export function histogramSet(strips) {
+export function histogramSet(key, strips) {
   if (!hasPage) return; // no page (prerender, server render)
-  if (!aux) return;
-  aux.strips = strips;
-  aux.colours = null;
-  drawAux();
+  const s = stateOf(key);
+  if (!s?.aux) return;
+  s.aux.strips = strips;
+  s.aux.colours = null;
+  drawAux(s.aux, s.v);
 }
 
 /** Sizes a canvas to w x h CSS pixels (device pixels inside); returns the context with the scale set. */
@@ -2853,8 +2925,7 @@ function fit(c, w, h) {
   return c.ctx;
 }
 
-function drawAux() {
-  const a = aux, vp = current;
+function drawAux(a = aux, vp = current) {
   if (!a || !vp) return;
   const t0 = performance.now();
   const grid = parseFloat(vp.style.getPropertyValue("--tl-grid-width")) || 220;
@@ -2898,7 +2969,7 @@ function drawAux() {
         ctx.fillRect(Math.round(x) + 1, h - 4 - bh, Math.max(1, Math.round(cw) - 2), bh);
       }
     }
-    perf.summaryCellsShown = shown;
+    if (a === aux) perf.summaryCellsShown = shown;
   }
 
   // The histograms: one canvas over the visible body (it moves with the scroll, like the Weeks canvas).
@@ -2959,8 +3030,7 @@ function drawAux() {
       }
       ctx.globalAlpha = 1;
     }
-    perf.histStripsDrawn = strips;
-    perf.histOverDrawn = over;
+    if (a === aux) { perf.histStripsDrawn = strips; perf.histOverDrawn = over; }
   }
-  perf.auxDrawMs = performance.now() - t0;
+  if (a === aux) perf.auxDrawMs = performance.now() - t0;
 }

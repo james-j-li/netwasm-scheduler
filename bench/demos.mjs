@@ -1539,6 +1539,21 @@ await page.click('[data-control="resources"] [data-option="Lathe"]');
 await page.click('[data-control="level"]');
 check(await tick(3) && (await page.$$('[data-demo-box] .bar.conflict')).length >= 2, 'Engine (level-options): levelling the Lathe only leaves the Mill overlapping and ticks its step');
 
+// 0.9.3, Engine (initial-viewport): the first render with InitialViewport has rows, ticks and bars (without it, none); the phone
+// size folds the grid; at Weeks the bars wait for the canvas.
+await open('initial-viewport');
+const ivLog = () => page.evaluate(() => document.querySelector('#g-log')?.textContent ?? '');
+const iv0 = await ivLog();
+const ivWith = /With InitialViewport[^:]*: (\d+) rows, (\d+) header ticks, (\d+) bars, the full grid/.exec(iv0);
+const ivWithout = /Without it: 0 rows, (\d+) header ticks, 0 bars/.exec(iv0);
+await page.click('[data-control="initial-size"] [data-option="Phone 360 x 740"]');
+const iv1 = await ivLog();
+const ivPhone = /With InitialViewport \(Phone[^:]*: (\d+) rows, \d+ header ticks, (\d+) bars, the compact grid/.exec(iv1);
+await page.click('[data-control="zoom"] [data-option="Weeks"]');
+const iv2 = await ivLog();
+check(!!ivWith && Number(ivWith[1]) > 0 && Number(ivWith[3]) > 0 && !!ivWithout && !!ivPhone && Number(ivPhone[2]) > 0 && /Weeks: \d+ bars wait for the canvas/.test(iv2) && await tick(1) && await tick(2),
+  `Engine (initial-viewport): the first render with InitialViewport has ${ivWith?.[1]} rows and ${ivWith?.[3]} bars (without it 0), the phone size ${ivPhone?.[2]} bars and the compact grid, Weeks leaves the bars to the canvas; both steps tick`);
+
 // Rules (conflict-prompts): each broken rule opens the host's chooser; a fix is picked; undo takes edit and fix back.
 await open('conflict-prompts');
 const choose = async (label) => {
@@ -3081,6 +3096,70 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
   if (bar) await bar.click();
   const status = await page.waitForFunction(() => document.querySelector('#bench-status')?.textContent.startsWith('selected'), null, { timeout: 3000 }).then(() => true, () => false);
   check(status, `two timelines (?bench=two): with the first removed, the second (the one attached) still selects a clicked bar (${await page.textContent('#bench-status')})`);
+}
+// 0.9.3: the timeline that is not attached hears scrolls made from code and resizes, and calls from C# land on the timeline
+// they are for (?bench=two). Before, only the attached timeline reported its scroll and size, so the second, scrolled
+// from code while the pointer was over the first, kept its old window (a blank header there, 8 ticks down to 2) and
+// kept its wide layout in a narrow box; and the second's summary being off cleared the first's summary row.
+{
+  await page.goto(`${base}/?bench=two`);
+  await page.waitForSelector('[data-bench-second] .bar', { timeout: 60000 });
+  await page.waitForTimeout(300);
+  // What a timeline shows in its visible time area: header ticks and bars that overlap it.
+  const shown = (sel) => page.evaluate((sel) => {
+    const v = document.querySelector(`${sel} .tl-viewport`);
+    if (!v) return null;
+    const r = v.getBoundingClientRect();
+    const grid = parseFloat(v.style.getPropertyValue('--tl-grid-width')) || 0;
+    const inside = (el) => { const q = el.getBoundingClientRect(); return q.right > r.left + grid && q.left < r.right && q.width > 0; };
+    return { left: Math.round(v.scrollLeft), ticks: [...v.querySelectorAll('.tl-header > *')].filter(inside).length, bars: [...v.querySelectorAll('.tl-body .bar')].filter(inside).length };
+  }, sel);
+  const perfOf = () => page.evaluate(() => ({ cells: (globalThis.__schedPerf?.summaryCells ?? []).length, watched: globalThis.__schedPerf?.watched ?? -1, scrolls: globalThis.__schedPerf?.scrolls ?? 0 }));
+  const before = await shown('[data-bench-second]');
+  // The first is the attached one (the pointer over it); the buttons are outside both timelines, so it stays attached.
+  await page.hover('[data-bench-first] .tl-viewport');
+  await page.waitForTimeout(300);
+  const cells0 = (await perfOf()).cells;
+  await page.click('#bench-goto-second');
+  await page.waitForTimeout(1200);
+  const went = await shown('[data-bench-second]');
+  check(went && went.left > before.left + 200 && went.ticks >= Math.min(before.ticks, 4) && went.bars > 0,
+    `two timelines (?bench=two): the second, scrolled from code while the first is attached, renders where it went (left ${before.left} → ${went?.left}, ${before.ticks} → ${went?.ticks} header ticks, ${went?.bars} bars on screen)`);
+  await page.click('#bench-zoom-second');
+  await page.waitForTimeout(600);
+  const cells1 = (await perfOf()).cells;
+  check(cells0 > 0 && cells1 === cells0, `two timelines (?bench=two): the first's summary row survives a change in the second, whose summary is off (${cells0} → ${cells1} cell numbers)`);
+  await page.click('#bench-narrow-second');
+  await page.waitForTimeout(600);
+  const narrowText = await page.textContent('#bench-second');
+  const narrowClass = await page.evaluate(() => document.querySelector('[data-bench-second] .tl-viewport')?.classList.contains('tl-narrow'));
+  await page.click('#bench-narrow-second');
+  await page.waitForTimeout(600);
+  const wideText = await page.textContent('#bench-second');
+  check(narrowText === 'compact' && narrowClass && wideText === 'wide',
+    `two timelines (?bench=two): the second, resized while the first is attached, follows its size (380 px: ${narrowText}, back: ${wideText})`);
+  // The attached one is reported once per scroll, not twice.
+  await page.hover('[data-bench-second] .tl-viewport');
+  await page.waitForTimeout(300);
+  const s0 = (await perfOf()).scrolls;
+  await page.evaluate(() => { const v = document.querySelector('[data-bench-second] .tl-viewport'); v.scrollLeft -= 120; });
+  await page.waitForTimeout(400);
+  const s1 = (await perfOf()).scrolls;
+  check(s1 - s0 === 1, `two timelines (?bench=two): one scroll of the attached timeline is one report (${s1 - s0})`);
+  // One of the two unmounted: its listeners go with it, and the other keeps rendering scrolls made from code.
+  const watched0 = (await perfOf()).watched;
+  await page.hover('[data-bench-first] .tl-viewport');
+  await page.evaluate(() => document.querySelector('#bench-drop-first').click());
+  await page.waitForFunction(() => !document.querySelector('[data-bench-first]'), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const watched1 = (await perfOf()).watched;
+  await page.evaluate(() => { const v = document.querySelector('[data-bench-second] .tl-viewport'); v.scrollTo({ left: 0, top: 0, behavior: 'instant' }); });
+  await page.waitForTimeout(600);
+  await page.click('#bench-goto-second');
+  await page.waitForTimeout(1200);
+  const back = await shown('[data-bench-second]');
+  check(watched0 === 2 && watched1 === 1 && back?.left > 200 && back.ticks >= 4 && back.bars > 0,
+    `two timelines (?bench=two): with the first unmounted, its reports stop (${watched0} → ${watched1} timelines reporting) and the second still renders a scroll from code (left ${back?.left}, ${back?.ticks} ticks, ${back?.bars} bars)`);
 }
 const GALLERY_BUDGET_KB = 4430;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);

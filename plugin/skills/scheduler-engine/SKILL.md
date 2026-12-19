@@ -260,7 +260,8 @@ after each edit.
 `samples/Scheduling.Server` is a minimal API around the engine: `POST /schedule` with a project as
 JSON, answered with each event's start, end, lane, conflict, slack and critical flag, the project
 end, and which events levelling delayed (`"level": true`). A dependency cycle is 422 naming its
-events; bad input is 400. Events may carry `"percentDone"` (0 to 1) and `"workHours": 0` for a
+events; bad input is 400 (0.9.3: never a 500: `RequestLimits` caps a request at 2,000 resources, 20,000 events and
+50,000 dependencies, hours finite and within 10,000, dates 1900 to 2200, `resources` and `events` required). Events may carry `"percentDone"` (0 to 1) and `"workHours": 0` for a
 milestone; the answer returns `percentDone` and `milestone`. 0.6 adds, by name: a dependency's
 `"type"` and a negative `"lagHours"`; an event's `"constraint"` with `"constraintDate"`, `"deadline"`
 and `"pinnedStart"`; the request's `"direction": "Backward"` with `"deadline"`. The answer gives each

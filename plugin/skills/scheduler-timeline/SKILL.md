@@ -38,7 +38,7 @@ snippet on the page, or the `// <snippet id>` block in `src/Scheduling.Demos/Dem
 | Rules | `constraints`, `deadlines`, `pinned`, `backward`, `alap`, `conflict-prompts` |
 | Rich events | `time-ranges`, `progress`, `milestones`, `multi-select`, `clipboard` |
 | Work | `assignments`, `effort-driven`, `split-events`, `buffers` |
-| Engine | `calendars`, `work-hours`, `holidays`, `levelling`, `level-options`, `change-log`, `server` |
+| Engine | `calendars`, `work-hours`, `holidays`, `levelling`, `level-options`, `change-log`, `server`, `initial-viewport` (0.9.3) |
 | Grid | `columns`, `filter`, `groups`, `tree`, `row-menu`, `layouts` |
 | Navigation | `zoom`, `minimap`, `summary`, `histograms`, `find`, `big-data` |
 | Touch | `touch-gestures`, `long-press-settings`, `compact-grid`, `multi-select-mode` |
@@ -234,6 +234,13 @@ API instead (`SetSelectionMode(true)`, `Pin`, `Create(..., TimeSpan.Zero, ...)`,
 `m.SetGridExpanded(bool)`). `m.LongPressDelays` and `m.SetLongPressDelays(eventDelay, selectDelay)` read and change the
 delays while it runs. Hover-only styles sit in `@media (hover: hover)`.
 
+`InitialViewport` (0.9.3; null by default): `new TimelineViewport(1280, 800)` makes the first render (a publish-time
+prerender, and the browser's first render, the same markup) hold the rows, header ticks and bars of the axis's start,
+before the page measures; the first report replaces it (`m.ShowsInitialViewport`). Pick a desktop size: the stylesheet
+draws the compact grid on a screen under 640 px until the measure. The now line and today wait for the measure; Weeks
+zoom's bars wait for the canvas. A wrapper that copies `TimelineOptions` must copy it. A per-request render on a .NET
+server is not possible: the views target net10.0-netwasm only.
+
 The host's part: `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`, padding
 from `env(safe-area-inset-*)`, controls at least 44 px under `(pointer: coarse)`, no sideways scroll at 360 px (a
 toolbar wraps or scrolls on its own), menus that fit the screen, and touch wording where the page tells the user
@@ -318,7 +325,7 @@ column, none by default; pass `TimelineModel.LocalNow`, which reads the page's c
 works but brings time zone code into the download); `Minimap`, `Summary` (above, off by default); `Animate` (true by default: bars glide after edits, Level ripples, zoom
 eases in; a reader's reduced-motion setting turns it off regardless); `ReadOnly`; `CanEdit`,
 `OnContextMenu`, `OnEditRequest`, `EditOnDoubleClick`, `OnDependencyRequest`, `OnRowContextMenu` (above);
-`LongPressDelay`, `EventLongPressDelay`, `SelectLongPressDelay`, `CompactBelow` (Phones and touch, above); `BarContent`
+`LongPressDelay`, `EventLongPressDelay`, `SelectLongPressDelay`, `CompactBelow`, `InitialViewport` (Phones and touch, above); `BarContent`
 (below); `Density` (`Default`); `BarStyle`
 (`Soft`: a tinted fill with a coloured edge, or `Solid`); `Zebra` (false); `DependencyMode`
 (`Focus`). The last five set the starting value of the model's signals of the same names.

@@ -174,7 +174,7 @@ public sealed partial class TimelineModel
     internal void Refuse(int eventId, string why)
     {
         LastAction.Value = why;
-        TimelineJs.Shake(eventId);
+        TimelineJs.Shake(JsKey, eventId);
     }
 
     /// <summary>

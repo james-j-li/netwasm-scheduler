@@ -395,11 +395,44 @@ An event's id is its slot in `Schedule.Events`, a plain `int`. The rules (decide
 
 ### Prerendering and server rendering
 
-The views draw their markup without a page, so a NetWasm.UI publish-time prerender (Node, an in-memory DOM) or a
-server render can include the timeline, the calendar and My schedule in a page's first HTML. With no page, the
-scripts' exports do nothing and the views attach nothing (`TimelineView.HasPage` is false); the page attaches them
-when the app starts there and hydrates. A timeline without a measured viewport draws its header and rows but few or no
-bars until then. Hosts with their own `OnMount` code that takes DOM handles can check `TimelineView.HasPage` too.
+The views draw their markup without a page, so a NetWasm.UI **publish-time prerender** (the app run in Node against an
+in-memory DOM when the site is published) can include the timeline, the calendar and My schedule in a page's first HTML.
+With no page, the scripts' exports do nothing and the views attach nothing (`TimelineView.HasPage` is false); the page
+attaches them when the app starts there and hydrates. Hosts with their own `OnMount` code that takes DOM handles can check
+`TimelineView.HasPage` too.
+
+A **per-request render on a .NET server is not possible today**: `Scheduling.Timeline` and `Scheduling.Calendar` target
+`net10.0-netwasm` only, so an ASP.NET app cannot reference them. The engine (netstandard2.1) runs on a server
+(`samples/Scheduling.Server`); the views do not.
+
+**0.9.3: `TimelineOptions.InitialViewport`.** Without it, a timeline renders no rows and no bars until `timeline.mjs` has
+measured its scroll box, so a prerendered page has the timeline's frame and header but an empty schedule, and the first
+bars wait for the whole WebAssembly download (about 5 s on 4G rather than 0.5 s). Give it the size to assume:
+
+```csharp
+var model = new TimelineModel(schedule, new TimelineOptions
+{
+    InitialViewport = new TimelineViewport(1280, 800), // the timeline's whole box, CSS pixels: a desktop's
+});
+```
+
+The model then starts as if the page had reported its scroll box at the top left (where a page's scroll box is before
+its scripts run) with that size: the rows, header ticks and bars of the start of the axis are in the very first render,
+in the prerender and in the browser's own first render, which is the same markup, so hydration keeps the prerendered
+elements. The page's first real report replaces it (`ShowsInitialViewport` turns false); with the same size nothing is
+rebuilt, with another size only what differs. Null (the default) keeps the old behaviour exactly.
+
+- **A phone gets the same HTML as a desktop.** Pick a desktop size: wider or taller than the screen only renders a few more
+  bars. Until the page measures the timeline the viewport carries `data-initial`, and the stylesheet draws the compact grid
+  (its first column, about a third of the screen) on a screen under 640 px, the default `CompactBelow`, so a phone does
+  not show the wide grid first. A size under `CompactBelow` would draw the compact grid on every screen.
+- **Now.** The now line, today's column and today's header mark wait for the measure: a publish-time prerender's "now" is
+  the time it was made.
+- **Weeks zoom** (under 6 px an hour) draws its bars on a canvas, so the first HTML has the rows and the header there, and
+  the bars come with the scripts.
+- **A scroll on mount** (a `GoTo(today)` right after mount) works from the initial size: it aims as it would with that
+  size measured, and the prerendered bars stay until the scroll moves the window on; nothing goes blank.
+- A host that copies `TimelineOptions` member by member (a wrapper that adds its own hooks) must copy `InitialViewport` too.
 
 ## Repeating, time zones and languages
 
@@ -791,6 +824,7 @@ plain HTML, with no UI library around it, in light or dark.
 |  | [Levelling options](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=level-options) | `level-options` |
 |  | [The change log](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=change-log) | `change-log` |
 |  | [The same engine on a server](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=server) | `server` |
+|  | [The first render, before the page measures](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=initial-viewport) (0.9.3) | `initial-viewport` |
 | Grid | [Grid columns](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=columns) | `columns` |
 |  | [Filters](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=filter) | `filter` |
 |  | [Groups](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=groups) | `groups` |
@@ -1123,6 +1157,13 @@ var asking = new TimelineModel(schedule, new TimelineOptions
 
 The view fills its container: give it a parent with a height, as the demo's `.app` does.
 
+**Several timelines on one page.** Each timeline reports its own scroll and size from mount to unmount (0.9.3), so a
+`GoTo`, `ScrollTo`, `CentreOn` or a calendar sync on one that the pointer is not over renders there at once, and a
+resize (a phone turned) reaches every timeline. Every call from C# to `timeline.mjs` names its timeline: a summary row,
+histograms, the minimap, a zoom, a glide, the edit and sort animations, a pulse, a shake, a rename box and a bar's place
+land on the timeline they are for, attached or not (before 0.9.3 several of them landed on whichever timeline the
+pointer was last over: a timeline with its summary off cleared the other one's).
+
 ### On a server
 
 ```sh
@@ -1165,6 +1206,13 @@ curl -s localhost:5000/events/save -H 'content-type: application/json' -d '{
   "added": [{ "clientId": 7, "name": "Survey", "resource": "r1", "start": "2027-03-02T08:00:00", "workHours": 3 }],
   "updated": [], "removed": ["e12"] }'
 ```
+
+0.9.3: bad input is a 400 with a `{ "error" }` saying why, never a 500. A request holds at most 2,000 resources, 20,000
+events and 50,000 dependencies (and 1,000 splits, assignments, stretches, holidays or exceptions in one event or calendar);
+`resources` and `events` are required lists without null entries; every number of hours (work, lags and leads, splits,
+buffers, `maxDelayHours`) is finite and within 10,000 (leads down to -10,000); units run above 0 to 100, priorities 0 to
+1000, times of day 00:00 to 24:00, and every date from 1900-01-01 to 2200-01-01, `GET /events` ranges and saved feed
+events and series included (`RequestLimits` in `ProjectScheduler.cs`).
 
 `GET /events` answers `{ "events": [{ "id", "name", "resource", "start", "workHours", "percentDone" }], "total" }`: the
 events that overlap `[start, end)` (at most 400 days), on the listed resources if `resources` is given. `GET
@@ -1344,6 +1392,13 @@ of 46 phrasings; and for My schedule, the agenda, the free time, the week's load
 random rotas with the clock on a Saturday, a Sunday and a Monday, the changed-since marks through a cache, progress
 refused by the flags, `CanEdit` and read-only, each hook's arguments, `SourceLoader.Show` and `Ics.ExportPerson`; and
 every shipped language carrying the assistant's 76 words and My schedule's 59, with no English left.
+
+Since 0.9.3: `InitialViewport` (the first rows, ticks and bars without a report, equal to what a report of that size gives,
+at a desktop's and a phone's size; the first report keeping every bar instance and bringing the now line; a smaller screen
+reported first; a `GoTo` right after mount aiming as with the size measured; Weeks leaving the bars to the canvas; nothing
+rendered without it); and in the server tests, sixteen kinds of bad input answered 400 with a reason (hours of 1e300, 1e9
+and 1e15, a split's gap of 1e12 and a negative offset, missing lists, null entries, year 1 and 9999, too many events, feed
+ranges out of the years, a saved event's work), and the largest numbers allowed still scheduled.
 
 Since 0.9.1: the stepped copy, scheduling, critical path and levelling equal their one-piece forms; each async proposal
 equal to its sync form on 30 random schedules, a 20,000-event levelling worked over several frames with its progress

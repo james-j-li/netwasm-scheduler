@@ -110,7 +110,7 @@ public sealed partial class TimelineModel
         }
 
         var newLeft = ScaleAbout(ClampScale(Math.Min(Math.Max(pxPerHour, MinScale), MaxScale)), anchorX);
-        TimelineJs.ScrollToLeft(newLeft);
+        TimelineJs.ScrollToLeft(JsKey, newLeft);
     }
 
     /// <summary>Changes the zoom keeping the time at the centre of the screen where it was.</summary>
@@ -127,10 +127,10 @@ public sealed partial class TimelineModel
         // Before the re-render, so the bars at the new scale ease in.
         if (Options.Animate)
         {
-            TimelineJs.Fx("zoom");
+            TimelineJs.Fx(JsKey, "zoom");
         }
 
-        TimelineJs.ScrollToLeft(ScaleAbout(ClampScale(Presets[index].PxPerHour), anchorX));
+        TimelineJs.ScrollToLeft(JsKey, ScaleAbout(ClampScale(Presets[index].PxPerHour), anchorX));
     }
 
     /// <summary>Jumps to a preset by name ("Hours", "Days", "Weeks", "Months", "Quarters"; any case). Returns whether there is one.</summary>
@@ -210,7 +210,7 @@ public sealed partial class TimelineModel
         var leftHours = Math.Max(0, mid - body / 2) / scale;
         if (Options.Animate)
         {
-            TimelineJs.Glide(scale, leftHours, 200);
+            TimelineJs.Glide(JsKey, scale, leftHours, 200);
         }
         else
         {
@@ -227,7 +227,7 @@ public sealed partial class TimelineModel
         // 0.7.0: with limits the hours are a time (from the origin), placed on the axis as it is at that scale.
         var left = _limits is null ? Math.Max(0, leftHours * scale) : _limits.LeftAt(Origin.AddHours(leftHours), 0, scale);
         ApplyScale(scale, left);
-        TimelineJs.ScrollToLeft(left);
+        TimelineJs.ScrollToLeft(JsKey, left);
     }
 
     /// <summary>The new scrollLeft for <paramref name="scale"/> about body x <paramref name="anchorX"/>; applies the scale.</summary>
@@ -271,7 +271,7 @@ public sealed partial class TimelineModel
             _hooks?.Zoomed();
         }
 
-        OnScroll(newLeft, top, width, height);
+        Rewindow(newLeft, top, width, height);
     }
 
     private static Zoom? PresetAt(double scale)
@@ -371,7 +371,8 @@ public sealed partial class TimelineModel
         var (minor, major) = UnitsAt(pph);
         var from = TimeAt(w.X0);
         var to = TimeAt(w.X1);
-        var today = Shown(Now()).Date;
+        // 0.9.3: no day marked as today before the page has measured the timeline (InitialViewport: a prerender's today is old).
+        var today = _firstView?.Value == true ? DateTime.MinValue : Shown(Now()).Date;
         var ticks = new List<Tick>();
         _ = _zoneVersion.Value;
         var zone = _fold is null ? DisplayZone : null;
