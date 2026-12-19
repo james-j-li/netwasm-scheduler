@@ -43,7 +43,8 @@ internal static class EngineDemos
             "InitialViewport gives a timeline a size before the page has measured it, so a prerendered or server-rendered page already shows rows, the header and bars, not only the frame.",
             InitialViewportDemo,
             new DemoStep("Pick the phone size: the first render folds the grid to its first column", (m, p) => p.Count("phone") > 0),
-            new DemoStep("Pick Weeks: rows and header come first, the bars with the page's scripts (they are drawn on a canvas)", (m, p) => p.Count("weeks") > 0)),
+            new DemoStep("Pick Weeks: rows and header come first, the bars with the page's scripts (they are drawn on a canvas)", (m, p) => p.Count("weeks") > 0),
+            new DemoStep("Pick the axis start: without Start the first render shows the project's first days, three weeks ago", (m, p) => p.Count("axis") > 0)),
     ];
 
     private static DemoInstance Calendars(DemoContext ctx)
@@ -227,34 +228,50 @@ internal static class EngineDemos
     private static DemoInstance InitialViewportDemo(DemoContext ctx)
     {
         // <snippet initial-viewport>
-        var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now);
+        // The project started three weeks ago; the week that matters is this one.
+        var schedule = new Schedule(WorkCalendar.Standard(), ctx.Now.AddDays(-21));
         string[] crews = ["Framing crew", "Electricians", "Plumbers", "Painters", "Inspectors"];
         for (var r = 0; r < crews.Length; r++)
         {
             schedule.AddResource(crews[r]);
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < 12; i++)
             {
-                schedule.AddEvent(crews[r] + " " + (i + 1), r, TimeSpan.FromHours(10 + 4 * ((r + i) % 3)), ctx.Now.AddDays(2 * i + r % 2));
+                schedule.AddEvent(crews[r] + " " + (i + 1), r, TimeSpan.FromHours(10 + 4 * ((r + i) % 3)), ctx.Now.AddDays(-21 + 3 * i + r % 2));
             }
         }
 
         schedule.ScheduleAll();
-        // The size the first render assumes (a desktop's): a prerender or a server render of this page has the rows, the header
-        // ticks and the bars of the start of the axis; the page's first report of its real size replaces it.
-        var timeline = ctx.Model(schedule, new TimelineOptions { InitialViewport = new TimelineViewport(1280, 800), ColourOf = e => e.ResourceId });
+        // The size the first render assumes (a desktop's) and the time it opens on: a prerender or a server render of this page
+        // has the rows, the header ticks and the bars around Monday 08:00, drawn a third of the way across whatever the screen's
+        // width; timeline.mjs turns that into the scroll position when it attaches, and the page's first report replaces it.
+        var timeline = ctx.Model(schedule, new TimelineOptions
+        {
+            InitialViewport = new TimelineViewport(1280, 800) { Start = ctx.Now },
+            ColourOf = e => e.ResourceId,
+        });
+        // A host's own scroll on mount (here to the same time) then has nothing left to do.
+        // snippet-show: Timers.After(1, () => timeline.GoTo(start));
         // </snippet>
         var p = ctx.Probe;
         var size = new Signal<string>("Desktop 1280 x 800");
         var zoom = new Signal<string>("Days");
+        var opens = new Signal<string>("Monday 08:00");
         return new DemoInstance(schedule, timeline)
         {
-            Notes = () => "The page here measured the timeline at once; the lines below are what a model with that InitialViewport renders "
-                + "before any measure, as a prerender writes it into the page's first HTML.",
+            Notes = () => "The page here measured the timeline at once and scrolled to where the first render had opened (Monday 08:00, a "
+                + "third of the way across); the lines below are what a model with that InitialViewport renders before any measure, as a "
+                + "prerender writes it into the page's first HTML.",
             Log = () =>
             {
                 var phone = size.Value.StartsWith("Phone", StringComparison.Ordinal);
+                var view = phone ? new TimelineViewport(360, 740) : new TimelineViewport(1280, 800);
+                if (opens.Value != "The axis start")
+                {
+                    view = view with { Start = ctx.Now };
+                }
+
                 // On copies, so that these models (made again on each choice) do not stay attached to the demo's schedule.
-                var first = new TimelineModel(schedule.Copy(), new TimelineOptions { InitialViewport = phone ? new TimelineViewport(360, 740) : new TimelineViewport(1280, 800) });
+                var first = new TimelineModel(schedule.Copy(), new TimelineOptions { InitialViewport = view });
                 if (zoom.Value == "Weeks")
                 {
                     first.ZoomToPreset("Weeks");
@@ -275,6 +292,11 @@ internal static class EngineDemos
                     zoom.Value = v;
                     p.Mark(v == "Weeks" ? "weeks" : "days");
                 }),
+                new DemoChoice("Opens on", ["Monday 08:00", "The axis start"], () => opens.Value, v =>
+                {
+                    opens.Value = v;
+                    p.Mark(v == "The axis start" ? "axis" : "monday");
+                }),
             ],
         };
     }
@@ -290,8 +312,11 @@ internal static class EngineDemos
         }
 
         var drawn = m.OverviewMode ? " (Weeks: " + (m.OverviewRects().Length / 6) + " bars wait for the canvas)" : "";
+        var w = m.Rendered.Peek();
+        var window = w.X1 > w.X0 ? ", from " + m.Locale.DayMonth(m.TimeAt(w.X0)) + " to " + m.Locale.DayMonth(m.TimeAt(w.X1)) : "";
         return title + ": " + rows.Count + " rows, " + m.VisibleTicks().Count + " header ticks, " + bars + " bars" + drawn
-            + (m.Compact.Peek() ? ", the compact grid" : ", the full grid");
+            + (m.Compact.Peek() ? ", the compact grid" : ", the full grid") + window
+            + (m.Options.InitialViewport?.Start is { } start ? ", opens at x " + TimeText.Int((int)Math.Round(m.X(start))) : "");
     }
 
     /// <summary>The project on screen as the server sample's request: resources, events (with what the user set), links.</summary>

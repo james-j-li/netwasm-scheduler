@@ -963,6 +963,14 @@
   .tl-viewport[data-initial]:not(.tl-narrow) .tl-col-head.c0 { padding-right: 30px; }
   .tl-viewport[data-initial]:not(.tl-narrow) .tl-foot-corner { padding: 0 0.4rem; overflow: hidden; white-space: nowrap; }
 }
+/* 0.9.5: a first render opened on a time (TimelineViewport.Start, Today). A page's scroll box is at 0 until scripts run, so the
+   time area is drawn offset instead: the time (--tl-open, body px) --tl-open-at of the way across the box's real width (100cqw
+   inside it, so a phone's narrower time area opens on the same time), kept within 0 and the scroll's end. timeline.mjs reads the
+   offset from the body's transform, takes data-opening away and sets scrollLeft to it in the same frame. */
+.tl-viewport[data-opening] { container-type: inline-size; }
+.tl-viewport[data-opening] :is(.tl-header, .tl-body) {
+  transform: translateX(calc(-1 * clamp(0px, var(--tl-open) - var(--tl-open-at) * (100cqw - var(--tl-grid-width, 220px)), var(--tl-grid-width, 220px) + var(--tl-open-end) - 100cqw)));
+}
 /* 0.7.0: open with six columns or more: they keep their widths and scroll sideways under the first, which stays. */
 .tl-grid-wide .tl-corner { overflow: hidden; }
 .tl-grid-wide .tl-labels, .tl-grid-wide .tl-corner { touch-action: pan-y; }

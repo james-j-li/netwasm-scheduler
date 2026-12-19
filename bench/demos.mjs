@@ -60,6 +60,54 @@ for (const file of (await readdir(demosDir)).filter((f) => f.endsWith('.cs')).so
 const checks = [];
 const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
 
+// 0.9.5 (initial-viewport): the demo's timeline opens on Monday 08:00 (TimelineViewport.Start). Live, timeline.mjs scrolled
+// there as it attached: the time a third of the way across, no data-opening left. Then the page is put back in the state a
+// prerender or a server render leaves before any script (scroll 0, data-opening and the offset's variables; on a phone
+// data-initial too, which narrows the grid): the bars around Monday are in view from the stylesheet alone; and attach's own
+// steps (the offset read from the body's transform, the attribute taken away, scrollLeft set) leave every bar where it was.
+async function openingCheck(page, tag, phone) {
+  const log = await page.evaluate(() => document.querySelector('#g-log')?.textContent ?? '');
+  const x = Number(/opens at x (\d+)/.exec(log)?.[1] ?? NaN);
+  const r = await page.evaluate(({ x, phone }) => {
+    const vp = document.querySelector('[data-demo-box] .tl-viewport');
+    const body = vp.querySelector('.tl-body');
+    const live = { left: vp.scrollLeft, opening: vp.hasAttribute('data-opening'), initial: vp.hasAttribute('data-initial') };
+    const gridOf = () => parseFloat(getComputedStyle(vp).getPropertyValue('--tl-grid-width')) || 0;
+    const visible = () => vp.clientWidth - gridOf();
+    const aim = Math.max(0, Math.min(x - visible() / 3, body.offsetWidth - visible()));
+    const bars = () => [...vp.querySelectorAll('.tl-body .bar')].map((b) => [b, b.getBoundingClientRect().left]);
+    const onScreen = () => {
+      const v = vp.getBoundingClientRect(), g = v.left + gridOf();
+      return [...vp.querySelectorAll('.tl-body .bar')].filter((b) => { const q = b.getBoundingClientRect(); return q.right > g && q.left < v.right; }).length;
+    };
+    const timeAt = () => body.getBoundingClientRect().left + x - vp.getBoundingClientRect().left - gridOf();
+    // Before any script: as the server's HTML is.
+    const style = vp.getAttribute('style');
+    vp.scrollLeft = 0;
+    if (phone) vp.setAttribute('data-initial', '');
+    vp.setAttribute('data-opening', '');
+    vp.setAttribute('style', style + `;--tl-open:${x}px;--tl-open-at:0.3333;--tl-open-end:${body.offsetWidth}px`);
+    const before = bars();
+    const pre = { inView: onScreen(), at: timeAt() / visible() };
+    // attach's steps (timeline.mjs, opened()).
+    const m = getComputedStyle(body).transform;
+    const offset = m && m !== 'none' ? -new DOMMatrixReadOnly(m).m41 : 0;
+    vp.removeAttribute('data-opening');
+    vp.scrollLeft = offset;
+    let moved = 0;
+    for (const [b, l] of before) moved = Math.max(moved, Math.abs(b.getBoundingClientRect().left - l));
+    const post = { inView: onScreen(), at: timeAt() / visible() };
+    // Back as it was.
+    if (!live.initial) vp.removeAttribute('data-initial');
+    vp.setAttribute('style', style);
+    vp.scrollLeft = live.left;
+    return { live, aim, pre, post, moved, bars: before.length };
+  }, { x, phone });
+  check(Number.isFinite(x) && !r.live.opening && Math.abs(r.live.left - r.aim) <= (phone ? 40 : 1) && r.pre.inView > 0 && r.pre.at > 0.2 && r.pre.at < 0.45
+    && r.moved <= 1 && r.post.inView === r.pre.inView,
+    `${tag} (initial-viewport) opened on Monday 08:00: scrolled to ${r.live.left.toFixed(0)} px (GoTo's aim ${r.aim.toFixed(0)}), no data-opening left; as the HTML before scripts ${r.pre.inView} bars in view, the time ${(r.pre.at * 100).toFixed(0)}% across; attach moved no bar (${r.moved.toFixed(1)} px of ${r.bars})`);
+}
+
 // ---- PHONE=1: the phone pass ---------------------------------------------------------------------------
 // At an iPhone 13's and a Pixel 7's size, by touch (CDP touch events; no mouse): every demo opens with no errors,
 // no sideways scroll and its timeline on screen, and one step per group is played with a finger.
@@ -243,6 +291,10 @@ if (process.env.PHONE) {
       if (shots && name === 'iPhone 13') await page.screenshot({ path: join(shots, `${id}.png`) });
     }
     check(bad.length === 0, `${tag} all ${catalog.length} demos open with no errors, no sideways scroll and their timeline on screen${bad.length ? ': ' + bad.join(', ') : ''}`);
+    if (process.env.PHONE !== 'steps') {
+      await open('initial-viewport');
+      await openingCheck(page, tag, true);
+    }
 
     // One step per group, by touch.
     errors = [];
@@ -1553,6 +1605,13 @@ await page.click('[data-control="zoom"] [data-option="Weeks"]');
 const iv2 = await ivLog();
 check(!!ivWith && Number(ivWith[1]) > 0 && Number(ivWith[3]) > 0 && !!ivWithout && !!ivPhone && Number(ivPhone[2]) > 0 && /Weeks: \d+ bars wait for the canvas/.test(iv2) && await tick(1) && await tick(2),
   `Engine (initial-viewport): the first render with InitialViewport has ${ivWith?.[1]} rows and ${ivWith?.[3]} bars (without it 0), the phone size ${ivPhone?.[2]} bars and the compact grid, Weeks leaves the bars to the canvas; both steps tick`);
+
+await open('initial-viewport');
+await openingCheck(page, 'Engine', false);
+await page.click('[data-control="opens-on"] [data-option="The axis start"]');
+const iv3 = await ivLog();
+check(await tick(3) && !/opens at x/.test(iv3) && /With InitialViewport[^:]*: \d+ rows, \d+ header ticks, \d+ bars/.test(iv3),
+  'Engine (initial-viewport): the axis start opens without an offset and ticks its step');
 
 // Rules (conflict-prompts): each broken rule opens the host's chooser; a fix is picked; undo takes edit and fix back.
 await open('conflict-prompts');

@@ -96,7 +96,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         var viewport = Div(
             Class(() => ViewportClasses(m)),
             // The row and bar sizes, for the stylesheet: set from the density, not to be overridden.
-            Style(() => "--tl-row-height:" + Px(m, d => d.Row) + "px;--tl-bar-height:" + Px(m, d => d.Bar) + "px;--tl-group-height:" + Px(m, d => (int)Math.Round(28.0 * d.Row / TimelineModel.RowHeight)) + "px" + GridStyle(m)),
+            Style(() => "--tl-row-height:" + Px(m, d => d.Row) + "px;--tl-bar-height:" + Px(m, d => d.Bar) + "px;--tl-group-height:" + Px(m, d => (int)Math.Round(28.0 * d.Row / TimelineModel.RowHeight)) + "px" + GridStyle(m) + m.OpeningStyle),
             Attr("tabindex", "0"),
             Attr("role", "application"),
             Attr("aria-roledescription", () => m.Word(TimelineText.RoleDescription)),
@@ -117,6 +117,9 @@ public sealed class TimelineView(TimelineModel model) : Component
             // 0.9.3: the first render from TimelineOptions.InitialViewport, before the page has measured the timeline (the
             // stylesheet draws the compact grid's layout on a narrow screen until then).
             Attr("data-initial", () => m.ShowsInitialViewport ? "" : null),
+            // 0.9.5: opened on a time (TimelineViewport.Start, Today): the header and the body are drawn offset to it until
+            // timeline.mjs turns the offset into the scroll position (it takes this attribute away as it does).
+            Attr("data-opening", () => m.OpeningStyle is null ? null : ""),
             Div(
                 Class("tl-canvas"),
                 Style(() => "width:" + TimelineModel.Fmt(m.GridWidth.Value + m.Width) + "px"),
