@@ -97,6 +97,21 @@ public sealed record Bar(string Key, int Id, double X, double Y, double Width, s
 
     // Parts, buffers and units as text (null: none of them): a change rebuilds the bar.
     internal string? Shape { get; init; }
+
+    // 0.9.4: what its classes and shape were made of (TimelineModel.BarsIn): the bits of every class, the classes the rules
+    // and BarContent added, where its buffers end and its parts as the engine had them. Equal on the next re-render, the
+    // classes and the shape are taken from here instead of being built again.
+    internal long Look { get; init; }
+
+    internal string? Ruled { get; init; }
+
+    internal string? Css { get; init; }
+
+    internal long BufferStart { get; init; }
+
+    internal long BufferEnd { get; init; }
+
+    internal DateTime[]? PartsAt { get; init; }
 }
 
 /// <summary>
@@ -1120,7 +1135,7 @@ public sealed partial class TimelineModel
     /// <summary>The bars of one row inside the rendered window, y relative to the row.</summary>
     public IReadOnlyList<Bar> BarsIn(Row row)
     {
-        var sw = Stopwatch.StartNew();
+        var started = Stopwatch.GetTimestamp();
         var w = Rendered.Value;
         _ = Revision.Value;
         if (OverviewMode || row.Kind != RowKind.Resource)
@@ -1159,9 +1174,13 @@ public sealed partial class TimelineModel
         var layout = EventLayout.Value;
         var lanes = row.Lanes.Peek();
 
-        var bars = new List<Bar>();
         _hits.Clear();
         Schedule.EventsInWindow(row.Index, from, to, _hits);
+        // 0.9.4: the list is made only once a bar differs from the one at its place in what this row returned last time;
+        // when none does, that list is returned again.
+        var was = row.Last;
+        List<Bar>? bars = null;
+        var count = 0;
         for (var i = 0; i < _hits.Count; i++)
         {
             var e = _hits[i];
@@ -1182,7 +1201,7 @@ public sealed partial class TimelineModel
                 {
                     MarkStale(row);
                     row.NextBars[e.Id] = kept;
-                    bars.Add(kept);
+                    Add(kept);
                     continue;
                 }
 
@@ -1198,34 +1217,67 @@ public sealed partial class TimelineModel
             var (y, height) = BarY(lane, lanes, layout);
             BarContent? content = contentOf is null ? null : contentOf(e);
             var inSelection = IsSelected(e.Id);
-            string[]? parts = null;
-            string? before = null, after = null;
-            var units = 100;
-            var shape = milestone ? null : ShapeOf(e, row.Index, out parts, out before, out after, out units);
-            var classes = (milestone ? "bar milestone step-" : "bar step-") + Colour(e)
-                + (assist ? " assist" : "")
-                + (e.AssignmentCount > 1 ? " multi" : "")
-                + (e.SeriesId is null ? "" : " repeat") // 0.7.0 part 3: an occurrence of a repeating series
-                + (shape is null ? "" : (parts is null ? "" : " split") + (before is not null || after is not null ? " buffered" : "") + (units != 100 ? " part" : ""))
-                + (e.ConflictOn(row.Index) ? " conflict" : "")
-                + (sel is not null && e.Id != sel.Id && e.BufferStart < sel.BufferEnd && sel.BufferStart < e.BufferEnd ? " overlap" : "")
-                + (critical ? (e.Critical ? " critical" : " noncritical") : "")
-                + (inSelection ? (selected == e.Id && !assist ? " selected primary" : " selected") : linked is not null && linked.Contains(e.Id) ? " linked" : "")
-                + (linkFrom == e.Id ? " link-from" : "")
-                + (filtered ? " filtered" : "")
-                + (e.IsPinned || e.Deadline is not null || e.ConstraintDate is not null && e.Constraint != ConstraintType.StartNoEarlierThan ? " marked" : "")
-                + (layout == Timeline.EventLayout.Stack ? "" : LayoutClass(lane, lanes, layout, height))
-                + (content is { CssClass: { Length: > 0 } css } ? " " + css : "")
-                + _rules.Classes(e)
-                + (_fold is not null && !milestone && X(e.End) - x < 1 ? " seam" : ""); // 0.7.0: on a hidden day or hour
+            var units = milestone ? 100 : (int)Math.Round(e.UnitsOn(row.Index) * 100);
+            var buffered = !milestone && (e.BufferStart != e.Start || e.BufferEnd != e.End);
+            var split = !milestone && e.Parts is not null;
+            var marked = e.IsPinned || e.Deadline is not null || e.ConstraintDate is not null && e.Constraint != ConstraintType.StartNoEarlierThan;
+            var css = content is { CssClass: { Length: > 0 } c0 } ? c0 : null;
+            var ruled = _rules.Classes(e);
+            // 0.9.4: everything the classes are made of, as bits (beside the strings the rules and BarContent add): the bar this
+            // row drew last time keeps its classes and its shape when they are the same, so a re-render (a scroll, a selection
+            // elsewhere) builds no strings for a bar that has not changed.
+            var look = (milestone ? 1L : 0) | (long)Colour(e) << 1
+                | (assist ? 1L << 4 : 0) | (e.AssignmentCount > 1 ? 1L << 5 : 0) | (e.SeriesId is null ? 0 : 1L << 6)
+                | (split ? 1L << 7 : 0) | (buffered ? 1L << 8 : 0) | (!milestone && units != 100 ? 1L << 9 : 0)
+                | (e.ConflictOn(row.Index) ? 1L << 10 : 0)
+                | (sel is not null && e.Id != sel.Id && e.BufferStart < sel.BufferEnd && sel.BufferStart < e.BufferEnd ? 1L << 11 : 0)
+                | (critical ? (e.Critical ? 1L << 12 : 1L << 13) : 0)
+                | (inSelection ? (selected == e.Id && !assist ? 1L << 14 : 1L << 15) : linked is not null && linked.Contains(e.Id) ? 1L << 16 : 0)
+                | (linkFrom == e.Id ? 1L << 17 : 0) | (filtered ? 1L << 18 : 0) | (marked ? 1L << 19 : 0)
+                | (long)layout << 20 | (lanes > 1 ? 1L << 23 : 0) | (height < 14 ? 1L << 24 : 0) | (long)Math.Min(lane, 2) << 25
+                | (_fold is not null && !milestone && X(e.End) - x < 1 ? 1L << 27 : 0);
+            row.Bars.TryGetValue(e.Id, out var bar);
+            string classes;
+            string[]? parts;
+            string? before, after, shape;
+            if (bar is not null && bar.Look == look && bar.Start == e.Start.Ticks && bar.End == e.End.Ticks
+                && string.Equals(bar.Ruled, ruled, StringComparison.Ordinal) && string.Equals(bar.Css, css, StringComparison.Ordinal)
+                && (!split && !buffered || bar.Units == units && bar.BufferStart == e.BufferStart.Ticks && bar.BufferEnd == e.BufferEnd.Ticks && SameParts(bar.PartsAt, e.Parts)))
+            {
+                classes = bar.Classes;
+                (shape, parts, before, after) = (bar.Shape, bar.Parts, bar.BufferBefore, bar.BufferAfter);
+            }
+            else
+            {
+                parts = null;
+                before = after = null;
+                shape = milestone ? null : ShapeOf(e, row.Index, out parts, out before, out after, out _);
+                classes = (milestone ? "bar milestone step-" : "bar step-") + Colour(e)
+                    + (assist ? " assist" : "")
+                    + (e.AssignmentCount > 1 ? " multi" : "")
+                    + (e.SeriesId is null ? "" : " repeat") // 0.7.0 part 3: an occurrence of a repeating series
+                    + (shape is null ? "" : (parts is null ? "" : " split") + (before is not null || after is not null ? " buffered" : "") + (units != 100 ? " part" : ""))
+                    + ((look & 1L << 10) != 0 ? " conflict" : "")
+                    + ((look & 1L << 11) != 0 ? " overlap" : "")
+                    + (critical ? (e.Critical ? " critical" : " noncritical") : "")
+                    + (inSelection ? (selected == e.Id && !assist ? " selected primary" : " selected") : linked is not null && linked.Contains(e.Id) ? " linked" : "")
+                    + (linkFrom == e.Id ? " link-from" : "")
+                    + (filtered ? " filtered" : "")
+                    + (marked ? " marked" : "")
+                    + (layout == Timeline.EventLayout.Stack ? "" : LayoutClass(lane, lanes, layout, height))
+                    + (css is null ? "" : " " + css)
+                    + ruled
+                    + ((look & 1L << 27) != 0 ? " seam" : ""); // 0.7.0: on a hidden day or hour
+            }
+
             var done = milestone ? 0 : (int)Math.Round(e.PercentDone * 100);
             var room = milestone ? MilestoneLabelRoom(i, e) : 0;
             // Everything visible is in the key, so that a change rebuilds the bar and nothing else does; except
             // where it is and how wide (a zoom moves every bar): those change on the kept bar, whose element
             // follows. The bar this row drew last time is reused when nothing else changed, without a key.
             var badge = content is { Badge: { Length: > 0 } } && width >= 90;
-            var marks = classes.Contains(" marked", StringComparison.Ordinal) ? MarksOf(e) : null;
-            if (!row.Bars.TryGetValue(e.Id, out var bar)
+            var marks = marked ? MarksOf(e) : null;
+            if (bar is null
                 || bar.Start != e.Start.Ticks || bar.End != e.End.Ticks
                 || bar.Y != y || bar.Height != height || bar.Done != done || bar.LabelRoom != room || bar.HasBadge != badge
                 || !string.Equals(bar.Classes, classes, StringComparison.Ordinal)
@@ -1245,6 +1297,7 @@ public sealed partial class TimelineModel
                 {
                     Done = done, Content = content, LabelRoom = room, IsMilestone = milestone, Name = e.Name, Height = height, HasBadge = badge,
                     Start = e.Start.Ticks, End = e.End.Ticks, Marks = marks, Row = row.Index, Shape = shape, Parts = parts, BufferBefore = before, BufferAfter = after, Units = units,
+                    Look = look, Ruled = ruled, Css = css, BufferStart = e.BufferStart.Ticks, BufferEnd = e.BufferEnd.Ticks, PartsAt = e.Parts,
                 };
             }
             else if (bar.X != x || bar.Width != width)
@@ -1255,18 +1308,78 @@ public sealed partial class TimelineModel
             }
 
             row.NextBars[e.Id] = bar;
-            bars.Add(bar);
+            Add(bar);
         }
 
         (row.Bars, row.NextBars) = (row.NextBars, row.Bars);
         row.NextBars.Clear();
-        row.Last = bars;
+        IReadOnlyList<Bar> result = bars is not null ? bars : was is not null && count == was.Count ? was : Copied();
+        row.Last = result;
+        ReportBars(started);
+        return result;
 
-        // For the benchmark: how many times the rendered window changed, and what building bars cost in C#.
-        _barsMs += sw.Elapsed.TotalMilliseconds;
-        TimelineJs.Report($"{{\"barsCalls\":{_windowCalls},\"barsMsTotal\":{Fmt(_barsMs)}}}");
-        return bars;
+        void Add(Bar b)
+        {
+            if (bars is null && was is not null && count < was.Count && ReferenceEquals(was[count], b))
+            {
+                count++;
+                return;
+            }
+
+            bars ??= Copied();
+            bars.Add(b);
+        }
+
+        List<Bar> Copied()
+        {
+            var list = new List<Bar>(Math.Max(_hits.Count, count));
+            for (var k = 0; k < count; k++)
+            {
+                list.Add(was![k]);
+            }
+
+            return list;
+        }
     }
+
+    // Two split events' parts are the same (Shape makes a new array each time a row is ordered, and never changes one).
+    private static bool SameParts(DateTime[]? a, DateTime[]? b)
+    {
+        if (ReferenceEquals(a, b))
+        {
+            return true;
+        }
+
+        if (a is null || b is null || a.Length != b.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < a.Length; i++)
+        {
+            if (a[i] != b[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // For the benchmark: how many times the rendered window changed, and what building bars cost in C# (bench/timeline.mjs's
+    // "C# re-renders" lines). 0.9.4: added up here and sent once after the frame is painted ("perf"), not once a row: that
+    // was a call to the page, a string and a JSON.parse for every row of every re-render.
+    private void ReportBars(long started)
+    {
+        _barsMs += (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+        if (!_barsReportDue)
+        {
+            _barsReportDue = true;
+            TimelineJs.AfterPaint(JsKey, "perf");
+        }
+    }
+
+    private bool _barsReportDue;
 
     /// <summary>
     /// A bar's parts (a split event) and buffers as the styles of their elements, in percent of the bar (so a zoom keeps
@@ -1541,7 +1654,7 @@ public sealed partial class TimelineModel
     /// </summary>
     public double[] OverviewRects()
     {
-        var sw = Stopwatch.StartNew();
+        var started = Stopwatch.GetTimestamp();
         var w = Rendered.Value;
         _ = Revision.Value;
         var critical = ShowCritical.Value;
@@ -1600,8 +1713,7 @@ public sealed partial class TimelineModel
         }
 
         var result = rects.ToArray();
-        _barsMs += sw.Elapsed.TotalMilliseconds;
-        TimelineJs.Report($"{{\"barsCalls\":{_windowCalls},\"barsMsTotal\":{Fmt(_barsMs)}}}");
+        ReportBars(started);
         return result;
     }
     private double _barsMs;
@@ -2576,6 +2688,10 @@ public sealed partial class TimelineModel
             case "catchup":
                 // The rows and bars a big edit left for later (off screen): brought up to date now.
                 CatchUp();
+                break;
+            case "perf":
+                _barsReportDue = false;
+                TimelineJs.Report("{\"barsCalls\":" + TimeText.Int(_windowCalls) + ",\"barsMsTotal\":" + Fmt(_barsMs) + "}");
                 break;
             case "redo":
                 Redo();
