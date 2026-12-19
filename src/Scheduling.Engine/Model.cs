@@ -30,6 +30,10 @@ public sealed class Resource
     /// </summary>
     public WorkCalendar? Calendar { get; }
 
+    // 0.9.4: its few events far longer than the rest, in start order (null: none), kept apart from the window queries' search
+    // (Schedule.SortResource).
+    internal ScheduledEvent[]? Apart;
+
     /// <summary>
     /// The host's own data for this resource (a department, a person record, an avatar colour): the engine
     /// never reads it. A timeline's columns, filter and grouping can (see TimelineColumn in the timeline).

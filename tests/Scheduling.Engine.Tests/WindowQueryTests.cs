@@ -297,8 +297,6 @@ public class WindowQueryTests(ITestOutputHelper output)
 
     private static readonly MethodInfo BookedIn = typeof(Schedule).GetMethod("BookedIn", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    private static readonly FieldInfo Apart = typeof(Schedule).GetField("_apartOnResource", BindingFlags.NonPublic | BindingFlags.Instance)!;
-
     /// <summary>
     /// Every row against a full scan: windows at random, and around the start and end of each long event. Returns how many rows
     /// keep long events apart, so that a test can tell that it reached that path.
@@ -351,6 +349,6 @@ public class WindowQueryTests(ITestOutputHelper output)
             }
         }
 
-        return ((List<ScheduledEvent[]?>)Apart.GetValue(s)!).Count(a => a is not null);
+        return s.Resources.Count(r => r.Apart is not null);
     }
 }

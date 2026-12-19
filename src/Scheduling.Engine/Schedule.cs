@@ -31,10 +31,9 @@ public sealed partial class Schedule
     private readonly List<List<Dependency>> _successors = new();
     private readonly List<List<Dependency>> _predecessors = new();
     private readonly List<List<ScheduledEvent>> _byResource = new();
-    // 0.9.4: per row, the longest span (start to buffer end) of its events outside _apartOnResource, and those few far longer
-    // events, in start order (null when there are none). See SortResource.
+    // Per row, the longest span (start to buffer end) of its events; 0.9.4: of those outside its few far longer ones
+    // (Resource.Apart, see SortResource).
     private readonly List<TimeSpan> _longestOnResource = new();
-    private readonly List<ScheduledEvent[]?> _apartOnResource = new();
     private int[]? _topoOrder;
     private int[]? _topoIndex;
     private int _dependencyCount;
@@ -258,7 +257,6 @@ public sealed partial class Schedule
         _resources.Add(r);
         _byResource.Add(new List<ScheduledEvent>());
         _longestOnResource.Add(TimeSpan.Zero);
-        _apartOnResource.Add(null);
         ResourceVersion++;
         return r;
     }
@@ -2588,7 +2586,7 @@ public sealed partial class Schedule
     public void EventsInWindow(int resourceId, DateTime from, DateTime to, List<ScheduledEvent> into)
     {
         var list = _byResource[resourceId];
-        var apart = _apartOnResource[resourceId];
+        var apart = _resources[resourceId].Apart;
         var earliest = from - _longestOnResource[resourceId];
         for (int i = SearchFrom(list, earliest), k = 0; Next(list, ref i, apart, ref k, earliest, to) is { } e;)
         {
@@ -2651,7 +2649,7 @@ public sealed partial class Schedule
         var calendar = _resources[resourceId].Calendar ?? Calendar;
         var booked = TimeSpan.Zero;
         var list = _byResource[resourceId];
-        var apart = _apartOnResource[resourceId];
+        var apart = _resources[resourceId].Apart;
         var earliest = from - _longestOnResource[resourceId];
         for (int i = SearchFrom(list, earliest), k = 0; Next(list, ref i, apart, ref k, earliest, to) is { } e;)
         {
@@ -2766,7 +2764,7 @@ public sealed partial class Schedule
         var from = edges[0];
         var to = edges[count];
         var list = _byResource[resourceId];
-        var apart = _apartOnResource[resourceId];
+        var apart = _resources[resourceId].Apart;
         var earliest = from - _longestOnResource[resourceId];
         for (int i = SearchFrom(list, earliest), k = 0; Next(list, ref i, apart, ref k, earliest, to) is { } e;)
         {
@@ -3562,7 +3560,7 @@ public sealed partial class Schedule
         }
 
         _longestOnResource[r] = TimeSpan.FromTicks(longest);
-        _apartOnResource[r] = apart;
+        _resources[r].Apart = apart;
     }
 
     /// <summary>Where its buffers start and end, and where its parts are if it is split (from its start, end and calendar).</summary>
