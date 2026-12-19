@@ -166,6 +166,14 @@ public sealed class FeedStore
             throw new ArgumentException("A series needs an id, work of 0 hours or more and a rule with a FREQ.");
         }
 
+        // 0.9.3: within RequestLimits (a TimeSpan of 1e300 hours throws an OverflowException, which answered 500).
+        RequestLimits.Hours(s.WorkHours, $"Series \"{s.Id}\"'s work");
+        RequestLimits.Date(s.Start, $"Series \"{s.Id}\"'s start");
+        foreach (var o in s.Overrides ?? [])
+        {
+            RequestLimits.Hours(o?.WorkHours ?? 0, $"An override's work in series \"{s.Id}\"");
+        }
+
         var series = new RecurringSeries(s.Id, s.Name ?? "", 0, s.Start, TimeSpan.FromHours(s.WorkHours), rule!)
             .WithExceptions(s.Exdates ?? [])
             .WithExtraDates(s.Rdates ?? []);
@@ -276,6 +284,10 @@ public sealed class FeedStore
         {
             throw new ArgumentException("An event needs an id and work of 0 hours or more.");
         }
+
+        // 0.9.3: within RequestLimits, so that a later GET of its range does not overflow.
+        RequestLimits.Hours(e.WorkHours, $"Event \"{e.Id}\"'s work");
+        RequestLimits.Date(e.Start, $"Event \"{e.Id}\"'s start");
 
         _byStart.Insert(FirstAtOrAfter(e.Start), e);
         _byId[e.Id] = e;

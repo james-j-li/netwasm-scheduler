@@ -1,10 +1,56 @@
 namespace Scheduling.Server;
 
+/// <summary>
+/// 0.9.3: what one request may hold. Every number of hours is finite and within <see cref="MaxHours"/> (a TimeSpan made from
+/// 1e300 hours throws an OverflowException, which answered 500), every date within <see cref="Earliest"/> and
+/// <see cref="Latest"/> (a day before 0001-01-01 threw too), and a request holds at most so many resources, events and
+/// dependencies, so that one request cannot take the server's time or memory. A request outside them is answered 400.
+/// </summary>
+public static class RequestLimits
+{
+    public const int MaxResources = 2_000;
+    public const int MaxEvents = 20_000;
+    public const int MaxDependencies = 50_000;
+    /// <summary>Splits on one event, assignments on one event, stretches in a day, holidays and exceptions in a calendar.</summary>
+    public const int MaxParts = 1_000;
+    /// <summary>Work, lags, splits, buffers and the levelling's longest delay: about 14 months round the clock.</summary>
+    public const double MaxHours = 10_000;
+    public const double MaxUnits = 100;
+    public static readonly DateTime Earliest = new(1900, 1, 1);
+    public static readonly DateTime Latest = new(2200, 1, 1);
+
+    /// <summary>Throws an <see cref="ArgumentException"/> (400) naming what is wrong.</summary>
+    public static void Hours(double hours, string what, bool negative = false)
+    {
+        if (!double.IsFinite(hours) || hours > MaxHours || hours < (negative ? -MaxHours : 0))
+        {
+            throw new ArgumentException($"{what} is {hours} hours; it must be {(negative ? -MaxHours : 0)} to {MaxHours}.");
+        }
+    }
+
+    public static void Date(DateTime? date, string what)
+    {
+        if (date is { } d && (d < Earliest || d > Latest))
+        {
+            throw new ArgumentException($"{what} is {d:yyyy-MM-dd}; dates run from {Earliest:yyyy-MM-dd} to {Latest:yyyy-MM-dd}.");
+        }
+    }
+
+    public static void Count(int count, int most, string what)
+    {
+        if (count > most)
+        {
+            throw new ArgumentException($"{count} {what} in one request; at most {most}.");
+        }
+    }
+}
+
 /// <summary>Builds a <see cref="Scheduling.Schedule"/> from a request, schedules it, and reads it back.</summary>
 public static class ProjectScheduler
 {
     public static ScheduleResponse Schedule(ProjectRequest request)
     {
+        Check(request);
         var schedule = new Schedule(CalendarFrom(request.Calendar), request.Start);
         foreach (var r in request.Resources)
         {
@@ -168,6 +214,162 @@ public static class ProjectScheduler
             schedule.Direction,
             links,
             moves);
+    }
+
+    // 0.9.3: the request read before anything is built (RequestLimits): a missing list, a null entry, a number of hours that
+    // is not finite or too large, a date out of range or too many of anything is a 400 with its reason, not a 500 later.
+    private static void Check(ProjectRequest request)
+    {
+        if (request.Resources is null || request.Events is null)
+        {
+            throw new ArgumentException("A project needs \"resources\" and \"events\" (lists; events may be empty).");
+        }
+
+        RequestLimits.Count(request.Resources.Count, RequestLimits.MaxResources, "resources");
+        RequestLimits.Count(request.Events.Count, RequestLimits.MaxEvents, "events");
+        RequestLimits.Count(request.Dependencies?.Count ?? 0, RequestLimits.MaxDependencies, "dependencies");
+        RequestLimits.Date(request.Start, "The start");
+        RequestLimits.Date(request.Deadline, "The deadline");
+        CheckCalendar(request.Calendar, "The project's calendar");
+        for (var r = 0; r < request.Resources.Count; r++)
+        {
+            var resource = request.Resources[r] ?? throw new ArgumentException($"Resource {r} is null.");
+            if (resource.Name is null)
+            {
+                throw new ArgumentException($"Resource {r} has no name.");
+            }
+
+            CheckCalendar(resource.Calendar, $"Resource \"{resource.Name}\"'s calendar");
+        }
+
+        for (var i = 0; i < request.Events.Count; i++)
+        {
+            var e = request.Events[i] ?? throw new ArgumentException($"Event {i} is null.");
+            var name = e.Name ?? throw new ArgumentException($"Event {i} has no name.");
+            RequestLimits.Hours(e.WorkHours, $"Event \"{name}\"'s work");
+            RequestLimits.Hours(e.BufferBeforeHours, $"Event \"{name}\"'s buffer before");
+            RequestLimits.Hours(e.BufferAfterHours, $"Event \"{name}\"'s buffer after");
+            RequestLimits.Date(e.NotBefore, $"Event \"{name}\"'s notBefore");
+            RequestLimits.Date(e.ConstraintDate, $"Event \"{name}\"'s constraintDate");
+            RequestLimits.Date(e.Deadline, $"Event \"{name}\"'s deadline");
+            RequestLimits.Date(e.PinnedStart, $"Event \"{name}\"'s pinnedStart");
+            if (!double.IsFinite(e.Units) || e.Units <= 0 || e.Units > RequestLimits.MaxUnits)
+            {
+                throw new ArgumentException($"Event \"{name}\" takes {e.Units} units; units run above 0 to {RequestLimits.MaxUnits}.");
+            }
+
+            if (e.Priority is < 0 or > 1000)
+            {
+                throw new ArgumentException($"Event \"{name}\" has priority {e.Priority}; priorities run from 0 to 1000.");
+            }
+
+            CheckCalendar(e.Calendar, $"Event \"{name}\"'s calendar");
+            RequestLimits.Count(e.Assignments?.Count ?? 0, RequestLimits.MaxParts, $"assignments on event \"{name}\"");
+            foreach (var a in e.Assignments ?? [])
+            {
+                if (a is null || !double.IsFinite(a.Units) || a.Units <= 0 || a.Units > RequestLimits.MaxUnits)
+                {
+                    throw new ArgumentException($"Event \"{name}\" has an assignment without units above 0 to {RequestLimits.MaxUnits}.");
+                }
+            }
+
+            RequestLimits.Count(e.Splits?.Count ?? 0, RequestLimits.MaxParts, $"splits on event \"{name}\"");
+            foreach (var split in e.Splits ?? [])
+            {
+                if (split is null)
+                {
+                    throw new ArgumentException($"Event \"{name}\" has a null split.");
+                }
+
+                RequestLimits.Hours(split.OffsetHours, $"A split's offset on event \"{name}\"");
+                RequestLimits.Hours(split.GapHours, $"A split's gap on event \"{name}\"");
+            }
+
+            if (e.ConstrainTo is { } area)
+            {
+                RequestLimits.Date(area.From, $"Event \"{name}\"'s constrainTo.from");
+                RequestLimits.Date(area.To, $"Event \"{name}\"'s constrainTo.to");
+                CheckCalendar(area.Calendar, $"Event \"{name}\"'s constrainTo.calendar");
+            }
+        }
+
+        foreach (var d in request.Dependencies ?? [])
+        {
+            if (d is null)
+            {
+                throw new ArgumentException("A dependency is null.");
+            }
+
+            RequestLimits.Hours(d.LagHours, $"The lag from {d.From} to {d.To}", negative: true);
+        }
+
+        if (request.LevelOptions is { } o)
+        {
+            RequestLimits.Date(o.From, "levelOptions.from");
+            RequestLimits.Date(o.To, "levelOptions.to");
+            if (o.MaxDelayHours is { } most)
+            {
+                RequestLimits.Hours(most, "levelOptions.maxDelayHours");
+            }
+        }
+    }
+
+    private static void CheckCalendar(CalendarDto? calendar, string what)
+    {
+        if (calendar is null)
+        {
+            return;
+        }
+
+        CheckTime(calendar.DayStart, what);
+        CheckTime(calendar.DayEnd, what);
+        RequestLimits.Count(calendar.Hours?.Count ?? 0, RequestLimits.MaxParts, $"stretches in {what}");
+        foreach (var h in calendar.Hours ?? [])
+        {
+            if (h is null)
+            {
+                throw new ArgumentException($"{what} has a null stretch.");
+            }
+
+            CheckTime(h.Start, what);
+            CheckTime(h.End, what);
+        }
+
+        RequestLimits.Count(calendar.Holidays?.Count ?? 0, RequestLimits.MaxParts, $"holidays in {what}");
+        foreach (var day in calendar.Holidays ?? [])
+        {
+            RequestLimits.Date(day, $"A holiday in {what}");
+        }
+
+        RequestLimits.Count(calendar.Exceptions?.Count ?? 0, RequestLimits.MaxParts, $"exceptions in {what}");
+        foreach (var x in calendar.Exceptions ?? [])
+        {
+            if (x is null)
+            {
+                throw new ArgumentException($"{what} has a null exception.");
+            }
+
+            RequestLimits.Date(x.First, $"An exception's first day in {what}");
+            RequestLimits.Date(x.Last, $"An exception's last day in {what}");
+            foreach (var h in x.Hours ?? [])
+            {
+                if (h is null)
+                {
+                    throw new ArgumentException($"{what} has an exception with a null stretch.");
+                }
+
+                CheckTime(h.Start, what);
+                CheckTime(h.End, what);
+            }
+        }
+    }
+
+    private static void CheckTime(TimeSpan? time, string what)
+    {
+        if (time is { } t && (t < TimeSpan.Zero || t > TimeSpan.FromDays(1)))
+        {
+            throw new ArgumentException($"{what} has a time of day {t}; times of day run from 00:00 to 24:00.");
+        }
     }
 
     private static ScheduledEventDto Result(ScheduledEvent e)

@@ -20,6 +20,12 @@ app.MapGet("/events", (DateTime? start, DateTime? end, string? resources, FeedSt
         return Results.BadRequest(new Problem("Give a start and an end (ISO times), the end after the start."));
     }
 
+    // 0.9.3: a day before 0001-01-01 (start=0001-01-01, less the longest event) threw: dates stay within RequestLimits.
+    if (from < RequestLimits.Earliest || to > RequestLimits.Latest)
+    {
+        return Results.BadRequest(new Problem($"Ask for times from {RequestLimits.Earliest:yyyy-MM-dd} to {RequestLimits.Latest:yyyy-MM-dd}."));
+    }
+
     if ((to - from).TotalDays > 400)
     {
         return Results.BadRequest(new Problem("Ask for at most 400 days at a time."));
