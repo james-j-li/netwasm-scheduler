@@ -404,7 +404,7 @@ internal static class CalendarViewDemos
 
         // <snippet calendar-overlap>
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
-        var calendar = new CalendarModel(timeline, new CalendarOptions { Date = ctx.Today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? monday : ctx.Today, ScrollToHour = 8 }); // snippet-hide: on a weekend a phone's one-day view would be empty
+        var calendar = new CalendarModel(timeline, new CalendarOptions { Date = ctx.Today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? monday : ctx.Today, ScrollToHour = 8 }); // weekend: Monday, so a phone's one-day view has events  // snippet-hide
         // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { ScrollToHour = 8 });
         // Which resources' events show (null: all of them), while it runs:
         void Rooms(IReadOnlyList<int>? ids) => calendar.SetResources(ids);                         // live
