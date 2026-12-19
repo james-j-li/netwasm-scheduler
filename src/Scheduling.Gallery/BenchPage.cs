@@ -376,7 +376,7 @@ internal static class BenchPage
             Div(
                 Style("display:flex;flex-wrap:wrap;gap:0.5rem"),
                 Button(Id("bench-drop-first"), OnClick(_ => showFirst.Value = false), "Remove the first"),
-                Button(Id("bench-goto-second"), OnClick(_ => second.GoTo(second.Horizon.Peek().AddDays(-3))), "Second: to its end"),
+                Button(Id("bench-goto-second"), OnClick(_ => second.GoTo(second.Schedule.ProjectEnd.AddDays(-2))), "Second: to its end"),
                 Button(Id("bench-zoom-second"), OnClick(_ => second.SetScale(second.Scale.Peek() * 1.5)), "Second: zoom in"),
                 Button(Id("bench-narrow-second"), OnClick(_ => narrow.Value = !narrow.Value), "Second: narrow")),
             Html.When(() => showFirst.Value, () => Div(Class("g-box"), Attr("data-bench-first", ""), Style("height:320px"), new TimelineView(first).Render())),

@@ -3139,10 +3139,12 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
   await page.waitForTimeout(300);
   const watched1 = (await perfOf()).watched;
   await page.evaluate(() => { const v = document.querySelector('[data-bench-second] .tl-viewport'); v.scrollTo({ left: 0, top: 0, behavior: 'instant' }); });
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(600);
+  await page.click('#bench-goto-second');
+  await page.waitForTimeout(1200);
   const back = await shown('[data-bench-second]');
-  check(watched0 === 2 && watched1 === 1 && back?.left === 0 && back.ticks >= 4 && back.bars > 0,
-    `two timelines (?bench=two): with the first unmounted, its reports stop (${watched0} → ${watched1} timelines reporting) and the second still renders a scroll (left ${back?.left}, ${back?.ticks} ticks, ${back?.bars} bars)`);
+  check(watched0 === 2 && watched1 === 1 && back?.left > 200 && back.ticks >= 4 && back.bars > 0,
+    `two timelines (?bench=two): with the first unmounted, its reports stop (${watched0} → ${watched1} timelines reporting) and the second still renders a scroll from code (left ${back?.left}, ${back?.ticks} ticks, ${back?.bars} bars)`);
 }
 const GALLERY_BUDGET_KB = 4430;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
