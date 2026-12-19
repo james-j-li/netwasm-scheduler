@@ -181,6 +181,22 @@ public class InitialViewportTests
     }
 
     [Fact]
+    public void On_a_phone_the_go_to_after_mount_is_a_no_op_though_the_stylesheet_grid_aimed_a_few_pixels_off()
+    {
+        var day = Monday.AddDays(20);
+        var m = Model(new TimelineViewport(1280, 800) { Start = day });
+        var measured = Model(null);
+        measured.OnScroll(0, 0, 360, 740);
+        measured.GoTo(day);
+        // The stylesheet's grid (34vw) is not the measured compact grid: timeline.mjs scrolled a few pixels from GoTo's aim.
+        var left = TimelineJs.LastScrollTo + 4;
+        m.OnScroll(left, 0, 360, 740);
+        var before = TimelineJs.ScrollTos;
+        m.GoTo(day);
+        Assert.Equal(before, TimelineJs.ScrollTos);
+    }
+
+    [Fact]
     public void Opened_on_today_go_to_today_does_nothing_until_the_view_moves()
     {
         var m = Model(new TimelineViewport(1280, 800) { Today = true });

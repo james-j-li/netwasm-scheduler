@@ -1103,8 +1103,10 @@ public sealed partial class TimelineModel
     {
         var bodyWidth = Math.Max(0, _viewport.Width - GridWidth.Peek());
         var left = ClampLeft(X(time) - bodyWidth / 3);
-        // 0.10.0: already there (the first render opened on this time, TimelineViewport.Start): nothing to animate.
-        if (_opened is { } opened && Math.Abs(left - opened) < 2 && Math.Abs(_viewport.Left - opened) < 1)
+        // 0.10.0: already there: the first render opened on this time (TimelineViewport.Start) and the view has not moved since.
+        // Compared by the time, not the aim: on a phone the stylesheet's grid (a third of the screen) and the measured one can
+        // differ by a few pixels, which would otherwise be a small smooth scroll.
+        if (_opened is { } opened && Math.Abs(_viewport.Left - opened) < 1 && _opening is { } o && Math.Abs(X(time) - o.X) < 1)
         {
             return;
         }
