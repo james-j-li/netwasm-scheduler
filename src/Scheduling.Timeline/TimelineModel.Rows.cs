@@ -824,7 +824,7 @@ public sealed partial class TimelineModel
         var flip = animate && Options.Animate && _pph >= CanvasBelow;
         if (flip)
         {
-            TimelineJs.FlipRows(true);
+            TimelineJs.FlipRows(JsKey, true);
         }
 
         BuildRows();
@@ -837,7 +837,7 @@ public sealed partial class TimelineModel
         TimelineJs.Report($"{{\"lastRowsMs\":{Fmt(LastFoldMs)},\"rowCount\":{_viewRes.Length},\"renderedRowsMs\":{Fmt(sw.Elapsed.TotalMilliseconds)}}}");
         if (flip)
         {
-            TimelineJs.FlipRows(false);
+            TimelineJs.FlipRows(JsKey, false);
         }
     }
 

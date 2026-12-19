@@ -240,7 +240,7 @@ public sealed partial class TimelineModel
         /// <summary>The args with the client point below the event's bar.</summary>
         private ConflictArgs Placed(ConflictArgs args)
         {
-            var p = TimelineJs.BarRect(args.EventId).Split(',');
+            var p = TimelineJs.BarRect(m.JsKey, args.EventId).Split(',');
             if (p.Length == 4)
             {
                 args.ClientX = m.ClampX(Num(p[0]));

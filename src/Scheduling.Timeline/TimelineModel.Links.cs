@@ -74,7 +74,7 @@ public sealed partial class TimelineModel
             }
 
             LastAction.Value = F(TimelineText.NotLinkedLoopPath, b.Name, a.Name, loop.Append(a.Name).ToString());
-            TimelineJs.Shake(to);
+            TimelineJs.Shake(JsKey, to);
             return false;
         }
 

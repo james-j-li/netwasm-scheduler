@@ -1948,7 +1948,7 @@ public sealed partial class TimelineModel
             LastAction.Value = F(TimelineText.NotAllowed, Describe(request));
             if (request.EventId is int id)
             {
-                TimelineJs.Shake(id);
+                TimelineJs.Shake(JsKey, id);
             }
 
             return false;
@@ -2374,7 +2374,7 @@ public sealed partial class TimelineModel
 
         SelectOnly(eventId);
         ScrollIntoView(e, centre: false);
-        TimelineJs.RenameStart(eventId, e.Name);
+        TimelineJs.RenameStart(JsKey, eventId, e.Name);
         LastAction.Value = F(TimelineText.Renaming, e.Name);
     }
 
@@ -2386,7 +2386,7 @@ public sealed partial class TimelineModel
             return false;
         }
 
-        var p = TimelineJs.BarRect(eventId).Split(',');
+        var p = TimelineJs.BarRect(JsKey, eventId).Split(',');
         var rect = p.Length == 4 ? (Num(p[0]), Num(p[1]), Num(p[2]), Num(p[3])) : (0d, 0d, 0d, 0d);
         hook(new EditRequestArgs(eventId, rect.Item1, rect.Item2, rect.Item3, rect.Item4));
         return true;
@@ -2404,7 +2404,7 @@ public sealed partial class TimelineModel
         EnsureShown(Schedule.Events[eventId].ResourceId);
         SelectOnly(eventId);
         ScrollIntoView(Schedule.Events[eventId], centre: true);
-        TimelineJs.Pulse(eventId);
+        TimelineJs.Pulse(JsKey, eventId);
     }
 
     /// <summary>
@@ -2725,7 +2725,7 @@ public sealed partial class TimelineModel
             }
         }
 
-        var rect = eventId is int ev ? TimelineJs.BarRect(ev).Split(',') : [];
+        var rect = eventId is int ev ? TimelineJs.BarRect(JsKey, ev).Split(',') : [];
         hook(new ContextMenuArgs(eventId, resource, TimeAt(bodyX), ClampX(clientX), ClampY(clientY))
         {
             Touch = touch,
@@ -3045,7 +3045,7 @@ public sealed partial class TimelineModel
     {
         if (Animating)
         {
-            TimelineJs.FlipBefore();
+            TimelineJs.FlipBefore(JsKey);
         }
 
         _prompts?.Watch();
@@ -3069,7 +3069,7 @@ public sealed partial class TimelineModel
                 History.ForgetRedo();
                 what = F(TimelineText.NotAllowed, why);
                 refused = true;
-                TimelineJs.Shake(focus);
+                TimelineJs.Shake(JsKey, focus);
             }
         }
 
@@ -3113,7 +3113,7 @@ public sealed partial class TimelineModel
         TimelineJs.Report($"{{\"lastEngineMs\":{Fmt(engineMs)},\"lastRenderMs\":{Fmt(totalMs - engineMs)},\"lastChanged\":{changed.Count}}}");
         if (Animating)
         {
-            TimelineJs.FlipAfter(kind, focus);
+            TimelineJs.FlipAfter(JsKey, kind, focus);
         }
 
         if (kind is "drop" or "edit")
@@ -3185,7 +3185,7 @@ public sealed partial class TimelineModel
         var ms = sw.Elapsed.TotalMilliseconds;
         if (Options.Animate)
         {
-            TimelineJs.Fx("critical");
+            TimelineJs.Fx(JsKey, "critical");
         }
 
         ShowCritical.Value = show;

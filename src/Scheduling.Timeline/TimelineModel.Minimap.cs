@@ -128,7 +128,7 @@ public sealed partial class TimelineModel
         _limits?.MinimapRanges(ranges);
 
         var now = Options.Now is { } clock ? Hours(clock()) : -1;
-        TimelineJs.MinimapSet(data, Hours(Horizon.Peek()), now, Hours(Schedule.ProjectEnd), ranges.ToArray());
+        TimelineJs.MinimapSet(JsKey, data, Hours(Horizon.Peek()), now, Hours(Schedule.ProjectEnd), ranges.ToArray());
         TimelineJs.Report("{\"minimapMs\":" + Fmt(MinimapMs) + ",\"minimapBuckets\":" + TimeText.Int(running.Length) + "}");
     }
 

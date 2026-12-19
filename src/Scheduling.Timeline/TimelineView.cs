@@ -212,8 +212,8 @@ public sealed class TimelineView(TimelineModel model) : Component
             }
             else
             {
-                TimelineJs.SummarySet([], 0);
-                TimelineJs.HistogramSet([]);
+                TimelineJs.SummarySet(m.JsKey, [], 0);
+                TimelineJs.HistogramSet(m.JsKey, []);
             }
         });
         var key = TimeText.Int(m.InstanceKey);

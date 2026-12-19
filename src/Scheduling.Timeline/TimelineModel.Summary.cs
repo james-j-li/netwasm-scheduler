@@ -136,8 +136,8 @@ public sealed partial class TimelineModel
         _auxPending = false;
         var sw = Stopwatch.StartNew();
         var mode = SummaryMode.Peek();
-        TimelineJs.SummarySet(mode == Timeline.SummaryMode.Off ? Array.Empty<double>() : SummaryCells(mode), mode == Timeline.SummaryMode.Hours ? 1 : 0);
-        TimelineJs.HistogramSet(_histograms.Count == 0 ? Array.Empty<double>() : HistogramStrips());
+        TimelineJs.SummarySet(JsKey, mode == Timeline.SummaryMode.Off ? Array.Empty<double>() : SummaryCells(mode), mode == Timeline.SummaryMode.Hours ? 1 : 0);
+        TimelineJs.HistogramSet(JsKey, _histograms.Count == 0 ? Array.Empty<double>() : HistogramStrips());
         AuxMs = sw.Elapsed.TotalMilliseconds;
         TimelineJs.Report("{\"auxMs\":" + Fmt(AuxMs) + "}");
     }
