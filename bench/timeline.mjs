@@ -53,6 +53,8 @@ const row = (name, s) => `${name.padEnd(34)} avg ${ms(s.avg).padStart(6)}  p50 $
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// 0.9.3: CLOCK=2027-01-09T13:30:00 fixes the main page's clock (Date only; timers run), to prove a check at any day and hour.
+if (process.env.CLOCK) await page.clock.setFixedTime(new Date(process.env.CLOCK));
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -1396,7 +1398,31 @@ await page.evaluate(() => {
   vp.scrollTop = 0;
 });
 await page.waitForTimeout(300);
-const gridDimmed = await page.evaluate(() => ({ faint: document.querySelectorAll('.bar.filtered').length, opacity: getComputedStyle(document.querySelector('.bar.filtered') ?? document.body).opacity }));
+// (Counted here, where the now line is: finished events are rendered on either side of it.)
+const dimmedAtNow = await page.evaluate(() => ({ faint: document.querySelectorAll('.bar.filtered').length, opacity: getComputedStyle(document.querySelector('.bar.filtered') ?? document.body).opacity }));
+// 0.9.3: and independent of the day, the hour and the data's size: nothing selected before the band (a finished event
+// selected earlier and on screen made the band look as if it had picked a finished one, and on a Saturday at 13:30, with
+// 100,050 events, it found nothing else: the weekend right of the now line has no work), and the view moved on, a
+// screen at a time, until an unfinished bar is inside the band's rectangle.
+await page.focus('.tl-viewport');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(150);
+const bandPane = (await gridWidths()).pane;
+for (let i = 0; i < 40; i++) {
+  const inside = await page.evaluate((pane) => {
+    const vp = document.querySelector('.tl-viewport');
+    const r = vp.getBoundingClientRect();
+    const box = { left: r.left + pane + 4, top: r.top + 60, right: r.right - 20, bottom: r.bottom - 20 };
+    return [...vp.querySelectorAll('.tl-body .bar:not(.filtered)')].some((b) => {
+      const q = b.getBoundingClientRect();
+      return q.left >= box.left && q.right <= box.right && q.top >= box.top && q.bottom <= box.bottom;
+    });
+  }, bandPane);
+  if (inside) break;
+  await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft += vp.clientWidth / 2; });
+  await page.waitForTimeout(250);
+}
+const gridDimmed = { ...dimmedAtNow, selected: await page.evaluate(() => document.querySelectorAll('.bar.selected').length) };
 
 const gridVp = await page.locator(".tl-viewport").boundingBox();
 await page.keyboard.down('Shift');
@@ -1407,8 +1433,8 @@ await page.mouse.up();
 await page.keyboard.up('Shift');
 await page.waitForTimeout(250);
 const gridBand = await page.evaluate(() => ({ selected: document.querySelectorAll('.bar.selected').length, faintSelected: document.querySelectorAll('.bar.selected.filtered').length }));
-check(gridDimmed.faint > 0 && gridDimmed.opacity === '0.25' && gridBand.selected > 0 && gridBand.faintSelected === 0,
-  `Dim draws ${gridDimmed.faint} finished events at 25%, and the rubber band picks ${gridBand.selected} others but none of them`);
+check(gridDimmed.faint > 0 && gridDimmed.opacity === '0.25' && gridDimmed.selected === 0 && gridBand.selected > 0 && gridBand.faintSelected === 0,
+  `Dim draws ${gridDimmed.faint} finished events at 25%, and the rubber band picks ${gridBand.selected} others but none of them (${gridDimmed.selected} selected before)`);
 await page.keyboard.press('Escape');
 await page.click('#view-menu');
 await page.click('[data-finished=Hide]');
