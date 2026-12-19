@@ -42,6 +42,8 @@ loader.SetEnabled("holidays", false); loader.Refetch("jobs"); loader.Remove("pla
 - Saving: `var changes = loader.Changes()` (`Added`, `Updated`, `Removed`, `ToJson()`, the server sample's
   `POST /events/save` shape); after the store answers, `loader.MarkSaved("jobs", clientId => newIds[clientId])`.
 - The host draws: the list of sources and their checkboxes, a loading indicator, the retry button and any error.
+- 0.9.2: when the page or timeline goes, `loader.Dispose()` stops it (no longer listens to the schedule, cancels its
+  requests, gives `schedule.EventKeys` back); the events loaded stay. Disposing twice does nothing.
 
 ## Drag in from a list, or between timelines
 
@@ -90,7 +92,9 @@ TimelineExport.Save(timeline, ExportKind.Ics, "plan.ics", Ics.MediaType, file); 
   without a series only the first time is placed (and a warning says so). `Ics.Export(schedule, series, range, options)`
   writes the series back with their RRULE, EXDATE and RDATE, and a moved occurrence as a RECURRENCE-ID. Demo:
   `ics-repeats`. Series also come from a feed: `SeriesTimeline.Attach(series, timeline)` (in `Scheduling.Sources`)
-  holds the occurrences near the screen as the user scrolls.
+  holds the occurrences near the screen as the user scrolls; 0.9.2: it returns an `IDisposable` that stops it, and
+  `series.Dispose()` lets the set go of the schedule. An RRULE whose FREQ is not daily, weekly, monthly or yearly
+  (HOURLY, MINUTELY) is imported once with a warning, and a date-only UNTIL keeps its last day.
 
 ## Export: CSV, a picture, print
 
