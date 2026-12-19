@@ -116,15 +116,19 @@ function mirroredCall(fn) {
 // This file's frames and timers run mirrored too (shadowing the page's own, in this module only).
 const requestAnimationFrame = (fn) => globalThis.requestAnimationFrame(rtlCount ? mirroredCall(fn) : fn);
 const setTimeout = (fn, ms) => globalThis.setTimeout(rtlCount ? mirroredCall(fn) : fn, ms);
-let rtlPatched = false;
+// The page's getBoundingClientRect, patched while a mirrored viewport is on the page (null when not patched).
+let rtlPatch = null;
 function rtlWatch(viewport) {
-  const on = locOf(viewport)[2] === "rtl";
+  rtlSet(viewport, locOf(viewport)[2] === "rtl");
+}
+// 0.9.2: counts the mirrored viewports; the patch goes on with the first and comes off with the last (on detach too), unless
+// someone patched getBoundingClientRect again on top of it.
+function rtlSet(viewport, on) {
   if (on === !!viewport.__tlRtl) return;
   viewport.__tlRtl = on;
-  rtlCount += on ? 1 : -1;
-  if (on && !rtlPatched) {
-    rtlPatched = true;
-    Element.prototype.getBoundingClientRect = function () {
+  rtlCount = Math.max(0, rtlCount + (on ? 1 : -1));
+  if (on && !rtlPatch) {
+    rtlPatch = function () {
       const r = nativeRect.call(this);
       if (!mirrorDepth || !rtlCount) return r;
       const v = this.closest?.(RTL);
@@ -132,6 +136,10 @@ function rtlWatch(viewport) {
       const vr = nativeRect.call(v);
       return new DOMRect(vr.left + vr.right - r.right, r.top, r.width, r.height);
     };
+    Element.prototype.getBoundingClientRect = rtlPatch;
+  } else if (!on && rtlCount === 0 && rtlPatch) {
+    if (Element.prototype.getBoundingClientRect === rtlPatch) Element.prototype.getBoundingClientRect = nativeRect;
+    rtlPatch = null;
   }
 }
 /** A fixed card or pill inside a viewport: its left at visual x (inside a mirrored viewport, it is placed so it shows there). */
@@ -1390,7 +1398,7 @@ export function detach(key) {
   timelines.delete(viewport);
   viewport.__tlDirWatch?.disconnect();
   viewport.__tlDirWatch = null;
-  if (viewport.__tlRtl) { viewport.__tlRtl = false; rtlCount--; }
+  rtlSet(viewport, false);
   if (viewport !== current) return;
   detachCore();
   for (const [v, t] of timelines) {

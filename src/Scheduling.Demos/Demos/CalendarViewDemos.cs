@@ -379,7 +379,9 @@ internal static class CalendarViewDemos
 
     private static DemoInstance Overlap(DemoContext ctx)
     {
-        var monday = ThisMonday(ctx);
+        // On a weekend the next working week (the phone's day view opens on a day with events, whatever the weekday).
+        var weekend = ctx.Today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+        var monday = ThisMonday(ctx).AddDays(weekend ? 7 : 0);
         var schedule = new Schedule(Office(), monday);
         string[] rooms = ["Room A", "Room B", "Room C", "Room D"];
         foreach (var r in rooms)
@@ -404,7 +406,7 @@ internal static class CalendarViewDemos
 
         // <snippet calendar-overlap>
         var timeline = ctx.Model(schedule, new TimelineOptions { ColourOf = e => e.ResourceId });
-        var calendar = new CalendarModel(timeline, new CalendarOptions { Date = ctx.Today, ScrollToHour = 8 }); // snippet-hide
+        var calendar = new CalendarModel(timeline, new CalendarOptions { Date = weekend ? monday : ctx.Today, ScrollToHour = 8 }); // snippet-hide
         // snippet-show: var calendar = new CalendarModel(timeline, new CalendarOptions { ScrollToHour = 8 });
         // Which resources' events show (null: all of them), while it runs:
         void Rooms(IReadOnlyList<int>? ids) => calendar.SetResources(ids);                         // live

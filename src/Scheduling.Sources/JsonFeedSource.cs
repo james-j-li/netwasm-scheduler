@@ -2,7 +2,8 @@ namespace Scheduling.Sources;
 
 /// <summary>
 /// 0.7.0 part 2: events from a JSON feed over HTTP, with the browser's fetch. The URL template's <c>{start}</c> and <c>{end}</c>
-/// become the range ("2027-03-15T08:00:00", escaped), <c>{resources}</c> the resource keys asked for (empty: all). The answer is
+/// become the range ("2027-03-15T08:00:00", escaped). <c>{resources}</c> is reserved and always becomes empty (all resources):
+/// the loader asks by time only, never by resource, so a server should answer every resource for the range. The answer is
 /// the server sample's shape (<c>GET /events</c>): <c>{ "events": [...], "resources": [...] }</c> or a bare array of events, each
 /// <c>{ "id", "name", "resource", "start", "workHours" }</c> (or <c>"end"</c> for the work), with <c>"percentDone"</c> and
 /// <c>"colour"</c> if wanted. A cancelled request is aborted.
@@ -19,6 +20,7 @@ public sealed class JsonFeedSource(string id, string urlTemplate) : EventSource(
     public string UrlFor(SourceRange range) => UrlTemplate
         .Replace("{start}", Uri.EscapeDataString(Json.Iso(range.Start)))
         .Replace("{end}", Uri.EscapeDataString(Json.Iso(range.End)))
+        // Reserved: the loader asks by time only (see the summary), so a template that has it asks for all resources.
         .Replace("{resources}", "");
 
     public override ValueTask<SourceResult> Fetch(SourceRange range, CancellationToken cancel)

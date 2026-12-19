@@ -394,10 +394,10 @@ public static partial class Ics
 
             if (ev.RecurrenceRule is { } rrule)
             {
-                var ruleWarnings = new List<string>();
                 if (!Scheduling.Recurrence.RecurrenceRule.TryParse(rrule, out _, out var said))
                 {
-                    Warnings.Add(new IcsWarning(line, "“" + summary + "”: RRULE “" + rrule + "” has no FREQ: imported once."));
+                    // 0.9.2: an unsupported FREQ (HOURLY, MINUTELY, SECONDLY) as well as none: not read as daily.
+                    Warnings.Add(new IcsWarning(line, "“" + summary + "”: RRULE “" + rrule + "” has no FREQ that is supported (daily, weekly, monthly or yearly): imported once."));
                 }
                 else
                 {

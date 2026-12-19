@@ -86,7 +86,10 @@ public sealed class RecurrenceRule
     /// <summary>How many occurrences in all (null: no count). <see cref="Until"/> is null when this is set.</summary>
     public int? Count { get; }
 
-    /// <summary>The last time an occurrence may start (inclusive; null: no end).</summary>
+    /// <summary>
+    /// The last time an occurrence may start (inclusive; null: no end). 0.9.2: a date-only UNTIL in RRULE text
+    /// (<see cref="Parse"/>) is the last tick of that day, as RFC 5545 means it.
+    /// </summary>
     public DateTime? Until { get; }
 
     public DayOfWeek WeekStart { get; }
@@ -123,10 +126,13 @@ public sealed class RecurrenceRule
     // ---- text ------------------------------------------------------------------------------------------
 
     /// <summary>Reads RRULE text (with or without the <c>RRULE:</c> prefix). Unknown or bad parts are left out with a warning.</summary>
-    public static RecurrenceRule Parse(string text, List<string>? warnings = null)
+    public static RecurrenceRule Parse(string text, List<string>? warnings = null) => Read(text, warnings, out _);
+
+    private static RecurrenceRule Read(string text, List<string>? warnings, out bool haveFrequency)
     {
         var frequency = Frequency.Daily;
-        var haveFrequency = false;
+        haveFrequency = false;
+        var otherFrequency = false;
         var interval = 1;
         var byDay = new List<WeekdayRule>();
         var byMonthDay = new List<int>();
@@ -166,7 +172,7 @@ public sealed class RecurrenceRule
                         case "WEEKLY": frequency = Frequency.Weekly; haveFrequency = true; break;
                         case "MONTHLY": frequency = Frequency.Monthly; haveFrequency = true; break;
                         case "YEARLY": frequency = Frequency.Yearly; haveFrequency = true; break;
-                        default: warnings?.Add("FREQ=" + value + " is not supported (daily, weekly, monthly or yearly); read as daily."); break;
+                        default: otherFrequency = true; warnings?.Add("FREQ=" + value + " is not supported (daily, weekly, monthly or yearly); read as daily."); break;
                     }
 
                     break;
@@ -195,7 +201,9 @@ public sealed class RecurrenceRule
                 case "UNTIL":
                     if (Stamp(value) is DateTime u)
                     {
-                        until = u;
+                        // 0.9.2: a date alone is that whole day (RFC 5545: UNTIL is inclusive), not its midnight, so a series at
+                        // 09:00 keeps its occurrence on the UNTIL date.
+                        until = IsDateOnly(value) ? EndOfDay(u) : u;
                     }
                     else
                     {
@@ -262,7 +270,7 @@ public sealed class RecurrenceRule
             }
         }
 
-        if (!haveFrequency)
+        if (!haveFrequency && !otherFrequency)
         {
             warnings?.Add("No FREQ: read as daily.");
         }
@@ -276,13 +284,17 @@ public sealed class RecurrenceRule
         return new RecurrenceRule(frequency, interval, byDay, byMonthDay, byMonth, count, until, weekStart);
     }
 
-    /// <summary>Reads RRULE text; false (and a null rule) when it has no FREQ that is supported. Never throws.</summary>
+    /// <summary>
+    /// Reads RRULE text; false (and a null rule) when it has no FREQ that is supported (daily, weekly, monthly or yearly: 0.9.2,
+    /// <c>FREQ=HOURLY</c> and the other unsupported ones are refused rather than read as daily), with a warning that says why.
+    /// Never throws.
+    /// </summary>
     public static bool TryParse(string text, out RecurrenceRule? rule, out IReadOnlyList<string> warnings)
     {
         var list = new List<string>();
-        rule = Parse(text, list);
+        rule = Read(text, list, out var haveFrequency);
         warnings = list;
-        if (!Upper(text ?? "").Contains("FREQ="))
+        if (!haveFrequency)
         {
             rule = null;
             return false;
@@ -319,7 +331,7 @@ public sealed class RecurrenceRule
 
         if (Until is DateTime u)
         {
-            b.Append(";UNTIL=").Append(StampText(u));
+            b.Append(";UNTIL=").Append(UntilText(u));
         }
 
         if (WeekStart != DayOfWeek.Monday)
@@ -376,6 +388,8 @@ public sealed class RecurrenceRule
 
         var first = Count is null ? FirstPeriodNear(start, from) : 0;
         var buffer = new List<DateTime>();
+        var dry = 0;
+        var maxDry = MaxDryPeriods();
         for (var p = first; p < first + 1_000_000; p++)
         {
             var periodStart = PeriodStart(start, p);
@@ -396,6 +410,19 @@ public sealed class RecurrenceRule
 
             buffer.Clear();
             Candidates(start, periodStart, buffer);
+            if (buffer.Count == 0)
+            {
+                // 0.9.2: the calendar repeats every 400 years, so a rule that gives no day in that many years' periods never
+                // will (FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;COUNT=5): stop instead of walking a million periods.
+                if (++dry >= maxDry)
+                {
+                    break;
+                }
+
+                continue;
+            }
+
+            dry = 0;
             buffer.Sort();
             foreach (var day in buffer)
             {
@@ -440,7 +467,6 @@ public sealed class RecurrenceRule
         return result;
     }
 
-    /// <summary>Whether <paramref name="at"/> is an occurrence start of a series that starts at <paramref name="start"/>.</summary>
     /// <summary>
     /// The first time on or after <paramref name="start"/>, at its time of day, that the rule's parts give (a good DTSTART for a
     /// new series: RFC 5545 counts DTSTART as an occurrence even when the rule would not give it); null if none within ten years.
@@ -461,6 +487,7 @@ public sealed class RecurrenceRule
         return next.Count > 0 ? next[0] : null;
     }
 
+    /// <summary>Whether <paramref name="at"/> is an occurrence start of a series that starts at <paramref name="start"/>.</summary>
     public bool Occurs(DateTime start, DateTime at)
     {
         var list = Expand(start, at, at.AddTicks(1));
@@ -485,23 +512,36 @@ public sealed class RecurrenceRule
         return Math.Max(0, (int)Math.Floor(units / Interval) - 1);
     }
 
-    // The first day of the p-th period (in steps of the interval).
+    // Periods in a row with no day at all after which the rule is known to give none: the Gregorian calendar repeats every
+    // 400 years (146,097 days, a whole number of weeks), so that many years' periods have seen every case.
+    private int MaxDryPeriods() => Frequency switch
+    {
+        Frequency.Daily => 146_097,
+        Frequency.Weekly => 20_871,
+        Frequency.Monthly => 4_800,
+        _ => 400,
+    };
+
+    // The first day of the p-th period (in steps of the interval); DateTime.MaxValue past the calendar's end.
     private DateTime PeriodStart(DateTime start, int p)
     {
         try
         {
             var d = start.Date;
+            // 0.9.2: in long arithmetic, so a huge INTERVAL (up to 999,999,999) is past the end, not an overflow that wraps
+            // back to an earlier period.
+            var steps = (long)p * Interval;
             switch (Frequency)
             {
                 case Frequency.Daily:
-                    return d.AddDays((double)p * Interval);
+                    return steps > 3_700_000 ? DateTime.MaxValue : d.AddDays(steps);
                 case Frequency.Weekly:
                     var back = ((int)d.DayOfWeek - (int)WeekStart + 7) % 7;
-                    return d.AddDays(-back + 7.0 * p * Interval);
+                    return steps > 530_000 ? DateTime.MaxValue : d.AddDays(-back + 7 * steps);
                 case Frequency.Monthly:
-                    return new DateTime(d.Year, d.Month, 1).AddMonths(p * Interval);
+                    return steps > 120_000 ? DateTime.MaxValue : new DateTime(d.Year, d.Month, 1).AddMonths((int)steps);
                 default:
-                    return new DateTime(d.Year, 1, 1).AddYears(p * Interval);
+                    return steps > 10_000 ? DateTime.MaxValue : new DateTime(d.Year, 1, 1).AddYears((int)steps);
             }
         }
         catch (ArgumentOutOfRangeException)
@@ -786,6 +826,15 @@ public sealed class RecurrenceRule
             return null;
         }
 
+        // 0.9.2: digits only (a sign inside, "20270110T-10000", used to reach new DateTime with a negative hour and throw).
+        for (var i = 0; i < s.Length; i++)
+        {
+            if ((s[i] < '0' || s[i] > '9') && !(i == 8 && s[i] == 'T'))
+            {
+                return null;
+            }
+        }
+
         int? N(int at, int len) => Int(s.Substring(at, len));
         if (N(0, 4) is not int y || N(4, 2) is not int mo || N(6, 2) is not int d || mo < 1 || mo > 12 || y < 1 || d < 1 || d > DateTime.DaysInMonth(y, mo))
         {
@@ -804,6 +853,22 @@ public sealed class RecurrenceRule
 
         return new DateTime(y, mo, d, h, mi, se);
     }
+
+    private static bool IsDateOnly(string value)
+    {
+        var v = value.Trim();
+        return (v.EndsWith("Z", StringComparison.Ordinal) ? v.Length - 1 : v.Length) == 8;
+    }
+
+    // The last tick of the day.
+    private static DateTime EndOfDay(DateTime d) => d.Date == DateTime.MaxValue.Date ? DateTime.MaxValue : d.Date.AddDays(1).AddTicks(-1);
+
+    // UNTIL as text that reads back the same: the last tick of a day as the date alone (a date-only UNTIL is that whole day),
+    // any other time with its time (midnight too, which a date alone would no longer mean).
+    private static string UntilText(DateTime t) =>
+        t == EndOfDay(t)
+            ? D4(t.Year) + D2(t.Month) + D2(t.Day)
+            : D4(t.Year) + D2(t.Month) + D2(t.Day) + "T" + D2(t.Hour) + D2(t.Minute) + D2(t.Second);
 
     /// <summary>YYYYMMDDTHHMMSS (or YYYYMMDD at midnight).</summary>
     internal static string StampText(DateTime t) =>

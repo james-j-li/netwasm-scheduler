@@ -85,7 +85,7 @@ public sealed class SourceFailedArgs(string sourceId, SourceRange range, Excepti
 /// <see cref="KeyOf"/>), also inside every <see cref="ChangeSet"/> (<see cref="ChangeSet.KeyOf"/>); <see cref="Changes"/> lists
 /// what to save by the sources' ids.</para>
 /// </remarks>
-public sealed class SourceLoader : IEventKeys
+public sealed class SourceLoader : IEventKeys, IDisposable
 {
     private readonly Schedule _schedule;
     private readonly SourceLoaderOptions _options;
@@ -111,6 +111,8 @@ public sealed class SourceLoader : IEventKeys
     private bool _wasLoading;
     private TimelineModel? _timeline;
     private readonly IEventKeys? _previousKeys;
+    private Effect? _follow;
+    private bool _disposed;
 
     public SourceLoader(Schedule schedule, SourceLoaderOptions? options = null)
     {
@@ -159,12 +161,49 @@ public sealed class SourceLoader : IEventKeys
             timeline.Horizon.Value = end;
         }
 
-        _ = new Effect(() =>
+        (_follow as IDisposable)?.Dispose();
+        _follow = new Effect(() =>
         {
             _ = timeline.Rendered.Value;
             _ = timeline.Scale.Value;
             Want();
         });
+    }
+
+    /// <summary>
+    /// 0.9.2: stops: no longer listens to <see cref="Schedule.Changed"/> or follows the timeline, cancels (aborts) the requests
+    /// still out, drops the results not placed yet, and gives <see cref="Schedule.EventKeys"/> back to the holder before it
+    /// (when this loader is still the holder). The events already loaded stay in the schedule. Calling it again does nothing.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _schedule.Changed -= Watch;
+        (_follow as IDisposable)?.Dispose();
+        _follow = null;
+        foreach (var s in _sources)
+        {
+            foreach (var r in s.Inflight)
+            {
+                r.Cancel();
+            }
+
+            s.Inflight.Clear();
+        }
+
+        _jobs.Clear();
+        _timeline = null;
+        if (ReferenceEquals(_schedule.EventKeys, this))
+        {
+            _schedule.EventKeys = _previousKeys;
+        }
+
+        Busy();
     }
 
     /// <summary>A source's key for a resource that is already in the schedule.</summary>
@@ -451,7 +490,7 @@ public sealed class SourceLoader : IEventKeys
     /// <summary>What the screen needs now: cancels what is no longer wanted, asks for each source's gaps.</summary>
     private void Want()
     {
-        if (_timeline is not { } t || t.Rendered.Peek().X1 <= 0)
+        if (_disposed || _timeline is not { } t || t.Rendered.Peek().X1 <= 0)
         {
             return;
         }
@@ -662,13 +701,23 @@ public sealed class SourceLoader : IEventKeys
         try
         {
             var list = await rs.FetchResources(CancellationToken.None);
+            if (_disposed)
+            {
+                return;
+            }
+
             _jobs.Enqueue(new Job(s, null, null) { Resources = list });
             AskFrame();
         }
         catch (Exception ex)
         {
             // 0.9.2: a retry asks for the resources again (not for events over an empty range).
-            _options.OnSourceFailed?.Invoke(new SourceFailedArgs(s.Source.Id, default, ex, () =>
+            if (_disposed)
+        {
+            return;
+        }
+
+        _options.OnSourceFailed?.Invoke(new SourceFailedArgs(s.Source.Id, default, ex, () =>
             {
                 if (_sources.Contains(s) && s.Enabled)
                 {
@@ -718,6 +767,11 @@ public sealed class SourceLoader : IEventKeys
     internal void Frame(double spent)
     {
         _frameAsked = false;
+        if (_disposed)
+        {
+            return;
+        }
+
         if (spent > _options.FrameBudget / 2 && _jobs.Count > 0 && ++_waited < 4)
         {
             // A busy frame (a scroll that rendered a new chunk): the results wait a frame or two, never longer.

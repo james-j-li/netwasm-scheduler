@@ -93,9 +93,19 @@ internal sealed class JsonElement
 
     private static readonly JsonElement Null = new(JsonValueKind.Null);
 
+    // 0.9.2: the same caps as the feed reader (src/Scheduling.Sources/Json.cs, a separate hand-written parser: each assembly
+    // stays free of the other and of System.Text.Json). Keep the two in step.
+    internal const int MaxDepth = 64;
+    internal const int MaxLength = 64 * 1024 * 1024;
+
     /// <summary>Parses one JSON value (and nothing after it but space); throws <see cref="JsonException"/> with where it failed.</summary>
     public static JsonElement Parse(string text)
     {
+        if (text.Length > MaxLength)
+        {
+            throw new JsonException("The JSON is longer than " + TimeText.Int(MaxLength) + " characters.");
+        }
+
         var at = 0;
         var v = Value(text, ref at, 0);
         Space(text, ref at);
@@ -119,7 +129,7 @@ internal sealed class JsonElement
 
     private static JsonElement Value(string s, ref int at, int depth)
     {
-        if (depth > 64)
+        if (depth > MaxDepth)
         {
             throw Fail("nested too deep", at);
         }

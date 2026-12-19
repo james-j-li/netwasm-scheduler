@@ -12,6 +12,11 @@ internal static class Json
     /// <summary>Parses <paramref name="text"/>: a Dictionary for an object, a List for an array, string, double, bool or null.</summary>
     public static object? Parse(string text)
     {
+        if (text.Length > MaxLength)
+        {
+            throw new FormatException("The JSON is longer than " + TimeText.Int(MaxLength) + " characters.");
+        }
+
         var at = 0;
         var value = Value(text, ref at, 0);
         Space(text, ref at);
@@ -25,6 +30,11 @@ internal static class Json
 
     // 0.9.2: nesting deeper than this is refused (a feed is a few levels deep; a hostile one could overflow the stack).
     private const int MaxDepth = 64;
+
+    // 0.9.2: as sources.mjs's MAX_FEED (64 MiB), for text that did not come through its fetch (a test, a server-side cache).
+    // The assistant's tool arguments have their own reader (src/Scheduling.Assistant/Json.cs) with the same two caps: keep
+    // them in step.
+    private const int MaxLength = 64 * 1024 * 1024;
 
     private static object? Value(string s, ref int at, int depth)
     {

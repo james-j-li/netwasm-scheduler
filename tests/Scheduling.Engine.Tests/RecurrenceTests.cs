@@ -370,4 +370,188 @@ public class RecurrenceTests
             }
         }
     }
+
+    // ---- 0.9.2: the review's low findings (Fable, 16 Dec 2026) ----------------------------------------------------------------
+
+    [Theory]
+    [InlineData("FREQ=DAILY;UNTIL=20270110T-10000")]
+    [InlineData("FREQ=DAILY;UNTIL=20270110T10-000")]
+    [InlineData("FREQ=DAILY;UNTIL=20270110T1000-1")]
+    [InlineData("FREQ=DAILY;UNTIL=202701+1")]
+    [InlineData("FREQ=DAILY;UNTIL=+0270110")]
+    [InlineData("FREQ=DAILY;UNTIL=2027-110")]
+    [InlineData("FREQ=DAILY;UNTIL=20270110X100000")]
+    public void A_signed_number_in_until_is_left_out_with_a_warning_and_never_throws(string text)
+    {
+        var warnings = new List<string>();
+        var rule = RecurrenceRule.Parse(text, warnings);
+        Assert.Null(rule.Until);
+        Assert.Contains(warnings, w => w.StartsWith("Left out UNTIL=", StringComparison.Ordinal));
+        Assert.True(RecurrenceRule.TryParse(text, out var r, out _));
+        Assert.Null(r!.Until);
+    }
+
+    [Theory]
+    [InlineData("FREQ=HOURLY;COUNT=8")]
+    [InlineData("FREQ=MINUTELY;INTERVAL=15")]
+    [InlineData("FREQ=SECONDLY")]
+    [InlineData("FREQ=FORTNIGHTLY")]
+    [InlineData("COUNT=3")]
+    [InlineData("")]
+    public void TryParse_refuses_a_frequency_it_does_not_support(string text)
+    {
+        Assert.False(RecurrenceRule.TryParse(text, out var rule, out var warnings));
+        Assert.Null(rule);
+        Assert.NotEmpty(warnings);
+        // Parse still answers (as daily), with one warning that says why.
+        var list = new List<string>();
+        Assert.Equal(Frequency.Daily, RecurrenceRule.Parse(text, list).Frequency);
+        Assert.Single(list, w => w.Contains("FREQ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TryParse_accepts_the_four_frequencies_in_any_case()
+    {
+        foreach (var f in new[] { "DAILY", "weekly", "Monthly", "YEARLY" })
+        {
+            Assert.True(RecurrenceRule.TryParse("FREQ=" + f + ";COUNT=2", out var rule, out var warnings));
+            Assert.NotNull(rule);
+            Assert.Empty(warnings);
+        }
+    }
+
+    [Theory]
+    [InlineData("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;COUNT=5")]
+    [InlineData("FREQ=MONTHLY;BYMONTH=4;BYMONTHDAY=31;COUNT=5")]
+    [InlineData("FREQ=WEEKLY;BYMONTH=2;BYMONTHDAY=31;BYDAY=MO;COUNT=5")]
+    [InlineData("FREQ=DAILY;BYMONTH=6;BYMONTHDAY=31;COUNT=5")]
+    [InlineData("FREQ=MONTHLY;BYMONTH=2;BYDAY=5SU;BYMONTHDAY=1;COUNT=3")]
+    public void A_counted_rule_that_never_matches_stops_early(string text)
+    {
+        var rule = RecurrenceRule.Parse(text);
+        var start = D(2027, 1, 4, 9);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 20; i++)
+        {
+            var list = rule.Expand(start, start, start.AddYears(50));
+            Assert.Equal(new[] { start }, list); // DTSTART alone
+        }
+
+        Assert.True(watch.ElapsedMilliseconds < 5_000, $"20 expansions took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void A_rule_that_matches_rarely_is_not_cut_short()
+    {
+        // Friday the 13th in February: years apart (2015, 2026, 2032, 2037).
+        var list = All("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=13;BYDAY=FR;COUNT=4", D(2015, 2, 13, 9), D(2100, 1, 1));
+        Assert.Equal("2015-02-13 2026-02-13 2032-02-13 2037-02-13", Days(list, 9));
+        // 29 February on a Monday, every 28 years or so.
+        Assert.Equal(3, All("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO;COUNT=3", D(2016, 2, 29), D(2200, 1, 1)).Count);
+    }
+
+    [Theory]
+    [InlineData("FREQ=DAILY;INTERVAL=999999999;COUNT=5")]
+    [InlineData("FREQ=WEEKLY;INTERVAL=999999999;COUNT=5")]
+    [InlineData("FREQ=MONTHLY;INTERVAL=999999999;COUNT=5")]
+    [InlineData("FREQ=YEARLY;INTERVAL=999999999;COUNT=5")]
+    [InlineData("FREQ=MONTHLY;INTERVAL=715827883")]
+    [InlineData("FREQ=YEARLY;INTERVAL=429496730")]
+    public void A_huge_interval_gives_dtstart_alone_and_never_wraps(string text)
+    {
+        var start = D(2027, 1, 4, 9);
+        var rule = RecurrenceRule.Parse(text);
+        Assert.Equal(new[] { start }, rule.Expand(start, DateTime.MinValue, DateTime.MaxValue));
+        Assert.Equal(new[] { start }, rule.Expand(start, start, start.AddYears(100)));
+        Assert.Empty(rule.Expand(start, start.AddDays(1), start.AddYears(100)));
+    }
+
+    [Fact]
+    public void A_date_only_until_keeps_that_days_occurrence()
+    {
+        // RFC 5545: UNTIL is inclusive; a date alone is the whole day, so the 09:00 occurrence on the 10th is kept.
+        Assert.Equal(D(2027, 1, 10, 9), All("FREQ=DAILY;UNTIL=20270110", D(2027, 1, 1, 9)).Last());
+        Assert.Equal(D(2027, 1, 10, 23, 30), All("FREQ=DAILY;UNTIL=20270110", D(2027, 1, 1, 23, 30)).Last());
+        Assert.Equal(D(2027, 1, 10), All("FREQ=DAILY;UNTIL=20270110", D(2027, 1, 1)).Last());
+        Assert.Equal(D(2027, 1, 13, 9), All("FREQ=WEEKLY;BYDAY=WE;UNTIL=20270113", D(2027, 1, 6, 9)).Last());
+        Assert.Equal(D(2027, 1, 10, 9), All("FREQ=DAILY;UNTIL=20270110Z", D(2027, 1, 1, 9)).Last());
+        // With a time it is that time, as before.
+        Assert.Equal(D(2027, 1, 9, 9), All("FREQ=DAILY;UNTIL=20270110T000000", D(2027, 1, 1, 9)).Last());
+        Assert.Equal(new DateTime(2027, 1, 10, 23, 59, 59).AddTicks(9_999_999), RecurrenceRule.Parse("FREQ=DAILY;UNTIL=20270110").Until);
+        Assert.Equal(DateTime.MaxValue, RecurrenceRule.Parse("FREQ=DAILY;UNTIL=99991231").Until);
+    }
+
+    [Theory]
+    [InlineData("FREQ=DAILY;UNTIL=20270110", "FREQ=DAILY;UNTIL=20270110")]
+    [InlineData("FREQ=DAILY;UNTIL=20270110T000000", "FREQ=DAILY;UNTIL=20270110T000000")]
+    [InlineData("FREQ=DAILY;UNTIL=20270110T083000", "FREQ=DAILY;UNTIL=20270110T083000")]
+    public void Until_reads_back_as_written(string text, string written)
+    {
+        var rule = RecurrenceRule.Parse(text);
+        Assert.Equal(written, rule.ToString());
+        Assert.Equal(rule.Until, RecurrenceRule.Parse(rule.ToString()).Until);
+    }
+
+    [Fact]
+    public void A_midnight_until_from_code_is_written_with_its_time()
+    {
+        // An Until made in code at midnight means that instant; written as a date alone it would read back as the whole day.
+        var rule = RecurrenceRule.EveryNDays(1, D(2027, 1, 10));
+        Assert.Equal("FREQ=DAILY;UNTIL=20270110T000000", rule.ToString());
+        Assert.Equal(D(2027, 1, 10), RecurrenceRule.Parse(rule.ToString()).Until);
+        // EndingBefore (the last tick before a date) is that date's eve as a whole day.
+        var before = RecurrenceRule.EveryNDays(1).EndingBefore(D(2027, 1, 10));
+        Assert.Equal("FREQ=DAILY;UNTIL=20270109", before.ToString());
+        Assert.Equal(before.Until, RecurrenceRule.Parse(before.ToString()).Until);
+    }
+
+    [Fact]
+    public void A_disposed_series_set_lets_go_of_the_schedule_and_history()
+    {
+        var (s, h) = NewSchedule();
+        var asked = 0;
+        var keys = new KeysBefore();
+        s.EventKeys = keys;
+        var set = new SeriesSet(s, h, new SeriesSetOptions { OnRecurringEdit = a => { asked++; a.Apply(RecurringEditChoice.ThisOne); } });
+        Assert.Same(set, s.EventKeys);
+        set.AddSeries(new RecurringSeries("daily", "Stand-up", 0, D(2027, 1, 4, 9), TimeSpan.FromMinutes(30), RecurrenceRule.EveryNDays(1)));
+        set.ShowRange(D(2027, 1, 4), D(2027, 1, 11));
+        var held = set.Held;
+        Assert.True(held > 0);
+        var one = s.Events.First(e => !e.IsRemoved && e.SeriesId == "daily");
+        h.Move(one.Id, one.Start.AddHours(1), one.ResourceId);
+        Assert.Equal(1, asked);
+
+        set.Dispose();
+        set.Dispose(); // again: nothing
+        Assert.True(set.IsDisposed);
+        Assert.Same(keys, s.EventKeys); // the holder before it answers again
+        var count = s.Events.Count;
+        Assert.True(set.ShowRange(D(2028, 1, 3), D(2028, 1, 10), 0));
+        Assert.True(set.ContinueShowing(0));
+        Assert.Equal(count, s.Events.Count); // nothing expanded
+        var two = s.Events.Last(e => !e.IsRemoved && e.SeriesId == "daily");
+        h.Move(two.Id, two.Start.AddHours(1), two.ResourceId);
+        Assert.Equal(1, asked); // the history's steps are no longer scanned
+        h.Undo();
+        h.Undo();
+    }
+
+    [Fact]
+    public void A_series_set_disposed_after_another_holder_took_over_leaves_the_keys_alone()
+    {
+        var (s, h) = NewSchedule();
+        var set = new SeriesSet(s, h);
+        var later = new KeysBefore();
+        s.EventKeys = later;
+        set.Dispose();
+        Assert.Same(later, s.EventKeys);
+    }
+
+    private sealed class KeysBefore : IEventKeys
+    {
+        public string? KeyOf(int eventId) => "k" + eventId;
+
+        public string? SourceOf(int eventId) => "before";
+    }
 }

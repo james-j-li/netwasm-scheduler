@@ -7,12 +7,6 @@ namespace Scheduling;
 public static partial class Ics
 {
     /// <summary>
-    /// Writes the schedule's events (those that overlap <paramref name="range"/>, or all) as an iCalendar text: one VEVENT each
-    /// with a UID that stays the same from export to export, DTSTART and DTEND in UTC, SUMMARY, and the resource as LOCATION
-    /// and/or <see cref="ResourceProperty"/> (<see cref="IcsExportOptions.Resource"/>). Text is escaped and lines are folded at
-    /// 75 octets, with CRLF line ends, as RFC 5545 asks.
-    /// </summary>
-    /// <summary>
     /// 0.9.0: one person's calendar file (My schedule's "add to my calendar"): the events of <paramref name="resourceId"/>, theirs
     /// and those they are assigned to, that overlap <paramref name="range"/> (or all), named after them unless
     /// <paramref name="options"/> names it. <paramref name="options"/>' own <see cref="IcsExportOptions.Include"/> filters further.
@@ -41,6 +35,12 @@ public static partial class Ics
         });
     }
 
+    /// <summary>
+    /// Writes the schedule's events (those that overlap <paramref name="range"/>, or all) as an iCalendar text: one VEVENT each
+    /// with a UID that stays the same from export to export, DTSTART and DTEND in UTC, SUMMARY, and the resource as LOCATION
+    /// and/or <see cref="ResourceProperty"/> (<see cref="IcsExportOptions.Resource"/>). Text is escaped and lines are folded at
+    /// 75 octets, with CRLF line ends, as RFC 5545 asks.
+    /// </summary>
     public static string Export(Schedule schedule, IcsRange? range = null, IcsExportOptions? options = null)
     {
         if (schedule is null)
