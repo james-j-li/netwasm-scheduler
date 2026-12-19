@@ -182,7 +182,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   }
 }
 
-// 0.9.5: a first render opened on a time (TimelineViewport.Start, Today) draws its header and body offset by a transform the
+// 0.10.0: a first render opened on a time (TimelineViewport.Start, Today) draws its header and body offset by a transform the
 // stylesheet works out from the box's width. That offset becomes the scroll position here, before anything is reported or
 // painted: the same picture, now scrolled, with no smooth scroll and no frame in between. C# takes the offset off when it
 // hears the scroll (this attribute is gone already, so it changes nothing on the page).

@@ -963,7 +963,7 @@
   .tl-viewport[data-initial]:not(.tl-narrow) .tl-col-head.c0 { padding-right: 30px; }
   .tl-viewport[data-initial]:not(.tl-narrow) .tl-foot-corner { padding: 0 0.4rem; overflow: hidden; white-space: nowrap; }
 }
-/* 0.9.5: a first render opened on a time (TimelineViewport.Start, Today). A page's scroll box is at 0 until scripts run, so the
+/* 0.10.0: a first render opened on a time (TimelineViewport.Start, Today). A page's scroll box is at 0 until scripts run, so the
    time area is drawn offset instead: the time (--tl-open, body px) --tl-open-at of the way across the box's real width (100cqw
    inside it, so a phone's narrower time area opens on the same time), kept within 0 and the scroll's end. timeline.mjs reads the
    offset from the body's transform, takes data-opening away and sets scrollLeft to it in the same frame. */

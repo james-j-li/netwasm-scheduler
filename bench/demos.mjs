@@ -60,7 +60,7 @@ for (const file of (await readdir(demosDir)).filter((f) => f.endsWith('.cs')).so
 const checks = [];
 const check = (ok, what) => { checks.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
 
-// 0.9.5 (initial-viewport): the demo's timeline opens on Monday 08:00 (TimelineViewport.Start). Live, timeline.mjs scrolled
+// 0.10.0 (initial-viewport): the demo's timeline opens on Monday 08:00 (TimelineViewport.Start). Live, timeline.mjs scrolled
 // there as it attached: the time a third of the way across, no data-opening left. Then the page is put back in the state a
 // prerender or a server render leaves before any script (scroll 0, data-opening and the offset's variables; on a phone
 // data-initial too, which narrows the grid): the bars around Monday are in view from the stylesheet alone; and attach's own

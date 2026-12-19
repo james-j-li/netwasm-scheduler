@@ -171,7 +171,7 @@ public sealed class ConflictArgs
 public sealed record TimelineViewport(double Width, double Height)
 {
     /// <summary>
-    /// 0.9.5: the time the first render opens on, <see cref="At"/> of the way across the time area, as
+    /// 0.10.0: the time the first render opens on, <see cref="At"/> of the way across the time area, as
     /// <see cref="TimelineModel.GoTo"/> places it (null: the start of the axis, as before). A page's scroll box starts at 0 before
     /// its scripts run, so the first render offsets the header and the body instead (the stylesheet works the offset out from the
     /// box's real width, so a phone's narrower time area opens on the same time); timeline.mjs turns it into the real scroll
@@ -181,14 +181,14 @@ public sealed record TimelineViewport(double Width, double Height)
     public DateTime? Start { get; init; }
 
     /// <summary>
-    /// 0.9.5: open on now (<see cref="TimelineOptions.Now"/>, else the clock when the model is made), as
+    /// 0.10.0: open on now (<see cref="TimelineOptions.Now"/>, else the clock when the model is made), as
     /// <see cref="TimelineModel.GoToToday"/> places it; that call then does nothing while the view has not moved. A publish-time
     /// prerender's now is when it was made: the browser's first render uses its own, and the offset in the page follows it
     /// before the first frame (a site that rebuilds daily stays on the right day). <see cref="Start"/> wins when both are set.
     /// </summary>
     public bool Today { get; init; }
 
-    /// <summary>0.9.5: how far across the time area <see cref="Start"/> or <see cref="Today"/> opens (0 to 1; a third, as GoTo).</summary>
+    /// <summary>0.10.0: how far across the time area <see cref="Start"/> or <see cref="Today"/> opens (0 to 1; a third, as GoTo).</summary>
     public double At { get; init; } = 1.0 / 3;
 
     /// <summary>A short description (records print every member, which costs download size in WebAssembly).</summary>

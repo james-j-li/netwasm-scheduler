@@ -784,7 +784,7 @@ public sealed partial class TimelineModel
             _firstView = new Signal<bool>(true);
             _window = (first.Width, first.Height);
             var left = 0.0;
-            // 0.9.5: opened on a time (Start, Today): the window around it, and the offset the view draws until timeline.mjs
+            // 0.10.0: opened on a time (Start, Today): the window around it, and the offset the view draws until timeline.mjs
             // scrolls there (the scroll box itself starts at 0 in a page before its scripts run).
             if ((first.Start ?? (first.Today ? Now() : null)) is { } open && (_limits is null || !_limits.RefusesToday(open)))
             {
@@ -1018,7 +1018,7 @@ public sealed partial class TimelineModel
         if (_firstView?.Peek() == true)
         {
             _firstView.Value = false;
-            // 0.9.5: where timeline.mjs scrolled the opening offset to: GoTo and GoToToday leave the view there while it has not moved.
+            // 0.10.0: where timeline.mjs scrolled the opening offset to: GoTo and GoToToday leave the view there while it has not moved.
             _opened = _opening is null ? null : left;
         }
         else if (_opened is { } opened && Math.Abs(left - opened) >= 1)
@@ -1037,13 +1037,13 @@ public sealed partial class TimelineModel
     /// <summary>0.9.3: true while the timeline shows <see cref="TimelineOptions.InitialViewport"/> and no measured viewport.</summary>
     public bool ShowsInitialViewport => _firstView?.Value == true;
 
-    // 0.9.5: TimelineViewport.Start or Today: the opening time's x and how far across the time area it goes (null: none); the
+    // 0.10.0: TimelineViewport.Start or Today: the opening time's x and how far across the time area it goes (null: none); the
     // scroll position timeline.mjs turned it into (null once the view has moved), and whether it was now.
     private readonly (double X, double At)? _opening;
     private double? _opened;
     private readonly bool _openedToday;
 
-    // 0.9.5: the opening offset for the stylesheet while the first render shows (null otherwise): the time's x, how far across,
+    // 0.10.0: the opening offset for the stylesheet while the first render shows (null otherwise): the time's x, how far across,
     // and the body's width (the scroll's end). The stylesheet works the offset out from the scroll box's own width.
     internal string? OpeningStyle => _opening is { } o && ShowsInitialViewport
         ? ";--tl-open:" + TimeText.Num(o.X, 2) + "px;--tl-open-at:" + TimeText.Num(o.At, 4) + ";--tl-open-end:" + Fmt(Width) + "px"
@@ -1103,7 +1103,7 @@ public sealed partial class TimelineModel
     {
         var bodyWidth = Math.Max(0, _viewport.Width - GridWidth.Peek());
         var left = ClampLeft(X(time) - bodyWidth / 3);
-        // 0.9.5: already there (the first render opened on this time, TimelineViewport.Start): nothing to animate.
+        // 0.10.0: already there (the first render opened on this time, TimelineViewport.Start): nothing to animate.
         if (_opened is { } opened && Math.Abs(left - opened) < 2 && Math.Abs(_viewport.Left - opened) < 1)
         {
             return;
@@ -1121,7 +1121,7 @@ public sealed partial class TimelineModel
             return;
         }
 
-        // 0.9.5: opened on now (TimelineViewport.Today) and not moved since: it is there (minutes later, a pixel or two off).
+        // 0.10.0: opened on now (TimelineViewport.Today) and not moved since: it is there (minutes later, a pixel or two off).
         if (!(_openedToday && _opened is { } opened && Math.Abs(_viewport.Left - opened) < 1))
         {
             GoTo(now);

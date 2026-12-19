@@ -127,7 +127,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             // 0.9.3: the first render from TimelineOptions.InitialViewport, before the page has measured the timeline (the
             // stylesheet draws the compact grid's layout on a narrow screen until then).
             Attr("data-initial", () => m.ShowsInitialViewport ? "" : null),
-            // 0.9.5: opened on a time (TimelineViewport.Start, Today): the header and the body are drawn offset to it until
+            // 0.10.0: opened on a time (TimelineViewport.Start, Today): the header and the body are drawn offset to it until
             // timeline.mjs turns the offset into the scroll position (it takes this attribute away as it does).
             Attr("data-opening", () => m.OpeningStyle is null ? null : ""),
             Div(

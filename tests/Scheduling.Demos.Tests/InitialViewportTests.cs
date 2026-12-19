@@ -128,7 +128,7 @@ public class InitialViewportTests
         Assert.Empty(Bars(m)); // drawn on the canvas, once the page runs timeline.mjs
         Assert.NotEmpty(m.OverviewRects());
     }
-    // ---- 0.9.5: opened on a time (TimelineViewport.Start, Today) ----
+    // ---- 0.10.0: opened on a time (TimelineViewport.Start, Today) ----
 
     [Theory]
     [InlineData(1280, 800)]

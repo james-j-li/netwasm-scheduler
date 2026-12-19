@@ -65,7 +65,7 @@ browser's first render reads it back instead of calling the API, so the first re
 keeps every node.
 
 For the timeline's HTML to have bars, give it `TimelineOptions.InitialViewport` (0.9.3) and, to open where the user
-will look, `Start` (0.9.5, Part 1 of this release): `new TimelineViewport(1280, 640) { Start = today.AddHours(8) }`.
+will look, `Start` (also new in 0.10.0): `new TimelineViewport(1280, 640) { Start = today.AddHours(8) }`.
 The server's "today" is the server's clock: pass the date the page's own `GoTo` uses (from the request, or the
 transferred data) so that the browser's first render computes the same window.
 
