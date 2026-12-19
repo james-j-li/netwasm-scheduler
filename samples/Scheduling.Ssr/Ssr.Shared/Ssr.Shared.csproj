@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The app: its root component, the schedule page and the data contract, shared by Ssr.Client (net10.0-netwasm, the
+       browser) and Ssr.Server (net10.0, ASP.NET Core, which renders it per request). It references the timeline and the
+       calendar, and gets their net10.0 build (docs/server-rendering.md); the client gets their browser build. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Ssr</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi" />
+    <ProjectReference Include="../../../src/Scheduling.Engine/Scheduling.Engine.csproj" />
+    <ProjectReference Include="../../../src/Scheduling.Timeline/Scheduling.Timeline.csproj" />
+    <ProjectReference Include="../../../src/Scheduling.Calendar/Scheduling.Calendar.csproj" />
+  </ItemGroup>
+</Project>

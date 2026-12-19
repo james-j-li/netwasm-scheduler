@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <base href="/" />
+  <title>NetWasmScheduler - server rendering sample</title>
+  <!-- nwui:assets -->
+  <!-- /nwui:assets -->
+  <style>
+    body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #fff; color: #111; }
+    .ssr-app { max-width: 1280px; margin: 0 auto; padding: 12px; box-sizing: border-box; }
+    h1 { font-size: 1.2rem; margin: 0 0 8px; }
+    h2 { font-size: 1rem; margin: 16px 0 8px; }
+    .ssr-timeline { height: 420px; display: flex; flex-direction: column; border: 1px solid #ddd; }
+    .ssr-calendar { height: 560px; display: flex; flex-direction: column; border: 1px solid #ddd; }
+  </style>
+  <!-- nwui:preload -->
+  <!-- /nwui:preload -->
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>
