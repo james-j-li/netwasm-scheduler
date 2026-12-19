@@ -1403,22 +1403,34 @@ const dimmedAtNow = await page.evaluate(() => ({ faint: document.querySelectorAl
 // 0.9.3: and independent of the day, the hour and the data's size: nothing selected before the band (a finished event
 // selected earlier and on screen made the band look as if it had picked a finished one, and on a Saturday at 13:30, with
 // 100,050 events, it found nothing else: the weekend right of the now line has no work), and the view moved on, a
-// screen at a time, until an unfinished bar is inside the band's rectangle.
+// screen at a time, until an unfinished bar is inside the band's rectangle. The band starts on empty space near the top left
+// (Shift on a bar selects along its row instead: that picked a finished bar at 1,000 resources once the view had moved).
 await page.focus('.tl-viewport');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(150);
 const bandPane = (await gridWidths()).pane;
+let bandStart = null;
 for (let i = 0; i < 40; i++) {
-  const inside = await page.evaluate((pane) => {
+  bandStart = await page.evaluate((pane) => {
     const vp = document.querySelector('.tl-viewport');
     const r = vp.getBoundingClientRect();
-    const box = { left: r.left + pane + 4, top: r.top + 60, right: r.right - 20, bottom: r.bottom - 20 };
-    return [...vp.querySelectorAll('.tl-body .bar:not(.filtered)')].some((b) => {
+    // The first point near the top left, a few pixels apart, with no bar under it.
+    let start = null;
+    for (let y = r.top + 60; y < r.top + 200 && !start; y += 6) {
+      for (let x = r.left + pane + 4; x < r.left + pane + 400 && !start; x += 6) {
+        const el = document.elementFromPoint(x, y);
+        if (el?.closest('.tl-body') && !el.closest('.bar')) start = { x, y };
+      }
+    }
+    if (!start) return null;
+    const box = { left: start.x, top: start.y, right: r.right - 20, bottom: r.bottom - 20 };
+    const inside = [...vp.querySelectorAll('.tl-body .bar:not(.filtered)')].some((b) => {
       const q = b.getBoundingClientRect();
       return q.left >= box.left && q.right <= box.right && q.top >= box.top && q.bottom <= box.bottom;
     });
+    return inside ? start : null;
   }, bandPane);
-  if (inside) break;
+  if (bandStart) break;
   await page.evaluate(() => { const vp = document.querySelector('.tl-viewport'); vp.scrollLeft += vp.clientWidth / 2; });
   await page.waitForTimeout(250);
 }
@@ -1426,15 +1438,15 @@ const gridDimmed = { ...dimmedAtNow, selected: await page.evaluate(() => documen
 
 const gridVp = await page.locator(".tl-viewport").boundingBox();
 await page.keyboard.down('Shift');
-await page.mouse.move(gridVp.x + w1.pane + 4, gridVp.y + 60);
+await page.mouse.move(bandStart?.x ?? gridVp.x + w1.pane + 4, bandStart?.y ?? gridVp.y + 60);
 await page.mouse.down();
 await page.mouse.move(gridVp.x + gridVp.width - 20, gridVp.y + gridVp.height - 20, { steps: 8 });
 await page.mouse.up();
 await page.keyboard.up('Shift');
 await page.waitForTimeout(250);
 const gridBand = await page.evaluate(() => ({ selected: document.querySelectorAll('.bar.selected').length, faintSelected: document.querySelectorAll('.bar.selected.filtered').length }));
-check(gridDimmed.faint > 0 && gridDimmed.opacity === '0.25' && gridDimmed.selected === 0 && gridBand.selected > 0 && gridBand.faintSelected === 0,
-  `Dim draws ${gridDimmed.faint} finished events at 25%, and the rubber band picks ${gridBand.selected} others but none of them (${gridDimmed.selected} selected before)`);
+check(gridDimmed.faint > 0 && gridDimmed.opacity === '0.25' && gridDimmed.selected === 0 && !!bandStart && gridBand.selected > 0 && gridBand.faintSelected === 0,
+  `Dim draws ${gridDimmed.faint} finished events at 25%, and the rubber band picks ${gridBand.selected} others but none of them (${gridDimmed.selected} selected before, ${gridBand.faintSelected} finished picked)`);
 await page.keyboard.press('Escape');
 await page.click('#view-menu');
 await page.click('[data-finished=Hide]');
