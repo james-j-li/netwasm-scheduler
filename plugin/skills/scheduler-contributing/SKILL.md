@@ -129,6 +129,9 @@ parser where integers do) before raising a budget, and raise it only to the meas
   and undo of random edits back to the exact original. Add the new edit to those randomized tests
   rather than only writing an example test.
 - Times are local wall-clock times; do not add time-zone conversion inside the engine.
+- Window queries (`EventsInWindow`, `LoadOf`, `LoadSeries`) search a row by start from the window's start less the longest
+  span outside the row's few far longer events (`Resource.Apart`, read first). `SortResource` is the one place both are
+  set (0.9.4): a new path that changes a row's events must end in it. `WindowQueryTests` compare them with a full scan.
 
 ## Timeline rules (from the benchmark's findings)
 
@@ -202,7 +205,9 @@ parser where integers do) before raising a budget, and raise it only to the meas
   clamps the scroll to `data-valid`. Never compute `origin + x / pph` directly, in C# or JS.
 - An edit and the host's fix for it are one undo step: `EditHistory.JoinLast(2, label)` after checking
   `History.Recorded` rose (it keeps counting at the undo limit, where `UndoCount` does not).
-- Size: no format strings (`ToString("0.##")`, `{x:N0}`, `"yyyy-MM-dd"`), no `double.Parse`, no
+- Size: no string interpolation with a number in it, no `string.Create` with a culture, no `ToString(CultureInfo)` and no
+  `string.Join` over numbers (each brings the formatting handler and culture lookups: 0.9.4 took 11.7 KB out); concatenate
+  with `TimeText.Int`. No format strings (`ToString("0.##")`, `{x:N0}`, `"yyyy-MM-dd"`), no `double.Parse`, no
   `DateTime.Now` (`TimelineModel.LocalNow`), no `Math.Clamp` on doubles, no `Math.Round(x, digits)` (about
   13 KB), no `Array.Sort` with a lambda in a hot path (write an insertion sort): each brings tens of KB of
   BCL code into the download. Use `TimeText`. Check the size with
@@ -211,7 +216,9 @@ parser where integers do) before raising a budget, and raise it only to the meas
   progress, label room, `BarContent`, marks (`Bar.Marks`, 0.6: pin, constraint, deadline) and the shape
   (`Bar.Shape`: parts, buffers, units; its style strings are made in the model) are equal;
   a mark's place is a percentage of the bar so that a zoom does not rebuild it; build the key only for a changed bar. Anything new
-  a bar shows must be compared there and be in its key.
+  a bar shows must be compared there and be in its key. 0.9.4: the classes and the shape are taken from the kept bar while
+  their inputs are equal (`Bar.Look`, a bit for each class; the rules' and `BarContent`'s classes; buffers, parts, units): a new
+  class needs its bit there, or a kept bar keeps its old classes.
 - Animations that replay when an element is rebuilt (`.bar.selected.primary`) must not apply to
   groups of hundreds.
 - The viewport has `overflow-anchor: none`: the timeline sets its own scroll.
@@ -247,7 +254,7 @@ Publishing packages (the owner's decision); dragging constraint and
 deadline marks (the Weeks canvas draws only a dot, a start edge and an end edge for them); levelling a backward
 project; ranges drawn by the user and ranges
 the engine schedules around; group roll-ups (a summary bar and a histogram per group); the critical
-path and the selection on the minimap; size (986 KB after 0.9.1, 1,009,987 bytes against 992 KB, 124 bytes over 0.9.0 for the count words' plural forms; the gallery 4,491,512 bytes against 4,430 KB with 121 demos, the slicing iterators about 78 KB of the 119 KB added; 986 KB after 0.9.0, 1,009,863 bytes against 992 KB, unchanged: the assistant and My schedule are separate assemblies; the gallery 4,369,483 bytes against 4,310 KB with 120 demos; 986 KB after 0.8.0 part 2, 1,009,863 bytes against 992 KB, the gallery 3,336,896 bytes against 3,292 KB; 986 KB after 0.7.0 part 3, 1,009,831 bytes; the gallery 2,722,090 bytes against 2,680 KB; 997 KB after 0.7.0 part 2 (1,021,609 bytes, budget 1,021,952: the data
+path and the selection on the minimap; size (918 KB after 0.9.4, 939,849 bytes against 927 KB: the English words as UTF-8, no interpolation handler, a calendar's zone code reached through `TimeZoneRules`; 986 KB after 0.9.1, 1,009,987 bytes against 992 KB, 124 bytes over 0.9.0 for the count words' plural forms; the gallery 4,491,512 bytes against 4,430 KB with 121 demos, the slicing iterators about 78 KB of the 119 KB added; 986 KB after 0.9.0, 1,009,863 bytes against 992 KB, unchanged: the assistant and My schedule are separate assemblies; the gallery 4,369,483 bytes against 4,310 KB with 120 demos; 986 KB after 0.8.0 part 2, 1,009,863 bytes against 992 KB, the gallery 3,336,896 bytes against 3,292 KB; 986 KB after 0.7.0 part 3, 1,009,831 bytes; the gallery 2,722,090 bytes against 2,680 KB; 997 KB after 0.7.0 part 2 (1,021,609 bytes, budget 1,021,952: the data
 assemblies are separate and the timeline keeps only tiny hooks for them); the gallery is 2,098 KB after 0.7.0 part 2,
 budget 2,117 KB; 991 KB in 0.6.1, 978 KB in 0.6.0, 889 KB in 0.5.0; the feature demos are a
 separate app, `src/Scheduling.Gallery`, 1,715 KB, with its own budget in `bench/demos.mjs` (1,727 KB; raise a budget
