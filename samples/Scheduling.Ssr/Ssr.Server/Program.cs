@@ -8,8 +8,8 @@ builder.Services.AddResponseCompression(o =>
     o.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["text/javascript", "application/wasm"]);
 });
 
-// One store for the process, sized by --events (1,000 by default); each render resolves it from the request's scope.
-var events = builder.Configuration.GetValue("events", 1000);
+// One store for the process, sized by --events (20,000 by default: a bar or more a week for each person); each render resolves it from the request's scope.
+var events = builder.Configuration.GetValue("events", 20000);
 builder.Services.AddSingleton(new TeamStore(events, DateTime.Today));
 builder.Services.AddSingleton<ITeamSource>(s => s.GetRequiredService<TeamStore>());
 builder.Services.AddNetWasmUI();

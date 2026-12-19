@@ -92,6 +92,20 @@ jobs:
         run: |
           set -o pipefail
           FRAMES=warn node bench/assistant.mjs artifacts/gallery 2>&1 | sed -u -e "s|^FAIL |::error title=assistant.mjs::FAIL |" -e "s|^WARN |::warning title=assistant.mjs::|"
+      # 0.10.0: the timeline and the calendar rendered per request on ASP.NET Core and hydrated (samples/Scheduling.Ssr,
+      # docs/server-rendering.md): the HTML has that request's people, bars and calendar events and opens on today
+      # (desktop and phone, no JavaScript); hydration replaces no node and keeps the server's elements; attach moves no
+      # bar; a drag works after start; 40 concurrent requests for three teams do not mix.
+      - name: Server rendering sample
+        shell: bash
+        run: |
+          set -o pipefail
+          dotnet build samples/Scheduling.Ssr/Ssr.Server -c Release
+          cd samples/Scheduling.Ssr/Ssr.Server/bin/Release/net10.0
+          ASPNETCORE_ENVIRONMENT=Production dotnet Ssr.Server.dll --urls http://127.0.0.1:5190 > "$RUNNER_TEMP/ssr.log" 2>&1 &
+          cd "$GITHUB_WORKSPACE"
+          for i in $(seq 1 60); do curl -sf -o /dev/null "http://127.0.0.1:5190/api/team?team=1" && break; sleep 1; done
+          node samples/Scheduling.Ssr/smoke.mjs http://127.0.0.1:5190 2>&1 | sed -u "s|^FAIL |::error title=ssr smoke::FAIL |"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

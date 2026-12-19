@@ -22,5 +22,5 @@ node bench/firstpaint.mjs http://127.0.0.1:5190                  # first paint, 
 store for that request and written into the page, so the browser's first render reads it back, builds the same schedule
 and hydrates the server's HTML without a request. `/csr?team=N` is the same app with the server sending only the shell:
 the browser loads the data from `/api/team` and renders it, as a client-only app does. The store holds `--events`
-bookings in all (1,000 by default), people in teams of ten, over a year around today; a page shows one team's bookings
+bookings in all (20,000 by default), shared by 100 people in ten teams, over a year around today; a page shows one team's bookings
 from four weeks before today to six weeks after.
