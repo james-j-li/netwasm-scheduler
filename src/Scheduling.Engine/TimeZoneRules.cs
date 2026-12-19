@@ -55,6 +55,12 @@ public abstract class TimeZoneRules
     /// <summary>Whether this zone's clocks never show <paramref name="local"/> (the skipped hour of a spring day).</summary>
     public bool IsSkipped(DateTime local) => ToLocal(ToUtc(local)) != local;
 
+    // 0.9.4: a calendar's arithmetic in this zone (WorkCalendar.Zoned), reached through virtuals: a call on a type that is
+    // never made has no target, so an app that makes no zone carries none of that code.
+    internal virtual DateTime Work(WorkCalendar calendar, DateTime t, TimeSpan work, int op) => calendar.Zoned(this, t, work, op);
+
+    internal virtual TimeSpan Between(WorkCalendar calendar, DateTime from, DateTime to) => calendar.ZonedWorkBetween(this, from, to);
+
     /// <summary>How long a calendar day (<paramref name="date"/>, its time of day ignored) lasts here: 24 hours, or 23 or 25 on a daylight saving day.</summary>
     public TimeSpan DayLength(DateTime date) => ToUtc(date.Date.AddDays(1)) - ToUtc(date.Date);
 
