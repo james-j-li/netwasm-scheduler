@@ -18,8 +18,9 @@
   <Folder Name="/samples/">
     <Project Path="samples/Scheduling.Server/Scheduling.Server.csproj" />
     <Project Path="samples/Scheduling.Ssr/Ssr.Shared/Ssr.Shared.csproj" />
-    <Project Path="samples/Scheduling.Ssr/Ssr.Client/Ssr.Client.csproj" />
-    <Project Path="samples/Scheduling.Ssr/Ssr.Server/Ssr.Server.csproj" />
+    <!-- Ssr.Client and Ssr.Server are not listed: the server builds its client itself (NetWasmUIClientProject), so a
+         solution build would build the client twice at once and the two race on its site map (NWSDK094). CI builds
+         the sample on its own: dotnet build samples/Scheduling.Ssr/Ssr.Server. -->
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Scheduling.Engine.Tests/Scheduling.Engine.Tests.csproj" />
