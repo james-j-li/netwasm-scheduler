@@ -187,9 +187,23 @@ const watch = (page) => {
   await frame(page);
   const day0 = await page.evaluate(() => document.querySelector('#bench-out').textContent.split(' · ')[1]);
   const strip = await mid('.my-strip');
+  // A finger that takes over 900 ms is not a swipe to the page (myschedule.mjs), and on a busy runner the twelve calls of
+  // one synthetic swipe can take that long (once in CI: eleven of the twelve counted). So a swipe this script was slow
+  // with, and that the page did not take, is made again; a fast one that moves nothing still fails the count below.
+  const shownDay = () => page.evaluate(() => document.querySelector('#bench-out').textContent.split(' · ')[1]);
+  const weekSwipe = async (x, dx) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const before = await shownDay();
+      const t = Date.now();
+      await swipe(x, strip.y, dx, 0, 8);
+      const took = Date.now() - t;
+      for (let f = 0; f < 3; f++) await frame(page);
+      if (took < 600 || (await shownDay()) !== before) return;
+    }
+  };
   const swipeTimes = await record(page, async () => {
-    for (let i = 0; i < 8; i++) { await swipe(strip.x + 120, strip.y, -240, 0, 8); await page.waitForTimeout(100); }
-    for (let i = 0; i < 4; i++) { await swipe(strip.x - 120, strip.y, 240, 0, 8); await page.waitForTimeout(100); }
+    for (let i = 0; i < 8; i++) { await weekSwipe(strip.x + 120, -240); await page.waitForTimeout(100); }
+    for (let i = 0; i < 4; i++) { await weekSwipe(strip.x - 120, 240); await page.waitForTimeout(100); }
     for (let i = 0; i < 20; i++) await frame(page);
   });
   const day1 = await page.evaluate(() => document.querySelector('#bench-out').textContent.split(' · ')[1]);
