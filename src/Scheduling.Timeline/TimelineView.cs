@@ -1,6 +1,8 @@
 using System.Globalization;
 using NetWasm.UI;
+#if NETWASM
 using NetWasm.UI.Browser;
+#endif
 using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
 
@@ -23,10 +25,18 @@ public sealed class TimelineView(TimelineModel model) : Component
     /// </summary>
     public static bool HasPage => s_hasPage ??= TimelineJs.PageAvailable();
 
+#if NETWASM
     private static int s_instances;
 
     // Element ids for aria-activedescendant, unique per timeline on the page.
     private readonly string _ids = "tl" + TimeText.Int(Interlocked.Increment(ref s_instances));
+#else
+    // 0.10.0: one count per server render (see TimelineModel.InstanceKey).
+    private static readonly RenderLocal<int[]> s_instances = new(() => new int[1]);
+
+    // Element ids for aria-activedescendant, unique per timeline on the page.
+    private readonly string _ids = "tl" + TimeText.Int(++s_instances.Value[0]);
+#endif
 
     protected override Node Build()
     {
@@ -96,7 +106,7 @@ public sealed class TimelineView(TimelineModel model) : Component
         var viewport = Div(
             Class(() => ViewportClasses(m)),
             // The row and bar sizes, for the stylesheet: set from the density, not to be overridden.
-            Style(() => "--tl-row-height:" + Px(m, d => d.Row) + "px;--tl-bar-height:" + Px(m, d => d.Bar) + "px;--tl-group-height:" + Px(m, d => (int)Math.Round(28.0 * d.Row / TimelineModel.RowHeight)) + "px" + GridStyle(m)),
+            Style(() => "--tl-row-height:" + Px(m, d => d.Row) + "px;--tl-bar-height:" + Px(m, d => d.Bar) + "px;--tl-group-height:" + Px(m, d => (int)Math.Round(28.0 * d.Row / TimelineModel.RowHeight)) + "px" + GridStyle(m) + m.OpeningStyle),
             Attr("tabindex", "0"),
             Attr("role", "application"),
             Attr("aria-roledescription", () => m.Word(TimelineText.RoleDescription)),
@@ -117,6 +127,9 @@ public sealed class TimelineView(TimelineModel model) : Component
             // 0.9.3: the first render from TimelineOptions.InitialViewport, before the page has measured the timeline (the
             // stylesheet draws the compact grid's layout on a narrow screen until then).
             Attr("data-initial", () => m.ShowsInitialViewport ? "" : null),
+            // 0.10.0: opened on a time (TimelineViewport.Start, Today): the header and the body are drawn offset to it until
+            // timeline.mjs turns the offset into the scroll position (it takes this attribute away as it does).
+            Attr("data-opening", () => m.OpeningStyle is null ? null : ""),
             Div(
                 Class("tl-canvas"),
                 Style(() => "width:" + TimelineModel.Fmt(m.GridWidth.Value + m.Width) + "px"),
@@ -161,6 +174,7 @@ public sealed class TimelineView(TimelineModel model) : Component
                         Div(Class("tl-foot-corner"), Attr("aria-hidden", "true"), Text(() => m.Word(TimelineText.Overview))),
                         minimapHost))));
 
+#if NETWASM
         OnMount(() =>
         {
             if (!HasPage)
@@ -183,6 +197,7 @@ public sealed class TimelineView(TimelineModel model) : Component
             m.QueueAfterMount();
             TimelineJs.Mark("sched:mounted");
         });
+#endif
         // The canvas gets the window's bars whenever they change (in Weeks zoom; otherwise none, which
         // hides it). Before the canvas exists, timeline.mjs keeps them for when it does.
         _ = new Effect(() => TimelineJs.OverviewSet(m.JsKey, m.OverviewRects()));

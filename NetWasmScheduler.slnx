@@ -17,6 +17,9 @@
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Scheduling.Server/Scheduling.Server.csproj" />
+    <Project Path="samples/Scheduling.Ssr/Ssr.Shared/Ssr.Shared.csproj" />
+    <Project Path="samples/Scheduling.Ssr/Ssr.Client/Ssr.Client.csproj" />
+    <Project Path="samples/Scheduling.Ssr/Ssr.Server/Ssr.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Scheduling.Engine.Tests/Scheduling.Engine.Tests.csproj" />

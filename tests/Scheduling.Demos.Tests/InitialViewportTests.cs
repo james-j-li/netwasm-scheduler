@@ -128,4 +128,103 @@ public class InitialViewportTests
         Assert.Empty(Bars(m)); // drawn on the canvas, once the page runs timeline.mjs
         Assert.NotEmpty(m.OverviewRects());
     }
+    // ---- 0.10.0: opened on a time (TimelineViewport.Start, Today) ----
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(360, 740)]
+    public void Opened_on_a_time_the_first_render_is_the_window_a_report_there_would_give(double width, double height)
+    {
+        var day = Monday.AddDays(20);
+        var m = Model(new TimelineViewport(width, height) { Start = day });
+        Assert.True(m.ShowsInitialViewport);
+        Assert.NotNull(m.OpeningStyle);
+        Assert.Contains("--tl-open:" + TimeText.Num(m.X(day), 2) + "px", m.OpeningStyle, StringComparison.Ordinal);
+
+        // A report scrolled to where GoTo puts that day gives the same rows, bars and ticks.
+        var measured = Model(null);
+        measured.OnScroll(0, 0, width, height);
+        measured.GoTo(day);
+        var left = TimelineJs.LastScrollTo;
+        Assert.True(left > 0);
+        measured.OnScroll(left, 0, width, height);
+        Assert.Equal(measured.Rendered.Peek(), m.Rendered.Peek());
+        Assert.Equal(Shape(measured), Shape(m));
+        Assert.Contains(Bars(m), b => b.X <= m.X(day) + 200 && b.X + b.Width >= m.X(day) - 200);
+    }
+
+    [Fact]
+    public void The_host_go_to_after_mount_is_a_no_op_once_the_page_has_scrolled_there()
+    {
+        var day = Monday.AddDays(20);
+        var m = Model(new TimelineViewport(1280, 800) { Start = day });
+        var measured = Model(null);
+        measured.OnScroll(0, 0, 1280, 800);
+        measured.GoTo(day);
+        var left = TimelineJs.LastScrollTo;
+
+        // timeline.mjs turned the offset into this scroll position and reported it.
+        m.OnScroll(left, 0, 1280, 800);
+        Assert.Null(m.OpeningStyle);
+        var before = TimelineJs.ScrollTos;
+        m.GoTo(day);
+        Assert.Equal(before, TimelineJs.ScrollTos);
+
+        // Somewhere else, it scrolls as ever.
+        m.GoTo(day.AddDays(7));
+        Assert.Equal(before + 1, TimelineJs.ScrollTos);
+
+        // Once the view has moved, a GoTo back to the opening time scrolls too.
+        m.OnScroll(left + 300, 0, 1280, 800);
+        m.GoTo(day);
+        Assert.Equal(before + 2, TimelineJs.ScrollTos);
+    }
+
+    [Fact]
+    public void On_a_phone_the_go_to_after_mount_is_a_no_op_though_the_stylesheet_grid_aimed_a_few_pixels_off()
+    {
+        var day = Monday.AddDays(20);
+        var m = Model(new TimelineViewport(1280, 800) { Start = day });
+        var measured = Model(null);
+        measured.OnScroll(0, 0, 360, 740);
+        measured.GoTo(day);
+        // The stylesheet's grid (34vw) is not the measured compact grid: timeline.mjs scrolled a few pixels from GoTo's aim.
+        var left = TimelineJs.LastScrollTo + 4;
+        m.OnScroll(left, 0, 360, 740);
+        var before = TimelineJs.ScrollTos;
+        m.GoTo(day);
+        Assert.Equal(before, TimelineJs.ScrollTos);
+    }
+
+    [Fact]
+    public void Opened_on_today_go_to_today_does_nothing_until_the_view_moves()
+    {
+        var m = Model(new TimelineViewport(1280, 800) { Today = true });
+        Assert.NotNull(m.OpeningStyle);
+        Assert.Contains("--tl-open:" + TimeText.Num(m.X(Now), 2) + "px", m.OpeningStyle, StringComparison.Ordinal);
+        var measured = Model(null);
+        measured.OnScroll(0, 0, 1280, 800);
+        measured.GoToToday();
+        var left = TimelineJs.LastScrollTo;
+
+        m.OnScroll(left, 0, 1280, 800);
+        var before = TimelineJs.ScrollTos;
+        m.GoToToday();
+        Assert.Equal(before, TimelineJs.ScrollTos);
+        Assert.NotEqual("", m.LastAction.Peek()); // still says where it is
+
+        m.OnScroll(left + 500, 0, 1280, 800);
+        m.GoToToday();
+        Assert.Equal(before + 1, TimelineJs.ScrollTos);
+    }
+
+    [Fact]
+    public void Without_a_time_nothing_is_offset_as_before()
+    {
+        var m = Model(new TimelineViewport(1280, 800));
+        Assert.Null(m.OpeningStyle);
+        Assert.Equal(0, m.Rendered.Peek().X0);
+        var start = Model(new TimelineViewport(1280, 800) { Start = Monday.AddHours(-30) });
+        Assert.Equal(m.Rendered.Peek(), start.Rendered.Peek()); // before the axis's start: clamped to 0
+    }
 }

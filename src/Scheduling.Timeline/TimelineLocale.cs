@@ -312,6 +312,22 @@ public sealed class TimelineLocale
     // A short list, looked through (no dictionary or case-blind comparer in the download).
     private static readonly List<TimelineLocale> Registered = new();
 
+#if NETWASM
+    private static List<TimelineLocale> Locales => Registered;
+#else
+    // 0.10.0: a copy taken under the lock, on a server (see Register).
+    private static List<TimelineLocale> Locales
+    {
+        get
+        {
+            lock (Registered)
+            {
+                return new List<TimelineLocale>(Registered);
+            }
+        }
+    }
+#endif
+
     /// <summary>The language tag: "en", "de", "zh-Hans".</summary>
     public string Name { get; init; } = "en";
 
@@ -690,6 +706,15 @@ public sealed class TimelineLocale
     /// <summary>Adds or replaces a locale under its <see cref="Name"/> (a host's own, or an override of one shipped).</summary>
     public static void Register(TimelineLocale locale)
     {
+#if !NETWASM
+        // 0.10.0: on a server, requests may register and look up at once (the browser has one thread).
+        lock (Registered)
+#endif
+        Add(locale);
+    }
+
+    private static void Add(TimelineLocale locale)
+    {
         for (var i = 0; i < Registered.Count; i++)
         {
             if (string.Equals(Registered[i].Name, locale.Name, StringComparison.Ordinal))
@@ -705,7 +730,7 @@ public sealed class TimelineLocale
     /// <summary>A registered locale by its exact name ("de", "zh-Hans"), or English for "en"; null if none.</summary>
     public static TimelineLocale? Find(string name)
     {
-        foreach (var l in Registered)
+        foreach (var l in Locales)
         {
             if (string.Equals(l.Name, name, StringComparison.Ordinal))
             {
@@ -722,7 +747,7 @@ public sealed class TimelineLocale
         get
         {
             var list = new List<TimelineLocale> { English };
-            foreach (var l in Registered)
+            foreach (var l in Locales)
             {
                 if (l.Name != "en")
                 {

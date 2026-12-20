@@ -1,0 +1,24 @@
+<Project Sdk="NetWasm.Sdk">
+  <!-- The browser half: starts the app, which hydrates the page the server rendered (#app has data-nwui-hydrate) and then
+       runs as a client app. It references the timeline and the calendar itself, so its download has their browser build
+       (timeline.mjs, calendar.mjs, the stylesheets). Ssr.Server publishes and serves it. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <RootNamespace>Ssr.Client</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="../Ssr.Shared/Ssr.Shared.csproj" />
+    <ProjectReference Include="../../../src/Scheduling.Timeline/Scheduling.Timeline.csproj" />
+    <ProjectReference Include="../../../src/Scheduling.Calendar/Scheduling.Calendar.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="wwwroot/**" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

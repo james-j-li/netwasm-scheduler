@@ -166,6 +166,7 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
   if (!hasPage) return; // no page (prerender, server render)
   keepState();
   timelines.get(viewport)?.unwatch?.();
+  opened(viewport, body);
   const t = { args: [viewport, body, onScroll, onDrop, onSelect, onCommand], fx: null, overview: null, mini: null, aux: null, lastTop: viewport.scrollTop, unwatch: null };
   timelines.set(viewport, t);
   attachCore(viewport, body, onScroll, onDrop, onSelect, onCommand);
@@ -179,6 +180,18 @@ export function attach(viewport, body, onScroll, onDrop, onSelect, onCommand) {
       }, { capture: true, passive: true });
     }
   }
+}
+
+// 0.10.0: a first render opened on a time (TimelineViewport.Start, Today) draws its header and body offset by a transform the
+// stylesheet works out from the box's width. That offset becomes the scroll position here, before anything is reported or
+// painted: the same picture, now scrolled, with no smooth scroll and no frame in between. C# takes the offset off when it
+// hears the scroll (this attribute is gone already, so it changes nothing on the page).
+function opened(viewport, body) {
+  if (!viewport.hasAttribute("data-opening")) return;
+  const m = getComputedStyle(body).transform;
+  const left = m && m !== "none" ? -new DOMMatrixReadOnly(m).m41 : 0;
+  viewport.removeAttribute("data-opening");
+  viewport.scrollLeft = left;
 }
 
 // Scheduling.Sources attaches the timeline it is about to change (a drop, a transfer), so what C# then calls lands there.

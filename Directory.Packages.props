@@ -4,6 +4,9 @@
     <PackageVersion Include="NwUi.Browser" Version="[0.22.0, 0.23.0)" />
     <!-- The portable build, for the demos' in-memory tests (tests/Scheduling.Demos.Tests). -->
     <PackageVersion Include="NwUi" Version="[0.22.0, 0.23.0)" />
+    <!-- 0.10.0: server rendering (samples/Scheduling.Ssr): MapNetWasmUI on ASP.NET Core, with NwUi.Server. -->
+    <PackageVersion Include="NwUi.AspNetCore" Version="[0.22.0, 0.23.0)" />
+    <PackageVersion Include="NwUi.Server" Version="[0.22.0, 0.23.0)" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.11" />

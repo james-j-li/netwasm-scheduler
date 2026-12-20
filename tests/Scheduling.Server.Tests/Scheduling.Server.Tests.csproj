@@ -9,9 +9,12 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
+    <!-- 0.10.0: the timeline and the calendar rendered by NwUi.Server, as samples/Scheduling.Ssr's server does. -->
+    <PackageReference Include="NwUi.Server" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../samples/Scheduling.Server/Scheduling.Server.csproj" />
+    <ProjectReference Include="../../samples/Scheduling.Ssr/Ssr.Shared/Ssr.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

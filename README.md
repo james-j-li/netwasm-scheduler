@@ -401,9 +401,30 @@ With no page, the scripts' exports do nothing and the views attach nothing (`Tim
 attaches them when the app starts there and hydrates. Hosts with their own `OnMount` code that takes DOM handles can check
 `TimelineView.HasPage` too.
 
-A **per-request render on a .NET server is not possible today**: `Scheduling.Timeline` and `Scheduling.Calendar` target
-`net10.0-netwasm` only, so an ASP.NET app cannot reference them. The engine (netstandard2.1) runs on a server
-(`samples/Scheduling.Server`); the views do not.
+**0.10.0: per request on a .NET server.** `NetWasmScheduler.Timeline`, `.Calendar` and `.Locales` now carry two builds of
+the same assembly: `net10.0-netwasm` (the browser's, unchanged: the performance demo's download is byte-identical) and
+`net10.0`, which an ASP.NET Core app loads to render the views per request with NwUi.Server (`MapNetWasmUI<AppRoot>()`);
+the browser app then hydrates the page. A browser-only app changes nothing. The design, what a host does and which
+assemblies stay browser-only (Sources, Export, Assistant, My schedule, TimeZones) are in
+[docs/server-rendering.md](docs/server-rendering.md); [samples/Scheduling.Ssr](samples/Scheduling.Ssr) renders a timeline
+and a week calendar of the request's team from the server's store, and its smoke check runs in CI. Measured on the
+4-core container (`bench/results/2026-12-19-ssr-0.10.0.md`; another build was running beside them, so read the
+concurrent figures as upper bounds):
+
+| | 1,000 bookings in the store (about 20 on a page) | 100,000 (about 2,050 on a page) |
+|---|---:|---:|
+| Server render, p50 / p95, one at a time | 6.0 / 9.4 ms | 34.7 / 46.2 ms |
+| Server render, p50 / p95, 10 at once | 28.3 / 32.8 ms | 122.0 / 133.0 ms |
+
+| 4G (9 Mbps, 85 ms), median of 5 | server-rendered | the same app, client only |
+|---|---:|---:|
+| Desktop: first paint; schedule on screen; interactive | 292; **268**; 1,324 ms | 1,280; 1,427; 1,427 ms |
+| Phone (412 px, CPU slowed 4x): first paint; schedule on screen; interactive | 364; **329**; 1,600 ms | 1,420; 1,769; 1,769 ms |
+| HTML on the wire (store of 20,000, about 410 bookings) | 36 KB | 1 KB |
+
+The schedule is on screen about 1.1 s sooner on 4G, opened on today, and the page is interactive a little sooner too
+(the client-only page still has to ask the API after it starts). The render's cost follows the bookings on the page, not
+the size of the store.
 
 **0.9.3: `TimelineOptions.InitialViewport`.** Without it, a timeline renders no rows and no bars until `timeline.mjs` has
 measured its scroll box, so a prerendered page has the timeline's frame and header but an empty schedule, and the first
@@ -430,8 +451,17 @@ rebuilt, with another size only what differs. Null (the default) keeps the old b
   the time it was made.
 - **Weeks zoom** (under 6 px an hour) draws its bars on a canvas, so the first HTML has the rows and the header there, and
   the bars come with the scripts.
-- **A scroll on mount** (a `GoTo(today)` right after mount) works from the initial size: it aims as it would with that
-  size measured, and the prerendered bars stay until the scroll moves the window on; nothing goes blank.
+- **Open on a time (0.10.0).** `new TimelineViewport(1280, 800) { Start = today.AddHours(8) }` (or `Today = true`, and `At`,
+  how far across: a third by default, as `GoTo`) makes the first render the window around that time, so the HTML shows the
+  bars that matter before any script runs. A page's scroll box is at 0 then, so the header and the body are drawn offset
+  (`data-opening` on the viewport; the stylesheet works the offset out from the box's own width, so a phone's narrower
+  time area opens on the same time). `timeline.mjs` turns it into the real `scrollLeft` as it attaches, in the same frame:
+  no smooth scroll, no jump, no blank frame, and hydration keeps every prerendered node. A host's own `GoTo` to the same
+  time right after mount (or `GoToToday` after `Today`) then does nothing while the view has not moved. A publish-time
+  prerender's "today" is the day it was made: give `Start` the date the host's own `GoTo` uses, and rebuild daily; on
+  another day the browser's first render opens on its own date and the offset changes before the first frame.
+- **A scroll on mount** (a `GoTo(today)` right after mount) without `Start` works from the initial size: it aims as it would
+  with that size measured, and the prerendered bars stay until the scroll moves the window on; nothing goes blank.
 - A host that copies `TimelineOptions` member by member (a wrapper that adds its own hooks) must copy `InitialViewport` too.
 
 ## Repeating, time zones and languages
@@ -1244,7 +1274,8 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
 6. **The minimap's detail:** the critical path and the selection marked on it.
    **Plural forms for more words:** the count words take their forms (0.9.1); a host's own words with a number still
    go through `Plural` by hand.
-7. **Size.** 918 KB after 0.9.4 (939,849 bytes against a 927 KB budget; 938 KB, 960,834 bytes, in 0.9.3; 301 KB
+7. **Size.** 919 KB after 0.10.0 (940,664 bytes against a 927 KB budget: 815 bytes for opening on a time, nothing for
+   the server build); 918 KB after 0.9.4 (939,849 bytes; 938 KB, 960,834 bytes, in 0.9.3; 301 KB
    gzipped and 233 KB with brotli, from 306 KB and 236 KB): the English words are UTF-8 bytes decoded once (a string
    literal is two bytes a character; 8.2 KB), no interpolated string, `string.Create` with a culture or `string.Join`
    over numbers is left in the timeline or the demo (the formatting handler and culture lookups, 11.7 KB), and a
