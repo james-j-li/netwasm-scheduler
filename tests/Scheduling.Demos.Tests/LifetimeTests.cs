@@ -120,6 +120,34 @@ public class LifetimeTests
     }
 
     [Fact]
+    public void The_first_range_of_a_series_timeline_is_whole_whatever_the_frame_budget()
+    {
+        // 300 daily series: far more than a millisecond's worth, so a budgeted first range would stop part way.
+        var (s, m) = Timeline();
+        var set = new SeriesSet(s);
+        for (var i = 0; i < 300; i++)
+        {
+            set.AddSeries(new RecurringSeries("d" + i, "Daily " + i, 0, Start.AddHours(9), TimeSpan.FromMinutes(30), RecurrenceRule.EveryNDays(1)));
+        }
+
+        m.OnScroll(0, 0, 1220, 400);
+        var budget = SeriesTimeline.FrameBudget;
+        SeriesTimeline.FrameBudget = 0.001;
+        try
+        {
+            using var follow = SeriesTimeline.Attach(set, m);
+
+            // Before any frame runs: nothing is left for later, so the first render is the same on any machine.
+            Assert.False(set.IsShowing);
+            Assert.True(set.Held >= 300);
+        }
+        finally
+        {
+            SeriesTimeline.FrameBudget = budget;
+        }
+    }
+
+    [Fact]
     public void A_disposed_assistant_records_no_more_changes()
     {
         var (s, _) = Timeline();

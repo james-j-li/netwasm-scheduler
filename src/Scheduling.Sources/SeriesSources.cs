@@ -120,16 +120,14 @@ public static class SeriesTimeline
             var from = (start < rStart ? start : rStart).Date;
             var to = (end > rEnd ? end : rEnd).Date.AddDays(1);
 
-            // The first range at once (the chart opens with its occurrences); later ones in the next frames, a few milliseconds
-            // a frame: a long scroll never waits for a big expansion.
+            // The first range at once and whole (the chart opens with its occurrences); later ones in the next frames, a few
+            // milliseconds a frame: a long scroll never waits for a big expansion. The first has no time budget: with one, a slow
+            // machine drew fewer occurrences than a fast one, so a server's HTML and the browser's first render could differ
+            // (a block replaced at hydration).
             if (first)
             {
                 first = false;
-                if (!series.ShowRange(from, to, Math.Max(1, FrameBudget - refreshMs)))
-                {
-                    More();
-                }
-
+                series.ShowRange(from, to, 0);
                 return;
             }
 
