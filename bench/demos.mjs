@@ -1199,13 +1199,25 @@ if (process.env.PHONE) {
     await myTap('[data-demo-box] .my-chipday:not(.selected)');
     const mwStrip = await at('[data-demo-box] .my-strip');
     const mwBefore = await page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day);
-    if (mwStrip) await drag({ x: mwStrip.x + 100, y: mwStrip.y }, { x: mwStrip.x - 100, y: mwStrip.y });
-    await settle();
-    const mwAfter = await page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day);
+    // A finger that takes over 900 ms is not a swipe to the page (myschedule.mjs): a swipe this script was slow with on a busy
+    // runner (over 600 ms) and that moved nothing is made again, as bench/assistant.mjs does; a fast one that moves nothing
+    // still fails.
+    const mwDay = () => page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day);
+    for (let attempt = 0; mwStrip && attempt < 3; attempt++) {
+      const t = Date.now();
+      await drag({ x: mwStrip.x + 100, y: mwStrip.y }, { x: mwStrip.x - 100, y: mwStrip.y });
+      const took = Date.now() - t - 150; // drag waits 150 ms after the finger lifts
+      await settle();
+      if (took < 600 || (await mwDay()) !== mwBefore) break;
+    }
+    const mwAfter = await mwDay();
     await myTap('[data-demo-box] [data-my-view="three"]');
     const mwCal = await page.evaluate(() => !!document.querySelector('[data-demo-box] .cal-viewport'));
-    check(!!mwStrip && mwAfter > mwBefore && mwCal && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
-      `${tag} My schedule (my-week): a tap picks a day, a swipe moves the strip a week on (${mwBefore} to ${mwAfter}), 3 days shows the calendar's grid; each ticks its step`);
+    const mwTicks = [await tick(1), await tick(2), await tick(3)];
+    const mwWide = await wide();
+    check(!!mwStrip && mwAfter > mwBefore && mwCal && mwTicks.every(Boolean) && mwWide <= width,
+      `${tag} My schedule (my-week): a tap picks a day, a swipe moves the strip a week on (${mwBefore} to ${mwAfter}), 3 days shows the calendar's grid; each ticks its step`
+      + (mwCal && mwTicks.every(Boolean) && mwWide <= width ? '' : ` (grid ${mwCal}, steps ${mwTicks.join('/')}, page ${mwWide} px)`));
     await open('my-progress');
     await myTap('[data-demo-box] .my-item:not(.past)');
     await myTap('[data-demo-box] .my-sheet [data-my-action="start"]');
