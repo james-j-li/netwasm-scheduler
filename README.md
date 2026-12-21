@@ -445,8 +445,10 @@ rebuilt, with another size only what differs. Null (the default) keeps the old b
 
 - **A phone gets the same HTML as a desktop.** Pick a desktop size: wider or taller than the screen only renders a few more
   bars. Until the page measures the timeline the viewport carries `data-initial`, and the stylesheet draws the compact grid
-  (its first column, about a third of the screen) on a screen under 640 px, the default `CompactBelow`, so a phone does
-  not show the wide grid first. A size under `CompactBelow` would draw the compact grid on every screen.
+  (its first column, a third of the timeline's box) on a screen under 640 px, the default `CompactBelow`, so a phone does
+  not show the wide grid first. A size under `CompactBelow` would draw the compact grid on every screen. (0.10.1: a third
+  of the box in whole pixels, the width the model measures, so the names column does not move as the app starts in a page
+  with margins; 0.10.0 took a third of the screen.)
 - **Now.** The now line, today's column and today's header mark wait for the measure: a publish-time prerender's "now" is
   the time it was made.
 - **Weeks zoom** (under 6 px an hour) draws its bars on a canvas, so the first HTML has the rows and the header there, and
@@ -460,6 +462,8 @@ rebuilt, with another size only what differs. Null (the default) keeps the old b
   time right after mount (or `GoToToday` after `Today`) then does nothing while the view has not moved. A publish-time
   prerender's "today" is the day it was made: give `Start` the date the host's own `GoTo` uses, and rebuild daily; on
   another day the browser's first render opens on its own date and the offset changes before the first frame.
+  0.10.1: a zoom before the view mounts (`SetScale`, a preset, in the host's setup) keeps it opened on that time at the
+  new scale, the window and the offset alike; 0.10.0 kept the first scale's offset, so the HTML showed another day.
 - **A scroll on mount** (a `GoTo(today)` right after mount) without `Start` works from the initial size: it aims as it would
   with that size measured, and the prerendered bars stay until the scroll moves the window on; nothing goes blank.
 - A host that copies `TimelineOptions` member by member (a wrapper that adds its own hooks) must copy `InitialViewport` too.
@@ -1274,7 +1278,7 @@ events by the client's id, changed ones by the feed's id, removed ids) and answe
 6. **The minimap's detail:** the critical path and the selection marked on it.
    **Plural forms for more words:** the count words take their forms (0.9.1); a host's own words with a number still
    go through `Plural` by hand.
-7. **Size.** 919 KB after 0.10.0 (940,664 bytes against a 927 KB budget: 815 bytes for opening on a time, nothing for
+7. **Size.** 919 KB after 0.10.1 (940,761 bytes against 927 KB: 97 bytes for a zoom before mount keeping the opening); 919 KB after 0.10.0 (940,664 bytes against a 927 KB budget: 815 bytes for opening on a time, nothing for
    the server build); 918 KB after 0.9.4 (939,849 bytes; 938 KB, 960,834 bytes, in 0.9.3; 301 KB
    gzipped and 233 KB with brotli, from 306 KB and 236 KB): the English words are UTF-8 bytes decoded once (a string
    literal is two bytes a character; 8.2 KB), no interpolated string, `string.Create` with a culture or `string.Join`

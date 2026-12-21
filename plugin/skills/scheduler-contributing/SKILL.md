@@ -190,7 +190,10 @@ parser where integers do) before raising a budget, and raise it only to the meas
 - `TimelineViewport.Start`/`Today`/`At` (0.10.0): the first render opens on a time. The view writes `data-opening` and
   `--tl-open*`; the stylesheet translates the header and body by an offset from `100cqw`; `timeline.mjs`'s `opened()` turns
   it into `scrollLeft` in `attach` before the first report. `GoTo` to the opened time (and `GoToToday` after `Today`) is a
-  no-op while the view has not moved (`_opened`). Read no signal while the model is made (a host may make one inside a
+  no-op while the view has not moved (`_opened`). 0.10.1: `_opening` is the time, not its x: a zoom while the first render
+  shows (`ApplyScale`) re-centres the window on it and `OpeningStyle` writes its x at the current scale. On a phone the
+  stylesheet's first compact grid is `round(down, 34cqw, 1px)` of the box (its own container under `data-initial`), the
+  model's `NarrowGridWidth`; keep the two the same. Read no signal while the model is made (a host may make one inside a
   computation: the demo's Log did, and a tracked read became an update cycle).
 - `TimelineOptions.InitialViewport` (0.9.3) starts the model with a size as if reported (prerendered rows and bars). The
   model's own re-windows go through `Rewindow`; only a real report (`OnScroll`, `OnScrollMessage`) ends the initial state,
@@ -268,7 +271,7 @@ deadline marks (the Weeks canvas draws only a dot, a start edge and an end edge 
 project; ranges drawn by the user and ranges
 the engine schedules around; group roll-ups (a summary bar and a histogram per group); the critical
 path and the selection on the minimap; server rendering of My schedule, the assistant's queries and zones (they stay
-browser-only in 0.10.0); size (919 KB after 0.10.0, 940,664 bytes against 927 KB: 815 bytes for opening on a time, none for the server build; 918 KB after 0.9.4, 939,849 bytes against 927 KB: the English words as UTF-8, no interpolation handler, a calendar's zone code reached through `TimeZoneRules`; 986 KB after 0.9.1, 1,009,987 bytes against 992 KB, 124 bytes over 0.9.0 for the count words' plural forms; the gallery 4,491,512 bytes against 4,430 KB with 121 demos, the slicing iterators about 78 KB of the 119 KB added; 986 KB after 0.9.0, 1,009,863 bytes against 992 KB, unchanged: the assistant and My schedule are separate assemblies; the gallery 4,369,483 bytes against 4,310 KB with 120 demos; 986 KB after 0.8.0 part 2, 1,009,863 bytes against 992 KB, the gallery 3,336,896 bytes against 3,292 KB; 986 KB after 0.7.0 part 3, 1,009,831 bytes; the gallery 2,722,090 bytes against 2,680 KB; 997 KB after 0.7.0 part 2 (1,021,609 bytes, budget 1,021,952: the data
+browser-only in 0.10.0); size (919 KB after 0.10.1, 940,761 bytes against 927 KB: 97 bytes for a zoom before mount keeping the opening; 919 KB after 0.10.0, 940,664 bytes against 927 KB: 815 bytes for opening on a time, none for the server build; 918 KB after 0.9.4, 939,849 bytes against 927 KB: the English words as UTF-8, no interpolation handler, a calendar's zone code reached through `TimeZoneRules`; 986 KB after 0.9.1, 1,009,987 bytes against 992 KB, 124 bytes over 0.9.0 for the count words' plural forms; the gallery 4,491,512 bytes against 4,430 KB with 121 demos, the slicing iterators about 78 KB of the 119 KB added; 986 KB after 0.9.0, 1,009,863 bytes against 992 KB, unchanged: the assistant and My schedule are separate assemblies; the gallery 4,369,483 bytes against 4,310 KB with 120 demos; 986 KB after 0.8.0 part 2, 1,009,863 bytes against 992 KB, the gallery 3,336,896 bytes against 3,292 KB; 986 KB after 0.7.0 part 3, 1,009,831 bytes; the gallery 2,722,090 bytes against 2,680 KB; 997 KB after 0.7.0 part 2 (1,021,609 bytes, budget 1,021,952: the data
 assemblies are separate and the timeline keeps only tiny hooks for them); the gallery is 2,098 KB after 0.7.0 part 2,
 budget 2,117 KB; 991 KB in 0.6.1, 978 KB in 0.6.0, 889 KB in 0.5.0; the feature demos are a
 separate app, `src/Scheduling.Gallery`, 1,715 KB, with its own budget in `bench/demos.mjs` (1,727 KB; raise a budget
