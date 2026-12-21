@@ -790,11 +790,8 @@ public sealed partial class TimelineModel
             {
                 _viewport = (0, 0, first.Width, first.Height);
                 UpdateCompact(first.Width);
-                var at = Math.Max(0, Math.Min(1, first.At));
-                // The axis's width read without subscribing (a model made inside a host's computation must not depend on it).
-                var axis = _fold is null ? (Horizon.Peek() - Origin).TotalHours * _pph : _fold.X(Horizon.Peek(), _pph);
-                left = Math.Min(ClampLeft(X(open) - Math.Max(0, first.Width - GridWidth.Peek()) * at), Math.Max(0, axis - Math.Max(0, first.Width - GridWidth.Peek())));
-                _opening = (X(open), at);
+                _opening = (open, Math.Max(0, Math.Min(1, first.At)));
+                left = OpeningLeft(first.Width);
                 _openedToday = first.Start is null;
             }
 
@@ -1039,15 +1036,32 @@ public sealed partial class TimelineModel
 
     // 0.10.0: TimelineViewport.Start or Today: the opening time's x and how far across the time area it goes (null: none); the
     // scroll position timeline.mjs turned it into (null once the view has moved), and whether it was now.
-    private readonly (double X, double At)? _opening;
+    // 0.10.1: kept as the time, not its x, so that a zoom before the page measures (SetScale, a preset) opens on it at that scale.
+    private readonly (DateTime Time, double At)? _opening;
     private double? _opened;
     private readonly bool _openedToday;
 
     // 0.10.0: the opening offset for the stylesheet while the first render shows (null otherwise): the time's x, how far across,
     // and the body's width (the scroll's end). The stylesheet works the offset out from the scroll box's own width.
+    // 0.10.1: the x at the current scale (PxPerHour subscribes, so a zoom before the page measures redraws it).
     internal string? OpeningStyle => _opening is { } o && ShowsInitialViewport
-        ? ";--tl-open:" + TimeText.Num(o.X, 2) + "px;--tl-open-at:" + TimeText.Num(o.At, 4) + ";--tl-open-end:" + Fmt(Width) + "px"
+        ? ";--tl-open:" + TimeText.Num(XAt(o.Time, PxPerHour), 2) + "px;--tl-open-at:" + TimeText.Num(o.At, 4) + ";--tl-open-end:" + Fmt(Width) + "px"
         : null;
+
+    // The scroll position that puts the opening time At of the way across a time area this wide, within the axis: the window
+    // the first render draws around it (the stylesheet draws the same time there from the box's real width).
+    private double OpeningLeft(double width)
+    {
+        if (_opening is not { } o)
+        {
+            return _viewport.Left;
+        }
+
+        var body = Math.Max(0, width - GridWidth.Peek());
+        // The axis's width read without subscribing (a model made inside a host's computation must not depend on it).
+        var axis = _fold is null ? (Horizon.Peek() - Origin).TotalHours * _pph : _fold.X(Horizon.Peek(), _pph);
+        return Math.Min(ClampLeft(X(o.Time) - body * o.At), Math.Max(0, axis - body));
+    }
 
     // The window for a viewport: from a report (OnScroll), or again after something changed the geometry (a zoom, a fold).
     private void Rewindow(double left, double top, double width, double height)
@@ -1106,7 +1120,7 @@ public sealed partial class TimelineModel
         // 0.10.0: already there: the first render opened on this time (TimelineViewport.Start) and the view has not moved since.
         // Compared by the time, not the aim: on a phone the stylesheet's grid (a third of the screen) and the measured one can
         // differ by a few pixels, which would otherwise be a small smooth scroll.
-        if (_opened is { } opened && Math.Abs(_viewport.Left - opened) < 1 && _opening is { } o && Math.Abs(X(time) - o.X) < 1)
+        if (_opened is { } opened && Math.Abs(_viewport.Left - opened) < 1 && _opening is { } o && Math.Abs(X(time) - X(o.Time)) < 1)
         {
             return;
         }

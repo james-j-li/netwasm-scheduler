@@ -226,7 +226,7 @@ public sealed partial class TimelineModel
         scale = ClampScale(Math.Min(Math.Max(scale, MinScale), MaxScale));
         // 0.7.0: with limits the hours are a time (from the origin), placed on the axis as it is at that scale.
         var left = _limits is null ? Math.Max(0, leftHours * scale) : _limits.LeftAt(Origin.AddHours(leftHours), 0, scale);
-        ApplyScale(scale, left);
+        left = ApplyScale(scale, left);
         TimelineJs.ScrollToLeft(JsKey, left);
     }
 
@@ -238,16 +238,15 @@ public sealed partial class TimelineModel
         var onScreen = anchorX is double a ? Math.Min(Math.Max(a - left, 0), body) : body / 2;
         var anchorHours = (left + onScreen) / _pph;
         var newLeft = _limits is null ? Math.Max(0, anchorHours * scale - onScreen) : _limits.LeftAt(TimeAt(left + onScreen), onScreen, scale);
-        ApplyScale(scale, newLeft);
-        return newLeft;
+        return ApplyScale(scale, newLeft);
     }
 
     /// <summary>
     /// The scale and the scroll position change together: the cheap readers (widths, markers) follow
     /// <see cref="Scale"/>, then the window (which carries the scale) is set once, so the rows, bars and
-    /// ticks are worked out once per zoom step.
+    /// ticks are worked out once per zoom step. Returns the scroll position it set.
     /// </summary>
-    private void ApplyScale(double scale, double newLeft)
+    private double ApplyScale(double scale, double newLeft)
     {
         var (_, top, width, height) = _viewport;
         _viewport = (newLeft, top, width, height);
@@ -271,7 +270,18 @@ public sealed partial class TimelineModel
             _hooks?.Zoomed();
         }
 
+        // 0.10.1: a first render opened on a time (TimelineViewport.Start, Today) that is zoomed before the page measures it
+        // (a host's SetScale in its setup) stays opened on that time: the window is the one around it at the new scale, as
+        // the offset the stylesheet draws (OpeningStyle). Zoomed about any other point, the HTML showed one day's window
+        // drawn at another day's offset, and the page scrolled there when it started.
+        if (_opening is not null && _firstView?.Peek() == true)
+        {
+            newLeft = OpeningLeft(width);
+            _viewport = (newLeft, top, width, height);
+        }
+
         Rewindow(newLeft, top, width, height);
+        return newLeft;
     }
 
     private static Zoom? PresetAt(double scale)
