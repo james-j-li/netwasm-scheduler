@@ -218,6 +218,41 @@ public class InitialViewportTests
         Assert.Equal(before + 1, TimelineJs.ScrollTos);
     }
 
+    // 0.10.1: a host that zooms in its setup (SetScale before the view mounts) opens on the same time at that scale: the
+    // offset the stylesheet draws (--tl-open) and the window rendered around it are both the new scale's. In 0.10.0 the
+    // offset stayed the first scale's while the window was zoomed about the box's middle, so the HTML showed another day.
+    [Theory]
+    [InlineData(1280, 800, 24)]
+    [InlineData(360, 740, 24)]
+    [InlineData(1280, 800, 1.5)]
+    public void A_zoom_before_the_page_measures_opens_on_the_same_time_at_that_scale(double width, double height, double scale)
+    {
+        var day = Monday.AddDays(20);
+        var m = Model(new TimelineViewport(width, height) { Start = day });
+        m.SetScale(scale);
+        Assert.True(m.ShowsInitialViewport);
+        Assert.Equal(scale, m.PxPerHour);
+        Assert.NotNull(m.OpeningStyle);
+        Assert.Contains("--tl-open:" + TimeText.Num(m.X(day), 2) + "px;", m.OpeningStyle, StringComparison.Ordinal);
+        Assert.Contains("--tl-open-end:" + TimeText.Num(m.Width, 2), m.OpeningStyle, StringComparison.Ordinal);
+
+        // The same window as a page measured at that scale and scrolled to the day.
+        var measured = Model(null);
+        measured.OnScroll(0, 0, width, height);
+        measured.SetScale(scale);
+        measured.GoTo(day);
+        var left = TimelineJs.LastScrollTo;
+        measured.OnScroll(left, 0, width, height);
+        Assert.Equal(measured.Rendered.Peek(), m.Rendered.Peek());
+        Assert.Equal(Shape(measured), Shape(m));
+
+        // timeline.mjs turns that offset into the scroll position: the host's GoTo to the day is then a no-op.
+        m.OnScroll(left, 0, width, height);
+        var before = TimelineJs.ScrollTos;
+        m.GoTo(day);
+        Assert.Equal(before, TimelineJs.ScrollTos);
+    }
+
     [Fact]
     public void Without_a_time_nothing_is_offset_as_before()
     {

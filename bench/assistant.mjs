@@ -188,8 +188,8 @@ const watch = (page) => {
   const day0 = await page.evaluate(() => document.querySelector('#bench-out').textContent.split(' · ')[1]);
   const strip = await mid('.my-strip');
   // A finger that takes over 900 ms is not a swipe to the page (myschedule.mjs), and on a busy runner the twelve calls of
-  // one synthetic swipe can take that long (once in CI: eleven of the twelve counted). So a swipe this script was slow
-  // with, and that the page did not take, is made again; a fast one that moves nothing still fails the count below.
+  // one synthetic swipe can take that long (once in CI: eleven of the twelve counted). So a swipe this script took over
+  // 900 ms with, and that the page did not take, is made again; a faster one that moves nothing still fails the count below.
   const shownDay = () => page.evaluate(() => document.querySelector('#bench-out').textContent.split(' · ')[1]);
   const weekSwipe = async (x, dx) => {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -197,10 +197,20 @@ const watch = (page) => {
       const t = Date.now();
       await swipe(x, strip.y, dx, 0, 8);
       const took = Date.now() - t;
-      for (let f = 0; f < 3; f++) await frame(page);
-      if (took < 600 || (await shownDay()) !== before) return;
+      // The page's answer is waited for (not a fixed few frames: a slow page that did take the swipe must not get a second).
+      const moved = await page.waitForFunction((b) => document.querySelector('#bench-out').textContent.split(' · ')[1] !== b, before, { timeout: 1500 }).then(() => true, () => false);
+      // This script's time is at least the page's: under 900 ms here and nothing moved is a swipe the page lost, left to fail.
+      if (moved || took <= 900) return;
     }
   };
+  // What the page saw of the fingers, said when the count is wrong: s/e/c (start, end, cancel), ms, x, "!" off the strip.
+  await page.evaluate(() => {
+    window.__touches = [];
+    for (const type of ['touchstart', 'touchend', 'touchcancel']) {
+      addEventListener(type, (e) => window.__touches.push(type[5] + Math.round(performance.now()) + ':' + Math.round(e.changedTouches[0]?.clientX ?? -1)
+        + (e.target.closest?.('[data-my-swipe]') ? '' : '!')), { capture: true, passive: true });
+    }
+  });
   const swipeTimes = await record(page, async () => {
     for (let i = 0; i < 8; i++) { await weekSwipe(strip.x + 120, -240); await page.waitForTimeout(100); }
     for (let i = 0; i < 4; i++) { await weekSwipe(strip.x - 120, 240); await page.waitForTimeout(100); }
@@ -211,7 +221,8 @@ const watch = (page) => {
   const chips = await page.evaluate(() => [...document.querySelectorAll('.my-chipday')].filter((c) => c.querySelector('.my-load .on')).length);
   const sw = row('Pixel 7: My schedule week strip swiped', stats(swipeTimes));
   check(weeks === 4 && chips === 7 && inTime(sw.over33 === 0, `My schedule week swipes: ${sw.over33} frames over 33 ms`),
-    `Pixel 7 by touch: eight swipes on the week strip and four back move ${weeks} weeks on (${day0} to ${day1}), every day with its load dots; ${sw.over33} of ${sw.n} frames over 33 ms (max ${ms(sw.max)})`);
+    `Pixel 7 by touch: eight swipes on the week strip and four back move ${weeks} weeks on (${day0} to ${day1}), every day with its load dots; ${sw.over33} of ${sw.n} frames over 33 ms (max ${ms(sw.max)})`
+    + (weeks === 4 ? '' : ' [touches ' + (await page.evaluate(() => window.__touches.join(' '))) + ']'));
   await context.close();
 }
 

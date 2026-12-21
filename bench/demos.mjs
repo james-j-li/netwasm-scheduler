@@ -81,10 +81,18 @@ async function openingCheck(page, tag, phone) {
       return [...vp.querySelectorAll('.tl-body .bar')].filter((b) => { const q = b.getBoundingClientRect(); return q.right > g && q.left < v.right; }).length;
     };
     const timeAt = () => body.getBoundingClientRect().left + x - vp.getBoundingClientRect().left - gridOf();
-    // Before any script: as the server's HTML is.
+    // Before any script: as the server's HTML is (rendered at a desktop's size: no folded grid's class yet).
     const style = vp.getAttribute('style');
+    const narrow = vp.classList.contains('tl-narrow');
+    const labels = () => vp.querySelector('.tl-labels')?.getBoundingClientRect().width ?? NaN;
+    const grid = { live: labels(), first: NaN };
     vp.scrollLeft = 0;
-    if (phone) vp.setAttribute('data-initial', '');
+    if (phone) {
+      vp.setAttribute('data-initial', '');
+      vp.classList.remove('tl-narrow');
+      grid.first = labels();
+      vp.classList.toggle('tl-narrow', narrow);
+    }
     vp.setAttribute('data-opening', '');
     vp.setAttribute('style', style + `;--tl-open:${x}px;--tl-open-at:0.3333;--tl-open-end:${body.offsetWidth}px`);
     const before = bars();
@@ -101,8 +109,14 @@ async function openingCheck(page, tag, phone) {
     if (!live.initial) vp.removeAttribute('data-initial');
     vp.setAttribute('style', style);
     vp.scrollLeft = live.left;
-    return { live, aim, pre, post, moved, bars: before.length };
+    return { live, aim, pre, post, moved, bars: before.length, grid, box: vp.clientWidth, screen: innerWidth };
   }, { x, phone });
+  // 0.10.1: on a phone the stylesheet's first grid is the width the model then measures (a third of the box, whole pixels),
+  // not a third of the screen: the names column does not move as the app starts.
+  if (phone) {
+    check(Math.abs(r.grid.first - r.grid.live) <= 0.5,
+      `${tag} (initial-viewport) the first render's compact grid is ${r.grid.first.toFixed(2)} px, the measured one ${r.grid.live.toFixed(2)} px (box ${r.box} px of a ${r.screen} px screen)`);
+  }
   check(Number.isFinite(x) && !r.live.opening && Math.abs(r.live.left - r.aim) <= (phone ? 40 : 1) && r.pre.inView > 0 && r.pre.at > 0.2 && r.pre.at < 0.45
     && r.moved <= 1 && r.post.inView === r.pre.inView,
     `${tag} (initial-viewport) opened on Monday 08:00: scrolled to ${r.live.left.toFixed(0)} px (GoTo's aim ${r.aim.toFixed(0)}), no data-opening left; as the HTML before scripts ${r.pre.inView} bars in view, the time ${(r.pre.at * 100).toFixed(0)}% across; attach moved no bar (${r.moved.toFixed(1)} px of ${r.bars})`);
@@ -1185,13 +1199,27 @@ if (process.env.PHONE) {
     await myTap('[data-demo-box] .my-chipday:not(.selected)');
     const mwStrip = await at('[data-demo-box] .my-strip');
     const mwBefore = await page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day);
-    if (mwStrip) await drag({ x: mwStrip.x + 100, y: mwStrip.y }, { x: mwStrip.x - 100, y: mwStrip.y });
-    await settle();
-    const mwAfter = await page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day);
+    // A finger that takes over 900 ms is not a swipe to the page (myschedule.mjs): a swipe this script was slow with on a busy
+    // runner (over 900 ms) and that moved nothing is made again, as bench/assistant.mjs does; a faster one that moves nothing
+    // still fails.
+    const mwDay = () => page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day);
+    for (let attempt = 0; mwStrip && attempt < 3; attempt++) {
+      const t = Date.now();
+      await drag({ x: mwStrip.x + 100, y: mwStrip.y }, { x: mwStrip.x - 100, y: mwStrip.y });
+      const took = Date.now() - t - 150; // drag waits 150 ms after the finger lifts
+      // The page's answer is waited for: a slow page that did take the swipe must not get a second one.
+      const moved = await page.waitForFunction((b) => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day !== b, mwBefore, { timeout: 1500 }).then(() => true, () => false);
+      await settle();
+      if (moved || took <= 900) break;
+    }
+    const mwAfter = await mwDay();
     await myTap('[data-demo-box] [data-my-view="three"]');
     const mwCal = await page.evaluate(() => !!document.querySelector('[data-demo-box] .cal-viewport'));
-    check(!!mwStrip && mwAfter > mwBefore && mwCal && await tick(1) && await tick(2) && await tick(3) && await wide() <= width,
-      `${tag} My schedule (my-week): a tap picks a day, a swipe moves the strip a week on (${mwBefore} to ${mwAfter}), 3 days shows the calendar's grid; each ticks its step`);
+    const mwTicks = [await tick(1), await tick(2), await tick(3)];
+    const mwWide = await wide();
+    check(!!mwStrip && mwAfter > mwBefore && mwCal && mwTicks.every(Boolean) && mwWide <= width,
+      `${tag} My schedule (my-week): a tap picks a day, a swipe moves the strip a week on (${mwBefore} to ${mwAfter}), 3 days shows the calendar's grid; each ticks its step`
+      + (mwCal && mwTicks.every(Boolean) && mwWide <= width ? '' : ` (grid ${mwCal}, steps ${mwTicks.join('/')}, page ${mwWide} px)`));
     await open('my-progress');
     await myTap('[data-demo-box] .my-item:not(.past)');
     await myTap('[data-demo-box] .my-sheet [data-my-action="start"]');
