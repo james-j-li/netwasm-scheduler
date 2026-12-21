@@ -953,9 +953,21 @@
 .tl-narrow .tl-foot-corner { padding: 0 0.4rem; overflow: hidden; white-space: nowrap; }
 /* 0.9.3: a first render from TimelineOptions.InitialViewport (a prerender, a server render) is the same HTML on every screen and is
    drawn at the host's size, a desktop's. Until the page measures the timeline (data-initial goes), a screen under 640 px (the
-   default CompactBelow) draws the folded compact grid from here, so that a phone does not show the wide grid first. */
+   default CompactBelow) draws the folded compact grid from here, so that a phone does not show the wide grid first.
+   0.10.1: a third of the timeline's own box (34cqw: the box is its own size container here, its content box being the
+   clientWidth timeline.mjs reports), in whole pixels as the model makes it, not of the screen (34vw): in a page with margins
+   the names column narrowed by a few pixels as the app started, and every bar in view moved with it. The cqw resolves in the
+   children that draw with the variable, inside the box. Without round() (older browsers) it is a third of the box unrounded,
+   without container units a third of the screen as before. */
 @media (max-width: 639.98px) {
+  .tl-viewport[data-initial] { container-type: inline-size; }
   .tl-viewport[data-initial]:not(.tl-narrow) { --tl-grid-width: max(96px, 34vw) !important; --tl-col-0: max(96px, 34vw) !important; }
+  @supports (width: 1cqw) {
+    .tl-viewport[data-initial]:not(.tl-narrow) { --tl-grid-width: max(96px, 34cqw) !important; --tl-col-0: max(96px, 34cqw) !important; }
+  }
+  @supports (width: round(down, 1cqw, 1px)) {
+    .tl-viewport[data-initial]:not(.tl-narrow) { --tl-grid-width: max(96px, round(down, 34cqw, 1px)) !important; --tl-col-0: max(96px, round(down, 34cqw, 1px)) !important; }
+  }
   .tl-viewport[data-initial]:not(.tl-narrow) .tl-col-head:not(.c0), .tl-viewport[data-initial]:not(.tl-narrow) .tl-labels .tl-cell:not(.c0),
   .tl-viewport[data-initial]:not(.tl-narrow) .tl-count, .tl-viewport[data-initial]:not(.tl-narrow) .tl-lanes,
   .tl-viewport[data-initial]:not(.tl-narrow) .tl-pane-resize, .tl-viewport[data-initial]:not(.tl-narrow) .tl-col-resize,

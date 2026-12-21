@@ -81,10 +81,18 @@ async function openingCheck(page, tag, phone) {
       return [...vp.querySelectorAll('.tl-body .bar')].filter((b) => { const q = b.getBoundingClientRect(); return q.right > g && q.left < v.right; }).length;
     };
     const timeAt = () => body.getBoundingClientRect().left + x - vp.getBoundingClientRect().left - gridOf();
-    // Before any script: as the server's HTML is.
+    // Before any script: as the server's HTML is (rendered at a desktop's size: no folded grid's class yet).
     const style = vp.getAttribute('style');
+    const narrow = vp.classList.contains('tl-narrow');
+    const labels = () => vp.querySelector('.tl-labels')?.getBoundingClientRect().width ?? NaN;
+    const grid = { live: labels(), first: NaN };
     vp.scrollLeft = 0;
-    if (phone) vp.setAttribute('data-initial', '');
+    if (phone) {
+      vp.setAttribute('data-initial', '');
+      vp.classList.remove('tl-narrow');
+      grid.first = labels();
+      vp.classList.toggle('tl-narrow', narrow);
+    }
     vp.setAttribute('data-opening', '');
     vp.setAttribute('style', style + `;--tl-open:${x}px;--tl-open-at:0.3333;--tl-open-end:${body.offsetWidth}px`);
     const before = bars();
@@ -101,8 +109,14 @@ async function openingCheck(page, tag, phone) {
     if (!live.initial) vp.removeAttribute('data-initial');
     vp.setAttribute('style', style);
     vp.scrollLeft = live.left;
-    return { live, aim, pre, post, moved, bars: before.length };
+    return { live, aim, pre, post, moved, bars: before.length, grid, box: vp.clientWidth, screen: innerWidth };
   }, { x, phone });
+  // 0.10.1: on a phone the stylesheet's first grid is the width the model then measures (a third of the box, whole pixels),
+  // not a third of the screen: the names column does not move as the app starts.
+  if (phone) {
+    check(Math.abs(r.grid.first - r.grid.live) <= 0.5,
+      `${tag} (initial-viewport) the first render's compact grid is ${r.grid.first.toFixed(2)} px, the measured one ${r.grid.live.toFixed(2)} px (box ${r.box} px of a ${r.screen} px screen)`);
+  }
   check(Number.isFinite(x) && !r.live.opening && Math.abs(r.live.left - r.aim) <= (phone ? 40 : 1) && r.pre.inView > 0 && r.pre.at > 0.2 && r.pre.at < 0.45
     && r.moved <= 1 && r.post.inView === r.pre.inView,
     `${tag} (initial-viewport) opened on Monday 08:00: scrolled to ${r.live.left.toFixed(0)} px (GoTo's aim ${r.aim.toFixed(0)}), no data-opening left; as the HTML before scripts ${r.pre.inView} bars in view, the time ${(r.pre.at * 100).toFixed(0)}% across; attach moved no bar (${r.moved.toFixed(1)} px of ${r.bars})`);
