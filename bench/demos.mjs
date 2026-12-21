@@ -1200,15 +1200,17 @@ if (process.env.PHONE) {
     const mwStrip = await at('[data-demo-box] .my-strip');
     const mwBefore = await page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day);
     // A finger that takes over 900 ms is not a swipe to the page (myschedule.mjs): a swipe this script was slow with on a busy
-    // runner (over 600 ms) and that moved nothing is made again, as bench/assistant.mjs does; a fast one that moves nothing
+    // runner (over 900 ms) and that moved nothing is made again, as bench/assistant.mjs does; a faster one that moves nothing
     // still fails.
     const mwDay = () => page.evaluate(() => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day);
     for (let attempt = 0; mwStrip && attempt < 3; attempt++) {
       const t = Date.now();
       await drag({ x: mwStrip.x + 100, y: mwStrip.y }, { x: mwStrip.x - 100, y: mwStrip.y });
       const took = Date.now() - t - 150; // drag waits 150 ms after the finger lifts
+      // The page's answer is waited for: a slow page that did take the swipe must not get a second one.
+      const moved = await page.waitForFunction((b) => document.querySelector('[data-demo-box] .my-chipday')?.dataset.day !== b, mwBefore, { timeout: 1500 }).then(() => true, () => false);
       await settle();
-      if (took < 600 || (await mwDay()) !== mwBefore) break;
+      if (moved || took <= 900) break;
     }
     const mwAfter = await mwDay();
     await myTap('[data-demo-box] [data-my-view="three"]');
