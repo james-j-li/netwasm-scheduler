@@ -5,7 +5,8 @@
 // Checks:
 // 1. The HTML of /?team=2 has that request's data: its people, timeline bars named as its bookings, calendar events, and
 //    the timeline opened on today (data-opening), with ids that start at 1 as the browser's first render starts them.
-// 2. Without JavaScript the page shows bars in the timeline's visible area (the opening offset), on a desktop and a phone.
+// 2. Without JavaScript the page shows bars in the timeline's visible area (the opening offset), on a desktop and a phone;
+//    on the phone the compact grid is already the width the page measures after start (0.10.1).
 // 3. With JavaScript: hydration replaces no node (no "did not match" warning) and keeps the server's bar elements; the
 //    timeline is scrolled to the offset with no bar moving on screen; the host's GoTo on mount moves nothing; no request
 //    to /api/team; a bar dragged with the mouse after start moves.
@@ -54,8 +55,16 @@ try {
       // Where the opening time (today 08:00, --tl-open in body pixels) is drawn: a third of the way across the time area.
       const open = parseFloat(vp.style.getPropertyValue('--tl-open'));
       const at = (vp.querySelector('.tl-body').getBoundingClientRect().left + open - grid) / (box.left + vp.clientWidth - grid);
-      return { inView, at, scroll: vp.scrollLeft, width: document.documentElement.scrollWidth, screen: innerWidth };
+      // 0.10.1: the grid's first width, and the one the model makes it once the page measures the box (a third of the
+      // box's clientWidth, whole pixels, at least 96 and at most the first column's own width).
+      const first = vp.querySelector('.tl-labels').getBoundingClientRect().width;
+      const measured = Math.min(parseFloat(vp.style.getPropertyValue('--tl-col-0')) || 220, Math.max(96, Math.floor(vp.clientWidth * 0.34)));
+      return { inView, at, scroll: vp.scrollLeft, width: document.documentElement.scrollWidth, screen: innerWidth, first, measured, box: vp.clientWidth };
     });
+    if (label === 'phone') {
+      check(Math.abs(r.first - r.measured) <= 0.5,
+        `no JavaScript, phone: the compact grid is ${r.first.toFixed(2)} px wide, the width the page then measures ${r.measured} px (box ${r.box} px of ${r.screen})`);
+    }
     // Today may be a weekend, when nobody is booked: on a phone (under two days wide) the bars in view are not a given.
     check((label === 'phone' || r.inView > 0) && Math.abs(r.at - 1 / 3) < 0.02 && r.scroll === 0 && r.width <= r.screen,
       `no JavaScript, ${label}: today 08:00 drawn ${(r.at * 100).toFixed(1)}% across the time area at scroll 0, ${r.inView} bars in view, page ${r.width} px wide for ${r.screen}`);
