@@ -3,11 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <base href="/" />
-  <title>NetWasm Scheduler</title>
+  <!-- Relative: the demo works from any folder (/performance/ of the website, beside /demos/; site/build.mjs). -->
+  <base href="./" />
+  <title>Performance demo · NetWasm Scheduler</title>
   <link rel="stylesheet" href="app.css" />
-  <!-- The feature demos moved to demos/ (their own app): an old ?demo=<id> link goes on there. -->
-  <script>if (/(^|[?&])demo(=|&|$)/.test(location.search.slice(1))) location.replace(new URL("demos/" + location.search, document.baseURI));</script>
 </head>
 <body>
   <div id="app"></div>

@@ -1,7 +1,7 @@
 name: Demo
 
-# Publishes the performance demo (src/Scheduling.Web) to GitHub Pages, and the feature demo gallery
-# (src/Scheduling.Gallery) under /demos/ of the same site.
+# Publishes the website to GitHub Pages: the home page and the documentation (site/), the performance demo
+# (src/Scheduling.Web) under /performance/ and the feature demo gallery (src/Scheduling.Gallery) under /demos/.
 # One-time setup in the repository: Settings > Pages > Build and deployment > Source = "GitHub Actions".
 
 on:
@@ -29,19 +29,16 @@ jobs:
         with:
           global-json-file: global.json
 
-      - run: dotnet publish src/Scheduling.Web -c Release -o publish
-      # The gallery's index.html has <base href="./" />, so it works from the subfolder as it is.
-      - run: dotnet publish src/Scheduling.Gallery -c Release -o publish/demos
+      - run: dotnet publish src/Scheduling.Web -c Release -o artifacts/web
+      - run: dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
 
-      # A project site lives at https://<owner>.github.io/<repo>/, so <base href> becomes /<repo>/.
-      # Each app is one page (no routes), so there is no 404.html to provide. An old /?demo=<id> link is
-      # sent on to /demos/?demo=<id> by the performance demo's index.html.
-      - name: Prepare for GitHub Pages
-        run: |
-          sed -i 's|<base href="/" />|<base href="/${{ github.event.repository.name }}/" />|' publish/index.html
-          grep -q '<base href="/${{ github.event.repository.name }}/" />' publish/index.html
-          grep -q '<base href="./" />' publish/demos/index.html
-          touch publish/.nojekyll
+      # Every link inside the site is relative, so it needs no base path. The Blaizio UI site is beside it.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci --prefix site
+      - run: node site/build.mjs publish --ui=/blaizio-netwasm/
+      - run: touch publish/.nojekyll
 
       - uses: actions/upload-pages-artifact@v3
         with:
