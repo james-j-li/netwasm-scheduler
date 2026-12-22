@@ -127,7 +127,7 @@
       const frame = document.createElement('iframe');
       frame.title = pane.querySelector('h2').textContent;
       if (!scripts) frame.sandbox = 'allow-same-origin'; // no scripts, and this page can still look inside
-      frame.src = path + '?team=' + team;
+      frame.src = path + '?team=' + encodeURIComponent(team);
       const out = { shown: null, ready: null };
       let loaded = false;
       frame.onload = () => { loaded = true; };
@@ -190,7 +190,7 @@
     if (running) return;
     running = true;
     $('run').disabled = true;
-    const team = $('team').value, scripts = $('js').value === 'on';
+    const team = Number($('team').value), scripts = $('js').value === 'on';
     for (const { pane, path } of PAGES) {
       pane.querySelector('a').href = path + '?team=' + team;
       pane.querySelector('dl').replaceChildren();
