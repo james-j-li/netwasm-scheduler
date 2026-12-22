@@ -13,10 +13,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # NetWasm needs SDK 10.0.303 or newer, pinned in global.json with the NetWasm.Sdk version.
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -52,7 +54,7 @@ jobs:
       # per newer demo) played with the mouse ticks (0.8.0 part 2: an event dragged between a calendar and a timeline
       # both ways, and a refused drop) and the gallery's size budget. Nothing is timed here. A FAIL line becomes an annotation; each demo's screenshot is kept
       # for 7 days.
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
       - name: Install Playwright
@@ -115,7 +117,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           for i in $(seq 1 60); do curl -sf -o /dev/null "http://127.0.0.1:5190/api/team?team=1" && break; sleep 1; done
           node samples/Scheduling.Ssr/smoke.mjs http://127.0.0.1:5190 2>&1 | sed -u "s|^FAIL |::error title=ssr smoke::FAIL |"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: demo-screenshots
@@ -126,7 +128,7 @@ jobs:
 
       # The two packages, as a build artifact (not published to a feed).
       - run: dotnet pack src/Scheduling.Engine -c Release -o artifacts/packages && dotnet pack src/Scheduling.Timeline -c Release -o artifacts/packages
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: packages
           path: artifacts/packages/*.nupkg
@@ -137,15 +139,17 @@ jobs:
   family:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           repository: james-j-li/blaizio-netwasm
           path: family
       # This commit, where the site's submodule would be.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           path: family/external/netwasm-scheduler
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: family/global.json
       - run: node tools/scheduler-sync.mjs check

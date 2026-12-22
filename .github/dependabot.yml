@@ -1,0 +1,43 @@
+# Update pull requests, one a month per kind, for versions at least a week old (a hijacked release is usually found
+# within days). A security fix is proposed at once, when Dependabot security updates are on in the repository's
+# settings. Workflow actions are pinned by commit with the tag in a comment; Dependabot keeps both up to date.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown: { default-days: 7 }
+    groups:
+      nuget:
+        patterns: ['*']
+    ignore:
+      # Upgraded by hand, the same version in all the repositories.
+      - dependency-name: 'NwUi*'
+      - dependency-name: 'NetWasm.*'
+      # A new major version, such as .NET 11's packages, comes with a decision to move. Security fixes come anyway.
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
+
+  # The website's image. Its base, caddy:2-alpine, follows Caddy 2 by itself; this is for Caddy 3.
+  - package-ecosystem: docker
+    directory: /src/Scheduling.Web
+    schedule:
+      interval: monthly
+    cooldown: { default-days: 7 }
+
+  # The website's build. Only security fixes are proposed.
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
