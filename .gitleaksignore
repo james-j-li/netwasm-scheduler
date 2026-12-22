@@ -1,0 +1,2 @@
+# False alarm: a sed option after a curl call in ci.yml looks like a user name and password.
+c718588c07ce9ce95bc664100dc42e1f7c4cf44c:.github/workflows/ci.yml:curl-auth-user:107
