@@ -141,8 +141,8 @@ public sealed class App : Component
             Header(
                 Class("toolbar"),
                 Attr("data-chrome", "top"),
-                Div(Class("brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "v" + TimelineModel.Version)),
-                A(Href("demos/"), Id("feature-demos"), Class("btn"), Attr("title", "Every feature on its own, in small demos"), "Feature demos"),
+                A(Href("../"), Id("home"), Class("brand"), Attr("title", "The scheduler's home page"), Strong("NetWasm Scheduler"), Span(Class("tag"), "v" + TimelineModel.Version)),
+                A(Href("../demos/"), Id("feature-demos"), Class("btn"), Attr("title", "Every feature on its own, in small demos"), "Feature demos"),
                 Input(
                     Type("search"),
                     Id("find"),

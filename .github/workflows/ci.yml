@@ -52,7 +52,7 @@ jobs:
       # The feature demo gallery (src/Scheduling.Gallery, served at /demos/ beside the performance demo),
       # in Chromium: every demo opens with no errors, its bars, controls and code, one step per group (and
       # per newer demo) played with the mouse ticks (0.8.0 part 2: an event dragged between a calendar and a timeline
-      # both ways, and a refused drop), the gallery's size budget, and the links between the two apps. Nothing is timed here. A FAIL line becomes an annotation; each demo's screenshot is kept
+      # both ways, and a refused drop) and the gallery's size budget. Nothing is timed here. A FAIL line becomes an annotation; each demo's screenshot is kept
       # for 7 days.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -61,11 +61,20 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1
           npx playwright install --with-deps chromium
+      # The website: the home page and the documentation made from README.md, with the two apps in it. Fails when a
+      # section, a demo or a file it links to is gone.
+      - name: Build the website
+        run: npm ci --prefix site && node site/build.mjs artifacts/site
+      - name: Website checks
+        shell: bash
+        run: |
+          set -o pipefail
+          node bench/site.mjs artifacts/site 2>&1 | sed -u "s|^FAIL |::error title=site.mjs::FAIL |"
       - name: Feature demo checks
         shell: bash
         run: |
           set -o pipefail
-          node bench/demos.mjs artifacts/gallery artifacts/demo-shots artifacts/web 2>&1 | sed -u "s|^FAIL |::error title=demos.mjs::FAIL |"
+          node bench/demos.mjs artifacts/gallery artifacts/demo-shots 2>&1 | sed -u "s|^FAIL |::error title=demos.mjs::FAIL |"
       # 0.6.1: the same demos at an iPhone 13's and a Pixel 7's size, by touch (a demo is not done until it passes here).
       - name: Feature demo checks on phones, by touch
         shell: bash

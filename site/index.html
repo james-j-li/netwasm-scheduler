@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{> head}}
+<!-- The performance demo used to be this page, and the feature demos before that: their old links go on there. -->
+<script>
+  if (/[?&]demo(=|&|$)/.test(location.search)) location.replace("demos/" + location.search);
+  else if (/[?&](resources|events|group|tree|filter|sort|layout|finished|grid|zoom|scale|minimap|summary|hist|rules|select|load)=/.test(location.search)) location.replace("performance/" + location.search);
+</script>
+</head>
+<body>
+{{> header}}
+<main id="main">
+  <section class="hero">
+    <h1>A scheduler that stays smooth at 100,000 events</h1>
+    <p class="lead">A resource timeline, a calendar and a scheduling engine, all in C#. It runs as WebAssembly in the browser, and the same engine runs on your .NET server.</p>
+    <p class="actions">
+      <a class="button primary" href="demos/">Browse {{demos}} demos</a>
+      <a class="button" href="performance/">Open the performance demo</a>
+      <a class="button" href="docs/">Read the docs</a>
+    </p>
+    <a class="shot" href="demos/?demo=groups">
+      <img class="on-light" src="img/groups-light.webp" width="1952" height="802" alt="The timeline: six crews in three departments, each with its load and its jobs over a week">
+      <img class="on-dark" src="img/groups-dark.webp" width="1952" height="802" alt="" loading="lazy">
+    </a>
+  </section>
+
+  <section class="band" aria-labelledby="performance">
+    <div class="inner">
+      <h2 id="performance">Measured with 100,050 events on 5,000 resources</h2>
+      <dl class="figures">
+        <div><dt>frames over 33 ms while scrolling, dragging or zooming</dt><dd>0</dd></div>
+        <div><dt>from opening the page to the first bars on screen</dt><dd>0.5 <small>s</small></dd></div>
+        <div><dt>from dropping an event to the next frame, with everything that depends on it moved</dt><dd>14 <small>ms</small></dd></div>
+        <div><dt>of WebAssembly for the whole performance demo, before compression</dt><dd>918 <small>KB</small></dd></div>
+      </dl>
+      <p class="how">Version 0.10.0 in headless Chromium on a 4-core server with no graphics card, page served locally: <a href="{{repository}}/blob/HEAD/bench/results/2026-12-19-100k-events-0.10.0.txt">the full run</a>. <a href="docs/performance.html">More benchmarks and how the work is divided</a></p>
+      <p class="actions">
+        <a class="button primary" href="performance/">Try 20,000 events</a>
+        <a class="button" href="performance/?resources=5000&amp;events=20">Try 100,000 events</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="inner" aria-labelledby="features">
+    <h2 id="features">What you can build with it</h2>
+
+    <article class="feature">
+      <div>
+        <h3>A plan that keeps itself right</h3>
+        <p>Move one job and everything that waits for it is rescheduled, within each crew's own working hours. The critical path stays current through every edit, and one button levels out overlaps.</p>
+        <ul class="links">
+          <li><a href="demos/?demo=critical-path">The critical path</a></li>
+          <li><a href="demos/?demo=levelling">Levelling</a></li>
+          <li><a href="demos/?demo=constraints">Constraints</a></li>
+          <li><a href="demos/?demo=link-types">Four link types</a></li>
+          <li><a href="demos/?demo=calendars">Working calendars</a></li>
+        </ul>
+      </div>
+      <a class="shot" href="demos/?demo=critical-path"><img class="on-light" src="img/critical-path-light.webp" width="1952" height="434" loading="lazy" alt="Four linked jobs with their dependency lines and the project's end marked"><img class="on-dark" src="img/critical-path-dark.webp" width="1952" height="434" loading="lazy" alt=""></a>
+    </article>
+
+    <article class="feature">
+      <div>
+        <h3>A resource grid beside the time</h3>
+        <p>Avatars, status badges, numbers and a load bar per row. Sort, filter, group or show a tree, and drag work straight from one person to another.</p>
+        <ul class="links">
+          <li><a href="demos/?demo=columns">Grid columns</a></li>
+          <li><a href="demos/?demo=groups">Groups</a></li>
+          <li><a href="demos/?demo=tree">Tree</a></li>
+          <li><a href="demos/?demo=histograms">Load histograms</a></li>
+        </ul>
+      </div>
+      <a class="shot" href="demos/?demo=columns"><img class="on-light" src="img/columns-light.webp" width="1952" height="634" loading="lazy" alt="Six rows with the lead, role, hours, status and load of each crew"><img class="on-dark" src="img/columns-dark.webp" width="1952" height="634" loading="lazy" alt=""></a>
+    </article>
+
+    <article class="feature">
+      <div>
+        <h3>The same events as a calendar</h3>
+        <p>Day, week, month, list, year and one column per person. A calendar and a timeline can share one schedule, with events dragged between them.</p>
+        <ul class="links">
+          <li><a href="demos/?demo=calendar-week">Week</a></li>
+          <li><a href="demos/?demo=calendar-month">Month</a></li>
+          <li><a href="demos/?demo=calendar-resources">Resource day</a></li>
+          <li><a href="demos/?demo=calendar-and-timeline">Calendar and timeline</a></li>
+        </ul>
+      </div>
+      <a class="shot" href="demos/?demo=calendar-week"><img class="on-light" src="img/calendar-week-light.webp" width="1952" height="1122" loading="lazy" alt="A week calendar with meetings side by side where they overlap"><img class="on-dark" src="img/calendar-week-dark.webp" width="1952" height="1122" loading="lazy" alt=""></a>
+    </article>
+
+    <article class="feature phone">
+      <div>
+        <h3>Made for a phone as well</h3>
+        <p>Swipe to scroll, long press to move, pinch to zoom. Every demo is checked at phone size before each release. My schedule shows one person their own day, and lets them mark progress, ask to swap or request time off.</p>
+        <ul class="links">
+          <li><a href="demos/?demo=my-day">My day</a></li>
+          <li><a href="demos/?demo=my-swap">Ask to swap</a></li>
+          <li><a href="demos/?demo=touch-gestures">Touch gestures</a></li>
+          <li><a href="docs/touch.html">Phones and touch, in the docs</a></li>
+        </ul>
+      </div>
+      <a class="shot" href="demos/?demo=my-day"><img class="on-light" src="img/my-day-light.webp" width="716" height="1202" loading="lazy" alt="One person's day on a phone: the next visit, free time between visits and what has ended"><img class="on-dark" src="img/my-day-dark.webp" width="716" height="1202" loading="lazy" alt=""></a>
+    </article>
+
+    <div class="more">
+      <a href="demos/?demo=assistant-ask"><h3>Questions and proposals</h3><p>Ask who is free or what is late. Changes are previewed on the timeline before you accept them. No AI model needed, or bring your own.</p></a>
+      <a href="demos/?demo=lazy-loading"><h3>Loads as you scroll</h3><p>Fetch only the time on screen from your API, and send the edits back.</p></a>
+      <a href="demos/?demo=weekly-pattern"><h3>Repeating events</h3><p>Daily to yearly rules with exceptions. Change one occurrence, the following ones, or all.</p></a>
+      <a href="demos/?demo=display-time-zone"><h3>Time zones and languages</h3><p>Any time zone, daylight saving days drawn at their real length, ten languages, right to left.</p></a>
+      <a href="demos/?demo=print-pdf"><h3>Import, export, print</h3><p>Calendar files in and out, CSV, pictures, and pages for print or PDF.</p></a>
+      <a href="docs/server-rendering.html"><h3>Server rendering</h3><p>ASP.NET Core sends the schedule in the page's HTML, and the browser takes over from there.</p></a>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="start">
+    <div class="inner start">
+      <div>
+        <h2 id="start">Add it to your app</h2>
+        <p>The timeline takes the look of the page it is on. It brings no menus or forms of its own: you draw those, or take them ready-made from Blaizio UI.</p>
+        <p class="actions"><a class="button primary" href="docs/install.html">Install and use</a><a class="button" href="docs/">All documentation</a></p>
+      </div>
+      <pre><code>dotnet add package NetWasmScheduler.Timeline --prerelease
+
+var schedule = new Schedule(WorkCalendar.Standard(), start);
+var crew = schedule.AddResource("Crew 1");
+var cut = schedule.AddEvent("Cut", crew.Id, TimeSpan.FromHours(6));
+var paint = schedule.AddEvent("Paint", crew.Id, TimeSpan.FromHours(4));
+schedule.AddDependency(cut.Id, paint.Id);
+schedule.ScheduleAll();
+
+var timeline = new TimelineModel(schedule, new TimelineOptions());
+return new TimelineView(timeline).Render();</code></pre>
+    </div>
+  </section>
+
+  <section class="inner" aria-labelledby="family">
+    <h2 id="family">With Blaizio UI around it</h2>
+    <p class="lead">Blaizio UI is the component library from the same family. It adds a toolbar, menus, an event editor and an Ask panel to the scheduler, and shows them live on its own site.</p>
+    <div class="more">
+      <a href="{{ui}}scheduler"><h3>Scheduler in Blaizio UI</h3><p>The timeline with a ready-made toolbar, menu and editor.</p></a>
+      <a href="{{ui}}scheduler/showcase"><h3>Everything together</h3><p>Timeline, calendar and assistant on one page.</p></a>
+      <a href="{{ui}}"><h3>Blaizio UI home</h3><p>Buttons to data grids, charts, chat and an example ERP app.</p></a>
+    </div>
+  </section>
+</main>
+{{> footer}}
+</body>
+</html>

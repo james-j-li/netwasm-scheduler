@@ -40,10 +40,11 @@ internal static class Gallery
             Class(() => theme.Value switch { "dark" => "gallery dark", "light" => "gallery light", _ => "gallery tl-system-theme" }),
             Header(
                 Class("g-top"),
-                A(Href("?demo="), Attr("data-nav", ""), Class("g-brand"), Strong("NetWasm Scheduler"), Span(Class("tag"), "v" + TimelineModel.Version)),
-                Span(Class("g-top-title"), "Feature demos"),
+                A(Href("../"), Id("g-home"), Class("g-brand"), Attr("title", "The scheduler's home page"), Strong("NetWasm Scheduler"), Span(Class("tag"), "v" + TimelineModel.Version)),
+                A(Href("?demo="), Attr("data-nav", ""), Class("g-top-title"), "Feature demos"),
                 Span(Class("g-spacer")),
-                A(Href("../"), Class("btn"), Id("g-perf"), Attr("title", "20,000 events with every feature on"), "Performance", Span(Class("g-wide"), "demo")),
+                A(Href("../performance/"), Class("btn"), Id("g-perf"), Attr("title", "20,000 events with every feature on"), "Performance", Span(Class("g-wide"), "demo")),
+                A(Href("../docs/"), Class("btn"), Id("g-docs"), "Docs"),
                 A(Href("https://github.com/james-j-li/netwasm-scheduler"), Class("btn"), "Source"),
                 Button(
                     Type("button"),
@@ -179,7 +180,7 @@ internal static class Gallery
                 "Every feature of the timeline and the engine, one at a time: a small schedule where the feature is in plain sight, "
                 + "a few things to try (they tick themselves), the switches that matter, and the code that sets it up. "
                 + "Each page is the component itself, live, in plain HTML: no UI library around it."),
-            P(Class("g-lead"), "Looking for scale? The ", A(Href("../"), "performance demo"), " has 20,000 events with every feature on."),
+            P(Class("g-lead"), "Looking for scale? The ", A(Href("../performance/"), "performance demo"), " has 20,000 events with every feature on."),
             Div([.. groups]));
     }
 

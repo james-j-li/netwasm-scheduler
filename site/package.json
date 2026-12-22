@@ -1,0 +1,9 @@
+{
+  "name": "scheduler-site",
+  "private": true,
+  "type": "module",
+  "description": "Builds the home page and the documentation pages (build.mjs)",
+  "dependencies": {
+    "marked": "18.4.4"
+  }
+}
