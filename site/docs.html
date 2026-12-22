@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{> head}}
+</head>
+<body>
+{{> header}}
+<div class="docs">
+  <details class="docs-menu"><summary>All documentation pages</summary><nav aria-label="Documentation pages">{{nav}}</nav></details>
+  <nav class="docs-nav" aria-label="Documentation"><a class="docs-home" href="./">Documentation</a>{{nav}}</nav>
+  <main id="main" class="prose">
+    <h1>{{heading}}</h1>
+    <p class="lead">{{lead}}</p>
+    {{toc}}
+    {{body}}
+    <div class="pager">{{pager}}</div>
+  </main>
+</div>
+{{> footer}}
+</body>
+</html>

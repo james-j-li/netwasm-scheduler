@@ -1,8 +1,9 @@
 name: Container
 
-# Publishes the performance demo (src/Scheduling.Web), with the feature demo gallery under /demos/,
-# as a container image (ghcr.io/james-j-li/scheduler-demo) for Simba's own server, next to the GitHub Pages copy
-# (pages.yml). There the site is at https://jamesli.app/scheduler/, so it is published for that path.
+# Publishes the website (the home page and the documentation, the performance demo under /performance/, the
+# feature demos under /demos/) as a container image (ghcr.io/james-j-li/scheduler-demo) for Simba's own server, next
+# to the GitHub Pages copy (pages.yml). There the site is at https://jamesli.app/scheduler/, beside the Blaizio UI
+# site at /ui/; every link inside it is relative.
 # The image's digest is then written to james1.yaml on the `deploy` branch, which Argo CD on the server follows:
 # it runs the new image a few minutes later. Run by hand with a digest, it only
 # writes that digest there: this is how the server control app rolls the site back.
@@ -25,7 +26,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/james-j-li/scheduler-demo
-  BASE: /scheduler/ # where the site is on the server
+  UI: /ui/ # where the Blaizio UI site is on the server
 
 jobs:
   publish:
@@ -41,17 +42,15 @@ jobs:
           global-json-file: global.json
 
       - if: ${{ !inputs.digest }}
-        run: dotnet publish src/Scheduling.Web -c Release -o publish
-      # The gallery's index.html has <base href="./" />, so it works from the subfolder as it is.
+        run: dotnet publish src/Scheduling.Web -c Release -o artifacts/web
       - if: ${{ !inputs.digest }}
-        run: dotnet publish src/Scheduling.Gallery -c Release -o publish/demos
-
-      # Routes, links and assets are all relative to the page's <base href>.
-      - name: Set the base path
-        run: |
-          find publish -maxdepth 1 -name '*.html' -exec sed -i "s|<base href=\"/\" />|<base href=\"$BASE\" />|" {} +
-          grep -q "<base href=\"$BASE\" />" publish/index.html
-          grep -q '<base href="./" />' publish/demos/index.html
+        run: dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
+      - if: ${{ !inputs.digest }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - if: ${{ !inputs.digest }}
+        run: npm ci --prefix site && node site/build.mjs publish --ui="$UI"
 
       # The web server sends these copies instead of compressing the Wasm on every visit.
       - name: Compress

@@ -4,11 +4,9 @@
 // demo) with the mouse and sees it tick. Not a benchmark: nothing here is timed, so it runs in CI.
 //
 //   dotnet publish src/Scheduling.Gallery -c Release -o artifacts/gallery
-//   dotnet publish src/Scheduling.Web -c Release -o artifacts/web      # optional: the redirect check
-//   node bench/demos.mjs artifacts/gallery [screenshot-dir] [web-dir=artifacts/web]
+//   node bench/demos.mjs artifacts/gallery [screenshot-dir]
 //
-// The gallery is served at /demos/ and the performance demo (when its folder exists) at /, as on GitHub
-// Pages. With a screenshot directory, each demo page is saved there as <id>.png (and the index as
+// The gallery is served at /demos/, as on the website (bench/site.mjs checks the site around it). With a screenshot directory, each demo page is saved there as <id>.png (and the index as
 // index.png); DARK=1 takes them in dark mode.
 //
 //   PHONE=1 node bench/demos.mjs artifacts/gallery [screenshot-dir]
@@ -27,17 +25,15 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = process.argv[2] ?? 'artifacts/gallery';
 const shots = process.argv[3] || undefined;
-const webRoot = process.argv[4] ?? 'artifacts/web';
 const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' };
 
 const exists = async (p) => { try { return (await stat(p)).isFile(); } catch { return false; } };
-const hasWeb = await exists(join(webRoot, 'index.html'));
 const server = createServer(async (req, res) => {
   let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (path === '/demos') { res.writeHead(301, { location: '/demos/' }).end(); return; }
   if (path.endsWith('/')) path += 'index.html';
-  const file = path.startsWith('/demos/') ? join(root, path.slice(6)) : join(webRoot, path);
-  if (!(await exists(file))) { res.writeHead(404).end(); return; }
+  const file = join(root, path.replace(/^\/demos\//, ''));
+  if (!path.startsWith('/demos/') || !(await exists(file))) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(await readFile(file));
 }).listen(0);
 const origin = `http://127.0.0.1:${server.address().port}`;
@@ -3250,22 +3246,6 @@ const wasmKb = (await stat(join(root, 'browser', wasm))).size / 1024;
 }
 const GALLERY_BUDGET_KB = 4430;
 check(wasmKb <= GALLERY_BUDGET_KB, `the gallery's WebAssembly download is within its budget (${wasmKb.toFixed(0)} KB of ${GALLERY_BUDGET_KB} KB)`);
-if (hasWeb) {
-  await page.goto(`${origin}/?resources=40&events=5`);
-  await page.waitForSelector('.bar', { timeout: 60000 });
-  const href = await page.evaluate(() => document.querySelector('#feature-demos')?.href ?? '');
-  check(href === `${origin}/demos/` && !(await page.$('.gallery')), `the performance demo has a Feature demos link to the gallery (${href})`);
-  await page.goto(`${origin}/?demo=link-drag`);
-  await page.waitForSelector('[data-demo-page="link-drag"]', { timeout: 60000 }).catch(() => {});
-  check(page.url() === `${base}/?demo=link-drag`, `an old /?demo=link-drag link lands on the gallery's page (${page.url()})`);
-  await open('zoom');
-  await page.click('#g-perf');
-  await page.waitForSelector('#feature-demos', { timeout: 60000 }).catch(() => {});
-  check(page.url() === `${origin}/`, `the gallery's Performance demo link goes back to the performance demo (${page.url()})`);
-} else {
-  console.log(`(no ${webRoot}/index.html: the performance demo's links are not checked)`);
-}
-
 await browser.close();
 server.close();
 console.log(checks.join('\n'));

@@ -111,7 +111,8 @@ html, body { margin: 0; height: 100%; }
   padding: 0.6rem 1rem; background: var(--g-surface); border-bottom: 1px solid var(--g-border); font-size: 0.875rem;
 }
 .g-brand { display: flex; align-items: center; gap: 0.5rem; color: inherit !important; text-decoration: none; }
-.g-top-title { color: var(--g-muted); }
+.gallery .g-top-title { color: var(--g-muted); text-decoration: none; }
+.gallery .g-top-title:hover { color: var(--g-text); }
 .g-spacer { flex: 1; }
 
 .g-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
