@@ -12,7 +12,7 @@ one undo history, one set of hooks and one set of edit rules. Put a `TimelineVie
 the two stay in step. It depends on nothing but NetWasm.UI and the timeline; the performance demo does not reference
 it. Read the `scheduler-timeline` skill for everything the timeline model does: it all applies here.
 
-Working examples: the Calendar group of the feature demos (https://james-j-li.github.io/netwasm-scheduler/demos/,
+Working examples: the Calendar group of the feature demos (https://jamesli.app/scheduler/demos/,
 `src/Scheduling.Demos/Demos/CalendarViewDemos.cs`), with the C# beside each.
 
 | Demo id | Shows |

@@ -41,12 +41,25 @@ export function attach(root, key, send) {
   if (!hasPage) return; // no page (prerender, server render)
   detach(key);
   let start = null;
+  // The finger's end is heard on the node it went down on: a render in between (the minute's tick, a data change) may
+  // take that node out of the page, and its touchend then never reaches the root.
+  let held = null;
+  const release = () => {
+    held?.removeEventListener("touchend", up);
+    held?.removeEventListener("touchcancel", cancel);
+    held = null;
+  };
   const down = (e) => {
+    release();
     const area = e.target.closest?.("[data-my-swipe]");
     if (!area || e.touches.length !== 1) { start = null; return; }
     start = { x: e.touches[0].clientX, y: e.touches[0].clientY, area: area.dataset.mySwipe, t: performance.now() };
+    held = e.target;
+    held.addEventListener("touchend", up, { passive: true });
+    held.addEventListener("touchcancel", cancel, { passive: true });
   };
   const up = (e) => {
+    release();
     if (!start) return;
     const p = e.changedTouches[0];
     const dx = p.clientX - start.x, dy = p.clientY - start.y;
@@ -59,17 +72,15 @@ export function attach(root, key, send) {
     root.dataset.swiped = String(performance.now());
     send("swipe:" + (next ? "next" : "prev") + ":" + s.area);
   };
-  const cancel = () => { start = null; };
+  const cancel = () => { release(); start = null; };
   // A click straight after a swipe (the finger ended on a chip) is not a pick of that day.
   const click = (e) => {
     const at = Number(root.dataset.swiped || 0);
     if (at && performance.now() - at < 350 && e.target.closest?.("[data-my-swipe]")) { e.stopPropagation(); e.preventDefault(); }
   };
   root.addEventListener("touchstart", down, { passive: true });
-  root.addEventListener("touchend", up, { passive: true });
-  root.addEventListener("touchcancel", cancel, { passive: true });
   root.addEventListener("click", click, true);
-  roots.set(key, { root, down, up, cancel, click });
+  roots.set(key, { root, down, release, click });
 }
 
 export function detach(key) {
@@ -77,8 +88,7 @@ export function detach(key) {
   const r = roots.get(key);
   if (!r) return;
   r.root.removeEventListener("touchstart", r.down);
-  r.root.removeEventListener("touchend", r.up);
-  r.root.removeEventListener("touchcancel", r.cancel);
+  r.release();
   r.root.removeEventListener("click", r.click, true);
   roots.delete(key);
 }

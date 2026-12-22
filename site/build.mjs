@@ -21,7 +21,7 @@ const out = args.find((a) => !a.startsWith('--'));
 if (!out) throw new Error('Usage: node site/build.mjs <out> [--web=dir] [--gallery=dir] [--ui=url]');
 const web = option('web', 'artifacts/web');
 const gallery = option('gallery', 'artifacts/gallery');
-const ui = option('ui', 'https://james-j-li.github.io/blaizio-netwasm/').replace(/\/*$/, '/');
+const ui = option('ui', 'https://jamesli.app/ui/').replace(/\/*$/, '/');
 const repository = 'https://github.com/james-j-li/netwasm-scheduler';
 
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

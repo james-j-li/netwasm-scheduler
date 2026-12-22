@@ -13,7 +13,7 @@ so a change the planner makes shows at once, and marks what changed since the pe
 goes to the host through hooks. It is its own assembly on the timeline and the calendar; the performance demo does not
 reference it. Read `scheduler-timeline` for the model and `scheduler-calendar` for the grids.
 
-Working examples: the My schedule group of the feature demos (https://james-j-li.github.io/netwasm-scheduler/demos/,
+Working examples: the My schedule group of the feature demos (https://jamesli.app/scheduler/demos/,
 `src/Scheduling.Demos/Demos/MyScheduleDemos.cs`).
 
 | Demo id | Shows |
