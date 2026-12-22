@@ -2,7 +2,7 @@ name: Container
 
 # Publishes the performance demo (src/Scheduling.Web), with the feature demo gallery under /demos/,
 # as a container image (ghcr.io/james-j-li/scheduler-demo) for Simba's own server, next to the GitHub Pages copy
-# (pages.yml). There the site has a host name of its own, so it is published for the path /.
+# (pages.yml). There the site is at https://jamesli.app/scheduler/, so it is published for that path.
 # The image's digest is then written to james1.yaml on the `deploy` branch, which Argo CD on the server follows:
 # it runs the new image a few minutes later. Reverting a commit on that branch rolls the site back.
 
@@ -20,6 +20,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/james-j-li/scheduler-demo
+  BASE: /scheduler/ # where the site is on the server
 
 jobs:
   publish:
@@ -35,6 +36,13 @@ jobs:
       - run: dotnet publish src/Scheduling.Web -c Release -o publish
       # The gallery's index.html has <base href="./" />, so it works from the subfolder as it is.
       - run: dotnet publish src/Scheduling.Gallery -c Release -o publish/demos
+
+      # Routes, links and assets are all relative to the page's <base href>.
+      - name: Set the base path
+        run: |
+          find publish -maxdepth 1 -name '*.html' -exec sed -i "s|<base href=\"/\" />|<base href=\"$BASE\" />|" {} +
+          grep -q "<base href=\"$BASE\" />" publish/index.html
+          grep -q '<base href="./" />' publish/demos/index.html
 
       # The web server sends these copies instead of compressing the Wasm on every visit.
       - name: Compress
