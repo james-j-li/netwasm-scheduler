@@ -11,7 +11,7 @@ involved at all. It is its own assembly on the timeline and the calendar; an app
 none of it (the performance demo does not). Read `scheduler-timeline` first: proposals are accepted through the
 timeline's own edit routes, so the flags, `CanEdit`, the valid range and undo all apply.
 
-Working examples: the Assistant group of the feature demos (https://james-j-li.github.io/netwasm-scheduler/demos/,
+Working examples: the Assistant group of the feature demos (https://jamesli.app/scheduler/demos/,
 `src/Scheduling.Demos/Demos/AssistantDemos.cs`).
 
 | Demo id | Shows |

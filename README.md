@@ -5,9 +5,9 @@ a spike to answer two questions: **is the engine fast enough**, and **can a NetW
 smooth at tens of thousands of events**. Both answers were yes. It has since grown into a timeline
 component with lanes, dependency lines, the critical path, levelling and undo.
 
-**Live demo: https://james-j-li.github.io/netwasm-scheduler/** (20,000 events; try
+**Live demo: https://jamesli.app/scheduler/** (20,000 events; try
 `?resources=5000&events=20` for 100,000), and **[feature demos](#feature-demos)**, one feature at a
-time, at **https://james-j-li.github.io/netwasm-scheduler/demos/** (`?demo=<id>` for one). Published by
+time, at **https://jamesli.app/scheduler/demos/** (`?demo=<id>` for one). Published by
 `.github/workflows/pages.yml` on every push; an old `/?demo=<id>` link is sent on to `/demos/?demo=<id>`.
 
 ![The timeline at Days zoom](docs/timeline-days.png)
@@ -811,7 +811,7 @@ up when it is shown again; `OnUpcoming` is called once per event when it comes w
 
 ## Feature demos
 
-**https://james-j-li.github.io/netwasm-scheduler/demos/** is a gallery of 121 small demos, one feature
+**https://jamesli.app/scheduler/demos/** is a gallery of 121 small demos, one feature
 each: a schedule of a few rows where the feature is in plain sight, two or three things to try that
 tick themselves off as you do them (worded for a finger on a touch screen), the switches that matter, and the C# that sets it up (cut from
 the demo's own source when it is built, so it cannot drift). Each page is the component itself in
@@ -819,128 +819,128 @@ plain HTML, with no UI library around it, in light or dark.
 
 | Group | Demo | `?demo=` |
 |---|---|---|
-| Editing | [Create and delete](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=create-delete) | `create-delete` |
-|  | [Rename in place](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=rename) | `rename` |
-|  | [Move and resize](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=move-resize) | `move-resize` |
-|  | [The keyboard](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=keyboard) | `keyboard` |
-|  | [Undo and redo](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=undo-redo) | `undo-redo` |
-|  | [Read-only and vetoes](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=read-only-veto) | `read-only-veto` |
-|  | [Menu and editor hooks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=hooks) | `hooks` |
-| Look | [Bar styles and colours](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=bar-styles) | `bar-styles` |
-|  | [Density and zebra rows](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=density) | `density` |
-|  | [Dependency lines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=dependency-modes) | `dependency-modes` |
-|  | [Theming and dark mode](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=theming) | `theming` |
-|  | [Bar content](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=bar-content) | `bar-content` |
-| Links | [Link by dragging](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=link-drag) | `link-drag` |
-|  | [Link types](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=link-types) | `link-types` |
-|  | [Select a link](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=link-select) | `link-select` |
-|  | [Loops are refused](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=loop-refusal) | `loop-refusal` |
-|  | [The critical path](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=critical-path) | `critical-path` |
-| Rules | [Constraints](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=constraints) | `constraints` |
-|  | [Deadlines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=deadlines) | `deadlines` |
-|  | [Pinned events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=pinned) | `pinned` |
-|  | [Backward scheduling](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=backward) | `backward` |
-|  | [As late as possible](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=alap) | `alap` |
-|  | [Conflict prompts](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=conflict-prompts) | `conflict-prompts` |
-| Rich events | [Time ranges and deadlines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=time-ranges) | `time-ranges` |
-|  | [Progress](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=progress) | `progress` |
-|  | [Milestones](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=milestones) | `milestones` |
-|  | [Several at once](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=multi-select) | `multi-select` |
-|  | [Copy, cut and paste](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=clipboard) | `clipboard` |
-| Work | [Several resources on one event](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assignments) | `assignments` |
-|  | [Effort-driven work](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=effort-driven) | `effort-driven` |
-|  | [Split events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=split-events) | `split-events` |
-|  | [Buffers](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=buffers) | `buffers` |
-| Engine | [Working calendars](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendars) | `calendars` |
-|  | [Working hours and breaks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=work-hours) | `work-hours` |
-|  | [Holidays and exceptions](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=holidays) | `holidays` |
-|  | [Levelling](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=levelling) | `levelling` |
-|  | [Levelling options](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=level-options) | `level-options` |
-|  | [The change log](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=change-log) | `change-log` |
-|  | [The same engine on a server](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=server) | `server` |
-|  | [The first render, before the page measures](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=initial-viewport) (0.9.3) | `initial-viewport` |
-| Grid | [Grid columns](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=columns) | `columns` |
-|  | [Filters](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=filter) | `filter` |
-|  | [Groups](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=groups) | `groups` |
-|  | [A tree of resources](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=tree) | `tree` |
-|  | [Row menu](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=row-menu) | `row-menu` |
-|  | [Layouts for overlaps](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=layouts) | `layouts` |
-| Navigation | [Continuous zoom](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=zoom) | `zoom` |
-|  | [The minimap](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=minimap) | `minimap` |
-|  | [The summary row](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=summary) | `summary` |
-|  | [Resource histograms](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=histograms) | `histograms` |
-|  | [Find and reveal](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=find) | `find` |
-|  | [20,000 and 100,000 events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=big-data) | `big-data` |
-| Touch | [Touch gestures](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=touch-gestures) | `touch-gestures` |
-|  | [Long press settings](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=long-press-settings) | `long-press-settings` |
-|  | [Compact grid on small screens](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=compact-grid) | `compact-grid` |
-|  | [Multi-select mode](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=multi-select-mode) | `multi-select-mode` |
-| Callbacks | [Click and hover callbacks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=click-hover) | `click-hover` |
-|  | [Date click](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=date-click) | `date-click` |
-|  | [Range select](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=range-select) | `range-select` |
-|  | [Drag lifecycle](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=drag-lifecycle) | `drag-lifecycle` |
-|  | [Selection and visible range callbacks](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=selection-range) | `selection-range` |
-|  | [Add and remove resources](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=resources) | `resources` |
-| Limits | [Per-event edit flags](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=edit-flags) | `edit-flags` |
-|  | [No-overlap events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=no-overlap) | `no-overlap` |
-|  | [Constrain to a window](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=constrain-to) | `constrain-to` |
-|  | [Valid range](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=valid-range) | `valid-range` |
-|  | [Hidden days](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=hidden-days) | `hidden-days` |
-|  | [Visible hours](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=visible-hours) | `visible-hours` |
-| Sources | [Function source](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=function-source) | `function-source` |
-|  | [Lazy loading](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=lazy-loading) | `lazy-loading` |
-|  | [Failed load and retry](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=load-retry) | `load-retry` |
-|  | [Several sources](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=several-sources) | `several-sources` |
-|  | [Load, edit, save](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=load-edit-save) | `load-edit-save` |
-| Drag in | [Drag in from a list](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=drag-from-list) | `drag-from-list` |
-|  | [Accept or refuse a drop](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=accept-drop) | `accept-drop` |
-|  | [Two timelines](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=two-timelines) | `two-timelines` |
-| Import and export | [Import a calendar file](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=import-ics) | `import-ics` |
-|  | [Export to a calendar file](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=export-ics) | `export-ics` |
-|  | [Export to CSV](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=export-csv) | `export-csv` |
-|  | [Export to an image](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=export-png) | `export-png` |
-|  | [Print and PDF](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=print-pdf) | `print-pdf` |
-| Repeating | [Weekly pattern](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=weekly-pattern) | `weekly-pattern` |
-|  | [Rules and exclusions](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=rules-and-exclusions) | `rules-and-exclusions` |
-|  | [Edit one or all](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=edit-one-or-all) | `edit-one-or-all` |
-|  | [A calendar file with repeats](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=ics-repeats) | `ics-repeats` |
-| Time and language | [Display time zone](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=display-time-zone) | `display-time-zone` |
-|  | [Two zones in the header](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=two-zones) | `two-zones` |
-|  | [Daylight saving day](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=dst-day) | `dst-day` |
-|  | [Languages](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=languages) | `languages` |
-|  | [First day and clock](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=first-day-and-clock) | `first-day-and-clock` |
-|  | [Plural forms](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=plural-forms) | `plural-forms` |
-|  | [Right to left](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=right-to-left) | `right-to-left` |
-| Calendar | [Week view](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-week) | `calendar-week` |
-|  | [Day view](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-day) | `calendar-day` |
-|  | [All-day strip](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-all-day) | `calendar-all-day` |
-|  | [Overlapping events](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-overlap) | `calendar-overlap` |
-|  | [Create and move in the week](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-create-move) | `calendar-create-move` |
-|  | [Month view](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-month) | `calendar-month` |
-|  | [More events in a day](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-more) | `calendar-more` |
-|  | [Day links and week numbers](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-nav-links) | `calendar-nav-links` |
-|  | [One calendar per resource](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-per-resource) | `calendar-per-resource` |
-|  | [Calendar and timeline on one model](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-and-timeline) | `calendar-and-timeline` |
-|  | [Agenda list](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-list) | `calendar-list` |
-|  | [Year overview](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-year) | `calendar-year` |
-|  | [Resource day view](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-resources) | `calendar-resources` |
-|  | [Four-day view](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-days) | `calendar-days` |
-|  | [Two-week grid](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-weeks) | `calendar-weeks` |
-|  | [Calendar follows the timeline](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-sync) | `calendar-sync` |
-|  | [Print a calendar](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-print) | `calendar-print` |
-|  | [Drag between calendar and timeline](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=calendar-timeline-drag) | `calendar-timeline-drag` |
-| Assistant | [Find events by a question](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-ask) | `assistant-ask` |
-|  | [Load and conflict summary](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-load) | `assistant-load` |
-|  | [Find free time](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-free) | `assistant-free` |
-|  | [Explain an event](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-explain) | `assistant-explain` |
-|  | [Preview a proposal](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-preview) | `assistant-preview` |
-|  | [Tools for a model](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=assistant-tools) | `assistant-tools` |
-| My schedule | [My day](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-day) | `my-day` |
-|  | [Week strip](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-week) | `my-week` |
-|  | [Mark progress](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-progress) | `my-progress` |
-|  | [Ask to swap](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-swap) | `my-swap` |
-|  | [Time off request](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-time-off) | `my-time-off` |
-|  | [What changed since I looked](https://james-j-li.github.io/netwasm-scheduler/demos/?demo=my-changes) | `my-changes` |
+| Editing | [Create and delete](https://jamesli.app/scheduler/demos/?demo=create-delete) | `create-delete` |
+|  | [Rename in place](https://jamesli.app/scheduler/demos/?demo=rename) | `rename` |
+|  | [Move and resize](https://jamesli.app/scheduler/demos/?demo=move-resize) | `move-resize` |
+|  | [The keyboard](https://jamesli.app/scheduler/demos/?demo=keyboard) | `keyboard` |
+|  | [Undo and redo](https://jamesli.app/scheduler/demos/?demo=undo-redo) | `undo-redo` |
+|  | [Read-only and vetoes](https://jamesli.app/scheduler/demos/?demo=read-only-veto) | `read-only-veto` |
+|  | [Menu and editor hooks](https://jamesli.app/scheduler/demos/?demo=hooks) | `hooks` |
+| Look | [Bar styles and colours](https://jamesli.app/scheduler/demos/?demo=bar-styles) | `bar-styles` |
+|  | [Density and zebra rows](https://jamesli.app/scheduler/demos/?demo=density) | `density` |
+|  | [Dependency lines](https://jamesli.app/scheduler/demos/?demo=dependency-modes) | `dependency-modes` |
+|  | [Theming and dark mode](https://jamesli.app/scheduler/demos/?demo=theming) | `theming` |
+|  | [Bar content](https://jamesli.app/scheduler/demos/?demo=bar-content) | `bar-content` |
+| Links | [Link by dragging](https://jamesli.app/scheduler/demos/?demo=link-drag) | `link-drag` |
+|  | [Link types](https://jamesli.app/scheduler/demos/?demo=link-types) | `link-types` |
+|  | [Select a link](https://jamesli.app/scheduler/demos/?demo=link-select) | `link-select` |
+|  | [Loops are refused](https://jamesli.app/scheduler/demos/?demo=loop-refusal) | `loop-refusal` |
+|  | [The critical path](https://jamesli.app/scheduler/demos/?demo=critical-path) | `critical-path` |
+| Rules | [Constraints](https://jamesli.app/scheduler/demos/?demo=constraints) | `constraints` |
+|  | [Deadlines](https://jamesli.app/scheduler/demos/?demo=deadlines) | `deadlines` |
+|  | [Pinned events](https://jamesli.app/scheduler/demos/?demo=pinned) | `pinned` |
+|  | [Backward scheduling](https://jamesli.app/scheduler/demos/?demo=backward) | `backward` |
+|  | [As late as possible](https://jamesli.app/scheduler/demos/?demo=alap) | `alap` |
+|  | [Conflict prompts](https://jamesli.app/scheduler/demos/?demo=conflict-prompts) | `conflict-prompts` |
+| Rich events | [Time ranges and deadlines](https://jamesli.app/scheduler/demos/?demo=time-ranges) | `time-ranges` |
+|  | [Progress](https://jamesli.app/scheduler/demos/?demo=progress) | `progress` |
+|  | [Milestones](https://jamesli.app/scheduler/demos/?demo=milestones) | `milestones` |
+|  | [Several at once](https://jamesli.app/scheduler/demos/?demo=multi-select) | `multi-select` |
+|  | [Copy, cut and paste](https://jamesli.app/scheduler/demos/?demo=clipboard) | `clipboard` |
+| Work | [Several resources on one event](https://jamesli.app/scheduler/demos/?demo=assignments) | `assignments` |
+|  | [Effort-driven work](https://jamesli.app/scheduler/demos/?demo=effort-driven) | `effort-driven` |
+|  | [Split events](https://jamesli.app/scheduler/demos/?demo=split-events) | `split-events` |
+|  | [Buffers](https://jamesli.app/scheduler/demos/?demo=buffers) | `buffers` |
+| Engine | [Working calendars](https://jamesli.app/scheduler/demos/?demo=calendars) | `calendars` |
+|  | [Working hours and breaks](https://jamesli.app/scheduler/demos/?demo=work-hours) | `work-hours` |
+|  | [Holidays and exceptions](https://jamesli.app/scheduler/demos/?demo=holidays) | `holidays` |
+|  | [Levelling](https://jamesli.app/scheduler/demos/?demo=levelling) | `levelling` |
+|  | [Levelling options](https://jamesli.app/scheduler/demos/?demo=level-options) | `level-options` |
+|  | [The change log](https://jamesli.app/scheduler/demos/?demo=change-log) | `change-log` |
+|  | [The same engine on a server](https://jamesli.app/scheduler/demos/?demo=server) | `server` |
+|  | [The first render, before the page measures](https://jamesli.app/scheduler/demos/?demo=initial-viewport) (0.9.3) | `initial-viewport` |
+| Grid | [Grid columns](https://jamesli.app/scheduler/demos/?demo=columns) | `columns` |
+|  | [Filters](https://jamesli.app/scheduler/demos/?demo=filter) | `filter` |
+|  | [Groups](https://jamesli.app/scheduler/demos/?demo=groups) | `groups` |
+|  | [A tree of resources](https://jamesli.app/scheduler/demos/?demo=tree) | `tree` |
+|  | [Row menu](https://jamesli.app/scheduler/demos/?demo=row-menu) | `row-menu` |
+|  | [Layouts for overlaps](https://jamesli.app/scheduler/demos/?demo=layouts) | `layouts` |
+| Navigation | [Continuous zoom](https://jamesli.app/scheduler/demos/?demo=zoom) | `zoom` |
+|  | [The minimap](https://jamesli.app/scheduler/demos/?demo=minimap) | `minimap` |
+|  | [The summary row](https://jamesli.app/scheduler/demos/?demo=summary) | `summary` |
+|  | [Resource histograms](https://jamesli.app/scheduler/demos/?demo=histograms) | `histograms` |
+|  | [Find and reveal](https://jamesli.app/scheduler/demos/?demo=find) | `find` |
+|  | [20,000 and 100,000 events](https://jamesli.app/scheduler/demos/?demo=big-data) | `big-data` |
+| Touch | [Touch gestures](https://jamesli.app/scheduler/demos/?demo=touch-gestures) | `touch-gestures` |
+|  | [Long press settings](https://jamesli.app/scheduler/demos/?demo=long-press-settings) | `long-press-settings` |
+|  | [Compact grid on small screens](https://jamesli.app/scheduler/demos/?demo=compact-grid) | `compact-grid` |
+|  | [Multi-select mode](https://jamesli.app/scheduler/demos/?demo=multi-select-mode) | `multi-select-mode` |
+| Callbacks | [Click and hover callbacks](https://jamesli.app/scheduler/demos/?demo=click-hover) | `click-hover` |
+|  | [Date click](https://jamesli.app/scheduler/demos/?demo=date-click) | `date-click` |
+|  | [Range select](https://jamesli.app/scheduler/demos/?demo=range-select) | `range-select` |
+|  | [Drag lifecycle](https://jamesli.app/scheduler/demos/?demo=drag-lifecycle) | `drag-lifecycle` |
+|  | [Selection and visible range callbacks](https://jamesli.app/scheduler/demos/?demo=selection-range) | `selection-range` |
+|  | [Add and remove resources](https://jamesli.app/scheduler/demos/?demo=resources) | `resources` |
+| Limits | [Per-event edit flags](https://jamesli.app/scheduler/demos/?demo=edit-flags) | `edit-flags` |
+|  | [No-overlap events](https://jamesli.app/scheduler/demos/?demo=no-overlap) | `no-overlap` |
+|  | [Constrain to a window](https://jamesli.app/scheduler/demos/?demo=constrain-to) | `constrain-to` |
+|  | [Valid range](https://jamesli.app/scheduler/demos/?demo=valid-range) | `valid-range` |
+|  | [Hidden days](https://jamesli.app/scheduler/demos/?demo=hidden-days) | `hidden-days` |
+|  | [Visible hours](https://jamesli.app/scheduler/demos/?demo=visible-hours) | `visible-hours` |
+| Sources | [Function source](https://jamesli.app/scheduler/demos/?demo=function-source) | `function-source` |
+|  | [Lazy loading](https://jamesli.app/scheduler/demos/?demo=lazy-loading) | `lazy-loading` |
+|  | [Failed load and retry](https://jamesli.app/scheduler/demos/?demo=load-retry) | `load-retry` |
+|  | [Several sources](https://jamesli.app/scheduler/demos/?demo=several-sources) | `several-sources` |
+|  | [Load, edit, save](https://jamesli.app/scheduler/demos/?demo=load-edit-save) | `load-edit-save` |
+| Drag in | [Drag in from a list](https://jamesli.app/scheduler/demos/?demo=drag-from-list) | `drag-from-list` |
+|  | [Accept or refuse a drop](https://jamesli.app/scheduler/demos/?demo=accept-drop) | `accept-drop` |
+|  | [Two timelines](https://jamesli.app/scheduler/demos/?demo=two-timelines) | `two-timelines` |
+| Import and export | [Import a calendar file](https://jamesli.app/scheduler/demos/?demo=import-ics) | `import-ics` |
+|  | [Export to a calendar file](https://jamesli.app/scheduler/demos/?demo=export-ics) | `export-ics` |
+|  | [Export to CSV](https://jamesli.app/scheduler/demos/?demo=export-csv) | `export-csv` |
+|  | [Export to an image](https://jamesli.app/scheduler/demos/?demo=export-png) | `export-png` |
+|  | [Print and PDF](https://jamesli.app/scheduler/demos/?demo=print-pdf) | `print-pdf` |
+| Repeating | [Weekly pattern](https://jamesli.app/scheduler/demos/?demo=weekly-pattern) | `weekly-pattern` |
+|  | [Rules and exclusions](https://jamesli.app/scheduler/demos/?demo=rules-and-exclusions) | `rules-and-exclusions` |
+|  | [Edit one or all](https://jamesli.app/scheduler/demos/?demo=edit-one-or-all) | `edit-one-or-all` |
+|  | [A calendar file with repeats](https://jamesli.app/scheduler/demos/?demo=ics-repeats) | `ics-repeats` |
+| Time and language | [Display time zone](https://jamesli.app/scheduler/demos/?demo=display-time-zone) | `display-time-zone` |
+|  | [Two zones in the header](https://jamesli.app/scheduler/demos/?demo=two-zones) | `two-zones` |
+|  | [Daylight saving day](https://jamesli.app/scheduler/demos/?demo=dst-day) | `dst-day` |
+|  | [Languages](https://jamesli.app/scheduler/demos/?demo=languages) | `languages` |
+|  | [First day and clock](https://jamesli.app/scheduler/demos/?demo=first-day-and-clock) | `first-day-and-clock` |
+|  | [Plural forms](https://jamesli.app/scheduler/demos/?demo=plural-forms) | `plural-forms` |
+|  | [Right to left](https://jamesli.app/scheduler/demos/?demo=right-to-left) | `right-to-left` |
+| Calendar | [Week view](https://jamesli.app/scheduler/demos/?demo=calendar-week) | `calendar-week` |
+|  | [Day view](https://jamesli.app/scheduler/demos/?demo=calendar-day) | `calendar-day` |
+|  | [All-day strip](https://jamesli.app/scheduler/demos/?demo=calendar-all-day) | `calendar-all-day` |
+|  | [Overlapping events](https://jamesli.app/scheduler/demos/?demo=calendar-overlap) | `calendar-overlap` |
+|  | [Create and move in the week](https://jamesli.app/scheduler/demos/?demo=calendar-create-move) | `calendar-create-move` |
+|  | [Month view](https://jamesli.app/scheduler/demos/?demo=calendar-month) | `calendar-month` |
+|  | [More events in a day](https://jamesli.app/scheduler/demos/?demo=calendar-more) | `calendar-more` |
+|  | [Day links and week numbers](https://jamesli.app/scheduler/demos/?demo=calendar-nav-links) | `calendar-nav-links` |
+|  | [One calendar per resource](https://jamesli.app/scheduler/demos/?demo=calendar-per-resource) | `calendar-per-resource` |
+|  | [Calendar and timeline on one model](https://jamesli.app/scheduler/demos/?demo=calendar-and-timeline) | `calendar-and-timeline` |
+|  | [Agenda list](https://jamesli.app/scheduler/demos/?demo=calendar-list) | `calendar-list` |
+|  | [Year overview](https://jamesli.app/scheduler/demos/?demo=calendar-year) | `calendar-year` |
+|  | [Resource day view](https://jamesli.app/scheduler/demos/?demo=calendar-resources) | `calendar-resources` |
+|  | [Four-day view](https://jamesli.app/scheduler/demos/?demo=calendar-days) | `calendar-days` |
+|  | [Two-week grid](https://jamesli.app/scheduler/demos/?demo=calendar-weeks) | `calendar-weeks` |
+|  | [Calendar follows the timeline](https://jamesli.app/scheduler/demos/?demo=calendar-sync) | `calendar-sync` |
+|  | [Print a calendar](https://jamesli.app/scheduler/demos/?demo=calendar-print) | `calendar-print` |
+|  | [Drag between calendar and timeline](https://jamesli.app/scheduler/demos/?demo=calendar-timeline-drag) | `calendar-timeline-drag` |
+| Assistant | [Find events by a question](https://jamesli.app/scheduler/demos/?demo=assistant-ask) | `assistant-ask` |
+|  | [Load and conflict summary](https://jamesli.app/scheduler/demos/?demo=assistant-load) | `assistant-load` |
+|  | [Find free time](https://jamesli.app/scheduler/demos/?demo=assistant-free) | `assistant-free` |
+|  | [Explain an event](https://jamesli.app/scheduler/demos/?demo=assistant-explain) | `assistant-explain` |
+|  | [Preview a proposal](https://jamesli.app/scheduler/demos/?demo=assistant-preview) | `assistant-preview` |
+|  | [Tools for a model](https://jamesli.app/scheduler/demos/?demo=assistant-tools) | `assistant-tools` |
+| My schedule | [My day](https://jamesli.app/scheduler/demos/?demo=my-day) | `my-day` |
+|  | [Week strip](https://jamesli.app/scheduler/demos/?demo=my-week) | `my-week` |
+|  | [Mark progress](https://jamesli.app/scheduler/demos/?demo=my-progress) | `my-progress` |
+|  | [Ask to swap](https://jamesli.app/scheduler/demos/?demo=my-swap) | `my-swap` |
+|  | [Time off request](https://jamesli.app/scheduler/demos/?demo=my-time-off) | `my-time-off` |
+|  | [What changed since I looked](https://jamesli.app/scheduler/demos/?demo=my-changes) | `my-changes` |
 
 The demos live in `src/Scheduling.Demos` (`DemoCatalog.All`), apart from any page, so another site,
 such as the BlaizioNw website, can show them in its own chrome. `bench/demos.mjs` opens every one of
@@ -1334,7 +1334,7 @@ rule changes, change the skill in the same PR.
 
 ## In the family
 
-The [BlaizioNw website](https://james-j-li.github.io/blaizio-netwasm/scheduler) shows this timeline
+The [BlaizioNw website](https://jamesli.app/ui/scheduler) shows this timeline
 live in its theme, from a submodule that always points at this repository's latest commit. CI here
 builds that site against every change (`family` in `.github/workflows/ci.yml`), so a change that
 would break it fails here first; after a push, blaizio-netwasm moves its submodule and redeploys

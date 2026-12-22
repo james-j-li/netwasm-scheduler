@@ -223,6 +223,17 @@ const watch = (page) => {
   check(weeks === 4 && chips === 7 && inTime(sw.over33 === 0, `My schedule week swipes: ${sw.over33} frames over 33 ms`),
     `Pixel 7 by touch: eight swipes on the week strip and four back move ${weeks} weeks on (${day0} to ${day1}), every day with its load dots; ${sw.over33} of ${sw.n} frames over 33 ms (max ${ms(sw.max)})`
     + (weeks === 4 ? '' : ' [touches ' + (await page.evaluate(() => window.__touches.join(' '))) + ']'));
+  // A render in the middle of a swipe (the minute's tick, made here by a "shown again") takes the chip under the finger
+  // out of the page: the swipe still counts.
+  const swiped = page.waitForFunction((b) => document.querySelector('#bench-out').textContent.split(' · ')[1] !== b, day1, { timeout: 3000 }).then(() => true, () => false);
+  await touch('touchStart', [{ x: strip.x + 120, y: strip.y, id: 1 }]);
+  for (let i = 1; i <= 8; i++) {
+    await touch('touchMove', [{ x: strip.x + 120 - 30 * i, y: strip.y, id: 1 }]);
+    if (i === 4) await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(16);
+  }
+  await touch('touchEnd', []);
+  check(await swiped, 'Pixel 7 by touch: a week swipe with a render under the finger still moves the week');
   await context.close();
 }
 
