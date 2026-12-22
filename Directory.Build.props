@@ -8,7 +8,7 @@
     <Authors>james-j-li</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/james-j-li/netwasm-scheduler</RepositoryUrl>
-    <PackageProjectUrl>https://james-j-li.github.io/netwasm-scheduler/</PackageProjectUrl>
+    <PackageProjectUrl>https://jamesli.app/scheduler/</PackageProjectUrl>
     <!-- Symbols go to nuget.org next to each package (.snupkg); Source Link points them at GitHub. -->
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>

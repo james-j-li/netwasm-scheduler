@@ -271,8 +271,8 @@ internal static class NavigationDemos
                 + "WebAssembly download          the same app: the demos add their own code",
             Controls =
             [
-                new DemoLink("Open 20,000 events", "https://james-j-li.github.io/netwasm-scheduler/"),
-                new DemoLink("Open 100,000 events", "https://james-j-li.github.io/netwasm-scheduler/?resources=5000&events=20"),
+                new DemoLink("Open 20,000 events", "https://jamesli.app/scheduler/"),
+                new DemoLink("Open 100,000 events", "https://jamesli.app/scheduler/?resources=5000&events=20"),
             ],
         };
     }

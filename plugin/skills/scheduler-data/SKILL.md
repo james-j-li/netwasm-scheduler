@@ -6,7 +6,7 @@ description: Get data into and out of the NetWasm Scheduler timeline (0.7.0 part
 # Data in and out
 
 Three assemblies beside `Scheduling.Timeline` (see the `scheduler-timeline` skill); a timeline that uses none of them
-carries none of their code. Every one has demos at https://james-j-li.github.io/netwasm-scheduler/demos/ with their
+carries none of their code. Every one has demos at https://jamesli.app/scheduler/demos/ with their
 C# beside them (`src/Scheduling.Demos/Demos/SourceDemos.cs`, `ExternalDemos.cs`, `IcsDemos.cs`, `ExportDemos.cs`): read
 the demo's snippet before writing the code.
 
