@@ -137,3 +137,9 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/results/caddy.sarif
           category: image-caddy
+      # The server rendering sample's image (container-ssr.yml), after its weekly build: a serious problem that a newer
+      # .NET fixes fails the run.
+      - name: Trivy, the server rendering sample
+        if: github.event_name == 'schedule'
+        run: |
+          "$RUNNER_TEMP/trivy" image --quiet --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 ghcr.io/james-j-li/scheduler-ssr:latest

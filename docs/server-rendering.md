@@ -86,6 +86,7 @@ behind a signal set in `OnMount`), and the server renders the rest.
 
 `samples/Scheduling.Ssr` (Server + Client + Shared) renders a timeline and a week calendar whose events come from the
 server's store for each request; `samples/Scheduling.Ssr/smoke.mjs` checks the HTML, hydration, a drag after start and
-two concurrent requests with different data; `bench/ssr.mjs` measures the server render time and
+two concurrent requests with different data; its `/compare` page loads the server-rendered page and the browser-only
+one side by side and times both in your own browser; `bench/ssr.mjs` measures the server render time and
 `bench/firstpaint.mjs` first paint, schedule visible and interactive on throttled 4G against the same app rendered in the
 browser only. Results: `bench/results/2026-12-19-ssr-0.10.0.md` and the README.

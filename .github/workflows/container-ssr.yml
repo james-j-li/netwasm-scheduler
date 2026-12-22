@@ -1,0 +1,96 @@
+name: Container (server rendering)
+
+# Publishes samples/Scheduling.Ssr, the schedule with and without server rendering, as a container image
+# (ghcr.io/james-j-li/scheduler-ssr) for Simba's own server: https://ssr.jamesli.app/compare. It is an app of its own
+# beside the website (container.yml), which is only files. The image's digest is written to ssr.yaml on the `deploy`
+# branch, which Argo CD on the server follows. Run by hand with a digest, it only writes that digest there: this is
+# how the server control app rolls it back.
+
+on:
+  push:
+    branches: [main, claude/charming-dirac-nf3ecn]
+  # Weekly too: a new build has the newest .NET security fixes.
+  schedule:
+    - cron: '41 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: Roll back to this image (sha256:...), one that was deployed before. Empty builds the newest code.
+        required: false
+
+permissions:
+  contents: write # the deploy branch
+  packages: write # the image
+
+concurrency:
+  group: container-ssr
+
+env:
+  IMAGE: ghcr.io/james-j-li/scheduler-ssr
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - if: ${{ !inputs.digest }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # NetWasm needs SDK 10.0.303 or newer, pinned in global.json with the NetWasm.Sdk version.
+      - if: ${{ !inputs.digest }}
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - if: ${{ !inputs.digest }}
+        run: dotnet publish samples/Scheduling.Ssr/Ssr.Server -c Release -o publish
+
+      - name: Push the image
+        if: ${{ !inputs.digest }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --pull -f samples/Scheduling.Ssr/Dockerfile -t "$IMAGE:latest" -t "$IMAGE:$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          # It starts as it does on the server, and renders a schedule, or it is not sent out.
+          docker run -d --name ssr --read-only --tmpfs /tmp --cap-drop ALL --memory 256m -p 8080:8080 "$IMAGE:latest"
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors 'http://127.0.0.1:8080/?team=2' | grep -q 'data-team="2"' || { docker logs ssr; exit 1; }
+          docker push -q "$IMAGE:$GITHUB_SHA"
+          docker push -q "$IMAGE:latest"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:latest" | cut -d@ -f2)
+          echo "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+          echo "DIGEST=$digest" >> "$GITHUB_ENV"
+
+      - name: Point the server at it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLL_BACK_TO: ${{ inputs.digest }}
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          if git ls-remote --exit-code --heads "$url" deploy; then
+            git clone -q --single-branch --branch deploy "$url" "$RUNNER_TEMP/deploy"
+          else
+            git init -q -b deploy "$RUNNER_TEMP/deploy"
+            git -C "$RUNNER_TEMP/deploy" remote add origin "$url"
+          fi
+          cd "$RUNNER_TEMP/deploy"
+          message="Deploy $GITHUB_SHA"
+          if [ -n "$ROLL_BACK_TO" ]; then
+            echo "$ROLL_BACK_TO" | grep -Eqx 'sha256:[0-9a-f]{64}'
+            # Only an image that ran here before.
+            [ -n "$(git log -1 --format=%h -S "$ROLL_BACK_TO" -- ssr.yaml)" ]
+            DIGEST=$ROLL_BACK_TO
+            message="Roll back to $DIGEST"
+          elif [ "$GITHUB_EVENT_NAME" = schedule ] && git log -1 --format=%s -- ssr.yaml 2>/dev/null | grep -q '^Roll back'; then
+            echo "The app was rolled back, so the weekly build leaves it alone. The next push deploys again."
+            exit 0
+          fi
+          printf '# Written by .github/workflows/container-ssr.yml; followed by Argo CD.\ndigest: "%s"\n' "$DIGEST" > ssr.yaml
+          git add ssr.yaml
+          git diff --cached --quiet || git commit -q -m "$message"
+          # The other workflow that writes this branch, for its own file, may have been first.
+          git push -q origin deploy || { git pull -q --rebase origin deploy && git push -q origin deploy; }
