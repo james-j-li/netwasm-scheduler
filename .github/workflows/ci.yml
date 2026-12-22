@@ -54,7 +54,7 @@ jobs:
       # per newer demo) played with the mouse ticks (0.8.0 part 2: an event dragged between a calendar and a timeline
       # both ways, and a refused drop) and the gallery's size budget. Nothing is timed here. A FAIL line becomes an annotation; each demo's screenshot is kept
       # for 7 days.
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Install Playwright
