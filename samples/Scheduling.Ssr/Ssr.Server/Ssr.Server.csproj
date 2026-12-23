@@ -5,8 +5,6 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Ssr.Server</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- A small server: less memory matters more than the last of the speed. -->
-    <ServerGarbageCollector>false</ServerGarbageCollector>
     <IsPackable>false</IsPackable>
     <NetWasmUIClientProject>..\Ssr.Client\Ssr.Client.csproj</NetWasmUIClientProject>
   </PropertyGroup>
