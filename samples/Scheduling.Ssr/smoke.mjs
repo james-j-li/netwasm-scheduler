@@ -11,7 +11,7 @@
 //    timeline is scrolled to the offset with no bar moving on screen; the host's GoTo on mount moves nothing; no request
 //    to /api/team; a bar dragged with the mouse after start moves.
 // 3c. /compare, on a desktop and by touch on a phone: both pages load in their frames, slowed to about 4G, and are
-//    measured; with SSR the schedule is there first; with JavaScript off only the server-rendered one has a schedule;
+//    measured with 20,000 events; with SSR the schedule is there first; with JavaScript off only the server-rendered one has a schedule;
 //    the page is no wider than the phone and its cookie is gone afterwards.
 // 4. Concurrent requests for different teams (40 at once, mixed) each get their own team's people and bookings only.
 import { createRequire } from 'node:module';
@@ -142,6 +142,8 @@ try {
   for (const [label, options] of [['desktop', { viewport: { width: 1280, height: 900 } }], ['phone', { ...devices['Pixel 7'] }]]) {
     const cmp = await browser.newContext(options);
     const p = await cmp.newPage();
+    const mismatches = [];
+    p.on('console', (m) => { if (/did not match/.test(m.text())) mismatches.push(m.text()); });
     const measured = async () => {
       await p.waitForFunction(() => !document.querySelector('#run').disabled, null, { timeout: 60_000 });
       return p.evaluate(() => ({
@@ -154,6 +156,8 @@ try {
     const on = await measured();
     check(on.times.length === 2 && on.times.flat().every((t) => /^\d+\.\d\d s$/.test(t)) && parseFloat(on.times[0][0]) < parseFloat(on.times[1][0]) && /sooner/.test(on.result),
       `/compare, ${label}: ${on.result} Ready to use: ${on.times.map((t) => t[1]).join(' and ')}`);
+    const frames = await p.evaluate(() => [...document.querySelectorAll('iframe')].map((f) => f.contentDocument.querySelector('h1').textContent));
+    check(frames.length === 2 && frames.every((t) => /20000 bookings/.test(t)) && mismatches.length === 0, `/compare, ${label}: both show "${frames[0]}", hydrated with ${mismatches.length} mismatches`);
     check(on.width <= on.screen && on.cookie === '', `/compare, ${label}: page ${on.width} px wide for ${on.screen}, no cookie left`);
     await p.selectOption('#js', 'off');
     const off = await measured();

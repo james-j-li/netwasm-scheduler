@@ -56,7 +56,8 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
           # It starts as it does on the server, and renders a schedule, or it is not sent out.
           docker run -d --name ssr --read-only --tmpfs /tmp --cap-drop ALL --memory 256m -p 8080:8080 "$IMAGE:latest"
-          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors 'http://127.0.0.1:8080/?team=2' | grep -q 'data-team="2"' || { docker logs ssr; exit 1; }
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors -o page.html 'http://127.0.0.1:8080/?team=2' || { docker logs ssr; exit 1; }
+          grep -q 'data-team="2"' page.html
           docker push -q "$IMAGE:$GITHUB_SHA"
           docker push -q "$IMAGE:latest"
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:latest" | cut -d@ -f2)

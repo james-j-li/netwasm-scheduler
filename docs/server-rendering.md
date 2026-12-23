@@ -6,6 +6,9 @@ publish time), because `Scheduling.Timeline` and `Scheduling.Calendar` targeted 
 lets a .NET server render a page with a `TimelineView` and a `CalendarView` for each request, with that request's data,
 and the browser app hydrate it.
 
+**See it live:** [the same schedule with and without server rendering](https://ssr.jamesli.app/compare), side by side and
+timed in your own browser.
+
 ## The layering: one assembly, two builds
 
 BlaizioNw splits each component library in two: a portable assembly (`BlaizioNw.Grid`, netstandard2.1, on `NwUi`) that

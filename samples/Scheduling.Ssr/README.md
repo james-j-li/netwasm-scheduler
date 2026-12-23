@@ -28,7 +28,8 @@ from four weeks before today to six weeks after.
 `/compare` shows the two side by side and measures them in your own browser: when the schedule is on screen, when it can
 be clicked and dragged, and what was downloaded. Choose about 4G (the server answers 85 ms later and sends each file at
 9 Mbps) or your own connection, a first or a return visit, and JavaScript off, which shows exactly what the server sent.
-The pages load one after the other so that they don't slow each other down. For figures to quote, use
+It starts with 20,000 bookings on the page (`?team=all-20000`: 400 people over ten weeks); 2,000 and one team's 400 are
+the other choices. The pages load one after the other so that they don't slow each other down. For figures to quote, use
 `bench/firstpaint.mjs`: a clean browser for each load, the whole connection slowed, and the median of several runs.
 
 `.github/workflows/container-ssr.yml` puts the sample in a container image (`Dockerfile`).

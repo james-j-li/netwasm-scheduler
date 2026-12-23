@@ -76,8 +76,8 @@
     <label>JavaScript
       <select id="js"><option value="on">On</option><option value="off">Off</option></select>
     </label>
-    <label>Team
-      <select id="team"></select>
+    <label>Events
+      <select id="team"><option value="all-20000">20,000</option><option value="all-2000">2,000</option><option value="2">400</option></select>
     </label>
     <button id="run">Run again</button>
   </form>
@@ -104,7 +104,7 @@
 
   <div class="notes">
     <h2>How it is measured</h2>
-    <p>The pages load one after the other, so that they don't slow each other down, and the times are your browser's own, from the start of each page's load. "About 4G" is the server answering 85 ms later and sending each file at 9 Mbps, on top of your real connection. "First visit" downloads every file again. With JavaScript off you see exactly what the server sent, which is also what a search engine or a link preview reads first.</p>
+    <p>The pages load one after the other, so that they don't slow each other down, and the times are your browser's own, from the start of each page's load. The events are all in the schedule, not only the ones in view: scroll and drag in either frame when it is ready. "About 4G" is the server answering 85 ms later and sending each file at 9 Mbps, on top of your real connection. "First visit" downloads every file again. With JavaScript off you see exactly what the server sent, which is also what a search engine or a link preview reads first.</p>
     <p><a href="https://github.com/james-j-li/netwasm-scheduler/tree/HEAD/samples/Scheduling.Ssr">The code of this sample</a> and <a href="https://github.com/james-j-li/netwasm-scheduler/blob/HEAD/docs/server-rendering.md">how server rendering works in the scheduler</a></p>
   </div>
 </main>
@@ -112,7 +112,6 @@
   const $ = (id) => document.getElementById(id);
   const seconds = (ms) => (ms / 1000).toFixed(2) + ' s';
   const PAGES = [{ pane: $('ssr'), path: '/' }, { pane: $('csr'), path: '/csr' }];
-  for (let t = 1; t <= 10; t++) $('team').add(new Option(t, t, t === 2, t === 2));
 
   // A name in the schedule's grid, with a size and inside its box: the rows are there, with their bars.
   function scheduleShown(doc) {
@@ -121,13 +120,19 @@
     return !!box && !!name && name.width > 0 && name.height > 0 && name.top < box.bottom && name.bottom > box.top;
   }
 
-  // Loads a page in a new frame and watches it. Times are in ms from the start of the frame's own navigation.
+  // A browser slows a page in the background down, so nothing is measured there.
+  const inFront = () => document.hidden ? new Promise((resolve) => document.addEventListener('visibilitychange', resolve, { once: true })) : null;
+  let wasHidden = false;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) wasHidden = true; });
+
+  // Loads a page in a new frame and watches it. Times are in ms from the start of the frame's own navigation. By timer:
+  // animation frames stop when the window is covered.
   function load({ pane, path }, team, scripts) {
     return new Promise((resolve, reject) => {
       const frame = document.createElement('iframe');
       frame.title = pane.querySelector('h2').textContent;
       if (!scripts) frame.sandbox = 'allow-same-origin'; // no scripts, and this page can still look inside
-      frame.src = path + '?team=' + encodeURIComponent(team);
+      frame.src = path + '?team=' + team;
       const out = { shown: null, ready: null };
       let loaded = false;
       frame.onload = () => { loaded = true; };
@@ -147,7 +152,7 @@
           }
         }
         if (performance.now() > until) reject(new Error(frame.title + ' did not finish loading. Try again.'));
-        else requestAnimationFrame(look);
+        else setTimeout(look, 5);
       };
       pane.querySelector('.screen').replaceChildren(frame);
       look();
@@ -185,12 +190,23 @@
     return `With SSR the schedule was on screen ${seconds(Math.abs(gain))} ${gain > 0 ? 'sooner' : 'later'}` + times;
   }
 
-  let running = false;
+  let running = false, changed = false;
+  // A choice changed during a run starts a new one after it.
   async function run() {
+    changed = true;
     if (running) return;
     running = true;
+    while (changed) {
+      changed = false;
+      await compare();
+    }
+    running = false;
+    $('run').disabled = false;
+  }
+
+  async function compare() {
     $('run').disabled = true;
-    const team = Number($('team').value), scripts = $('js').value === 'on';
+    const team = encodeURIComponent($('team').value), scripts = $('js').value === 'on';
     for (const { pane, path } of PAGES) {
       pane.querySelector('a').href = path + '?team=' + team;
       pane.querySelector('dl').replaceChildren();
@@ -201,8 +217,14 @@
       const results = [];
       for (const page of PAGES) {
         $('result').textContent = `Loading the page ${page.path === '/' ? 'with' : 'without'} SSR...`;
-        document.cookie = `ssr-compare=${[$('visit').value, $('net').value].filter(Boolean).join('.') || 'none'}; path=/; max-age=60; samesite=strict`;
-        results.push(await load(page, team, scripts));
+        let result;
+        do {
+          await inFront();
+          document.cookie = `ssr-compare=${[$('visit').value, $('net').value].filter(Boolean).join('.') || 'none'}; path=/; max-age=60; samesite=strict`;
+          wasHidden = false;
+          result = await load(page, team, scripts);
+        } while (wasHidden);
+        results.push(result);
         show(page, results.at(-1));
       }
       draw(results);
@@ -212,8 +234,6 @@
     } finally {
       // The pages opened on their own are not slowed down.
       document.cookie = 'ssr-compare=; path=/; max-age=0; samesite=strict';
-      running = false;
-      $('run').disabled = false;
     }
   }
 

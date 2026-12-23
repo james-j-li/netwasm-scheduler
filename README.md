@@ -424,6 +424,8 @@ concurrent figures as upper bounds):
 | Phone (412 px, CPU slowed 4x): first paint; schedule on screen; interactive | 364; **329**; 1,600 ms | 1,420; 1,769; 1,769 ms |
 | HTML on the wire (store of 20,000, about 410 bookings) | 36 KB | 1 KB |
 
+[Compare the two live](https://ssr.jamesli.app/compare), side by side and timed in your own browser.
+
 The schedule is on screen about 1.1 s sooner on 4G, opened on today, and the page is interactive a little sooner too
 (the client-only page still has to ask the API after it starts). The render's cost follows the bookings on the page, not
 the size of the store.
