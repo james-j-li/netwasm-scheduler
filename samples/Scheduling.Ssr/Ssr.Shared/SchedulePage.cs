@@ -53,7 +53,14 @@ public sealed class TeamView(TeamSchedule data) : Component
             // The box below is 1280 x 420 on a desktop; a phone gets the same HTML (the stylesheet folds the grid).
             InitialViewport = new TimelineViewport(1280, 420) { Start = open },
         });
-        var calendar = new CalendarModel(timeline, new CalendarOptions { View = CalendarViewKind.Week, Date = data.Today, ScrollToHour = 7 });
+        // A week of a whole company is thousands of events on top of each other: the calendar shows the first ten people.
+        const int CalendarPeople = 10;
+        var everyone = data.People.Count <= CalendarPeople;
+        var calendar = new CalendarModel(timeline, new CalendarOptions
+        {
+            View = CalendarViewKind.Week, Date = data.Today, ScrollToHour = 7,
+            Resources = everyone ? null : [.. Enumerable.Range(0, CalendarPeople)],
+        });
         // A host's own scroll on mount: already there (the first render opened on it), so nothing moves.
         OnMount(() =>
         {
@@ -63,9 +70,9 @@ public sealed class TeamView(TeamSchedule data) : Component
             }
         });
         return Div(Class("ssr-team"), Attr("data-team", data.Team),
-            H1(Id("title"), "Team " + data.Team + ": " + data.People.Count + " people, " + data.Bookings.Count + " bookings"),
+            H1(Id("title"), (everyone ? "Team " + data.Team : "All teams") + ": " + data.People.Count + " people, " + data.Bookings.Count + " bookings"),
             Div(Id("timeline"), Class("ssr-timeline"), new TimelineView(timeline).Render()),
-            H2("This week"),
+            H2(everyone ? "This week" : "This week, the first " + CalendarPeople + " people"),
             Div(Id("calendar"), Class("ssr-calendar"), new CalendarView(calendar).Render()));
     }
 }

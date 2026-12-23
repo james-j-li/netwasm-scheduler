@@ -5,6 +5,8 @@ using Ssr;
 /// among them over a year around today (1,000 bookings: about one every five weeks each, so a page has a few; 100,000:
 /// about three a day each, overlapping in lanes, so a page has about 1,900), each one to three working days. A request
 /// reads one team's bookings near today (a database would answer the same query from an index).
+/// <c>all-2000</c> and <c>all-20000</c> are a whole company on one page instead: that many bookings, one a working day for
+/// each of 40 or 400 people over ten weeks. Only these two sizes, so that a visitor can't ask for a bigger page.
 /// </summary>
 internal sealed class TeamStore : ITeamSource
 {
@@ -29,8 +31,33 @@ internal sealed class TeamStore : ITeamSource
         _year = Around(DateTime.Today);
     }
 
-    /// <summary>The bookings of the year around a day, by person.</summary>
-    private sealed record Year(DateTime Today, Booking[][] ByPerson);
+    /// <summary>The bookings of the year around a day, by person, and the companies of that day.</summary>
+    private sealed record Year(DateTime Today, Booking[][] ByPerson)
+    {
+        public Lazy<TeamSchedule> Company2000 { get; } = new(() => Company("all-2000", 40, Today));
+        public Lazy<TeamSchedule> Company20000 { get; } = new(() => Company("all-20000", 400, Today));
+    }
+
+    private static TeamSchedule Company(string name, int people, DateTime today)
+    {
+        const int Days = 50;
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7) - 21);
+        var names = new string[people];
+        var bookings = new Booking[people * Days];
+        for (var p = 0; p < people; p++)
+        {
+            names[p] = First[p % First.Length] + " " + (p / First.Length + 1);
+            var rng = (uint)(p * 2654435761u + 1);
+            for (var i = 0; i < Days; i++)
+            {
+                rng = rng * 1664525u + 1013904223u;
+                bookings[p * Days + i] = new Booking(Work[(p + i) % Work.Length] + " " + (p * Days + i + 1), p,
+                    monday.AddDays(i / 5 * 7 + i % 5).AddHours(8 + (int)(rng >> 20 & 3)), 3 + (int)(rng >> 28) % 4);
+            }
+        }
+
+        return new TeamSchedule(name, today, names, bookings);
+    }
 
     // Made again when the day changes, so a server that runs for weeks still has bookings around today.
     private Year Current()
@@ -72,6 +99,12 @@ internal sealed class TeamStore : ITeamSource
     {
         await Task.Yield();
         ct.ThrowIfCancellationRequested();
+        if (team is "all-2000" or "all-20000")
+        {
+            var year = Current();
+            return (team == "all-2000" ? year.Company2000 : year.Company20000).Value;
+        }
+
         var t = int.TryParse(team, out var n) ? Math.Clamp(n, 1, Teams) : 1;
         var (today, byPerson) = Current();
         var from = today.AddDays(-28);

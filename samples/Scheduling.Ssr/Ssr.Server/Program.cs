@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Ssr;
 
@@ -14,8 +15,16 @@ builder.Services.AddSingleton(new TeamStore(events));
 builder.Services.AddSingleton<ITeamSource>(s => s.GetRequiredService<TeamStore>());
 builder.Services.AddNetWasmUI();
 
+// A page of 20,000 bookings takes tens of MB while it is made: a rush of visitors waits its turn instead of using all the
+// memory. Files are not counted.
+builder.Services.AddRateLimiter(o => o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    Path.HasExtension(context.Request.Path) || context.Request.Path == "/healthz"
+        ? RateLimitPartition.GetNoLimiter("files")
+        : RateLimitPartition.GetConcurrencyLimiter("pages", _ => new() { PermitLimit = 4, QueueLimit = 200 })));
+
 var app = builder.Build();
 app.UseComparison();
+app.UseRateLimiter();
 app.UseResponseCompression();
 
 // The API, mapped before the pages: the client-only page (/csr) loads through it.
