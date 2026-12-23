@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>With and without server rendering - NetWasmScheduler</title>
+<meta name="description" content="The same schedule rendered on a .NET server and in the browser only, side by side and measured in your own browser.">
+<link rel="icon" href="data:,">
+<style>
+  /* The colours are the scheduler website's (site/site.css). */
+  :root {
+    --bg: #f7f7fb; --surface: #fff; --text: #1c1b29; --muted: #62617a; --border: #e4e3ee; --soft: #f1effa; --accent: #7c3aed; --accent-text: #fff; --seen: #c4b5fd;
+    color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f0e15; --surface: #17161f; --text: #ecebf3; --muted: #a3a2b8; --border: #2d2c3a; --soft: #23222e; --accent: #a78bfa; --accent-text: #14131b; --seen: #5b4a8f; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main { max-width: 84rem; margin: 0 auto; padding: 2rem max(1rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
+  h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.3rem); line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
+  h2 { margin: 0; font-size: 1.1rem; }
+  .lead { max-width: 46rem; margin: .6rem 0 0; color: var(--muted); }
+  form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1rem; margin: 1.4rem 0 0; }
+  label { display: grid; gap: .25rem; font-size: .85rem; color: var(--muted); }
+  select, button { min-height: 44px; padding: 0 .8rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--surface); color: var(--text); font: inherit; font-size: 1rem; }
+  button { border-color: var(--accent); background: var(--accent); color: var(--accent-text); font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  #result { min-height: 3.2em; margin: 1.4rem 0 0; font-size: 1.15rem; font-weight: 600; text-wrap: balance; }
+  .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem; }
+  .pane { min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--surface); }
+  .pane > p { margin: .2rem 0 .8rem; color: var(--muted); font-size: .92rem; }
+  .screen { position: relative; height: 30rem; overflow: hidden; border: 1px solid var(--border); border-radius: .5rem; background: #fff; }
+  .screen iframe { display: block; width: 100%; height: 100%; border: 0; }
+  .screen span { position: absolute; inset: 0; display: grid; place-items: center; background: var(--soft); color: var(--muted); }
+  .bar { position: relative; height: .7rem; margin: .9rem 0 0; overflow: hidden; border-radius: 99px; background: var(--soft); }
+  .bar i { position: absolute; inset-block: 0; }
+  .bar .seen { background: var(--seen); }
+  .bar .ready { right: 0; background: var(--accent); }
+  dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem 1rem; margin: .8rem 0 0; }
+  dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+  dt { color: var(--muted); font-size: .82rem; line-height: 1.35; }
+  dd { margin: 0; font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .key { margin: .8rem 0 0; color: var(--muted); font-size: .85rem; }
+  .key i { display: inline-block; width: .8rem; height: .8rem; margin: 0 .3rem 0 .8rem; border-radius: .2rem; vertical-align: -.08rem; }
+  .key i:first-child { margin-left: 0; }
+  .notes { max-width: 52rem; margin-top: 2rem; color: var(--muted); font-size: .95rem; }
+  .notes h2 { color: var(--text); }
+  @media (max-width: 760px) {
+    main { padding-top: 1.25rem; }
+    .panes { grid-template-columns: 1fr; }
+    .screen { height: 17rem; }
+    .pane { padding: .75rem; }
+    dl { grid-template-columns: 1fr 1fr; }
+    label, button { flex: 1 1 9rem; }
+    select { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>The same schedule, with and without server rendering</h1>
+  <p class="lead">Both frames show the same app and the same data. On one side the .NET server puts the schedule in the page. On the other it sends an empty page, and the browser builds the schedule once the app has downloaded.</p>
+
+  <form>
+    <label>Connection
+      <select id="net"><option value="4g">About 4G</option><option value="">Yours, as it is</option></select>
+    </label>
+    <label>Visit
+      <select id="visit"><option value="fresh">First visit</option><option value="">Return visit</option></select>
+    </label>
+    <label>JavaScript
+      <select id="js"><option value="on">On</option><option value="off">Off</option></select>
+    </label>
+    <label>Team
+      <select id="team"></select>
+    </label>
+    <button id="run">Run again</button>
+  </form>
+
+  <p id="result" role="status"></p>
+
+  <div class="panes">
+    <section class="pane" id="ssr" aria-labelledby="ssr-title">
+      <h2 id="ssr-title">With SSR</h2>
+      <p>Rendered on the server. <a target="_blank" href="/">Open it on its own</a></p>
+      <div class="screen"></div>
+      <div class="bar" aria-hidden="true"><i class="seen"></i><i class="ready"></i></div>
+      <dl></dl>
+    </section>
+    <section class="pane" id="csr" aria-labelledby="csr-title">
+      <h2 id="csr-title">Without SSR</h2>
+      <p>Rendered in the browser only. <a target="_blank" href="/csr">Open it on its own</a></p>
+      <div class="screen"></div>
+      <div class="bar" aria-hidden="true"><i class="seen"></i><i class="ready"></i></div>
+      <dl></dl>
+    </section>
+  </div>
+  <p class="key"><i style="background:var(--soft);border:1px solid var(--border)"></i>Nothing to read yet<i style="background:var(--seen)"></i>Schedule on screen<i style="background:var(--accent)"></i>Ready to click and drag</p>
+
+  <div class="notes">
+    <h2>How it is measured</h2>
+    <p>The pages load one after the other, so that they don't slow each other down, and the times are your browser's own, from the start of each page's load. "About 4G" is the server answering 85 ms later and sending each file at 9 Mbps, on top of your real connection. "First visit" downloads every file again. With JavaScript off you see exactly what the server sent, which is also what a search engine or a link preview reads first.</p>
+    <p><a href="https://github.com/james-j-li/netwasm-scheduler/tree/HEAD/samples/Scheduling.Ssr">The code of this sample</a> and <a href="https://github.com/james-j-li/netwasm-scheduler/blob/HEAD/docs/server-rendering.md">how server rendering works in the scheduler</a></p>
+  </div>
+</main>
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const seconds = (ms) => (ms / 1000).toFixed(2) + ' s';
+  const PAGES = [{ pane: $('ssr'), path: '/' }, { pane: $('csr'), path: '/csr' }];
+  for (let t = 1; t <= 10; t++) $('team').add(new Option(t, t, t === 2, t === 2));
+
+  // A name in the schedule's grid, with a size and inside its box: the rows are there, with their bars.
+  function scheduleShown(doc) {
+    const box = doc.querySelector('.tl-viewport')?.getBoundingClientRect();
+    const name = doc.querySelector('.tl-labels .tl-row-name')?.getBoundingClientRect();
+    return !!box && !!name && name.width > 0 && name.height > 0 && name.top < box.bottom && name.bottom > box.top;
+  }
+
+  // Loads a page in a new frame and watches it. Times are in ms from the start of the frame's own navigation.
+  function load({ pane, path }, team, scripts) {
+    return new Promise((resolve, reject) => {
+      const frame = document.createElement('iframe');
+      frame.title = pane.querySelector('h2').textContent;
+      if (!scripts) frame.sandbox = 'allow-same-origin'; // no scripts, and this page can still look inside
+      frame.src = path + '?team=' + encodeURIComponent(team);
+      const out = { shown: null, ready: null };
+      let loaded = false;
+      frame.onload = () => { loaded = true; };
+      const until = performance.now() + 60_000;
+      const look = () => {
+        const win = frame.contentWindow, doc = frame.contentDocument;
+        if (win && doc && win.location.pathname === path && win.location.href !== 'about:blank') {
+          const now = win.performance.now();
+          if (out.shown == null && scheduleShown(doc)) out.shown = now;
+          if (out.shown != null && out.ready == null && doc.documentElement.dataset.ready === 'true' && !doc.querySelector('.tl-viewport[data-initial]')) out.ready = now;
+          if (loaded && (out.ready != null || !scripts)) {
+            const page = win.performance.getEntriesByType('navigation')[0];
+            out.html = page.encodedBodySize;
+            out.bytes = [page, ...win.performance.getEntriesByType('resource')].reduce((sum, e) => sum + e.transferSize, 0);
+            resolve(out);
+            return;
+          }
+        }
+        if (performance.now() > until) reject(new Error(frame.title + ' did not finish loading. Try again.'));
+        else requestAnimationFrame(look);
+      };
+      pane.querySelector('.screen').replaceChildren(frame);
+      look();
+    });
+  }
+
+  function show({ pane }, r) {
+    const time = (ms) => ms == null ? 'Never' : seconds(ms);
+    const kb = (bytes) => Math.round(bytes / 1024).toLocaleString('en') + ' KB';
+    const rows = [['schedule on screen', time(r.shown)], ['ready to click and drag', time(r.ready)], ['of HTML from the server', kb(r.html)], ['downloaded in all', kb(r.bytes)]];
+    pane.querySelector('dl').replaceChildren(...rows.map(([term, value]) => {
+      const row = document.createElement('div');
+      row.append(Object.assign(document.createElement('dt'), { textContent: term }), Object.assign(document.createElement('dd'), { textContent: value }));
+      return row;
+    }));
+  }
+
+  // Both bars on one scale, so that their lengths compare.
+  function draw(results) {
+    const end = Math.max(1, ...results.flatMap((r) => [r.shown ?? 0, r.ready ?? 0])) * 1.12;
+    const at = (ms) => (ms == null ? 100 : ms / end * 100) + '%';
+    results.forEach((r, i) => {
+      const [seen, ready] = PAGES[i].pane.querySelectorAll('.bar i');
+      seen.style.left = r.shown != null && r.ready == null ? '0%' : at(r.shown);
+      seen.style.right = '0';
+      ready.style.left = at(r.ready);
+    });
+  }
+
+  function verdict([ssr, csr], scripts) {
+    if (!scripts) return 'Without JavaScript, the server-rendered page still shows the schedule. The other one stays empty.';
+    const gain = csr.shown - ssr.shown;
+    const times = ` (${seconds(ssr.shown)} against ${seconds(csr.shown)}).`;
+    if (Math.abs(gain) < 50) return 'The schedule was on screen at about the same time' + times;
+    return `With SSR the schedule was on screen ${seconds(Math.abs(gain))} ${gain > 0 ? 'sooner' : 'later'}` + times;
+  }
+
+  let running = false;
+  async function run() {
+    if (running) return;
+    running = true;
+    $('run').disabled = true;
+    const team = Number($('team').value), scripts = $('js').value === 'on';
+    for (const { pane, path } of PAGES) {
+      pane.querySelector('a').href = path + '?team=' + team;
+      pane.querySelector('dl').replaceChildren();
+      for (const part of pane.querySelectorAll('.bar i')) part.style.left = '100%';
+      pane.querySelector('.screen').replaceChildren(Object.assign(document.createElement('span'), { textContent: 'Waiting for its turn' }));
+    }
+    try {
+      const results = [];
+      for (const page of PAGES) {
+        $('result').textContent = `Loading the page ${page.path === '/' ? 'with' : 'without'} SSR...`;
+        document.cookie = `ssr-compare=${[$('visit').value, $('net').value].filter(Boolean).join('.') || 'none'}; path=/; max-age=60; samesite=strict`;
+        results.push(await load(page, team, scripts));
+        show(page, results.at(-1));
+      }
+      draw(results);
+      $('result').textContent = verdict(results, scripts);
+    } catch (e) {
+      $('result').textContent = e.message;
+    } finally {
+      // The pages opened on their own are not slowed down.
+      document.cookie = 'ssr-compare=; path=/; max-age=0; samesite=strict';
+      running = false;
+      $('run').disabled = false;
+    }
+  }
+
+  document.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); run(); });
+  document.querySelector('form').addEventListener('change', run);
+  run();
+</script>
+</body>
+</html>

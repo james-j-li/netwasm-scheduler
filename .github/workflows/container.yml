@@ -102,11 +102,12 @@ jobs:
             [ -n "$(git log -1 --format=%h -S "$ROLL_BACK_TO" -- james1.yaml)" ]
             DIGEST=$ROLL_BACK_TO
             message="Roll back to $DIGEST"
-          elif [ "$GITHUB_EVENT_NAME" = schedule ] && git log -1 --format=%s 2>/dev/null | grep -q '^Roll back'; then
+          elif [ "$GITHUB_EVENT_NAME" = schedule ] && git log -1 --format=%s -- james1.yaml 2>/dev/null | grep -q '^Roll back'; then
             echo "The site was rolled back, so the weekly build leaves it alone. The next push deploys again."
             exit 0
           fi
           printf '# Written by .github/workflows/container.yml; followed by Argo CD.\ndigest: "%s"\n' "$DIGEST" > james1.yaml
           git add james1.yaml
           git diff --cached --quiet || git commit -q -m "$message"
-          git push -q origin deploy
+          # The other workflow that writes this branch, for its own file, may have been first.
+          git push -q origin deploy || { git pull -q --rebase origin deploy && git push -q origin deploy; }

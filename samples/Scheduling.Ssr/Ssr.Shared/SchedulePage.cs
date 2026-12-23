@@ -10,7 +10,7 @@ namespace Ssr;
 /// <summary>
 /// A team's schedule as a timeline and a week calendar over one model. The data comes through a keyed resource: on the
 /// server from the store for this request, written into the page; in the browser read back from the page (no request), so
-/// the first render is the server's markup and hydration keeps it. The timeline opens on today at 08:00 in its first
+/// the first render is the server's markup and hydration keeps it. The timeline opens on today (Monday, at a weekend) at 08:00 in its first
 /// render (TimelineViewport.Start), so the server's HTML shows the bars that matter before any script runs.
 /// </summary>
 public static class SchedulePage
@@ -45,7 +45,8 @@ public sealed class TeamView(TeamSchedule data) : Component
         }
 
         schedule.ScheduleAll();
-        var open = data.Today.AddHours(8);
+        // Nobody is booked at the weekend: open on Monday then, or a phone would show an empty stretch.
+        var open = data.Today.AddDays(data.Today.DayOfWeek switch { DayOfWeek.Saturday => 2, DayOfWeek.Sunday => 1, _ => 0 }).AddHours(8);
         var timeline = new TimelineModel(schedule, new TimelineOptions
         {
             ColourOf = e => e.ResourceId,

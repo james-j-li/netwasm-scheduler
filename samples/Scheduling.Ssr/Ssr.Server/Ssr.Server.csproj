@@ -9,6 +9,9 @@
     <NetWasmUIClientProject>..\Ssr.Client\Ssr.Client.csproj</NetWasmUIClientProject>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="compare.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="NwUi.AspNetCore" />
     <ProjectReference Include="../Ssr.Shared/Ssr.Shared.csproj" />
   </ItemGroup>
