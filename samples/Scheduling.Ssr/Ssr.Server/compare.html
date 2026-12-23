@@ -121,7 +121,13 @@
     return !!box && !!name && name.width > 0 && name.height > 0 && name.top < box.bottom && name.bottom > box.top;
   }
 
-  // Loads a page in a new frame and watches it. Times are in ms from the start of the frame's own navigation.
+  // A browser slows a page in the background down, so nothing is measured there.
+  const inFront = () => document.hidden ? new Promise((resolve) => document.addEventListener('visibilitychange', resolve, { once: true })) : null;
+  let wasHidden = false;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) wasHidden = true; });
+
+  // Loads a page in a new frame and watches it. Times are in ms from the start of the frame's own navigation. By timer:
+  // animation frames stop when the window is covered.
   function load({ pane, path }, team, scripts) {
     return new Promise((resolve, reject) => {
       const frame = document.createElement('iframe');
@@ -147,7 +153,7 @@
           }
         }
         if (performance.now() > until) reject(new Error(frame.title + ' did not finish loading. Try again.'));
-        else requestAnimationFrame(look);
+        else setTimeout(look, 5);
       };
       pane.querySelector('.screen').replaceChildren(frame);
       look();
@@ -201,8 +207,14 @@
       const results = [];
       for (const page of PAGES) {
         $('result').textContent = `Loading the page ${page.path === '/' ? 'with' : 'without'} SSR...`;
-        document.cookie = `ssr-compare=${[$('visit').value, $('net').value].filter(Boolean).join('.') || 'none'}; path=/; max-age=60; samesite=strict`;
-        results.push(await load(page, team, scripts));
+        let result;
+        do {
+          await inFront();
+          document.cookie = `ssr-compare=${[$('visit').value, $('net').value].filter(Boolean).join('.') || 'none'}; path=/; max-age=60; samesite=strict`;
+          wasHidden = false;
+          result = await load(page, team, scripts);
+        } while (wasHidden);
+        results.push(result);
         show(page, results.at(-1));
       }
       draw(results);
